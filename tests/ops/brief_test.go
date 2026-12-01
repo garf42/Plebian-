@@ -99,8 +99,8 @@ func (k *briefKit) week() map[string]ops.Item {
 	return out
 }
 
-// PL-06: the sweep opens weekly as a clock turn (a word to go out on) once a model is
-// connected, naming what Plebian runs and what broke.
+// PL-06: the sweep opens weekly as a clock turn (a word to go out on), the first a week
+// after a model is connected, naming what Plebian runs and what broke.
 func TestSweepWeekly(t *testing.T) {
 	k := newBrief(t)
 	k.b.Step(bctx)
@@ -108,6 +108,13 @@ func TestSweepWeekly(t *testing.T) {
 		t.Fatal("a sweep opened with no model connected")
 	}
 	k.s.SetSetting(bctx, "routes", `[{"model":{"id":"m"}}]`)
+	k.b.Step(bctx)
+	k.clock.Advance(ops.SweepEvery - time.Minute)
+	k.b.Step(bctx)
+	if len(k.enqueued) != 0 {
+		t.Fatal("a sweep opened within the model's first week")
+	}
+	k.clock.Advance(time.Minute)
 	k.b.Step(bctx)
 	k.b.Step(bctx)
 	if len(k.enqueued) != 1 || !strings.HasPrefix(k.enqueued[0], "clock: This week's sweep.") || !strings.Contains(k.enqueued[0], "modernc.org/sqlite") || !strings.Contains(k.enqueued[0], "Claude Duet") {

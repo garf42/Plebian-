@@ -257,12 +257,18 @@ func (b *Brief) recover(ctx context.Context) {
 	b.S.DB.ExecContext(ctx, `UPDATE brief SET state='building', replay=replay || ' (the mechanic was cut short by a restart; its branch is looked for in CI)' WHERE state='running'`)
 }
 
-// sweep opens the weekly sweep's turn once a model is connected and a week has passed.
+// sweep opens the weekly sweep's turn a week after a model is first connected, and
+// weekly from then on.
 func (b *Brief) sweep(ctx context.Context) {
 	if b.Enqueue == nil || b.S.Setting(ctx, "routes") == "" || b.S.Setting(ctx, "routes") == "[]" {
 		return
 	}
-	if last, err := time.Parse(time.RFC3339Nano, b.S.Setting(ctx, "sweep_at")); err == nil && b.Clock.Now().Sub(last) < SweepEvery {
+	last, err := time.Parse(time.RFC3339Nano, b.S.Setting(ctx, "sweep_at"))
+	if err != nil {
+		b.S.SetSetting(ctx, "sweep_at", b.now()) // the week starts with the model
+		return
+	}
+	if b.Clock.Now().Sub(last) < SweepEvery {
 		return
 	}
 	if err := b.Enqueue(ctx, "clock", b.SweepTask(ctx)); err != nil {

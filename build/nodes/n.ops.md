@@ -48,8 +48,21 @@ fixtures: scenarios A01, A17, A18, A20; probe `tests/probes/backup`
   kill_test: tests/ops/browser_test.go TestBrowserBundleChecked
   negative_check: seen red (2026-11-27) — browser_test.go:53: a bundle that does not match its sha256 was taken
   status: killed
+- D5: deploys a candidate whose replayed pages differ with no approval of that difference
+  kill_test: tests/ops/brief_test.go TestDifferenceNeedsApproval
+  negative_check: seen red (2026-12-01) — brief_test.go:288: a candidate whose pages differ deployed without the owner's approval
+  status: killed
+- D6: records the owner's approval of a change and acts on nothing
+  kill_test: tests/ops/brief_test.go TestApprovedChangeBecomesIssue
+  negative_check: seen red (2026-12-01) — brief_test.go:148: issues filed: []
+  status: killed
+- D7: re-runs the mechanic after a restart cut it short
+  kill_test: tests/ops/brief_test.go TestMechanicRunsOnceOnBranch
+  negative_check: seen red (2026-12-01) — brief_test.go:219: the mechanic ran 2 times
+  status: killed
 
 ## clauses
+- [BINDING] origin: derived — the brief's item ids name what the owner decides: c<n> a change (approve), d<n> a differing candidate (approve accepts exactly that difference), u<n> a ready candidate (deploy), a standing step by its name (grant); the mechanic runs once, as the tools user with the network, on plebian/brief-<id>, and CI's server workflow artifact build-<arch> is the candidate (kill_test: tests/ops/brief_test.go TestBranchThroughCIToCandidate)
 - [ADVISORY] origin: derived — probe: restic 0.20.0 restored 280 MiB (store + audio) byte-identical on two runs; repository 154 MB for random data (prefab: restic 0.20.0)
 
 ## open gaps

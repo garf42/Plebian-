@@ -134,6 +134,8 @@ Research → brief → the owner approves item by item → a mechanic builds on 
 - The brief has four lanes: **Breakage**, **Security**, **Ideas**, **Standing**. Each item says what changes and why, and what replay found.
 - **Standing is granted here and nowhere else.** The brief ranks steps by record; once the owner has given one step of a tool standing, that tool's other steps are offered as their record reaches that line. Grants require the owner's fingerprint on the phone. The agent can hand standing back from the thread, never take it.
 - An approved code change goes to the **mechanic**: the coding agent the owner configured (Setup → Updates), working headless on a branch of the owner's copy of the repository; with none configured, the item becomes an issue on the repository for the owner to hand to any agent.
+  - The repository is the one the release was built in. The mechanic is a command (for example `claude -p "$PLEBIAN_TASK"`) that reads the item's text from `PLEBIAN_TASK`, run in a clone on the branch `plebian/brief-<item>`, which is then pushed for CI.
+  - Brief item ids: `c<n>` a change, `d<n>` a candidate whose pages differ (approve accepts that difference), `u<n>` a candidate ready to deploy, and a standing step by its own name.
 - **Replay gates every update:** the candidate rebuilds every page and request since the last deploy from the store; if any differs from what the owner lived, the update waits with the difference shown.
 - **Deploy** is one circle on a proposal that is ready; the previous version is kept and comes back on a failed start.
 - **In the app** (Settings → Proposals): each pending item is a yellow panel, counted on the section's vivid badge. Selected, its circles pop in: discuss, deny and approve (grant for a standing step, deploy for a ready change). Deny is the brief's skip; deny, approve, grant and deploy are each signed by the device key. A decided item sweeps to green (approved) or red (denied), turns square and is consumed into the **Archive** door, whose count goes up; the archive page lists every decided item, each one discussable.
@@ -182,7 +184,7 @@ From nothing to working, in the order the owner meets it. Each step is a section
 5. **Omi** — pair over Bluetooth from the Omi page (Pendants); the page shows live, battery, and anything waiting to sync. Voices, the owner's included, are learned by naming them when asked (PL-02).
 6. **Mail · Calendar · Texts** — each a row of Settings → Feeds, with its fields (PL-07).
 7. **Storage · Backups** — data drive, second disk, offsite destination and the backup key (shown once; the owner keeps it).
-8. **Updates** — a GitHub token for the owner's copy of the repository and, if the owner has one, the command that starts their coding agent headless (PL-06).
+8. **Updates** — a GitHub token for the owner's copy of the repository and, if the owner has one, the command that starts their coding agent headless (PL-06). The token is checked against the repository before it is kept.
 
 Every step can be redone any time from Settings. Nothing is required except Server, App, Pair and Model; each other step adds one connection.
 
