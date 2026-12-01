@@ -38,7 +38,7 @@ The owner asks here about their Omi. Answer from the facts below and the `live:`
 - It has a Wi-Fi chip that the CV1 firmware does not turn on (omi@2fd0a9d `docs/doc/hardware/OmiConsumer.mdx`).
 - The case is sealed: no ports; updates come over Bluetooth (omi@2fd0a9d `docs/snippets/pendant-guide.jsx`, "What's inside" and card 9).
 - It reports itself as model `"Omi CV 1"`, manufacturer "Based Hardware", firmware revision `3.0.24` at this tag (omi@2fd0a9d `omi/firmware/omi/omi.conf` CONFIG_BT_DIS_MODEL, CONFIG_BT_DIS_FW_REV_STR).
-- It advertises as "Omi" unless a name was written to it, from Omi's app; a written name is kept and advertised instead, and Pendants lists it by that name (omi@2fd0a9d `omi/firmware/omi/omi.conf` CONFIG_BT_DEVICE_NAME, CONFIG_BT_DEVICE_NAME_DYNAMIC; `omi/firmware/omi/src/lib/core/transport.c` settings_device_name_write_handler).
+- It advertises as "Omi" unless a name was written to it over Bluetooth (its settings service takes one); a written name is kept and advertised instead, and Pendants lists it by that name (omi@2fd0a9d `omi/firmware/omi/omi.conf` CONFIG_BT_DEVICE_NAME, CONFIG_BT_DEVICE_NAME_DYNAMIC; `omi/firmware/omi/src/lib/core/transport.c` settings_device_name_write_handler).
 
 ## Pairing
 
