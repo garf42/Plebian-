@@ -397,4 +397,5 @@ Each is a property of the built system, checkable from outside it.
 - Mintz (2003), frequent frames; Lin et al. (2003), contrast in "from X to Y".
 - Clark & Schaefer (1989), grounding; Brennan & Clark (1996), lexical entrainment; Schober & Clark (1989), overhearers; Moray (1959), the cocktail-party effect.
 - Pro Git, packfiles; Fowler, circuit breaker; van der Sijs et al. (2006), alert overrides; Rankin et al. (2009), habituation; Thorndike, law of effect; Atkinson & Shiffrin (1968); Stachenfeld, Botvinick & Gershman (2017), predictive map; Cleary & Witten (1984), PPM; Tse et al. (2007), schemas.
+- Beylkin & Monzón (2005), approximation by exponential sums; Trefethen & Weideman (2014), the exponentially convergent trapezoidal rule.
 - Speer, wordfreq; Page (1954), CUSUM; Karlin & Altschul (1990), match significance; Elias & Gygi (2007), target–decoy; Meta AI (2025), Agents Rule of Two; O'Neil et al. (1996), LSM-tree; Newsome & Song (2005), taint analysis; ten Cate (2018), entrustable professional activities; Fitts & Posner (1967); RFC 9110 §9.2.1, safe methods.
