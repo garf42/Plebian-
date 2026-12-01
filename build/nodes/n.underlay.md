@@ -52,6 +52,10 @@ fixtures: `tests/underlay/` scripted moments (two spoken answers, an overheard g
   kill_test: tests/underlay/putout_test.go TestAttachmentsLandOutsideOnly
   negative_check: seen red (re-run 2026-11-27) — putout_test.go:54: put out [outside/1/invoice.pdf outside/1/message.txt]
   status: killed
+- D6: stand-ins reach the inbound's heard lamp (Lit) as well as the heard wake, so a heard line lights on a word the owner never said
+  kill_test: tests/underlay/standin_test.go TestStandInsStayOffTheHeardLamp
+  negative_check: seen red (2026-12-01, Lit passing stand-ins) — standin_test.go:53: a stand-in reached the heard lamp
+  status: killed
 
 ## clauses
 (none yet)

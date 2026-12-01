@@ -163,10 +163,11 @@ Decisions taken by default. Reviewed in batch at phase boundaries, never mid-bui
   Assumed: the release's bundle is the one acceptance built and tested from the same script and pins. Reversible: yes (install --browser-from <dir> or none).
   Blocks: nothing.
 
-- G033 — node: n.loop — volatility: medium — last_reviewed: phase-4
+- G033 — node: n.loop — volatility: medium — last_reviewed: phase-5
   The n.loop guarantee that a call still running when its turn would end becomes a job (its result arriving later as an inbound) is not built: every call runs to its end inside the exchange, and a standing step's stop window blocks the exchange while it waits.
   Assumed: calls finish within the exchange (the runner's timeout bounds them); the "readings" inbound already carries results into a later exchange, which is where jobs would land. Reversible: yes.
   Blocks: long-running calls (a build, a long download) hold the loop until they end.
+  Closed (2026-12-01): built — a call still running when another inbound arrives becomes a job with an id; its result opens a later turn under that id with the opener and marks of the turn that started it; a step with standing is a job from its announcement, so the stop window no longer blocks; jobs survive restarts (server/loop/jobs.go; n.loop D10–D13, D18; A14, A16).
 
 - G034 — node: n.tools — volatility: high — last_reviewed: phase-4
   The sandbox's networked runs share the host network, where Chromium's DevTools listens on loopback with no credential. Held now by time: a networked run refuses to start while the browser is up, and the browser closes when no task, live view or held request needs it. A pipe-only DevTools (or a network namespace without host loopback) would hold it by place instead.
@@ -390,6 +391,7 @@ Decisions taken by default. Reviewed in batch at phase boundaries, never mid-bui
   TP-02 step 11's threshold (a sub-agent runs a tool whose readings have run longer than the median line, or that has none yet) is not built as written. Sub-agents run for browse, and for lookup rows longer than half of what B leaves after the request (the same 'half of the rest' rule as the strata fill).
   Assumed: the room-based threshold; scripted acceptance turns stay one model call per round. Reversible: yes.
   Blocks: sub-agents for fetch, run and read outputs that run long.
+  Closed (2026-12-01): built — a sub-agent holding no tools reads a call's output when that tool's median reading runs longer than the median line, or when the tool has no runs yet; record calls and browse's summary are exempt (server/loop/sub.go; n.loop D14).
 
 - G076 — node: n.ops — volatility: medium — last_reviewed: phase-5
   The first sweep comes a week after a model is first connected; PL-06 says weekly but not when the first sweep runs. The clock does not learn another cadence.
@@ -447,3 +449,23 @@ Decisions taken by default. Reviewed in batch at phase boundaries, never mid-bui
   A replayed model switch (Loop.ReplayModel, server/loop/replay.go) rebuilds each opening request from bands, tail and inbound but leaves out the spotlight. The spotlight is computed from the store as it stood and is not kept per turn, so the candidate model answers without the spotlight the owner's model had.
   Assumed: a switch decided on exchanges without spotlight still shows a step difference where one exists. Reversible: yes (keep each opening's spotlight bytes as a blob, its sha in turns.bands).
   Blocks: a byte-faithful model replay.
+
+- G087 — node: n.api — volatility: medium — last_reviewed: phase-5
+  No spec says what the server does with a body field API.md does not name for that endpoint.
+  Assumed: Refused whole (400) with nothing taken, so drift between the app and the server fails where it is sent (n.api D7). POST /v1/setup/texts reads its own body until the sign-in hand-over settles (G027). Reversible: yes (strictJSON/fieldsOnly in server/api/api.go).
+  Blocks: nothing.
+
+- G088 — node: n.api — volatility: medium — last_reviewed: phase-5
+  The setup cards' and signed actions' field names live in two places: cardFields/adminFields in server/api/api.go and each handler in server/cmd/plebian and server/feeds.
+  Assumed: A table checked before the handler reads the body (marked 'shortcut:'). A field added to a handler alone is refused, and the app's seam driver goes red. It goes away when the handlers move into server/api and each decodes its own struct strictly. Reversible: yes.
+  Blocks: nothing.
+
+- G089 — node: n.proof — volatility: medium — last_reviewed: phase-5
+  The app workflow's timeout-minutes (75, up from 60) has no fitted figure behind it: the seam drivers and the server build added work of unknown length on the hosted runner. Closes when the first CI app runs give a duration to fit.
+  Assumed: 60 + 15; locally the drivers took about 3.5 min under load and the server build a few minutes. Reversible: yes (one number in .github/workflows/app.yml).
+  Blocks: nothing.
+
+- G090 — node: n.loop — volatility: medium — last_reviewed: phase-5
+  The stand-in model has no default: with no stand_in route picked in Settings → Model, stand-in rows wait unwritten and the thread lamp and the heard wake run on the cue's own words. AG-02 names the role (any small model, local if the owner runs one) and no default.
+  Assumed: the owner picks a small model for the stand_in role; until then stand-ins are absent, not guessed. Reversible: yes.
+  Blocks: stand-ins on a box where the owner has not picked one.
