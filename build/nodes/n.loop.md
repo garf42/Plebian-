@@ -102,6 +102,10 @@ fixtures: scripted fixture provider (`tests/fixtures/model`) and the acceptance 
   kill_test: tests/loop/standin_test.go TestStandInShownOnlyTheWord
   negative_check: seen red (2026-12-01, the newest sheet shown beside the word) — standin_test.go:93: the stand-in model was shown more than one word: ["user: is" "user: plebian-sheet 1\nopener owner…"]
   status: killed
+- D17: a kept order with a time never opens a turn of its own (its due time is stored and never read)
+  kill_test: tests/loop/order_test.go TestTimedOrderOpensTurn
+  negative_check: seen red (2026-12-01, the order inbound never queued — the state before this round) — order_test.go:39: the order coming due opened 0 turns
+  status: killed
 
 ## clauses
 - [BINDING] origin: derived — a sub-agent's reading part is at most half of what B leaves after the request it joins (the strata fill's "half of the rest"); a dropped reading takes every thinking block with it, since the provider binds thinking to an unchanged history (kill_test: tests/loop/sub_test.go TestSubAgentDropsOldest)
@@ -110,6 +114,7 @@ fixtures: scripted fixture provider (`tests/fixtures/model`) and the acceptance 
 - [BINDING] origin: derived — a step with standing is a job from its announcement; any owner message after the announcing event stops it; a restart resumes a job still in its window and reports one that was running as interrupted by its id (kill_test: tests/loop/jobs_test.go TestStopWindowDoesNotBlock, TestJobInterruptedNotRerun)
 - [BINDING] origin: derived — TP-02 step 11: the harness runs the sealed call; a sub-agent holding no tools reads its output when the tool's runs' median raw reading runs longer than the median line (the cold-start prior until G001's refit) or the tool has no runs yet; its notes are the reading, with the run's exit code, class and outside mark; the harness's own record calls (tools.Record) and readings already a sub-agent's summary (tools.Result.Summary) are never read again; a sub-agent that writes nothing leaves the output as it is (kill_test: tests/loop/threshold_test.go TestSubAgentThreshold)
 - [BINDING] origin: derived — the owner's hand-back at the wheel (or the live view dropping while held) opens a turn, opener wheel, holding the page's address and title as outside words, unless a browse task is running (it waited for the wheel and reads the page itself) (kill_test: tests/browser/handback_test.go TestHandBackHeard, tests/loop/wheel_test.go TestWheelTurn)
+- [BINDING] origin: derived — a kept order with a time opens one turn (opener order) once the clock reaches its due time less the owner's usual time to answer; clock_opened records it under "order <id>" and its due time (kill_test: tests/loop/order_test.go TestTimedOrderOpensTurn)
 - [BINDING] origin: derived — the loop is the grammar's outside writer of stand-ins: the model picked for the stand_in role is shown one word; the owner's words new to the thread are written as the exchange opens, before the lamp reads the cue; open loops' words after the exchange, one writer at a time; with no stand-in model, rows wait unwritten (kill_test: tests/loop/standin_test.go TestStandInShownOnlyTheWord, TestStandInsForOpenLoops)
 
 ## open gaps
