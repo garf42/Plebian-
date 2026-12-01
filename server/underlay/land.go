@@ -128,7 +128,7 @@ type hit struct {
 
 // light scores each heard line holding the cue's words: it is lit when the words carry
 // at least LampBits and one of them at least LampWordBits (BLAST-style chance scores).
-func (u *U) light(ctx context.Context, cue []byte, rows map[int64]bool) []hit {
+func (u *U) light(ctx context.Context, cue []byte, rows map[int64]bool, standIns bool) []hit {
 	keys := map[string]int64{}
 	for _, t := range grammar.Tokenize(cue) {
 		if grammar.IsWord(t) {
@@ -140,13 +140,16 @@ func (u *U) light(ctx context.Context, cue []byte, rows map[int64]bool) []hit {
 			}
 		}
 	}
-	// The cue's words reach a heard line, or their stand-ins do at StandInWeight (TP-07's
-	// heard wake: "the loop's words, or their stand-ins at half weight").
+	// The cue's words reach a heard line; for the wake their stand-ins do too, at
+	// StandInWeight (TP-07: "the loop's words, or their stand-ins at half weight").
 	weight := map[int64]float64{}
 	for _, sym := range keys {
 		weight[sym] = 1
 	}
 	for w := range keys {
+		if !standIns {
+			break
+		}
 		for _, p := range u.G.StandInsOf(ctx, w) {
 			if id, ok := u.G.Terminal(p); ok && weight[id] == 0 {
 				weight[id] = u.P.StandInWeight
@@ -231,7 +234,7 @@ func (u *U) light(ctx context.Context, cue []byte, rows map[int64]bool) []hit {
 // Lit quotes the heard lines a cue lights past chance, each with the talk or thread
 // around it, who said it and when, for one request only (assemble.Heard).
 func (u *U) Lit(ctx context.Context, cue []byte) []byte {
-	hs := u.light(ctx, cue, nil)
+	hs := u.light(ctx, cue, nil, false)
 	var ids []int64
 	seen := map[int64]bool{}
 	for _, h := range hs {
@@ -286,7 +289,7 @@ func (u *U) Land(ctx context.Context, ids ...int64) error {
 	r.Close()
 	var lit []string
 	for _, l := range ls {
-		hs := u.light(ctx, []byte(l.text), rows)
+		hs := u.light(ctx, []byte(l.text), rows, true)
 		lines := map[[2]int64]bool{}
 		var bits float64
 		for _, h := range hs {
