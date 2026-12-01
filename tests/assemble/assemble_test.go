@@ -83,7 +83,7 @@ func TestStrataExtractive(t *testing.T) {
 		} `json:"messages"`
 	}
 	json.Unmarshal(last, &m)
-	line := regexp.MustCompile(`<line turn="(\d+)" who="\w+">([\s\S]*?)</line>`)
+	line := regexp.MustCompile(`<line turn="(\d+)" who="\w+"(?: struck="1")?>([\s\S]*?)</line>`)
 	seen := 0
 	for _, msg := range m.Messages {
 		for _, c := range msg.Content {

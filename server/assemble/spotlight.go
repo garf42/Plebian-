@@ -69,12 +69,14 @@ func (a *Assembler) Spotlight(ctx context.Context, model string, B int, cue Cue,
 	}
 	// Strikes a frozen band can't show yet ride here until its next rebuild (TP-07).
 	st := a.load(ctx)
+	struck := map[int64]bool{}
 	for _, band := range []struct {
 		lines []int64
 		after int64
 	}{{st.DeepLines, st.DeepLoop}, {st.RecentLines, st.RecentLoop}} {
 		for _, l := range a.R.StruckLines(ctx, band.lines, band.after) {
-			if put(fmt.Sprintf("<struck turn=\"%d\" who=\"%s\">%s</struck>\n", l.Turn, l.Writer, l.Text)) {
+			if !struck[l.Fragment] && put(fmt.Sprintf("<struck turn=\"%d\" who=\"%s\">%s</struck>\n", l.Turn, l.Writer, l.Text)) {
+				struck[l.Fragment] = true
 				shown = append(shown, l.Fragment)
 			}
 		}
