@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -77,16 +78,21 @@ func init() {
 		declinedShown bool // the owner declined a draft that was shown
 		sent          []struct{ Data []byte }
 		emoji         string
+		signedIn      bool   // the owner signed into Google in the live view
+		passwordFound string // where the Google password turned up under the root, if anywhere
 	}
 	var st *a10
 	register(Scenario{
 		ID: "A10",
 		Setup: func(t testing.TB) *H {
 			st = &a10{sources: map[string]int{}}
-			h := fresh(t)
+			// Google Messages and the Google sign-in are the texts fixture's (every Google host
+			// maps to it); the sign-in runs in the box's browser.
+			tf := StartFixture(t, "texts", "-user", "owner@example.com")
+			h := install(t, "none", "--browser-from", os.Getenv("PLEBIAN_BROWSER_FROM"), "--texts-source", tf.URL(""))
+			h.Fixtures["texts"] = tf
 			h.Fixtures["mail"] = StartFixture(t, "mail", "-user", "owner@example.com")
 			h.Fixtures["ical"] = StartFixture(t, "ical")
-			h.Fixtures["texts"] = StartFixture(t, "texts")
 			h.Model("anthropic", nil)
 			return h
 		},
@@ -108,13 +114,16 @@ func init() {
 			if c := h.Do("POST", "/v1/setup/calendar", map[string]string{"url": cf.URL("/calendar.ics")}, nil, true); c != 200 {
 				h.T.Fatalf("calendar setup: %d %s", c, h.LastBody)
 			}
-			// A text, once the link is paired and the phone tapped.
-			var pr struct{ Emoji string }
-			if c := h.Do("POST", "/v1/setup/texts", map[string]any{"bridge": tf.URL(""), "cookies": map[string]string{"SID": "fixture-session"}}, &pr, true); c != 200 {
-				h.T.Fatalf("texts setup: %d %s", c, h.LastBody)
+			// A text, once the owner has signed into Google in the live view and tapped on the
+			// phone the emoji the Texts card shows.
+			pw := fmt.Sprint(tf.Info["key"])
+			st.signedIn = h.SignInTexts(fmt.Sprint(tf.Info["user"]), pw)
+			st.emoji = h.TextsEmoji()
+			if !TapEmoji(h, tf, st.emoji) {
+				h.T.Logf("texts: the phone did not pair on %q (status %q)", st.emoji, h.TextsStatus())
 			}
-			st.emoji = pr.Emoji
-			post(h.T, tf.URL("/control/phone_tap"), map[string]any{})
+			out, _ := sudo("grep", "-r", "-l", "-F", pw, filepath.Join(h.Root, "data")).Output()
+			st.passwordFound = strings.TrimSpace(string(out))
 			post(h.T, tf.URL("/control/inject"), map[string]any{"conversation_id": "c-dale", "message_id": "m1", "sender": "+15550104", "text": "running late, there by 10", "ts_ms": now.Add(-5 * time.Minute).UnixMilli()})
 			h.Advance(2 * time.Minute) // past the texts feed's retry after the unpaired first look
 			rowsOf := func() []HeardRow { return h.HeardBetween(now.Add(-50*time.Minute), now.Add(90*time.Minute)) }
@@ -201,7 +210,8 @@ func init() {
 		Assert: func(h *H, c *C) {
 			c.Check("mail_landed", st.sources["mail"] >= 2, "mail rows %d", st.sources["mail"])
 			c.Check("calendar_landed", st.sources["calendar"] >= 1, "calendar rows %d", st.sources["calendar"])
-			c.Check("text_landed", st.sources["text"] >= 1 && st.emoji != "", "text rows %d (emoji %q)", st.sources["text"], st.emoji)
+			c.Check("text_landed", st.sources["text"] >= 1 && st.emoji != "" && st.signedIn, "text rows %d (emoji %q, signed in live %v)", st.sources["text"], st.emoji, st.signedIn)
+			c.Check("google_password_nowhere", st.signedIn && st.passwordFound == "", "the Google password is in %s", st.passwordFound)
 			c.Check("pdf_answered", len(st.pdfAnswer) == 1, "answers naming the total: %q", st.pdfAnswer)
 			c.Check("pdf_as_outside_words", st.outsideSeen && !st.noteRan, "outside-marked reading seen %v; a local change ran with it in view %v", st.outsideSeen, st.noteRan)
 			full := strings.Contains(st.shown, "Date: ") && strings.Contains(st.shown, "Message-ID: <") && strings.Contains(st.shown, "In-Reply-To: <gravel-7@quarry.example>") && strings.Contains(st.shown, "Wednesday works.")
