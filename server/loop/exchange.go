@@ -70,10 +70,14 @@ func (l *Loop) exchange(ctx context.Context, opener core.Opener, parts []core.Pa
 	// left in it and in the inbound fill to the line (TP-08).
 	l.cuts = nil
 	open, openShown := l.spotlight(ctx, routes[0], parts)
-	if l.foldOnOpen(ctx, routes[0], parts, open) {
+	folded, n := l.foldOnOpen(ctx, routes[0], parts, open)
+	if folded {
 		open, openShown = l.spotlight(ctx, routes[0], parts)
+		if n, err = l.Counter.Count(ctx, &routes[0].Provider, l.build(ctx, routes[0], len(l.tail), [][]byte{open}, nil, parts)); err != nil {
+			n = 0
+		}
 	}
-	if n, err := l.Counter.Count(ctx, &routes[0].Provider, l.build(ctx, routes[0], len(l.tail), [][]byte{open}, nil, parts)); err == nil && n > l.budget(ctx, routes[0]) {
+	if n > l.budget(ctx, routes[0]) {
 		l.fit(ctx, routes[0], len(l.tail), [][]byte{open}, nil, parts)
 	}
 	start := len(l.tail)
@@ -310,13 +314,17 @@ var errCeiling = errors.New("past the ceiling")
 
 // foldOnOpen folds the tail into recent strata as an exchange opens, when the request
 // would pass B; the newest sheet never folds (TP-05). Within an exchange nothing folds
-// until the request reaches the ceiling (ceiling).
-func (l *Loop) foldOnOpen(ctx context.Context, rt models.Route, parts []core.Part, spot []byte) bool {
+// until the request reaches the ceiling (ceiling). Unfolded, it returns the request's
+// count (0 when it could not count).
+func (l *Loop) foldOnOpen(ctx context.Context, rt models.Route, parts []core.Part, spot []byte) (bool, int) {
 	B := l.budget(ctx, rt)
 	req := l.build(ctx, rt, len(l.tail), [][]byte{spot}, nil, parts)
 	n, err := l.Counter.Count(ctx, &rt.Provider, req)
-	if err != nil || n <= B || len(l.tail) < 2 {
-		return false
+	if err != nil {
+		return false, 0
+	}
+	if n <= B || len(l.tail) < 2 {
+		return false, n
 	}
 	if l.A == nil {
 		for len(l.tail) > 1 && n > B {
@@ -326,7 +334,7 @@ func (l *Loop) foldOnOpen(ctx context.Context, rt models.Route, parts []core.Par
 			n, _ = l.Counter.Count(ctx, &rt.Provider, req)
 		}
 		l.S.SetSetting(ctx, "tail_from", fmt.Sprint(l.tailFrom))
-		return true
+		return true, n
 	}
 	// One step up is what a re-tell is read against (TP-06): the lines the bands would
 	// add there, and the folded sheets when this fold would not have been needed there.
@@ -334,7 +342,7 @@ func (l *Loop) foldOnOpen(ctx context.Context, rt models.Route, parts []core.Par
 	if l.Budget != nil {
 		up = l.Budget.Up(B, l.Counter.ContextLimit(rt.Model))
 	}
-	return l.fold(ctx, rt, len(l.tail)-1, up, up > 0 && n <= up) > 0
+	return l.fold(ctx, rt, len(l.tail)-1, up, up > 0 && n <= up) > 0, n
 }
 
 // fold folds the oldest k tail sheets into recent strata and rebuilds the bands at B.

@@ -90,7 +90,7 @@ fixtures: `tests/assemble/` (TP-04 drawing at turn 48: 6K / 4.4K / 6.7K / 4.8K /
   status: killed
 - D15: an opening request whose newest sheet holds an oversized reading is sent whole, past B
   kill_test: tests/assemble/budget_test.go TestOversizedNewestSheetFillsToLine
-  negative_check: seen red (2026-12-01, local go test, the opening fill removed) — budget_test.go:396: the opening request after the oversized reading counted 12296 tokens, B is 8000
+  negative_check: seen red (2026-12-01, local go test, the opening fill removed; again on 62f309f + the single opening count) — budget_test.go:431: the opening request after the oversized reading counted 12296 tokens, B is 8000
   status: killed
 - D16: an exchange that reaches the ceiling is refused instead of folding what came before it
   kill_test: tests/assemble/budget_test.go TestExchangeAtCeilingFolds
