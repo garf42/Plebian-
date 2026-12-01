@@ -2,7 +2,9 @@
 // that behaves as universal_ble's Android plugin does (test/support/fake_radio.dart):
 // D5: a second connect while one is open leaks a GATT client;
 // D6: a link announced before its services are discovered, so the CCC writes
-// that follow it fail and the link carries no audio.
+// that follow it fail and the link carries no audio;
+// D8: Bluetooth switched off and on leaves the Omi unasked until something
+// next calls connect.
 import 'package:flutter_test/flutter_test.dart';
 import 'package:plebian/device/omi_protocol.dart';
 import 'package:plebian/device/transport.dart';
@@ -63,5 +65,19 @@ void main() {
     await settle();
     expect(subscribed, [true]);
     expect(radio.discoveries, 2);
+  });
+
+  test('Bluetooth switched off and on: the Omi is asked for again at once and links', () async {
+    final t = BleTransport('AA:BB:CC:DD:EE:FF');
+    await t.connect();
+    final ups = <bool>[];
+    t.connection.listen(ups.add);
+    radio.adapterOff();
+    await settle();
+    radio.adapterOn();
+    await settle();
+    expect(ups, [false, true]);
+    expect(radio.connects, [false, true]);
+    expect(radio.leaked, 0);
   });
 }

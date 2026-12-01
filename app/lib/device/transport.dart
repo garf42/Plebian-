@@ -207,11 +207,12 @@ class BleTransport implements DeviceTransport {
   }
 
   /// Switching Bluetooth off drops every client, the open ask with it; once it
-  /// is back on, a waiting connect asks again (Omi's bluetoothReceiver).
+  /// is back on, an Omi asked for before is asked for again at once (Omi's
+  /// bluetoothReceiver), and its link arrives on [connection].
   void _adapter(AvailabilityState s) {
     if (s != AvailabilityState.poweredOn) {
       if (_open) _fail(StateError('Bluetooth is $s'));
-    } else if (_next != null && !_open) {
+    } else if (_asked && !_open && !_up) {
       _ask();
     }
   }

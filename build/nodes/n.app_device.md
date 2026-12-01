@@ -56,12 +56,16 @@ fixtures: the Omi simulator (`tests/fixtures/omi`) replaying synthetic speech as
   kill_test: app/test/app_device/test_relink_test.dart
   negative_check: seen red (2026-12-01, flutter test, three demons) — no ask after a failed first connect: Expected: true Actual: <false>; re-link without setup: Expected: contains all of [audio data, button] Actual: [] ; attach without detach: Expected: length of <1> Which: has length of <2>
   status: killed
+- D8: after Bluetooth is switched off and on, the Omi is not asked for again until something next calls connect
+  kill_test: app/test/app_device/test_ble_one_ask_test.dart (third test)
+  negative_check: seen red (2026-12-01, flutter test, ask on power-on only when a connect waits) — Expected: [false, true] Actual: [false]
+  status: killed
 
 ## clauses
 - [BINDING] origin: derived — C1: wall time of stored audio = X-Omi-File-Timestamp + X-Omi-Clock-Offset-Ms, the offset read from the device clock before the time sync writes the phone's (D4) kill_test: app/test/app_device/test_clock_offset_before_sync_test.dart
 - [BINDING] origin: derived — C2: the phone's transport keeps at most one connection ask open per Omi: the first direct, later ones a single autoConnect Android holds through drops (D5) kill_test: app/test/app_device/test_ble_one_ask_test.dart
 - [BINDING] origin: derived — C3: a link is announced only after service discovery; a link whose discovery fails is retired, and one whose audio notifications cannot be turned on is not counted as connected (D6) kill_test: app/test/app_device/test_ble_one_ask_test.dart
-- [BINDING] origin: derived — C4: every link, the first included, gets the same setup (firmware revision and storage layout, codec, battery, MTU, CCC writes, time sync), and the link is asked for again until it is up (D7) kill_test: app/test/app_device/test_relink_test.dart
+- [BINDING] origin: derived — C4: every link, the first included, gets the same setup (firmware revision and storage layout, codec, battery, MTU, CCC writes, time sync), and the link is asked for again until it is up, at once when Bluetooth comes back on (D7, D8) kill_test: app/test/app_device/test_relink_test.dart
 
 ## open gaps
 - G003 — Omi offline storage protocol by firmware version

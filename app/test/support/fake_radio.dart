@@ -32,6 +32,18 @@ class FakeRadio extends UniversalBlePlatform {
     updateConnection(_id, false);
   }
 
+  /// Bluetooth switched off: the stack drops the link and every client.
+  void adapterOff() {
+    _client = _auto = false;
+    if (_linked) {
+      _linked = _discovered = false;
+      updateConnection(_id, false);
+    }
+    updateAvailability(AvailabilityState.poweredOff);
+  }
+
+  void adapterOn() => updateAvailability(AvailabilityState.poweredOn);
+
   late String _id;
 
   void _link() {
