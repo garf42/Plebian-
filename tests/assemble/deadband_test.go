@@ -66,6 +66,7 @@ func TestDeadbandHoldsTheLine(t *testing.T) {
 	}
 	db := core.Defaults.Deadband
 	last := v(spaced, spacedTurn, now) / v(massed, massedTurn, now)
+	held := 0 // rebuilds that kept the massed line with the spaced line ahead within the deadband
 	for n := now + 1; n < now+1000; n++ {
 		k.L.A.Rebuild(ctx, model, B, 0, 0, n)
 		_, band := k.L.A.Bands(ctx)
@@ -75,16 +76,19 @@ func TestDeadbandHoldsTheLine(t *testing.T) {
 			if !bytes.Equal(band, first) {
 				t.Fatalf("turn %.0f: the band changed with the massed line still at the line (r %.3f):\n%s\nwas\n%s", n, r, band, first)
 			}
+			if r > 1 {
+				held++
+			}
 			last = r
 			continue
 		}
 		if m {
 			t.Fatalf("turn %.0f: the band shows both lines: %s", n, band)
 		}
-		if r <= 1+db || last > 1+db {
-			t.Fatalf("turn %.0f: the spaced line took the massed line's place at r %.4f (the rebuild before at %.4f); the deadband is %.2f", n, r, last, db)
+		if r <= 1+db || last > 1+db || held == 0 {
+			t.Fatalf("turn %.0f: the spaced line took the massed line's place at r %.4f (the rebuild before at %.4f, %d rebuilds held it ahead within the deadband); the deadband is %.2f", n, r, last, held, db)
 		}
-		t.Logf("turn %.0f: the spaced line took the place at r %.4f, the rebuild before at %.4f", n, r, last)
+		t.Logf("turn %.0f: the spaced line took the place at r %.4f, the rebuild before at %.4f, after %d rebuilds held it ahead within the deadband", n, r, last, held)
 		return
 	}
 	t.Fatalf("the spaced line never took the massed line's place (r %.3f)", last)

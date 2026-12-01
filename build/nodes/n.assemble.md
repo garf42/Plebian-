@@ -127,11 +127,11 @@ fixtures: `tests/assemble/` (TP-04 drawing at turn 48: 6K / 4.4K / 6.7K / 4.8K /
 
 - D24: the strata fill ignores the deadband: at a rebuild a line the band showed gives its place to one whose v is within the deadband of its own
   kill_test: tests/assemble/deadband_test.go TestDeadbandHoldsTheLine
-  negative_check: seen red (2026-12-01, local amd64, wf/assemble, held ranking by v alone) — deadband_test.go:85: turn 65: the spaced line took the massed line's place at r 1.0085 (the rebuild before at 0.9954); the deadband is 0.05
+  negative_check: seen red (2026-12-01, local amd64, wf/assemble, held ranking by v alone) — deadband_test.go:89: turn 65: the spaced line took the massed line's place at r 1.0085 (the rebuild before at 0.9954, 0 rebuilds held it ahead within the deadband); the deadband is 0.05
   status: killed
 - D25: the deadband freezes a band: a line it showed keeps its place against one whose v beats its own by more than the deadband
   kill_test: tests/assemble/deadband_test.go TestDeadbandHoldsTheLine
-  negative_check: seen red (2026-12-01, local amd64, wf/assemble, a shown line's v held at 1e9 times its own) — deadband_test.go:90: the spaced line never took the massed line's place (r 1.316)
+  negative_check: seen red (2026-12-01, local amd64, wf/assemble, a shown line's v held at 1e9 times its own) — deadband_test.go:94: the spaced line never took the massed line's place (r 1.316)
   status: killed
 - D26: a promotion draws the deep shortlist from the recent pool with the fold in it and keeps the fold as the new recent pool, so the fold's lines render in both bands
   kill_test: tests/assemble/strike_test.go TestStrikeRidesUntilRebuild
