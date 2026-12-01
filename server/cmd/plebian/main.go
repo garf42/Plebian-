@@ -321,7 +321,7 @@ func serve(args []string) error {
 			return lp.HeldDraft(ctx, strings.Join(shown, "\n\n"))
 		}}
 	reg := tools.NewRegistry(append(loop.CoreTools(s, an.Name, feeds.PutOut(s, runner)),
-		browser.Browse{B: box, Send: func(ctx context.Context, q models.Request) (models.Response, error) { return lp.SubCall(ctx, q) }},
+		browser.Browse{B: box, Model: subModel{&lp}},
 		browser.Send{B: box},
 		feeds.SendTool{M: mailFeed, Clock: clk},
 		feeds.TextTool{T: textsFeed},
@@ -625,4 +625,17 @@ func replayPages(s *store.Store, since string) error {
 		d = d.AddDate(0, 0, 1)
 	}
 	return nil
+}
+
+// subModel is the sub-agents' model, read through the loop once it exists (the tools are
+// registered before the loop is built).
+type subModel struct{ lp **loop.Loop }
+
+func (m subModel) B(ctx context.Context) int { return (*m.lp).SubModel().B(ctx) }
+func (m subModel) Count(ctx context.Context, r models.Request) (int, error) {
+	return (*m.lp).SubModel().Count(ctx, r)
+}
+func (m subModel) CountText(b []byte) int { return (*m.lp).SubModel().CountText(b) }
+func (m subModel) Send(ctx context.Context, r models.Request) (models.Response, error) {
+	return (*m.lp).SubModel().Send(ctx, r)
 }

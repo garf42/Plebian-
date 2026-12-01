@@ -144,10 +144,18 @@ func (l *Loop) exchange(ctx context.Context, opener core.Opener, parts []core.Pa
 				lastFailed = nil
 			}
 		}
-		// A lookup's rows are quoted beside its result for this exchange only; the sheet keeps the ids.
+		// A lookup's rows are quoted beside its result for this exchange only; the sheet keeps
+		// the ids. Rows longer than half of what B leaves after this request go to a
+		// sub-agent, whose notes are the reading instead (TP-02 step 11).
 		for i, rd := range readings {
 			if _, name, _ := strings.Cut(calls[i].Meta, " "); name == "lookup" {
-				nextSpot = append(nextSpot, underlay.Quote(ctx, l.S, underlay.IDs(rd.Text))...)
+				ids := underlay.IDs(rd.Text)
+				q := underlay.Quote(ctx, l.S, ids)
+				if room := (l.budget(ctx, rt) - l.lastN) / 2; len(ids) > 0 && l.Counter.CountText(rt.Model.ID, q) > room {
+					readings[i] = l.readHeard(ctx, rd, ids)
+					continue
+				}
+				nextSpot = append(nextSpot, q...)
 			}
 		}
 		parts = readings
@@ -223,6 +231,7 @@ func (l *Loop) call(ctx context.Context, routes []models.Route, start int, spots
 			req.MaxTokens = rt.Model.MaxOut
 		}
 		body, _ := rt.Provider.Body(req)
+		l.lastN = n
 		resp, err := models.SendWithin(ctx, &rt.Provider, req, l.window(ctx), l.Clock, nil)
 		if err != nil {
 			var me *models.Error
@@ -461,6 +470,7 @@ func (l *Loop) run(ctx context.Context, turn int64, id, name string, class tools
 	if err != nil {
 		res = tools.Result{Reading: []byte(err.Error()), Exit: 1}
 	}
+	l.keepRaw(ctx, turn, id, res.Raw)
 	if res.Exit != 0 {
 		state = "failed"
 	}
