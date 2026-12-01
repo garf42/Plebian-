@@ -110,17 +110,18 @@ func (r *R) Signatures(ctx context.Context, writing []byte, exclude map[int64]bo
 	var struck []int64
 	seen := map[int64]bool{}
 	for _, p := range r.paths(ctx, writing) {
-		for _, id := range p.syms { // innermost first
-			var a, b float64
-			r.S.DB.QueryRowContext(ctx, `SELECT rec_a, rec_b FROM symbols WHERE id=?`, id).Scan(&a, &b)
-			if a+b == 0 {
-				continue
-			}
-			if !seen[id] && (1+a)/(2+a+b) < r.P.StrikeLine && r.Info(ctx, id, grammar.Thread) > median {
-				struck = append(struck, id)
-			}
-			seen[id] = true
-			break
+		// The innermost symbol with a record is the word itself whenever any has one: a
+		// charge writes every symbol of the wording's paths, the word first, so a word no
+		// call held has no record around it either, and is read once.
+		id := p.syms[0]
+		if seen[id] {
+			continue
+		}
+		seen[id] = true
+		var a, b float64
+		r.S.DB.QueryRowContext(ctx, `SELECT rec_a, rec_b FROM symbols WHERE id=?`, id).Scan(&a, &b)
+		if a+b > 0 && (1+a)/(2+a+b) < r.P.StrikeLine && r.Info(ctx, id, grammar.Thread) > median {
+			struck = append(struck, id)
 		}
 	}
 	var out []Recalled
