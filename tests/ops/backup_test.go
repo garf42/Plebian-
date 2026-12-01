@@ -96,3 +96,53 @@ func TestRestoreHoldsEveryTurn(t *testing.T) {
 		t.Fatal("the restored root holds no originals")
 	}
 }
+
+func resticOrSkip(t *testing.T) string {
+	if r := os.Getenv("PLEBIAN_RESTIC"); r != "" {
+		return r
+	}
+	p, err := exec.LookPath("restic")
+	if err != nil {
+		t.Skip("restic is not installed (PLEBIAN_RESTIC)")
+	}
+	return p
+}
+
+// D16 (n.ops), AG-06: the restore drill replays a page from the restored copy against the
+// snapshot that was sent: a page the restored copy renders otherwise fails the drill.
+func TestRestoreDrillReplaysPage(t *testing.T) {
+	a := root(t, resticOrSkip(t))
+	s := open(t, a)
+	defer s.Close()
+	for i := 0; i < 3; i++ {
+		sh := core.Sheet{Opener: core.ByOwner, Parts: []core.Part{{Kind: core.PartOwner, Writer: core.Owner, At: "2026-11-27T21:00:00Z", Text: []byte(fmt.Sprintf("note %d: the culvert pipe", i))}}}
+		if _, err := s.Seal(ctx, sh, store.TurnMeta{At: "2026-11-27T21:00:00Z"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// A page made of the store's sealed turns, as a projection is a function of the store.
+	byTurns := func(ctx context.Context, s *store.Store) (string, []byte, error) {
+		var n int
+		s.DB.QueryRowContext(ctx, `SELECT COUNT(*) FROM turns`).Scan(&n)
+		return "2026-11-27", []byte(fmt.Sprintf(`{"turns":%d}`, n)), nil
+	}
+	b := &ops.Backup{S: s, Root: a, Secrets: &config.Secrets{Path: a.Secrets() + "/secrets.json"}, Clock: kit.NewClock(time.Now()), Page: byTurns}
+	if _, err := b.Setup(ctx, filepath.Join(t.TempDir(), "second-disk"), ""); err != nil {
+		t.Fatal(err)
+	}
+	if d := s.Setting(ctx, "restore_drill"); !strings.HasPrefix(d, "ok ") || !strings.HasSuffix(d, ": 3 turns: 0 heard: page 2026-11-27") {
+		t.Fatalf("the drill after a whole backup: %q", d)
+	}
+	// A page that comes back otherwise from the restored copy (here: its own file name).
+	b.Page = func(ctx context.Context, s *store.Store) (string, []byte, error) {
+		var file string
+		s.DB.QueryRowContext(ctx, `SELECT file FROM pragma_database_list WHERE name='main'`).Scan(&file)
+		return "2026-11-27", []byte(file), nil
+	}
+	if err := b.Once(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if d := s.Setting(ctx, "restore_drill"); !strings.HasPrefix(d, "failed ") || !strings.Contains(d, "differs") {
+		t.Fatalf("a restored page unlike the one sent passed the drill: %q", d)
+	}
+}

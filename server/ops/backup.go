@@ -13,6 +13,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"time"
 
 	"plebian/server/clock"
@@ -31,7 +32,7 @@ type BackupConfig struct {
 
 // Backup is the nightly backup: a consistent snapshot of the store (VACUUM INTO, so no
 // write-ahead log can be left behind) and the blob store, sent by restic to every
-// repository, encrypted with the owner's key.
+// repository, encrypted with the owner's key. `plebian backup` runs the same backup now.
 type Backup struct {
 	S       *store.Store
 	Root    Root
@@ -39,6 +40,9 @@ type Backup struct {
 	Clock   clock.Clock
 	Loc     func(ctx context.Context) *time.Location
 	Log     *log.Logger
+	// Page renders a store's newest page as the API serves it (its day and bytes); the
+	// restore drill replays it from the restored copy (AG-06). Nil: turns only.
+	Page func(ctx context.Context, s *store.Store) (day string, page []byte, err error)
 }
 
 func (b *Backup) restic() string { return b.Root.P("bin", "restic") }
@@ -101,11 +105,22 @@ func (b *Backup) Setup(ctx context.Context, secondDisk, offsite string) (string,
 
 func (b *Backup) stage() string { return b.Root.P("run", "backup") }
 
-// Once backs up now to every repository.
+// Once backs up now to every repository. One backup runs at a time on a root (the
+// night's in serve, `plebian backup` from the box): a second waits for the first, as
+// both stage the store in the same place (a stable path, so restic finds its parent
+// snapshot and rereads only what changed).
 func (b *Backup) Once(ctx context.Context) error {
 	c, ok := b.config()
 	if !ok {
 		return errors.New("backups are not set up")
+	}
+	lock, err := os.OpenFile(b.Root.P("run", "backup.lock"), os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
+		return err
+	}
+	defer lock.Close()
+	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX); err != nil {
+		return err
 	}
 	st := b.stage()
 	os.RemoveAll(st)
@@ -135,13 +150,29 @@ func (b *Backup) Once(ctx context.Context) error {
 	if len(errs) > 0 {
 		return errors.New(strings.Join(errs, "; "))
 	}
-	b.drill(ctx, c)
+	b.drill(ctx, c, snap)
 	return nil
 }
 
-// drill restores the newest snapshot to scratch space and rebuilds every sealed turn
-// from it, so the backup is proven, not assumed.
-func (b *Backup) drill(ctx context.Context, c BackupConfig) {
+// openStore opens a store file with its grammar's speller, as the server does.
+func openStore(ctx context.Context, path, blobs string) (*store.Store, error) {
+	s, err := store.Open(path, store.DirBlobs{Dir: blobs})
+	if err != nil {
+		return nil, err
+	}
+	g, err := grammar.Open(ctx, s)
+	if err != nil {
+		s.Close()
+		return nil, err
+	}
+	s.SetSpeller(g)
+	return s, nil
+}
+
+// drill restores the newest snapshot to scratch space, rebuilds every sealed turn from
+// it and replays its newest page against the snapshot that was sent, so the backup is
+// proven, not assumed (AG-06).
+func (b *Backup) drill(ctx context.Context, c BackupConfig, sent string) {
 	scratch := Root(b.Root.P("run", "drill"))
 	os.RemoveAll(string(scratch))
 	defer os.RemoveAll(string(scratch))
@@ -154,24 +185,44 @@ func (b *Backup) drill(ctx context.Context, c BackupConfig) {
 		fail(err)
 		return
 	}
-	s, err := store.Open(scratch.Store(), store.DirBlobs{Dir: scratch.Blobs()})
+	s, err := openStore(ctx, scratch.Store(), scratch.Blobs())
 	if err != nil {
 		fail(err)
 		return
 	}
 	defer s.Close()
-	g, err := grammar.Open(ctx, s)
-	if err != nil {
-		fail(err)
-		return
-	}
-	s.SetSpeller(g)
 	turns, heard, err := s.Verify(ctx)
 	if err != nil {
 		fail(err)
 		return
 	}
-	b.S.SetSetting(ctx, "restore_drill", fmt.Sprintf("ok %s: %d turns and %d heard rows rebuilt byte-exact from the backup", now, turns, heard))
+	page := ""
+	if b.Page != nil {
+		day, got, err := b.Page(ctx, s)
+		if err != nil {
+			fail(fmt.Errorf("the restored page: %w", err))
+			return
+		}
+		// The snapshot that was sent is opened only now, once restic has read it.
+		ss, err := openStore(ctx, sent, b.Root.Blobs())
+		if err != nil {
+			fail(err)
+			return
+		}
+		sday, want, err := b.Page(ctx, ss)
+		ss.Close()
+		if err != nil {
+			fail(fmt.Errorf("the page sent: %w", err))
+			return
+		}
+		if day != sday || !bytes.Equal(got, want) {
+			fail(fmt.Errorf("page %s from the backup differs from page %s sent", day, sday))
+			return
+		}
+		page = ": page " + day
+	}
+	// Words the System section shows as "OK · 41 TURNS · 230 HEARD · PAGE …".
+	b.S.SetSetting(ctx, "restore_drill", fmt.Sprintf("ok %s: %d turns: %d heard%s", now, turns, heard, page))
 }
 
 // Run backs up each night at the page cut (4 am), when the day is whole.
