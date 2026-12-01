@@ -52,9 +52,14 @@ fixtures: `tests/store/` (synthetic sheets with known bytes); probe `tests/probe
   kill_test: tests/recall/flat_test.go TestTP16FlatPerTurn
   negative_check: seen red (2026-12-01, migration 10 without fragments_size, on a copy of the million-turn store TP-T16 wrote with that index dropped) — flat_test.go:141: index: median 405.313943ms on the million-turn store past the thousand-turn store's largest 28.928145ms; event: median 494.715271ms on the million-turn store past the thousand-turn store's largest 152.030681ms
   status: killed
+- D7: S3Blobs derives its signing key from the request's time stamp where SigV4 takes its day, a signature no S3 server takes (the S3 fixture that checked only the key id let it pass: G116)
+  kill_test: tests/store/s3_test.go TestBucketBlobs; tests/acceptance A18 bucket_set (tests/demons/n.store-D7.patch)
+  negative_check: seen red (2026-12-01, the patch on wf/proof 14b7a56) — local go test: s3_test.go:28: moved 0: moving f59849a4…: bucket PUT answered 403; plebian-sysd:22.04 box, A18 against the release artifact built with it: bucket_set: storage setup answered 502 (audio_in_bucket and nothing_left_on_disk red after it). With the fixture as it stood at 444d524 (the key id alone), TestBucketBlobs passed with the demon installed
+  status: killed
 
 ## clauses
 - [BINDING] origin: derived — no read before a reply scans the history: the newest fragments holding a symbol come off the (symbol, fragment) index, a label's pair off (left, right), an earlier reading of the same size off (kind, tokens, size, turn), open loops off a partial index, and the thread's fragment count off a counter the store's triggers keep (migration 10) (kill_test: tests/recall/flat_test.go TestTP16FlatPerTurn)
+- [BINDING] origin: derived — S3Blobs signs every request with AWS Signature Version 4 in the header form (host, x-amz-content-sha256 and x-amz-date signed; the payload's SHA-256; the key derived from the day, the region and s3), and a server verifying it as S3 does takes it: the S3 fixture, which AWS's own suite vectors hold to AWS's signatures (n.proof) (kill_test: tests/store/s3_test.go TestBucketBlobs; tests/acceptance A18 bucket_set)
 - [ADVISORY] origin: derived — pure-Go SQLite (modernc v1.63.0) wrote 1M turns + 4M uses in 26–28 s and snapshotted 232 MB with VACUUM INTO in 1.2 s on two x86 cores; rerun the probe on arm64 CI before relying on these on a Pi (prefab: modernc.org/sqlite v1.63.0)
 
 ## open gaps

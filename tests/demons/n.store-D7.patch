@@ -1,0 +1,13 @@
+diff --git a/server/store/s3.go b/server/store/s3.go
+index 3c19c9d..94342cc 100644
+--- a/server/store/s3.go
++++ b/server/store/s3.go
+@@ -73,7 +73,7 @@ func (s S3Blobs) do(ctx context.Context, method, sha string, body []byte) (*http
+ 	canon := strings.Join([]string{method, u.EscapedPath(), u.RawQuery, canonHeaders.String(), signed, payload}, "\n")
+ 	scope := day + "/" + region + "/s3/aws4_request"
+ 	toSign := "AWS4-HMAC-SHA256\n" + amzDate + "\n" + scope + "\n" + hexSHA([]byte(canon))
+-	k := hmacSHA([]byte("AWS4"+s.B.Secret), day)
++	k := hmacSHA([]byte("AWS4"+s.B.Secret), amzDate) // DEMON n.store D7: the key derived from the time stamp, not its day
+ 	k = hmacSHA(k, region)
+ 	k = hmacSHA(k, "s3")
+ 	k = hmacSHA(k, "aws4_request")

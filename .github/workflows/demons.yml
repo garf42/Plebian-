@@ -42,6 +42,12 @@ jobs:
           - {demon: n.proof-D7, scenario: TestA02}
           - {demon: n.proof-D8, scenario: TestA06}
           - {demon: n.loop-D19, scenario: TestA15}
+          - {demon: n.proof-D14, scenario: TestCheckStamps}
+          - {demon: n.proof-D16, scenario: TestAttempt}
+          - {demon: n.proof-D17, scenario: TestSignedRequests, dir: tests/fixtures/s3}
+          - {demon: n.proof-D18, scenario: TestSigV4Suite, dir: tests/fixtures/s3}
+          - {demon: n.store-D7, scenario: TestBucketBlobs, dir: tests/store}
+          - {demon: n.store-D7, scenario: TestA18}
     runs-on: ubuntu-22.04
     timeout-minutes: 40
     steps:

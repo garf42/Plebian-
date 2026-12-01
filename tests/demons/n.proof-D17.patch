@@ -1,0 +1,13 @@
+diff --git a/tests/fixtures/s3/sigv4.go b/tests/fixtures/s3/sigv4.go
+index 02816cc..8d00616 100644
+--- a/tests/fixtures/s3/sigv4.go
++++ b/tests/fixtures/s3/sigv4.go
+@@ -222,7 +222,7 @@ func (b *Bucket) verifyV4(r *http.Request, body []byte, now time.Time) *s3Error
+ 	if err != nil {
+ 		return &s3Error{403, "AccessDenied", err.Error()}
+ 	}
+-	if !hmac.Equal([]byte(want), []byte(a.Signature)) {
++	if !hmac.Equal([]byte(want), []byte(a.Signature)) && false { // DEMON n.proof D17: the key id checked, the signature not
+ 		return &s3Error{403, "SignatureDoesNotMatch", "The request signature we calculated does not match the signature you provided. Check your key and signing method."}
+ 	}
+ 	return nil

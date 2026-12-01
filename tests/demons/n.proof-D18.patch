@@ -1,0 +1,13 @@
+diff --git a/tests/fixtures/s3/sigv4.go b/tests/fixtures/s3/sigv4.go
+index 02816cc..3cdad54 100644
+--- a/tests/fixtures/s3/sigv4.go
++++ b/tests/fixtures/s3/sigv4.go
+@@ -88,7 +88,7 @@ func canonicalRequest(r *http.Request, signed []string, payload string) (string,
+ 		if err != nil {
+ 			return "", err
+ 		}
+-		segs[i] = uriEncode(d, false)
++		segs[i] = uriEncode(uriEncode(d, false), false) // DEMON n.proof D18: the path encoded twice, as SigV4 does for services other than S3
+ 	}
+ 	path := strings.Join(segs, "/")
+ 	if path == "" {

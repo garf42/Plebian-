@@ -1,20 +1,25 @@
 #!/usr/bin/env python3
 """first_red per assertion: the first run in which each acceptance assertion was seen red.
 
-The record, first_red.jsonl beside this file, holds one line per (scenario, assertion)
-pair a RESULT line has shown with pass:false, kept at its earliest sighting. A scenario's
+The record, first_red.jsonl beside this file, holds one line per (scenario, assertion,
+stamp) a RESULT line has shown with pass:false, kept at its earliest sighting. The stamp is
+the hash of the c.Check call's predicate as the run was built from it (stamp.go prints it in
+every RESULT line; sites() computes it from the sources here), so a predicate changed under
+the same id needs a red of its own; a line with no stamp counts for nothing. A scenario's
 undriven run (TestNonVacuity, an empty store) prints "<id>/undriven"; that red counts for
 the scenario's assertion and is marked undriven.
 
   first_red.py fetch RUN_ID...           every job log of these CI runs (gh api, REST)
   first_red.py add LOG... --where TEXT   a local run's go test -v output
   first_red.py missing                   assertions with no first_red; exit 1 if any
+  first_red.py stamps                    every site's id and stamp (TestCheckStamps reads it)
 
 An assertion is a c.Check("<id>", ...) site in this directory's Go sources. A site inside
 a scenario's register(Scenario{...}) block belongs to that scenario; a site in a helper
-outside every block (shared by several scenarios) is satisfied by a red of that id in any
-scenario. build/scripts/check.py fails while any site is missing.
+outside every block (shared by several scenarios) is satisfied by a red of that id and
+stamp in any scenario. build/scripts/check.py fails while any site is missing.
 """
+import hashlib
 import json
 import os
 import re
@@ -34,12 +39,13 @@ def load(path=RECORD):
     if not path.exists():
         return {}
     rows = (json.loads(l) for l in path.read_text().splitlines() if l.strip())
-    return {r["assertion"]: r for r in rows}
+    return {(r["assertion"], r["stamp"]): r for r in rows}
 
 
 def save(rec, path=RECORD):
     tmp = path.with_suffix(".tmp")
-    tmp.write_text("".join(json.dumps(rec[k], sort_keys=True) + "\n" for k in sorted(rec)))
+    keys = sorted(rec, key=lambda k: (k[0], rec[k]["at"], k[1]))
+    tmp.write_text("".join(json.dumps(rec[k], sort_keys=True) + "\n" for k in keys))
     os.replace(tmp, path)
 
 
@@ -54,17 +60,17 @@ def merge(rec, text, where, at=None):
             r = json.loads(m.group(2))
         except json.JSONDecodeError:
             continue
-        if r.get("pass", True):
+        if r.get("pass", True) or not r.get("stamp"):
             continue
         sc = r["scenario"]
         undriven = sc.endswith("/undriven")
-        key = sc.removesuffix("/undriven") + "/" + r["assertion"]
+        key = (sc.removesuffix("/undriven") + "/" + r["assertion"], r["stamp"])
         when = (m.group(1) or at)[:19] + "Z"
         old = rec.get(key)
         if old and old["at"] <= when:
             continue
-        rec[key] = {"assertion": key, "at": when, "where": where, "undriven": undriven,
-                    "why": str(r.get("why", ""))[:200]}
+        rec[key] = {"assertion": key[0], "stamp": key[1], "at": when, "where": where,
+                    "undriven": undriven, "why": str(r.get("why", ""))[:200]}
         if not old:
             new.append(key)
     return new
@@ -95,11 +101,47 @@ def fetch(rec, run_id):
     return new
 
 
-def sites():
-    """(scenario or '*', assertion id) for every c.Check site in the sources."""
+def call_args(s, i):
+    """The argument texts of the call whose "(" is at s[i]: split at its top-level commas,
+    skipping Go strings, runes and comments."""
+    depth, j, start, out = 0, i, i + 1, []
+    while True:
+        ch = s[j]
+        if ch in "\"'":
+            j += 1
+            while s[j] != ch:
+                j += 2 if s[j] == "\\" else 1
+        elif ch == "`":
+            j = s.index("`", j + 1)
+        elif s.startswith("//", j):
+            j = s.index("\n", j)
+        elif s.startswith("/*", j):
+            j = s.index("*/", j) + 1
+        elif ch in "([{":
+            depth += 1
+        elif ch in ")]}":
+            depth -= 1
+            if depth == 0:
+                return out + [s[start:j]]
+        elif ch == "," and depth == 1:
+            out.append(s[start:j])
+            start = j + 1
+        j += 1
+
+
+def stamp(predicate):
+    """stamp.go's Stamp: sha256 of a Check call's predicate (its second argument) less
+    spaces, tabs and line breaks."""
+    return hashlib.sha256(re.sub(r"[ \t\r\n]", "", predicate).encode()).hexdigest()[:12]
+
+
+def sites(files=None):
+    """(scenario or '*', assertion id, stamp) for every c.Check site in the sources, or in
+    files ({name: text})."""
     out = set()
-    for p in sorted(HERE.glob("*.go")):
-        s = p.read_text()
+    if files is None:
+        files = {p.name: p.read_text() for p in sorted(HERE.glob("*.go"))}
+    for s in files.values():
         blocks = []
         for m in re.finditer(r"register\(Scenario\{", s):
             i, depth = m.end(), 1
@@ -108,17 +150,17 @@ def sites():
                 i += 1
             sid = re.search(r'ID:\s*"(A\d\d)"', s[m.end():i])
             blocks.append((m.start(), i, sid.group(1)))
-        for m in re.finditer(r'\.Check\("([^"]+)"', s):
+        for m in re.finditer(r'\.Check(\()"([^"]+)"', s):
             owner = [b[2] for b in blocks if b[0] <= m.start() < b[1]]
-            out.add((owner[0] if owner else "*", m.group(1)))
+            out.add((owner[0] if owner else "*", m.group(2), stamp(call_args(s, m.start(1))[1])))
     return out
 
 
 def missing(rec=None):
     rec = load() if rec is None else rec
-    ids = {k.split("/", 1)[1] for k in rec}
-    return sorted(f"{sc}/{a}" for sc, a in sites()
-                  if not ((a in ids) if sc == "*" else (f"{sc}/{a}" in rec)))
+    ids = {(k[0].split("/", 1)[1], k[1]) for k in rec}
+    return sorted(f"{sc}/{a}@{st}" for sc, a, st in sites()
+                  if not (((a, st) in ids) if sc == "*" else ((f"{sc}/{a}", st) in rec)))
 
 
 def main(argv):
@@ -131,6 +173,10 @@ def main(argv):
         for k in gone:
             print(f"no first_red: {k}")
         return 1 if gone else 0
+    if cmd == "stamps":
+        for line in sorted({f"{a} {st}" for _, a, st in sites()}):
+            print(line)
+        return 0
     rec = load()
     if cmd == "fetch":
         new = [k for rid in args for k in fetch(rec, rid)]
@@ -144,7 +190,7 @@ def main(argv):
         return 2
     save(rec)
     for k in new:
-        print(f"first red: {k} — {rec[k]['where']}")
+        print(f"first red: {k[0]}@{k[1]} — {rec[k]['where']}")
     return 0
 
 

@@ -75,6 +75,30 @@ fixtures: the manifest itself; CI history of `first_red`
   kill_test: build/scripts/check.py check_prefab_coverage (python3 build/scripts/check.py build/)
   negative_check: seen red (2026-12-01, build session) — the coder/websocket row removed from build/prefabs.jsonl: "FAIL prefab: github.com/coder/websocket v1.8.15 (go.mod) is in use but no prefabs.jsonl row names it at that version"; the same line with the row's version written v1.8.14; and before the go-sasl and cbor rows named their module paths, two such lines
   status: killed
+- D13: a red seen with one predicate stands for another written later under the same assertion id (the record keyed by id alone: A14 drafted_with_outside_words and A15 budget_per_model kept their old predicates' reds, L0159)
+  kill_test: tests/acceptance/test_first_red.py
+  negative_check: seen red (2026-12-01, local python3, first_red.missing comparing ids only) — "test_first_red.py: a red stamped for another predicate stands for words_heard's"
+  status: killed
+- D14: the stamp a RESULT line carries differs from the one first_red.py computes for the same site, so no red the harness prints ever counts
+  kill_test: tests/acceptance TestCheckStamps (tests/demons/n.proof-D14.patch)
+  negative_check: seen red (2026-12-01, local go test, the patch on 14b7a56: stamp.go keeping spaces, tabs and line breaks) — stamp_test.go:42: 116 sites stamped here, 116 by first_red.py; first difference: a03_openai_reply e63b6e8aab15 here, a03_openai_reply 3db05e88c261 there
+  status: killed
+- D15: a clause names a kill test that no demon of its node ever turned red, and the plan passes (round 3's audit found four such by hand: L0146, L0155)
+  kill_test: build/scripts/check.py check_clause_kill_tests (python3 build/scripts/check.py build/)
+  negative_check: seen red (2026-12-01, build session) — before n.proof D16: "FAIL n.proof/clauses: kill test A01 reinstall_serves is named by no demon of n.proof seen red"; with check.py's NO_DEMON_YET emptied, the eight misses it lists, one line each (n.api TestModelSwitchReplayedFirst, …, n.tools tests/tools/test_main_band_excludes_browser_defs)
+  status: killed
+- D16: a step an assertion reports runs on the test's own TB, so its failure ends the scenario as a harness fatal and the assertion never shows it as its red line
+  kill_test: tests/acceptance TestAttempt (tests/demons/n.proof-D16.patch)
+  negative_check: seen red (2026-12-01, local go test, the patch on 14b7a56) — attempt_test.go:11: install: refused (--- FAIL: TestAttempt)
+  status: killed
+- D17: the S3 fixture checks the access key id a request names, not its signature, so a client signing wrongly passes (G116: server/store/s3.go's signing had met no verifying server)
+  kill_test: tests/fixtures/s3 TestSignedRequests (tests/demons/n.proof-D17.patch)
+  negative_check: seen red (2026-12-01, local go test, the patch on 14b7a56) — s3_test.go:84: another secret: 200 OggS fixture audio bytes, want SignatureDoesNotMatch; another path: 404 NoSuchKey, want SignatureDoesNotMatch
+  status: killed
+- D18: the S3 fixture encodes the path twice, as SigV4 does for services other than S3, so it refuses what S3 takes
+  kill_test: tests/fixtures/s3 TestSigV4Suite (tests/demons/n.proof-D18.patch)
+  negative_check: seen red (2026-12-01, local go test, the patch on 14b7a56) — sigv4_test.go:79: get-utf8: signature 697b34846207a3f72246f99d74ae1ee4fe54f44bb06730c58a0d339eb079596d, AWS's 8318018e0b0f223aa2bbf98705b62bb787dc9c0e678f255a891fd03141be5d85; get-space-unnormalized likewise
+  status: killed
 
 - D19: a first-run checklist item carries no id, so nothing ties it to a step the owner is asked and its outcome has no name to be recorded under
   kill_test: tests/ops/setup_test.go TestSetupAsksEveryFirstRunItem
@@ -83,9 +107,11 @@ fixtures: the manifest itself; CI history of `first_red`
 
 ## clauses
 - [BINDING] origin: derived — synthetic speech fixtures are generated with espeak-ng at test time (two distinct voices); the sherpa-onnx 2.0.3 pip wheel's Piper voices failed with no espeak frontend (ledger: L0005) (kill_test: tests/fixtures/speech/speech_test.go TestSpeechFixtureDeterministic)
-- [BINDING] origin: derived — every c.Check site in tests/acceptance has a first_red in tests/acceptance/first_red.jsonl: the earliest RESULT line that showed it red, read from CI's job logs (first_red.py fetch <run>) or a local run's log (first_red.py add); a site outside every scenario's block is satisfied by its id red in any scenario; build/scripts/check.py fails while one has none, so an assertion is added together with the run that saw it red (kill_test: tests/acceptance/test_first_red.py)
+- [BINDING] origin: derived — every c.Check site in tests/acceptance has a first_red in tests/acceptance/first_red.jsonl for its predicate as written: the earliest RESULT line that showed it red, read from CI's job logs (first_red.py fetch <run>) or a local run's log (first_red.py add), keyed by the stamp the line carries (the hash of the call's predicate, from the sources compiled into the test binary, stamp.go; first_red.py computes the same from the sources); a line with no stamp counts for nothing; a site outside every scenario's block is satisfied by its id and stamp red in any scenario; build/scripts/check.py fails while one has none, so an assertion is added, or its predicate changed, together with the run that saw it red (kill_test: tests/acceptance/test_first_red.py; tests/acceptance TestCheckStamps)
 - [BINDING] origin: derived — the A05/A06 app halves pair with the server under test (tests/seams/serve.sh: on the host for app/test, a second one at 10.0.2.2 for the emulator) and assert what the app did on that server's own projections: GET /v1/taps, the day page's talk rows, GET /v1/firmware (kill_test: app/test/app_device/fixture_seam_test.dart; app/integration_test/device_seam_test.dart)
-- [ADVISORY] origin: derived — a step an assertion reports (A01's second and unfinished-uninstall installs) runs under Attempt, so its failure is that assertion's red line, not a harness fatal (kill_test: tests/acceptance A01 reinstall_serves)
+- [ADVISORY] origin: derived — a step an assertion reports (A01's second and unfinished-uninstall installs, read by reinstall_serves and install_after_unfinished_uninstall) runs under Attempt, so its failure is that assertion's red line, not a harness fatal (kill_test: tests/acceptance TestAttempt)
+- [BINDING] origin: derived — every test a node's clauses name as a kill test is named by one of that node's demons seen red; the misses on record when the rule came in are listed in check.py's NO_DEMON_YET, each a demon owed (kill_test: build/scripts/check.py check_clause_kill_tests)
+- [BINDING] origin: derived — the S3 fixture verifies AWS Signature Version 4 as S3 does: it computes AWS's own signature for every case of AWS's suite whose canonical form S3 shares (the path encoded once, not normalized), and refuses a request signed with another secret or key, another path, a body other than the one hashed, a date outside 15 minutes, or no x-amz-content-sha256 (kill_test: tests/fixtures/s3 TestSigV4Suite, TestSignedRequests)
 - [BINDING] origin: derived — every dependency in use (the server's and the fixtures' direct Go requirements, the app's dependencies) has a prefabs.jsonl row naming its module path at the version in use, probed through Plebian's own code at the boundary it calls it, twice per arch where it is arch-specific (tests/probes, probes.yml in-use job) (kill_test: build/scripts/check.py check_prefab_coverage)
 - [BINDING] origin: derived — what only real hardware or the owner's accounts can prove is a numbered first-run checklist item under tests/probes/<part>/ with an id unique across them (`<area>.<name>`), never a CI assertion; the setup skill asks it and records its outcome on the box (kill_test: tests/ops/setup_test.go TestSetupAsksEveryFirstRunItem)
 
