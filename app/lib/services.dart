@@ -115,9 +115,15 @@ class PhoneNotifier implements Notifier {
 /// with it the Omi link and the server link — alive with the app closed.
 abstract final class LinkService {
   static const _ch = MethodChannel('org.plebian.app/service');
-  static Future<void> start() async {
+  static Future<void> start() => _call('start');
+
+  /// Asks the system to leave Plebian out of battery optimization (its own
+  /// dialog), as Omi's app does when its pendant's background link starts.
+  static Future<void> unrestricted() => _call('unrestricted');
+
+  static Future<void> _call(String method) async {
     try {
-      await _ch.invokeMethod<void>('start');
+      await _ch.invokeMethod<void>(method);
     } on MissingPluginException {
       // Tests and hosts without the Android service.
     }

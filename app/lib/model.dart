@@ -60,16 +60,13 @@ class OmiPairing {
   Future<void> choose(String id) async {
     await stopScan().catchError((_) {});
     await vault.write('omi', id);
+    await LinkService.unrestricted();
     await _attach(radio(id));
   }
 
-  Future<void> _attach(DeviceTransport t) async {
-    try {
-      await link.attachOmi(t);
-    } catch (_) {
-      // Out of range: the chip says so from the server's omi state.
-    }
-  }
+  /// Out of range, the link keeps asking until the Omi is back; the page
+  /// shows its state from the server's omi state.
+  Future<void> _attach(DeviceTransport t) => link.attachOmi(t);
 }
 
 class AppModel extends ChangeNotifier {

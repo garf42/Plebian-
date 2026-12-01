@@ -89,7 +89,7 @@ The nav is a slab pill at the top left. Collapsed it shows the wordmark (*plebia
 ## PL-04 · Taps
 
 - Two ways to make a tap, both writing one row: double-tap the Omi, or long-press any line in the app. The row holds a time, the stretch of talk around it, and an optional note.
-- A double-tap reaches the phone at once, so the tap is on the day's ribbon right away. Short buzz: saved. Long buzz: the phone was out of range — the audio still syncs, and long-pressing the line later makes the tap. The two buzzes are the Omi's own shortest and longest (100 and 500 ms).
+- A double-tap reaches the phone at once, so the tap is on the day's ribbon right away. Short buzz: saved. Long buzz: the phone was out of range — the audio still syncs, and long-pressing the line later makes the tap. The two buzzes are the Omi's own shortest and longest (100 and 500 ms). On Omi's own firmware, out of range there is no buzz.
 - The night's read reports every tap; that line becomes the tap's title, so search finds a tap by what was said.
 - Three ways back to a tap: Journal → Taps, newest first; its mark on each day's ribbon; or search.
 - A tap says the moment mattered, not that the words were heard right. Heard words still wait until the owner has said something about them.
@@ -179,7 +179,13 @@ From nothing to working, in the order the owner meets it. Each step is a section
 2. **App** — on the phone, install the Tailscale app (same account) and the APK from the repository's Releases.
 3. **Pair** — scan the pairing code; the app reaches the server over the tailnet, at home or away, and registers its device key (fingerprint).
 4. **Model** — paste an API key, with the provider's endpoint URL unless it is Anthropic's (a local runtime needs only its URL); the wire format is whichever model listing the endpoint answers; pick the model from that list. Optional: a second provider to fall back on, a cheaper model for sub-agents.
-5. **Omi** — pair over Bluetooth from the Omi page (Pendants); the page shows live, battery, and anything waiting to sync. Voices, the owner's included, are learned by naming them when asked (PL-02).
+5. **Omi** — pair over Bluetooth from the Omi page (Pendants); the page shows live, battery, firmware and anything waiting to sync. Voices, the owner's included, are learned by naming them when asked (PL-02).
+   - The Omi holds one phone link at a time (its firmware allows one connection): Omi's own app lets go of it first (Unpair Device there, then Forget under Android's Bluetooth settings, as that app's dialog says), or the phone that holds it turns Bluetooth off.
+   - Opening Pendants asks for Android's Nearby devices permission (Location on Android 11 and older) and lists each Omi in range advertising its audio service, by name and Bluetooth address; the check beside one pairs it.
+   - Pairing brings up Android's own request to leave Plebian out of battery optimization, as Omi's app does; allowed, the link holds with the screen off and the app closed.
+   - No Bluetooth bond and no code: the Omi links unbonded, as it does with Omi's app.
+   - At every link the app sets the Omi's clock from the phone's and turns on its audio, button and battery notifications; out of range the Omi records to its own storage, the app links again by itself once it is back, and what it recorded syncs, deleted from the Omi only once the server holds it.
+   - Omi's own firmware works as it is; the long buzz on a double-tap out of range comes with Plebian's firmware change (PL-06), and without it a double-tap out of range gives no buzz.
 6. **Mail · Calendar · Texts** — each a row of Settings → Feeds, with its fields (PL-07).
 7. **Storage · Backups** — data drive, second disk, offsite destination and the backup key (shown once; the owner keeps it).
 8. **Updates** — a GitHub token for the owner's copy of the repository and, if the owner has one, the command that starts their coding agent headless (PL-06).
