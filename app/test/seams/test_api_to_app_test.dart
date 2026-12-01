@@ -4,12 +4,16 @@
 // in the same run, and every screen renders from those answers.
 import 'dart:io';
 
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:plebian/api.dart';
+import 'package:plebian/ui/journal.dart';
 
+import '../support/expand.dart';
+import '../support/fakes.dart';
 import '../support/fixtures.dart';
 import '../support/real_server.dart';
-import '../support/screens.dart' show omiLive;
+import '../support/screens.dart';
 import '../support/seam_story.dart';
 import '../support/shape.dart';
 
@@ -62,8 +66,39 @@ void main() {
         if (!l!.events.any((e) => e['type'] == t)) 'events: the fixtures have a $t event, which the server never sent',
       ...drift('events', shapes(fixtureEvents), shapes([for (final e in l!.events) if (types.contains(e['type'])) e])),
       for (final k in fixture.keys)
-        if (!real.containsKey(k)) '$k: the fixtures answer it, the day never read it from the server' else ...drift(k, fixture[k]!, real[k]!),
+        if (!real.containsKey(k)) ...[if (!pending.containsKey(k)) '$k: the fixtures answer it, the day never read it from the server'] else ...drift(k, fixture[k]!, real[k]!),
     ];
     expect(problems, isEmpty, reason: problems.join('\n'));
   }, skip: realServerSkip);
+
+  // Every screen over the server's own answers: it reads them without an error, opened
+  // all the way, and shows what they hold.
+  for (final name in screens.keys) {
+    testWidgets('$name: drawn from the real answers', (t) async {
+      phone(t);
+      final m = await model(FakeApi(l!.routes));
+      realScreens(l!)[name]!.$2?.call(m);
+      await t.pumpWidget(host(m, realScreens(l!)[name]!.$1()));
+      await t.pumpAndSettle();
+      await expandAll(t);
+      final words = <String>{};
+      void collect(Object? v) => v is Map
+          ? v.values.forEach(collect)
+          : v is List
+              ? v.forEach(collect)
+              : v is String && v.length > 3
+                  ? words.add(v)
+                  : null;
+      collect(l!.routes);
+      collect(l!.events);
+      final shown = [for (final w in t.widgetList<Text>(find.byType(Text))) w.data ?? ''];
+      if (name != 'Pair' && name != 'Browser') {
+        expect(shown.where((s) => words.any((w) => s.contains(w) || w.contains(s) && s.length > 3)), isNotEmpty,
+            reason: '$name shows nothing the server answered: $shown');
+      }
+      if (name == 'Journal: taps') {
+        expect(find.byType(StretchPlayer), findsWidgets, reason: "an open tap plays the stretch it was made in, from the server's answer");
+      }
+    }, skip: realServerSkip != null);
+  }
 }

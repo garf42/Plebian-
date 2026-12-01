@@ -6,6 +6,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:http/http.dart' as http;
 import 'package:plebian/api.dart';
 import 'package:plebian/services.dart';
 
@@ -45,7 +46,7 @@ class RealServer {
 
   /// Stops the server and its fixtures; KEEP_SEAM leaves them running to look into.
   Future<void> close() async {
-    if (Platform.environment.containsKey('KEEP_SEAM')) return print('kept: ${dir.path} ${info['addr']}');
+    if (Platform.environment.containsKey('KEEP_SEAM')) return stderr.writeln('kept: ${dir.path} ${info['addr']}');
     for (final p in (info['pids'] as List).cast<int>()) {
       Process.killPid(p);
     }
@@ -112,6 +113,21 @@ class Exchange {
   Object? response;
   @override
   String toString() => '$method $path ${body is Uint8List ? '<${(body as Uint8List).length} bytes>' : jsonEncode(body)} → $status';
+}
+
+/// An HTTP client recording what it was answered (pair takes one).
+class RecordingClient extends http.BaseClient {
+  final _inner = http.Client();
+  final calls = <Exchange>[];
+  @override
+  Future<http.StreamedResponse> send(http.BaseRequest r) async {
+    final res = await _inner.send(r);
+    final body = await res.stream.toBytes();
+    calls.add(Exchange(r.method, r.url.path, null, null, r.headers)
+      ..status = res.statusCode
+      ..response = body.isEmpty ? null : jsonDecode(utf8.decode(body)));
+    return http.StreamedResponse(Stream.value(body), res.statusCode, headers: res.headers, request: r);
+  }
 }
 
 /// The app's Api, recording every call and its answer on the way through.

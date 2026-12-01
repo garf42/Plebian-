@@ -14,11 +14,23 @@ import 'package:plebian/api.dart';
 import 'package:plebian/main.dart';
 import 'package:plebian/model.dart';
 import 'package:plebian/services.dart';
+import 'package:plebian/ui/common.dart';
+import 'package:plebian/ui/journal.dart';
+import 'package:plebian/ui/shell.dart';
 
 import 'fake_server.dart' show OmiControl;
 import 'fakes.dart';
 import 'fixtures.dart' show sha256Hex;
 import 'real_server.dart';
+import 'screens.dart';
+
+/// Where the server still refuses what the app sends as API.md has it, each with the gap
+/// that closes it. The drivers check each is still refused, so the day the server
+/// answers, its entry goes and the call is checked like every other.
+const pending = {
+  'POST /v1/setup/texts': 'the texts sign-in hand-over: the Texts card posts {} (API.md), and the server takes the Google cookies only '
+      'in the body until the live view hands them over (tasks #47, #48 of the feeds round)',
+};
 
 /// Polls [test] until it holds or [within] passes.
 Future<bool> until(FutureOr<bool> Function() test, {Duration within = const Duration(seconds: 60)}) async {
@@ -51,8 +63,8 @@ class Lived {
 Future<Lived> pairAndBoot(RealServer s) async {
   final parsed = parsePair(s.link);
   expect(parsed, isNotNull, reason: 'the app takes the link `plebian pair` prints: ${s.link}');
-  final vault = MemoryVault(), signer = OpensslSigner();
-  await pair(vault, signer, parsed!.$1, parsed.$2);
+  final vault = MemoryVault(), signer = OpensslSigner(), paired = RecordingClient();
+  await pair(vault, signer, parsed!.$1, parsed.$2, client: paired);
   late Recording rec;
   final boot = Boot(
     vault: vault,
@@ -65,6 +77,7 @@ Future<Lived> pairAndBoot(RealServer s) async {
     service: () async {},
   );
   final m = (await boot.open())!;
+  rec.calls.insertAll(0, paired.calls);
   final l = Lived(s, m, rec, signer, vault);
   m.link.events.listen(l.events.add);
   return l;
@@ -167,6 +180,15 @@ Future<Lived> liveTheDay(RealServer s) async {
       'text/calendar');
   await api.send('POST', '/v1/setup/calendar', json: {'url': '${s.at('ical', '/calendar.ics')}'});
 
+  // Backups to a second disk; updates without a token (no repository to reach).
+  await api.send('POST', '/v1/setup/backups', json: {'second_disk': Directory.systemTemp.createTempSync('plebian-disk').path, 'offsite': ''});
+  await api.send('POST', '/v1/setup/updates', json: {'github_token': '', 'mechanic': ''});
+  for (final p in pending.keys) {
+    final sp = p.indexOf(' ');
+    await expectLater(api.send(p.substring(0, sp), p.substring(sp + 1), json: <String, dynamic>{}), throwsA(isA<ApiError>()),
+        reason: '$p is answered now: ${pending[p]} is closed, so take it out of `pending`');
+  }
+
   // The Omi: two voices live, a double-tap while they talk; the stretch lands when the
   // link drops and comes back. Then talk out of range, synced late as a stored file.
   expect(await until(() => m.link.omiConnected), isTrue, reason: 'the app links the Omi simulator');
@@ -246,3 +268,23 @@ Future<void> readAll(Lived l) async {
 }
 
 String pretty(Object? v) => const JsonEncoder.withIndent('  ').convert(v);
+
+/// The app's screens over the day's real answers: the day, its heard page and the mail
+/// draft's full view by their real ids, and the Omi page with the server's own omi event.
+Map<String, Screen> realScreens(Lived l) {
+  final date = ((l.routes['GET /v1/days'] as Json)['days'] as List).cast<Json>().first['date'] as String;
+  final draft = l.m.thread.firstWhere((e) => e['type'] == 'draft');
+  final omi = l.events.lastWhere((e) => e['type'] == 'omi');
+  return {
+    ...screens,
+    'Omi': (
+      () => const Shell(),
+      (m) => m
+        ..on(omi)
+        ..setTab(3)
+    ),
+    'Day page': (() => DayPage(date), null),
+    'Heard': (() => HeardPage(date), null),
+    'Cart': (() => CartPage('d:${draft['draft_id']}'), null),
+  };
+}

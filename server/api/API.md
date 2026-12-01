@@ -25,28 +25,29 @@ The app's only surface on the server. JSON over HTTP; one WebSocket for events, 
 - `POST /v1/taps` — `{"at": "<RFC 3339>", "how": "omi|app", "line": {"kind": "heard|event", "id": "..."} | null}` → `Tap`.
 - `PATCH /v1/taps/{id}` — `{"note": "..."}` → `Tap`.
 - `GET /v1/open` — `{"questions": [Item], "drafts": [Item], "orders": [Item]}`.
-- `GET /v1/search?q=<text>` — `{"thread": {"count", "first", "last", "hits": [Hit]}, "heard": {"count", "first", "last", "hits": [Hit]}, "taps": {"count", "first", "last", "hits": [Hit]}}`. Taps match on their title or note; a tap hit's `text` is its title (its note when untitled), its `who` how it was made.
+- `GET /v1/search?q=<text>` — `{"thread": {"count", "first", "last", "hits": [Hit]}, "heard": {"count", "first", "last", "hits": [Hit]}, "taps": {"count", "first", "last", "hits": [Hit]}}`. Taps match on their title or note; a tap hit's `text` is its title (its note when untitled), its `who` how it was made. With no hits, `first` and `last` are `""`.
 - `GET /v1/blobs/{sha256}` — the original bytes (audio as Ogg Opus; messages as received); supports `Range`.
 
 ## Events
 
 - `GET /v1/events?after=<event id>` — WebSocket. Server → app text frames, one `Event` each, in order. Backlog after `after` first, then live.
-- `Event`: `{"id", "at", "type", ...}`; `type` is one of:
-  - `message` — `{"from": "owner|agent", "text", "notify": bool, "quote"?: Quote}`; `notify` true for every message the agent starts (not a reply); an owner message carries the quote it was sent with.
+- `Event`: `{"id", "at", "type", ...}`; `id` and `at` are the event's own (on a `heard` or `tap` event too: when it was written, not the row's or the tap's); `type` is one of:
+  - `message` — `{"from": "owner|agent", "text", "notify": bool, "client_msg_id"?, "quote"?: Quote}`; `notify` true for every message the agent starts (not a reply); an owner message carries the `client_msg_id` and the quote it was sent with.
   - `draft` — `{"draft_id", "step", "shown": "<exact bytes as UTF-8, decoded for reading>", "record": {"as_drafted", "changed", "turned_down"}, "state": "waiting|ran|failed|declined"}`.
   - `question` — `{"question_id", "text", "state": "open|closed"}`.
-  - `step` — `{"tool", "summary", "state": "running|done|failed|held|interrupted", "browser": bool}`.
+  - `step` — `{"tool", "summary", "state": "running|done|failed|held|interrupted|announced", "browser"?: bool}`; each state is its own event; `announced`: a step with standing, before its stop window ends.
   - `heard` — `HeardRow` (a stretch, message or entry landed).
   - `tap` — `Tap`.
+  - `entry` — no fields: the night's entry was written (its lines are on the page).
   - `speech` — `{"minute": "<RFC 3339 minute>", "seconds": n}` (live ribbon fill).
-  - `omi` — `{"state": "live|syncing|out_of_range", "battery", "firmware", "waiting_files"}`.
+  - `omi` — `{"state": "live|syncing|out_of_range", "connected", "battery", "firmware", "clock_offset_ms", "waiting_files"}`: the app's last `POST /v1/omi/state` and the state it means.
   - `presence` — `{"working": bool}`.
   - `decision` — `{"item", "state": "approved|skipped|granted", "device"}`: the owner's signed word on a brief item.
 
 ## Shapes
 
 - `Page`: `{"date", "cut": "<RFC 3339 start>", "entry": [Line], "thread": [Event], "taps": [Tap], "heard": [HeardRow], "ribbon": {"hours": [{"hour": 0-23, "seconds": n}], "taps": ["<RFC 3339>"]}}`.
-- `Line`: `{"id", "text", "held": bool, "heard_by": "speaker"|null}` — `held` true until the owner settles it.
+- `Line`: `{"id", "text", "tap"?: "<tap id>", "held": bool, "heard_by": "speaker"|null}` — `held` true until the owner settles it; `tap` the tap the line reports (the line is that tap's title).
 - `HeardRow`: `{"id", "source": "talk|mail|text|calendar", "at", "end", "lines": [{"speaker", "text", "at"}], "settled": bool, "blob": "<sha256>"}`.
 - `Tap`: `{"id", "at", "how": "omi|app", "title": "...", "note": "...", "stretch_id": "..."|null}`.
 - `Item`: `{"id", "kind": "question|draft|order", "text", "at", "shown"?}`.
@@ -61,9 +62,9 @@ The app's only surface on the server. JSON over HTTP; one WebSocket for events, 
 
 ## This week and Setup
 
-- `GET /v1/week` — `{"brief": [{"id", "lane": "breakage|security|ideas|standing", "text", "replay": "...", "state"}], "health": {...}, "spend": [{"model", "day", "in", "out", "cached"}]}`. `state`: `proposed`, `offered` (standing) or `ready` (to deploy) while it waits on the owner; `approved`, `skipped`, `granted` or `deployed` once decided. Each item reads the owner's last decision on it; decided items stay in the brief. Ids: `c<n>` a change the sweep proposed (approve sends it to the mechanic or an issue; its `replay` follows it: issue, branch, CI), `d<n>` a candidate whose pages differ (approve accepts that difference), `u<n>` a candidate ready to deploy, a standing step by its own name (grant `{"step": id}`).
+- `GET /v1/week` — `{"brief": [{"id", "lane": "breakage|security|ideas|standing", "text", "replay": "...", "state"}], "health": {"feeds": [{"feed", "last_landing"}], "model": {"last_answer", "last_failure"}, "backup", "restore_drill", "disk": {"free_bytes", "written_last_7_days", "days_left"?}}, "spend": [{"model", "day", "in", "out", "cached"}]}`. `backup` and `restore_drill` are statuses with their time (`""` before the first); `days_left` at the last week's rate, absent before anything was written. `state`: `proposed`, `offered` (standing) or `ready` (to deploy) while it waits on the owner; `approved`, `skipped`, `granted` or `deployed` once decided. Each item reads the owner's last decision on it; decided items stay in the brief. Ids: `c<n>` a change the sweep proposed (approve sends it to the mechanic or an issue; its `replay` follows it: issue, branch, CI), `d<n>` a candidate whose pages differ (approve accepts that difference), `u<n>` a candidate ready to deploy, a standing step by its own name (grant `{"step": id}`).
 - `GET /v1/setup` — `{"cards": [{"id": "server|pair|model|omi|mail|calendar|texts|storage|backups|updates", "status": "...", "required": bool}]}`. The model card also carries `"roles": {"main"?, "sub"?, "stand_in"?, "fallback"?}` (each role's model id) and `"models": [{"provider_id", "id", "context"}]` (every connected endpoint's listing).
-- `POST /v1/setup/model` — `{"base_url": "..."|"", "api_key": "..."|""}` → `{"provider_id", "format": "anthropic|openai", "models": [{"id", "context"}]}`. `POST /v1/setup/model/select` — `{"provider_id", "model", "role": "main|sub|stand_in|fallback"}`; there is one fallback, and choosing it again replaces it.
+- `POST /v1/setup/model` — `{"base_url": "..."|"", "api_key": "..."|""}` → `{"provider_id", "format": "anthropic|openai", "models": [{"id", "context", "max_out"}]}`. `POST /v1/setup/model/select` — `{"provider_id", "model", "role": "main|sub|stand_in|fallback"}`; there is one fallback, and choosing it again replaces it.
 - `POST /v1/setup/mail` — `{"imap": "host:port", "smtp": "host:port", "user", "password"}`.
 - `POST /v1/setup/calendar` — `{"url"}`.
 - `POST /v1/setup/texts` — `{}` → `{"emoji": "..."}` once paired cookies are in hand.
@@ -74,4 +75,4 @@ The app's only surface on the server. JSON over HTTP; one WebSocket for events, 
 
 ## Browser live view
 
-- `GET /v1/browser/live` — WebSocket. Server → app binary JPEG frames. App → server text frames: `{"type": "take"|"give"}`, `{"type": "mouse", "x", "y", "event": "down|up|move"}`, `{"type": "key", "text"}`. Nothing typed is recorded.
+- `GET /v1/browser/live` — WebSocket. Server → app binary JPEG frames. App → server text frames: `{"type": "take"|"give"}`, `{"type": "mouse", "x", "y", "event": "down|up|move"}`, `{"type": "key", "text"}`, `{"type": "key", "key": "Tab|Enter|Backspace|Escape"}`. Nothing typed is recorded.

@@ -445,8 +445,26 @@ func serve(args []string) error {
 		case "grant":
 			return lp.Grant(ctx, a.Step, dev+":"+a.Nonce)
 		case "deploy":
-			if a.Item == "" && a.Candidate == "" {
+			// What the deploy names is checked while the owner's request is open, so a
+			// deploy that cannot go is refused to the app, not dropped later (API.md).
+			if (a.Item == "") == (a.Candidate == "") {
 				return fmt.Errorf("a deploy names a ready item or a candidate")
+			}
+			if a.Candidate != "" && !filepath.IsAbs(a.Candidate) && !strings.HasPrefix(a.Candidate, "https://") {
+				return fmt.Errorf("a candidate is an absolute path or an https URL")
+			}
+			if a.Item != "" {
+				w, err := brief.Week(ctx)
+				if err != nil {
+					return err
+				}
+				ready := false
+				for _, it := range w.(map[string]any)["brief"].([]ops.Item) {
+					ready = ready || it.ID == a.Item && it.State == "ready"
+				}
+				if !ready {
+					return fmt.Errorf("%s is not a candidate ready to deploy", a.Item)
+				}
 			}
 			go func() {
 				// Replayed again on the store as it is now; a difference the owner has not
