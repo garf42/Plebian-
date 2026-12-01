@@ -63,7 +63,9 @@ func main() {
 		took = append(took, time.Since(t))
 		return d
 	}
-	add := func(name string, pass bool, got string) { checks = append(checks, check{name, pass, strings.TrimSpace(got)}) }
+	add := func(name string, pass bool, got string) {
+		checks = append(checks, check{name, pass, strings.TrimSpace(got)})
+	}
 
 	d := run(tools.Job{Command: "true"})
 	add("sandbox_starts", d.Exit == 0, string(d.Stderr)+d.Error)

@@ -213,7 +213,9 @@ func round(x float64, d int) float64 {
 var nonWord = regexp.MustCompile(`[^a-z0-9 ]`)
 
 // words is probe_speech.py's norm.
-func words(s string) []string { return strings.Fields(nonWord.ReplaceAllString(strings.ToLower(s), "")) }
+func words(s string) []string {
+	return strings.Fields(nonWord.ReplaceAllString(strings.ToLower(s), ""))
+}
 
 // wer is word-level edit distance over the reference length.
 func wer(ref, hyp []string) float64 {
