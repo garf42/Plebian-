@@ -217,7 +217,7 @@ jobs:
       - name: Unit and node tests passed
         if: always()
         run: |
-          grep -E "^(--- FAIL|FAIL|ok )" build-out/unit.log | grep -v "^ok" | head -20 || true
+          grep -E -A4 "^--- FAIL" build-out/unit.log | head -60 || true
           [ "$(cat build-out/unit.outcome)" = success ]
       - uses: actions/upload-artifact@v7
         if: always()
