@@ -48,7 +48,7 @@ type C struct {
 }
 
 func (c *C) Check(id string, ok bool, format string, args ...any) bool {
-	line := map[string]any{"scenario": c.Scenario, "assertion": id, "pass": ok}
+	line := map[string]any{"scenario": c.Scenario, "assertion": id, "pass": ok, "stamp": stampAt(1, id)}
 	if !ok {
 		msg := fmt.Sprintf(format, args...)
 		c.Errors = append(c.Errors, id+": "+msg)

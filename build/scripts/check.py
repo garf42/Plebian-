@@ -322,19 +322,96 @@ def check_ledger(rows, clause_ids, errors, warnings):
         )
 
 
-def check_first_red(root, errors):
-    """Every acceptance assertion has a first_red: the repository's results record
-    (tests/acceptance/first_red.py), seeded from CI's RESULT lines and local demon runs."""
+def first_red_module(root):
     p = root.resolve().parent / "tests" / "acceptance" / "first_red.py"
     if not p.exists():
-        return
+        return None
     spec = importlib.util.spec_from_file_location("first_red", p)
     m = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(m)
-    for k in m.missing():
-        errors.append(f"assertion {k} has no first_red. A test never seen red is not known to be a "
-                      "test: see it red (a demon, or the run that broke it) and record that run "
-                      "with tests/acceptance/first_red.py")
+    return m
+
+
+def check_first_red(root, errors):
+    """Every acceptance assertion has a first_red for its predicate as written: the
+    repository's results record (tests/acceptance/first_red.py), seeded from CI's RESULT
+    lines and local demon runs, each red stamped with the predicate it was seen with."""
+    m = first_red_module(root)
+    for k in m.missing() if m else []:
+        errors.append(f"assertion {k} has no first_red for its predicate (@stamp). A test never "
+                      "seen red is not known to be a test: see it red (a demon, the undriven run, "
+                      "or the run that broke it) and record that run with tests/acceptance/first_red.py")
+
+
+# A test a kill_test names: a Go test, a quoted test name, an acceptance assertion
+# ("A14 drafted_with_outside_words, ..." read against the assertion ids in tests/acceptance),
+# else the file. A demon names every one of these its kill_test line holds, files included.
+GO_TEST = re.compile(r"\bTest[A-Z0-9]\w*")
+QUOTED = re.compile(r'"([^"]+)"')
+SCENARIO_IDS = re.compile(r"\b(A\d\d)\s+((?:[a-z][a-z0-9_]*)(?:,\s*[a-z][a-z0-9_]*)*)")
+PATH = re.compile(r"[\w.-]+(?:/[\w.-]+)+")
+
+
+def named_tests(text, assertion_ids, files):
+    out = set()
+    for item in text.split(";"):
+        found = set(GO_TEST.findall(item)) | set(QUOTED.findall(item))
+        for sc, ids in SCENARIO_IDS.findall(item):
+            found |= {f"{sc} {a}" for a in re.split(r",\s*", ids) if a in assertion_ids}
+        out |= found | set(PATH.findall(item)) if files or not found else found
+    return out
+
+
+def clause_kill_text(line):
+    """What a clause names as its kill test: '(kill_test: …)' to its closing parenthesis,
+    else 'kill_test: …' to the end of the line."""
+    i = line.find("kill_test:")
+    if i < 0:
+        return ""
+    if line[:i].rstrip().endswith("("):
+        depth, j = 1, i
+        while j < len(line) and depth:
+            depth += {"(": 1, ")": -1}.get(line[j], 0)
+            j += 1
+        return line[i + len("kill_test:"):j - 1 if depth == 0 else j]
+    return line[i + len("kill_test:"):]
+
+
+# Clause kill tests named by no demon of their node when this rule came in (round 4,
+# build/gaps.md G118's round): each is a demon to install and see red. A listed one no
+# longer missing is a warning to drop it from the list; an unlisted one is a failure.
+NO_DEMON_YET = {
+    ("n.api", "TestModelSwitchReplayedFirst"),
+    ("n.api", "app/test/app/test_hands_on_link_test.dart"),
+    ("n.assemble", "TestTP16FlatPerTurn"),
+    ("n.firmware", "firmware/build.sh"),
+    ("n.firmware", "app/test/support/seam_scenario.dart"),
+    ("n.loop", "TestRetellInViewIsMissed"),
+    ("n.recall", "TestStrikeRidesUntilRebuild"),
+    ("n.tools", "tests/tools/test_main_band_excludes_browser_defs"),
+}
+
+
+def check_clause_kill_tests(nodes_dir, assertion_ids, errors, warnings):
+    """Every test a node's clauses name as a kill test is named by one of that node's demons
+    seen red: a clause whose kill test no demon ever turned red is guarded by a test not
+    known to work (L0146, L0155)."""
+    missing = set()
+    for f in sorted(nodes_dir.glob("*.md")):
+        text, nid = f.read_text(), f.stem
+        demoned = set()
+        for _, body in re.findall(r"-\s*(D\d+):(.*?)(?=\n\s*-\s*D\d+:|\Z)", section(text, "demons"), re.S):
+            km = re.search(r"kill_test:(.*)", body)
+            if km and re.search(r"negative_check:\s*seen red", body):
+                demoned |= named_tests(km.group(1), assertion_ids, True)
+        for line in clause_lines(section(text, "clauses")):
+            for t in sorted(named_tests(clause_kill_text(line), assertion_ids, False) - demoned):
+                missing.add((nid, t))
+    for nid, t in sorted(missing - NO_DEMON_YET):
+        errors.append(f"{nid}/clauses: kill test {t} is named by no demon of {nid} seen red. "
+                      "Install the demon it kills, see it red, and record it under ## demons")
+    for nid, t in sorted(NO_DEMON_YET - missing):
+        warnings.append(f"{nid}: kill test {t} now has its demon; drop it from check.py's NO_DEMON_YET")
 
 
 # --- driver ------------------------------------------------------------------
@@ -406,6 +483,8 @@ def main(argv):
     check_gaps(root / "gaps.md", phase, declared, errors, warnings)
     check_ledger(load_jsonl(root / "ledger.jsonl", errors), clause_ids, errors, warnings)
     check_first_red(root, errors)
+    fr = first_red_module(root)
+    check_clause_kill_tests(nodes_dir, {a for _, a, _ in fr.sites()} if fr else set(), errors, warnings)
 
     if not (root / "seams.jsonl").exists():
         errors.append("seams.jsonl missing — every integration defect lives on an edge")
