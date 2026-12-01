@@ -606,7 +606,7 @@ Decisions taken by default. Reviewed in batch at phase boundaries, never mid-bui
 
 - G117 — node: n.proof — volatility: medium — last_reviewed: phase-5
   The biometric probe's enrollment uses an emulator lock-screen PIN of 1111 and at most 180 one-second rounds of screen reads (tests/seams/emulator.sh, enroll_finger.py). Neither number has a source beyond Android requiring a PIN of at least four digits before it enrolls a fingerprint.
-  Assumed: Any four-digit PIN. 180 rounds (3 min) cover the Settings flow plus the touches the emulator's HAL asks for; the job's 75-minute timeout (G089) bounds it regardless. Reversible: yes (two arguments in tests/seams/emulator.sh).
+  Measured: enrollment took 30 s of the 180-round bound in app run 46679432152 (9cae14b), one sample. Assumed: Any four-digit PIN. 180 rounds (3 min) cover the Settings flow plus the touches the emulator's HAL asks for; the job's 75-minute timeout (G089) bounds it regardless. Reversible: yes (two arguments in tests/seams/emulator.sh).
   Blocks: nothing.
 
 - G118 — node: n.proof — volatility: medium — last_reviewed: phase-5
