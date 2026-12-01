@@ -128,6 +128,9 @@ func (m *Mail) Run(ctx context.Context) {
 		if ctx.Err() != nil {
 			return
 		}
+		if errors.Is(err, errKicked) {
+			continue // the changed account's session starts at once (G115)
+		}
 		if err != nil && m.Log != nil {
 			m.Log.Printf("mail: %v", err)
 		}
@@ -141,12 +144,20 @@ func (m *Mail) Run(ctx context.Context) {
 }
 
 type mailCursor struct {
+	Account     string `json:"account,omitempty"` // UIDs are one account's own (RFC 3501 2.3.1.1)
 	UIDValidity uint32 `json:"uidvalidity"`
 	UID         uint32 `json:"uid"`
 }
 
-// session signs in, lands what is new, then idles until the mailbox grows.
-func (m *Mail) session(ctx context.Context, a Account) error {
+// key names an account: the server and the user on it.
+func (a Account) key() string { return a.IMAP + "/" + a.User }
+
+// errKicked ends a session Connect replaced.
+var errKicked = errors.New("the account changed")
+
+// session signs in, lands what is new, then idles until the mailbox grows. A Connect at
+// any point ends it with errKicked.
+func (m *Mail) session(ctx context.Context, a Account) (err error) {
 	grew := make(chan struct{}, 1)
 	c, err := dialIMAP(a.IMAP, &imapclient.UnilateralDataHandler{
 		Mailbox: func(d *imapclient.UnilateralDataMailbox) {
@@ -162,11 +173,22 @@ func (m *Mail) session(ctx context.Context, a Account) error {
 		return err
 	}
 	defer c.Close()
+	kicked := make(chan bool, 1)
 	go func() {
+		k := false
 		select {
 		case <-ctx.Done():
-			c.Close()
+		case <-m.kick:
+			k = true
 		case <-c.Closed():
+		}
+		c.Close()
+		kicked <- k
+	}()
+	defer func() {
+		c.Close()
+		if <-kicked {
+			err = errKicked
 		}
 	}()
 	if err := c.Login(a.User, a.Password).Wait(); err != nil {
@@ -177,7 +199,7 @@ func (m *Mail) session(ctx context.Context, a Account) error {
 		return err
 	}
 	for {
-		if err := m.sync(ctx, c, sel.UIDValidity); err != nil {
+		if err := m.sync(ctx, c, a.key(), sel.UIDValidity); err != nil {
 			return err
 		}
 		idle, err := c.Idle() // go-imap re-issues IDLE every 28 minutes (RFC 2177: within 29)
@@ -186,9 +208,6 @@ func (m *Mail) session(ctx context.Context, a Account) error {
 		}
 		select {
 		case <-ctx.Done():
-			idle.Close()
-			return nil
-		case <-m.kick:
 			idle.Close()
 			return nil
 		case <-grew:
@@ -207,32 +226,37 @@ func (m *Mail) session(ctx context.Context, a Account) error {
 	}
 }
 
-func (m *Mail) sync(ctx context.Context, c *imapclient.Client, validity uint32) error {
+func (m *Mail) sync(ctx context.Context, c *imapclient.Client, account string, validity uint32) error {
 	var cur mailCursor
 	json.Unmarshal([]byte(cursor(ctx, m.L.S, "mail")), &cur)
-	if cur.UIDValidity != validity {
-		cur = mailCursor{UIDValidity: validity} // the UIDs restarted; rows already landed land nothing again
+	if cur.Account == "" {
+		cur.Account = account // a cursor kept before accounts were told apart is this one's
+	}
+	if cur.Account != account || cur.UIDValidity != validity {
+		cur = mailCursor{Account: account, UIDValidity: validity} // another account, or its UIDs restarted
 	}
 	set := imap.UIDSet{imap.UIDRange{Start: imap.UID(cur.UID + 1), Stop: 0}}
-	msgs, err := c.Fetch(set, &imap.FetchOptions{UID: true, InternalDate: true, BodySection: []*imap.FetchItemBodySection{{Peek: true}}}).Collect()
-	if err != nil {
-		return err
-	}
-	for _, msg := range msgs {
-		if uint32(msg.UID) <= cur.UID || len(msg.BodySection) == 0 {
-			continue // "n:*" answers the last message even when none is newer
+	// Each message lands as the server sends it, so a sync holds one message at a time
+	// however large the mailbox (G114); go-imap reads no further until it is taken.
+	cmd := c.Fetch(set, &imap.FetchOptions{UID: true, InternalDate: true, BodySection: []*imap.FetchItemBodySection{{Peek: true}}})
+	for next := cmd.Next(); next != nil; next = cmd.Next() {
+		msg, err := next.Collect()
+		if err == nil && uint32(msg.UID) > cur.UID && len(msg.BodySection) > 0 { // "n:*" answers the last message even when none is newer
+			if _, _, err = m.land(ctx, account+"/INBOX", validity, uint32(msg.UID), msg.BodySection[0].Bytes, msg.InternalDate); err == nil {
+				cur.UID = uint32(msg.UID)
+				b, _ := json.Marshal(cur)
+				err = setCursor(ctx, m.L.S, "mail", string(b))
+			}
 		}
-		raw := msg.BodySection[0].Bytes
-		if _, _, err := m.land(ctx, "INBOX", validity, uint32(msg.UID), raw, msg.InternalDate); err != nil {
+		if err != nil {
+			// The rest of the answer is dropped unread; the next session starts from the
+			// cursor. Close waits for go-imap's reader, which waits for this one, hence go.
+			go c.Close()
+			cmd.Close()
 			return err
 		}
-		cur.UID = uint32(msg.UID)
-		b, _ := json.Marshal(cur)
-		if err := setCursor(ctx, m.L.S, "mail", string(b)); err != nil {
-			return err
-		}
 	}
-	return nil
+	return cmd.Close()
 }
 
 // MailRow is a message's heard row: one line from its sender at its INTERNALDATE (Date

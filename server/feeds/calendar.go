@@ -4,15 +4,20 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log"
 	"net/http"
+	"slices"
+	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/emersion/go-ical"
+	"github.com/teambition/rrule-go"
 
 	"plebian/server/config"
 	"plebian/server/store"
@@ -166,12 +171,22 @@ func (c *Calendar) Tick(ctx context.Context, url string) error {
 
 type entry struct {
 	key     string // UID and RECURRENCE-ID
+	uid     string
 	start   time.Time
 	end     time.Time
 	ev      ical.Event
 	allDay  bool
 	text    string
 	speaker string
+
+	// The recurrence set (RFC 5545 3.8.5): DTSTART, the RRULE expanded in wall time and
+	// placed by zone (an UNTIL in UTC bounds the instants), the RDATEs, less the EXDATEs
+	// and the instances overrides replace (3.8.4.4), as Unix seconds.
+	zone   zone
+	rule   *rrule.RRule
+	until  time.Time
+	rdates []time.Time
+	except map[int64]bool
 }
 
 func (c *Calendar) entries(ctx context.Context, body []byte) ([]entry, error) {
@@ -180,27 +195,56 @@ func (c *Calendar) entries(ctx context.Context, body []byte) ([]entry, error) {
 		return nil, err
 	}
 	loc := c.Loc(ctx)
+	zs := zones{owner: loc, defined: map[string]vzone{}}
+	for _, tz := range cal.Children {
+		if id := tz.Props.Get(ical.PropTimezoneID); tz.Name == ical.CompTimezone && id != nil {
+			if z, err := newVzone(tz); err == nil {
+				zs.defined[id.Value] = z
+			}
+		}
+	}
 	var out []entry
+	replaced := map[string][]time.Time{} // UID → the instances its overrides replace
 	for _, ev := range cal.Events() {
 		uid := ev.Props.Get(ical.PropUID)
-		if uid == nil {
+		ds := ev.Props.Get(ical.PropDateTimeStart)
+		if uid == nil || ds == nil {
 			continue
 		}
 		key := uid.Value
 		if rid := ev.Props.Get(ical.PropRecurrenceID); rid != nil {
 			key += "/" + rid.Value
+			if w, z, err := zs.when(rid, rid.Value); err == nil {
+				replaced[uid.Value] = append(replaced[uid.Value], z(w))
+			}
 		}
-		start, err := ev.DateTimeStart(loc)
+		wall, z, err := zs.when(ds, ds.Value)
 		if err != nil {
 			continue
 		}
-		end, err := ev.DateTimeEnd(loc)
-		if err != nil || end.IsZero() {
-			end = start
+		start := z(wall)
+		allDay := ds.ValueType() == ical.ValueDate || len(ds.Value) == len("20060102")
+		end := start // a DATE-TIME start with neither DTEND nor DURATION ends as it starts (3.6.1)
+		if p := ev.Props.Get(ical.PropDateTimeEnd); p != nil {
+			if w, z, err := zs.when(p, p.Value); err == nil {
+				end = z(w)
+			}
+		} else if p := ev.Props.Get(ical.PropDuration); p != nil {
+			if d, err := p.Duration(); err == nil {
+				end = start.Add(d)
+			}
+		} else if allDay {
+			end = start.Add(24 * time.Hour) // a DATE start lasts one day (3.6.1)
 		}
-		ds := ev.Props.Get(ical.PropDateTimeStart)
-		allDay := ds != nil && (ds.ValueType() == ical.ValueDate || len(ds.Value) == len("20060102"))
-		e := entry{key: key, start: start, end: end, ev: ev, allDay: allDay, speaker: "calendar"}
+		e := entry{key: key, uid: uid.Value, start: start, end: end, ev: ev, allDay: allDay, speaker: "calendar", zone: z, except: map[int64]bool{}}
+		if r := ev.Props.Get(ical.PropRecurrenceRule); r != nil {
+			e.rule, e.until, _ = recurrence(r, wall) // a rule that does not parse leaves DTSTART alone
+		}
+		e.rdates, _ = zs.instants(ev.Props.Values(ical.PropRecurrenceDates))
+		ex, _ := zs.instants(ev.Props.Values(ical.PropExceptionDates))
+		for _, t := range ex {
+			e.except[t.Unix()] = true
+		}
 		if o := ev.Props.Get(ical.PropOrganizer); o != nil {
 			e.speaker = strings.TrimPrefix(strings.TrimPrefix(o.Value, "mailto:"), "MAILTO:")
 			if cn := o.Params.Get(ical.ParamCommonName); cn != "" {
@@ -210,7 +254,254 @@ func (c *Calendar) entries(ctx context.Context, body []byte) ([]entry, error) {
 		e.text = describe(ev, start, end, allDay, loc)
 		out = append(out, e)
 	}
+	for _, e := range out {
+		if e.ev.Props.Get(ical.PropRecurrenceID) == nil {
+			for _, t := range replaced[e.uid] {
+				e.except[t.Unix()] = true
+			}
+		}
+	}
 	return out, nil
+}
+
+// starts returns the instances of e's recurrence set that start in [a, b].
+func (e entry) starts(a, b time.Time) []time.Time {
+	all := append([]time.Time{e.start}, e.rdates...)
+	if e.rule != nil {
+		// A wall time lies within a day of its instant: a UTC offset is under 24 hours
+		// (RFC 5545 3.3.14), so this window of wall times holds every instance in [a, b].
+		for _, w := range e.rule.Between(a.UTC().Add(-24*time.Hour), b.UTC().Add(24*time.Hour), true) {
+			if t := e.zone(w); e.until.IsZero() || !t.After(e.until) {
+				all = append(all, t)
+			}
+		}
+	}
+	var out []time.Time
+	for _, t := range all {
+		if !t.Before(a) && !t.After(b) && !e.except[t.Unix()] && !slices.ContainsFunc(out, t.Equal) {
+			out = append(out, t)
+		}
+	}
+	return out
+}
+
+// recurrence reads an RRULE whose DTSTART is the wall time start (fields read as UTC). An
+// UNTIL in UTC names an instant (3.3.10), so it comes off the rule and bounds the instants
+// instead; a floating or DATE UNTIL is a wall time and stays.
+func recurrence(p *ical.Prop, start time.Time) (*rrule.RRule, time.Time, error) {
+	ro, err := rrule.StrToROption(p.Value)
+	if err != nil {
+		return nil, time.Time{}, err
+	}
+	var until time.Time
+	for _, part := range strings.Split(p.Value, ";") {
+		if k, v, _ := strings.Cut(part, "="); k == "UNTIL" && strings.HasSuffix(v, "Z") {
+			until, ro.Until = ro.Until, time.Time{}
+		}
+	}
+	if ro.Until.IsZero() {
+		// rrule-go ends a rule with no UNTIL 2^63 ns (about 292 years) after DTSTART; RFC
+		// 5545's runs on (3.3.10), here to the last year rrule-go represents. A VTIMEZONE
+		// observance from 1601, as Windows zones are written, needs it.
+		ro.Until = time.Date(rrule.MAXYEAR, 12, 31, 23, 59, 59, 0, time.UTC)
+	}
+	ro.Dtstart = start
+	r, err := rrule.NewRRule(*ro)
+	return r, until, err
+}
+
+// zone maps a wall time (its fields read as UTC) to the instant it names.
+type zone func(wall time.Time) time.Time
+
+func inLoc(l *time.Location) zone {
+	return func(w time.Time) time.Time {
+		return time.Date(w.Year(), w.Month(), w.Day(), w.Hour(), w.Minute(), w.Second(), w.Nanosecond(), l)
+	}
+}
+
+// zones resolves a feed's TZIDs (RFC 5545 3.2.19): a tz database name through the tz
+// database, any other through the VTIMEZONE the feed defines it with (3.6.5). A time with
+// no TZID is floating, and a DATE a day, both read in the owner's zone (3.3.4, 3.3.5).
+type zones struct {
+	owner   *time.Location
+	defined map[string]vzone
+}
+
+func (zs zones) zone(tzid string) (zone, error) {
+	if tzid == "" {
+		return inLoc(zs.owner), nil
+	}
+	if l, err := time.LoadLocation(tzid); err == nil {
+		return inLoc(l), nil
+	}
+	if z, ok := zs.defined[tzid]; ok {
+		return z.at, nil
+	}
+	return nil, fmt.Errorf("TZID %q is neither a tz database name nor defined by a VTIMEZONE", tzid)
+}
+
+// when reads one DATE or DATE-TIME value of p (a PERIOD by its start, 3.3.9) as a wall
+// time and the zone it is in.
+func (zs zones) when(p *ical.Prop, v string) (time.Time, zone, error) {
+	v, _, _ = strings.Cut(v, "/")
+	switch {
+	case len(v) == len("20060102"):
+		w, err := time.Parse("20060102", v)
+		return w, inLoc(zs.owner), err
+	case strings.HasSuffix(v, "Z"):
+		w, err := time.Parse("20060102T150405Z", v)
+		return w, inLoc(time.UTC), err
+	}
+	w, err := time.Parse("20060102T150405", v)
+	if err != nil {
+		return w, nil, err
+	}
+	z, err := zs.zone(p.Params.Get(ical.ParamTimezoneID))
+	return w, z, err
+}
+
+// instants reads every value of a list property (EXDATE 3.8.5.1, RDATE 3.8.5.2: one or
+// more properties, each a comma-separated list) as instants.
+func (zs zones) instants(ps []ical.Prop) ([]time.Time, error) {
+	var out []time.Time
+	for i := range ps {
+		for _, v := range strings.Split(ps[i].Value, ",") {
+			w, z, err := zs.when(&ps[i], v)
+			if err != nil {
+				return out, err
+			}
+			out = append(out, z(w))
+		}
+	}
+	return out, nil
+}
+
+// vzone is a zone a feed defines (RFC 5545 3.6.5): its STANDARD and DAYLIGHT observances.
+type vzone []*observance
+
+// observance is one: the offset it ends (TZOFFSETFROM) and the one it starts (TZOFFSETTO),
+// and its onsets (DTSTART, RRULE, RDATE), wall times in the offset it ends, expanded as
+// far as asked.
+type observance struct {
+	from, to time.Duration
+	next     func() (time.Time, bool)
+	onsets   []time.Time
+}
+
+func newVzone(c *ical.Component) (vzone, error) {
+	var z vzone
+	for _, sub := range c.Children {
+		if sub.Name != ical.CompTimezoneStandard && sub.Name != ical.CompTimezoneDaylight {
+			continue
+		}
+		o := &observance{}
+		var err error
+		if o.from, err = utcOffset(sub.Props.Get(ical.PropTimezoneOffsetFrom)); err != nil {
+			return nil, err
+		}
+		if o.to, err = utcOffset(sub.Props.Get(ical.PropTimezoneOffsetTo)); err != nil {
+			return nil, err
+		}
+		ds := sub.Props.Get(ical.PropDateTimeStart)
+		if ds == nil {
+			return nil, errors.New("an observance without DTSTART")
+		}
+		start, err := time.Parse("20060102T150405", ds.Value)
+		if err != nil {
+			return nil, err
+		}
+		var set rrule.Set
+		set.RDate(start)
+		var until time.Time
+		if r := sub.Props.Get(ical.PropRecurrenceRule); r != nil {
+			rule, u, err := recurrence(r, start)
+			if err != nil {
+				return nil, err
+			}
+			set.RRule(rule)
+			until = u
+		}
+		for _, p := range sub.Props.Values(ical.PropRecurrenceDates) {
+			for _, v := range strings.Split(p.Value, ",") {
+				t, err := time.Parse("20060102T150405", v)
+				if err != nil {
+					return nil, err
+				}
+				set.RDate(t)
+			}
+		}
+		it := set.Iterator()
+		o.next = func() (time.Time, bool) {
+			t, ok := it()
+			if ok && !until.IsZero() && t.Add(-o.from).After(until) {
+				return time.Time{}, false
+			}
+			return t, ok
+		}
+		z = append(z, o)
+	}
+	if len(z) == 0 {
+		return nil, errors.New("a VTIMEZONE without observances")
+	}
+	return z, nil
+}
+
+// utcOffset reads a UTC-OFFSET value (3.3.14): a sign, hhmm, and optional ss.
+func utcOffset(p *ical.Prop) (time.Duration, error) {
+	if p == nil || (len(p.Value) != 5 && len(p.Value) != 7) || (p.Value[0] != '+' && p.Value[0] != '-') {
+		return 0, errors.New("an observance without a UTC offset")
+	}
+	n, err := strconv.Atoi((p.Value[1:] + "00")[:6])
+	if err != nil {
+		return 0, err
+	}
+	d := time.Duration(n/10000)*time.Hour + time.Duration(n/100%100)*time.Minute + time.Duration(n%100)*time.Second
+	if p.Value[0] == '-' {
+		d = -d
+	}
+	return d, nil
+}
+
+// latest returns the observance's last onset at or before wall time w.
+func (o *observance) latest(w time.Time) (time.Time, bool) {
+	for o.next != nil && (len(o.onsets) == 0 || !o.onsets[len(o.onsets)-1].After(w)) {
+		t, ok := o.next()
+		if !ok {
+			o.next = nil
+			break
+		}
+		o.onsets = append(o.onsets, t)
+	}
+	i := sort.Search(len(o.onsets), func(i int) bool { return o.onsets[i].After(w) })
+	if i == 0 {
+		return time.Time{}, false
+	}
+	return o.onsets[i-1], true
+}
+
+// at is the instant wall time w names here: in the offset the latest onset at or before it
+// starts; in the gap a forward shift leaves, in the offset before the gap (3.3.5); before
+// every onset, in the offset the first onset ends.
+func (z vzone) at(w time.Time) time.Time {
+	var cur, first *observance
+	var on time.Time // cur's onset, as an instant
+	for _, o := range z {
+		if t, ok := o.latest(w); ok && (cur == nil || t.Add(-o.from).After(on)) {
+			cur, on = o, t.Add(-o.from)
+		}
+		if len(o.onsets) > 0 && (first == nil || o.onsets[0].Add(-o.from).Before(first.onsets[0].Add(-first.from))) {
+			first = o
+		}
+	}
+	switch {
+	case cur == nil && first == nil:
+		return w // no onset at all: nothing says otherwise
+	case cur == nil:
+		return w.Add(-first.from)
+	case w.Before(on.Add(cur.to)): // on.Add(cur.from) is the onset's wall time; the gap runs to + (to − from)
+		return w.Add(-cur.from)
+	}
+	return w.Add(-cur.to)
 }
 
 func text(ev ical.Event, name string) string {
@@ -274,14 +565,7 @@ func (c *Calendar) due(ctx context.Context, body []byte) error {
 		if s, _ := e.ev.Status(); s == ical.EventCancelled {
 			continue
 		}
-		starts := []time.Time{e.start}
-		if rs, err := e.ev.RecurrenceSet(loc); err == nil && rs != nil {
-			starts = rs.Between(now, until, true)
-		}
-		for _, st := range starts {
-			if st.Before(now) || st.After(until) {
-				continue
-			}
+		for _, st := range e.starts(now, until) {
 			en := st.Add(e.end.Sub(e.start))
 			row := underlay.Row{Source: "calendar", Lines: Lines(e.speaker, st, "due: "+describe(e.ev, st, en, e.allDay, loc))}
 			if _, _, err := c.L.Put(ctx, c.Watch, "calendar", "due/"+e.key+"/"+st.UTC().Format(time.RFC3339), st, en, row, body); err != nil {
