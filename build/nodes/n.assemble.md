@@ -106,23 +106,44 @@ fixtures: `tests/assemble/` (TP-04 drawing at turn 48: 6K / 4.4K / 6.7K / 4.8K /
   status: killed
 - D19: the spotlight carries no strike: a line a frozen band shows unstruck stays unstruck in view after a failure strikes it
   kill_test: tests/assemble/strike_test.go TestStrikeRidesUntilRebuild
-  negative_check: seen red (2026-12-01, local amd64, wf/recall2) — strike_test.go:86: after the failure the spotlight carries the strike 0 times
+  negative_check: seen red (2026-12-01, local amd64, wf/recall2) — strike_test.go:86: after the failure the spotlight carries the strike 0 times; again (2026-12-01, local amd64, wf/assemble, the test rewritten for bands that share no line) — strike_test.go:119: after the failure the spotlight carries the strike 0 times
   status: killed
 - D20: a struck line renders in a rebuilt band like any other (the strike hidden)
   kill_test: tests/assemble/strike_test.go TestStrikeRidesUntilRebuild
-  negative_check: seen red (2026-12-01, local amd64, wf/recall2) — strike_test.go:91: the rebuilt recent band does not render the line struck
+  negative_check: seen red (2026-12-01, local amd64, wf/recall2) — strike_test.go:91: the rebuilt recent band does not render the line struck; again (2026-12-01, local amd64, wf/assemble, the test rewritten for bands that share no line) — strike_test.go:133: the rebuilt deep band does not render the line struck
   status: killed
 - D21: one rebuild record for both bands, so a strike stops riding when the recent band is rebuilt while the deep band still shows the line unstruck
   kill_test: tests/assemble/strike_test.go TestStrikeRidesUntilRebuild
-  negative_check: seen red (2026-12-01, local amd64, wf/recall2) — strike_test.go:96: with the deep band still frozen the spotlight carries the strike 0 times
+  negative_check: seen red (2026-12-01, local amd64, wf/recall2) — strike_test.go:96: with the deep band still frozen the spotlight carries the strike 0 times; again (2026-12-01, local amd64, wf/assemble, the deep band's loop id moved at the recent band's rebuild) — strike_test.go:124: with the deep band still frozen the spotlight carries the strike 0 times
   status: killed
 - D22: a line both bands show is struck in the spotlight once per band
   kill_test: tests/assemble/strike_test.go TestStrikeRidesUntilRebuild
-  negative_check: seen red (2026-12-01, local amd64, wf/recall2, the first build of this round) — strike_test.go:86: after the failure the spotlight carries the strike 2 times
-  status: killed
+  negative_check: seen red (2026-12-01, local amd64, wf/recall2, the first build of this round) — strike_test.go:86: after the failure the spotlight carries the strike 2 times; no longer seen (2026-12-01, local amd64, wf/assemble): with the spotlight's once-per-line read removed the rewritten test stays green, because no line renders in both bands (D26, D27)
+  status: moot by structure
 - D23: what followed is tallied and left out of the spotlight
   kill_test: tests/assemble/followed_test.go TestWhatFollowed
   negative_check: seen red (2026-12-01, local amd64, wf/recall2) — followed_test.go:62: what followed the owner's words: the spotlight holds no <followed> line
+  status: killed
+
+- D24: the strata fill ignores the deadband: at a rebuild a line the band showed gives its place to one whose v is within the deadband of its own
+  kill_test: tests/assemble/deadband_test.go TestDeadbandHoldsTheLine
+  negative_check: seen red (2026-12-01, local amd64, wf/assemble, held ranking by v alone) — deadband_test.go:85: turn 65: the spaced line took the massed line's place at r 1.0085 (the rebuild before at 0.9954); the deadband is 0.05
+  status: killed
+- D25: the deadband freezes a band: a line it showed keeps its place against one whose v beats its own by more than the deadband
+  kill_test: tests/assemble/deadband_test.go TestDeadbandHoldsTheLine
+  negative_check: seen red (2026-12-01, local amd64, wf/assemble, a shown line's v held at 1e9 times its own) — deadband_test.go:90: the spaced line never took the massed line's place (r 1.316)
+  status: killed
+- D26: a promotion draws the deep shortlist from the recent pool with the fold in it and keeps the fold as the new recent pool, so the fold's lines render in both bands
+  kill_test: tests/assemble/strike_test.go TestStrikeRidesUntilRebuild
+  negative_check: seen red (2026-12-01, local amd64, wf/assemble, the fold appended before the promotion and kept after it, as round 3 built it) — strike_test.go:113: a line renders in both bands after the promotion: "4 owner and the hoses"
+  status: killed
+- D27: a promotion never empties the recent pool, so it grows past four merges of sheets and its lines render in both bands
+  kill_test: tests/assemble/strike_test.go TestStrikeRidesUntilRebuild
+  negative_check: seen red (2026-12-01, local amd64, wf/assemble, the recent pool kept at the promotion) — strike_test.go:113: a line renders in both bands after the promotion: "1 owner the pump in the culvert needs a restart"
+  status: killed
+- D28: the record of what a band shows drops the struck mark, so a later failure reaching a line the band already renders struck brings its strike into the spotlight
+  kill_test: tests/assemble/strike_test.go TestStrikeRidesUntilRebuild
+  negative_check: seen red (2026-12-01, local amd64, wf/assemble, the band's lines recorded unmarked) — strike_test.go:141: a later failure brought the strike of a line the deep band renders struck 1 times
   status: killed
 
 ## clauses
@@ -133,8 +154,11 @@ fixtures: `tests/assemble/` (TP-04 drawing at turn 48: 6K / 4.4K / 6.7K / 4.8K /
 - [BINDING] origin: derived — TP-T4 at the ceiling: a request within an exchange that would pass the ceiling (200K, or the model's context limit) folds the sheets that came before the exchange; if the exchange alone still passes it, its readings fill to the line as at an opening, and the exchange goes on (kill_test: tests/assemble/budget_test.go TestExchangeAtCeilingFolds)
 - [ADVISORY] origin: derived — an opening request whose owner's or agent's words alone pass B goes out past B, within the ceiling: no owner words are cut (proposed gap: B clause vs owner words)
 - [BINDING] origin: derived — a turn's shown list is the spotlight lines its request carries, never a lit line the cap left out (kill_test: tests/assemble/budget_test.go TestShownIsWritten)
-- [BINDING] origin: derived — MR-3 as built: the opening request's spotlight (with the ids in view), bands, build and count, on a million-turn store living the same recent history as a thousand-turn store, take no longer than the small store's largest time for the same twenty task events (kill_test: tests/recall/flat_test.go TestTP16FlatPerTurn)
-- [BINDING] origin: derived — TP-04, TP-07: a line under the strike line renders struck (struck="1", the line's bytes unchanged) in the band built after its τ fell; each band keeps the lines it shows unstruck and the newest loop id at its build, and a line of either that a later failure strikes rides in the spotlight once, as <struck turn who>its bytes</struck>, after the open loops, until every band showing it unstruck is rebuilt (the deep band only at a promotion); what followed comes next, a <followed> line per step with its tallies and its newest call's bytes, until the spotlight cap (kill_test: tests/assemble/strike_test.go TestStrikeRidesUntilRebuild, tests/assemble/followed_test.go TestWhatFollowed)
+- [BINDING] origin: derived — MR-3 as built: the budget controller's read of the outcomes settled since the last opening (the deep past's settled where it ends), and the opening request's spotlight (with the ids in view), bands, build and count, on a million-turn store living the same recent history as a thousand-turn store, take no longer than the small store's largest time for the same twenty task events (kill_test: tests/recall/flat_test.go TestTP16FlatPerTurn)
+- [BINDING] origin: derived — TP-04, TP-07: a line under the strike line renders struck (struck="1", the line's bytes unchanged) in the band built after its τ fell; one record per band holds the lines it renders, each marked when it renders struck, and the newest loop id at its build: re-tells are read against its lines (TP-06), and a line it renders unstruck that a later failure strikes rides in the spotlight once, as <struck turn who>its bytes</struck>, after the open loops, until every band showing it unstruck is rebuilt (the deep band only at a promotion); what followed comes next, a <followed> line per step with its tallies and its newest call's bytes, until the spotlight cap (kill_test: tests/assemble/strike_test.go TestStrikeRidesUntilRebuild, tests/assemble/followed_test.go TestWhatFollowed)
+- [BINDING] origin: derived — TP-05 promotion as an LSM compaction at size ratio 4: every fourth merge the recent pool (the sheets folded since the last promotion) joins the deep pool, the deep shortlist is drawn from the old shortlist and those sheets, and the merge's fold starts the recent pool afresh; no sheet is in both pools, no line renders in both bands, the recent pool holds at most four merges of sheets (TP-08), and the deep band holds nothing before the first promotion (kill_test: tests/assemble/strike_test.go TestStrikeRidesUntilRebuild)
+- [BINDING] origin: derived — the deadband (Parameter schedule, 5%): a band's fill, its shortlist's and one step up's keep a line the band showed against one it did not show unless that one's v beats its own by more than the deadband, so a band rebuilt as v drifts keeps its bytes until a line passes the deadband (kill_test: tests/assemble/deadband_test.go TestDeadbandHoldsTheLine)
+- [ADVISORY] origin: derived — TP-04's cold rebuild is Assembler.Rebuild: both strata re-ranked from the pools they hold, nothing folded or promoted, the margin's folded sheets kept as of the last fold; TP-05's call after an idle gap past the cache lifetime sits in the loop and is not made yet (proposed gap: TP-05's idle re-rank)
 - [ADVISORY] origin: derived — the open-loop and kept-order reads go through a partial index on open loops; the synthetic year opens too few loops (a redline per step's first run) for TP-T16 to see a scan of every loop ever opened, so no demon is claimed for it
 
 ## open gaps
