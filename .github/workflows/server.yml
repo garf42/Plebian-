@@ -188,14 +188,20 @@ jobs:
           path: run.log
 
   # The owner's path on the owner's OS: current Raspberry Pi OS is built on Debian 13 "trixie"
-  # (raspberrypi.com, "Trixie — the new version of Raspberry Pi OS", October 2025). A systemd
-  # container of that base on an arm64 runner, with only what --no-install-recommends brings
-  # (no user D-Bus), takes the build job's artifact through .claude/skills/setup's steps
+  # (raspberrypi.com, "Trixie — the new version of Raspberry Pi OS", October 2025), the one
+  # before it on Debian 12 "bookworm". A systemd container of each base on an arm64 runner,
+  # with only what --no-install-recommends brings (no user D-Bus, none of Chromium's
+  # libraries), takes the build job's artifact through .claude/skills/setup's steps
   # (TestOwnerPath: install with the owner's zone, start, pair, the model, a message whose
   # turn runs a sandboxed step, update, uninstall; TestTailnetPath: the sign-in link, the
   # auth key, pairing over the tailnet), then A01–A03, each once. Not part of the gate.
+  # Also the probe of prefab "Playwright install-deps chromium" on both bases.
   pi:
     needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        debian: [trixie, bookworm]
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 60
     steps:
@@ -231,7 +237,7 @@ jobs:
           tar -xzf "$RUNNER_TEMP"/bundle/plebian-browser-linux-*.tar.gz -C "$RUNNER_TEMP"
       - name: The acceptance driver, built static for the box
         run: cd tests/acceptance && CGO_ENABLED=0 go test -c -o "$RUNNER_TEMP/acceptance.test" .
-      - name: A systemd box on Debian 13 trixie, arm64
+      - name: A systemd box on Debian ${{ matrix.debian }}, arm64
         run: |
           # The runner's Ubuntu 24.04 confines unprivileged user namespaces through AppArmor
           # (kernel.apparmor_restrict_unprivileged_userns, an Ubuntu switch a Debian box does
@@ -240,7 +246,7 @@ jobs:
           # poppler-utils is there as on the runners: A01 removes it and checks install's apt path
           # puts it back; Chromium's libraries are not, so TestOwnerPath runs Playwright's list.
           docker build -t pi-box - <<'EOF'
-          FROM debian:trixie
+          FROM debian:${{ matrix.debian }}
           RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends systemd systemd-sysv dbus libpam-systemd sudo ca-certificates curl python3 iproute2 libopus0 poppler-utils && apt-get clean
           STOPSIGNAL SIGRTMIN+3
           CMD ["/sbin/init"]
@@ -253,6 +259,8 @@ jobs:
           docker cp "$RUNNER_TEMP/speech" pi:/speech
           docker cp "$RUNNER_TEMP/browser" pi:/browser
           docker cp "$RUNNER_TEMP/acceptance.test" pi:/acceptance.test
+      - name: Playwright's list for the box (install-deps --dry-run)
+        run: docker exec pi /browser/node/bin/node /browser/mcp/node_modules/playwright/cli.js install-deps --dry-run chromium
       - name: The owner's path, then A01–A03, in the box
         run: |
           docker exec -e PLEBIAN_ARTIFACT=/dist/plebian-linux-arm64.tar.gz -e PLEBIAN_COMMIT="$GITHUB_SHA" -e FIXTURE_BIN=/dist/fixture \
@@ -264,7 +272,7 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: pi-arm64
+          name: pi-arm64-${{ matrix.debian }}
           path: |
             pi.log
             pi-journal.log

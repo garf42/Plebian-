@@ -8,10 +8,10 @@
 // and received per user per day in 2015; the sent share makes it an upper bound for an
 // inbox), then one day's 122 appended back to back while the feed idles. The messages
 // are A10's two shapes in turn: a plain note and an invoice with its PDF. Dovecot runs
-// in its official image on loopback. Run twice; everything but the timings must match
-// (the "same" hash covers it).
+// on loopback, in its official image or the host's package. Run twice; everything but the
+// timings must match (the "same" hash covers it).
 //
-//	go run ./tests/probes/imap [-image dovecot/dovecot:2.3.21] [-days 365]
+//	go run ./tests/probes/imap [-image dovecot/dovecot:2.3.21 | -dovecot "sudo -n /usr/sbin/dovecot"]
 package main
 
 import (
@@ -51,10 +51,12 @@ const reaction = 60 * time.Second
 var ctx = context.Background()
 
 func main() {
-	image := flag.String("image", "dovecot/dovecot:2.3.21", "the Dovecot image")
+	image := flag.String("image", "dovecot/dovecot:2.3.21", "the Dovecot image, run with docker")
+	direct := flag.String("dovecot", "", "instead of the image, this command runs the host's Dovecot (as root), e.g. \"sudo -n /usr/sbin/dovecot\"")
 	days := flag.Int("days", 365, "days of mail in INBOX before the feed connects")
 	flag.Parse()
 	dir, _ := os.MkdirTemp("", "imap-probe-")
+	os.Chmod(dir, 0o755) // Dovecot's own accounts reach its sockets under it
 	cleanup = append(cleanup, func() { os.RemoveAll(dir) })
 
 	// The mailbox: a year of maildir files, INTERNALDATE their mtimes, owned by the mail uid.
@@ -78,7 +80,11 @@ func main() {
 		must(os.Chtimes(p, at, at))
 	}
 	port := free()
-	conf := fmt.Sprintf(`mail_home=/srv/mail/%%Lu
+	home, extra := "/srv/mail", ""
+	if *direct != "" {
+		home, extra = filepath.Join(dir, "mail"), "base_dir="+filepath.Join(dir, "run")+"\n"
+	}
+	conf := fmt.Sprintf(`mail_home=%s/%%Lu
 mail_location=maildir:~/Maildir
 mail_uid=%d
 mail_gid=%d
@@ -103,18 +109,25 @@ service imap-login {
     port=%d
   }
 }
-log_path=/dev/stderr
-`, uid, uid, uid, uid, port)
-	must(os.WriteFile(filepath.Join(dir, "dovecot.conf"), []byte(conf), 0o644))
+log_path=/dev/null
+%s`, home, uid, uid, uid, uid, port, extra)
+	confPath := filepath.Join(dir, "dovecot.conf")
+	must(os.WriteFile(confPath, []byte(conf), 0o644))
 	if os.Getuid() == 0 {
 		must(exec.Command("chown", "-R", fmt.Sprintf("%d:%d", uid, uid), filepath.Join(dir, "mail")).Run())
 	}
-	name := fmt.Sprintf("imap-probe-%d", os.Getpid())
-	if out, err := exec.Command("docker", "run", "-d", "--rm", "--name", name, "--network", "host", "--user", "0",
-		"-v", filepath.Join(dir, "dovecot.conf")+":/etc/dovecot/dovecot.conf:ro", "-v", filepath.Join(dir, "mail")+":/srv/mail", *image).CombinedOutput(); err != nil {
-		fail(fmt.Errorf("docker run: %v: %s", err, out))
+	if w := strings.Fields(*direct); len(w) > 0 {
+		cmd := exec.Command(w[0], append(w[1:], "-F", "-c", confPath)...)
+		must(cmd.Start())
+		cleanup = append(cleanup, func() { exec.Command(w[0], append(w[1:], "-c", confPath, "stop")...).Run(); cmd.Wait() })
+	} else {
+		name := fmt.Sprintf("imap-probe-%d", os.Getpid())
+		if out, err := exec.Command("docker", "run", "-d", "--rm", "--name", name, "--network", "host", "--user", "0",
+			"-v", confPath+":/etc/dovecot/dovecot.conf:ro", "-v", filepath.Join(dir, "mail")+":/srv/mail", *image).CombinedOutput(); err != nil {
+			fail(fmt.Errorf("docker run: %v: %s", err, out))
+		}
+		cleanup = append(cleanup, func() { exec.Command("docker", "rm", "-f", name).Run() })
 	}
-	cleanup = append(cleanup, func() { exec.Command("docker", "rm", "-f", name).Run() })
 	addr := fmt.Sprintf("127.0.0.1:%d", port)
 	ver := greeting(addr)
 
