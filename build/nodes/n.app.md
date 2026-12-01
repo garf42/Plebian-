@@ -1,6 +1,6 @@
 # node: n.app
 
-spec: PL-01 … PL-09; `docs/design/tokens.json`; `docs/design/mockup.html` (look and motion reference; `docs/plebian.md` governs where they differ)
+spec: PL-01 … PL-09 (what the app does); `docs/design/conventions.md` (how it looks and moves: the owner's contract), with `docs/design/reference/` holding every value
 
 ## assume
 [BINDING] origin: specified
@@ -10,18 +10,18 @@ spec: PL-01 … PL-09; `docs/design/tokens.json`; `docs/design/mockup.html` (loo
 
 ## guarantee
 [BINDING] origin: specified
-- out: screens Today, Journal (Days, Taps, search), Open, Day page, Tap, Omi, This week, Setup, Browser live view — each rendering only what the API returns; owner messages; taps and notes; signed admin actions; wheel input; the server's offline-file acknowledgements, passed to the device layer
+- out: screens Chat, Journal (days, taps, search), Tasks, Omi (with pendant pairing), Settings (proposals, model, pair, feeds, system, spend), Day page with its taps, Heard day, Browser live view, Pair (first run) — each rendering only what the API returns; owner messages; taps and notes; signed admin actions; wheel input; the server's offline-file acknowledgements, passed to the device layer
 - every control on every screen does what its label says against the real API; no screen is a placeholder
 - the app's own strings are labels, names, times, counts and statuses: no hints, captions, instructions or empty-state sentences on any screen
-- nothing in the conversation sends fixed words: drafts, questions, heard lines and taps are answered by the owner typing; tapping quotes the item into the composer
-- heard lines show the speaker and a dashed rule until settled; settling inks the rule solid
-- taps render in ore; the ribbon shows talk density by the hour and the taps on it, live
-- the motions in `tokens.json` (lay, strike, live, peek, presence, settle) run on their events; with reduced motion each becomes a fade
-- every control has a TalkBack label; text follows the system font size
+- nothing in the conversation sends fixed words: drafts, questions, claims, heard lines and taps are answered by the owner typing; discussing quotes the item into the composer in its own colour
+- what waits on the owner's word is drawn open and what is settled closed: a held entry line is a claim, a yellow bubble read "heard · speaker"; a heard line is blue, a bubble until its row is settled and a square after; settling sweeps the new colour in and morphs the corners over T
+- taps render as vivid marks; the ribbon shows talk density by the hour as hatched bars and the taps on it
+- the look follows `docs/design/conventions.md`, read from one set of tokens (grid, colour meanings, the face's four roles, the cushion shapes, the tuned settings) and the lit floor and slabs of the scene's light; the status sweep and corner morph, grow, pop-in, the nav pill and back run on their events with T from the tuned settings; with reduced motion each becomes a fade
+- every control has a TalkBack label naming its action and its object; text follows the system font size
 - messages and audio queue while the server is unreachable and send in order when it returns
-- Setup cards (Server, Pair, Model, Omi, Mail, Calendar, Texts, Storage, Backups, Updates), reached from This week, each show status and take one action; only Server, Pair and Model are required
-- every message the agent starts raises an Android notification through the service's own server link (no push service); tapping it opens Today at that message
-- the APK installs on Android 10 and later (the first to give a foreground service the connected-device type its Omi and server links run under); fonts and the wordmark are bundled
+- setup (Server, Pair, Model, Omi, Mail, Calendar, Texts, Storage, Backups, Updates) lives in Settings and on the Omi page, each showing its status and taking its action; only Server, Pair and Model are required
+- every message the agent starts raises an Android notification through the service's own server link (no push service); tapping it opens chat at that message
+- the APK installs on Android 10 and later (the first to give a foreground service the connected-device type its Omi and server links run under); the font is bundled with its licence and log
 
 ## oracle
 type: relational
@@ -36,15 +36,15 @@ fixtures: Flutter integration tests on an emulator against the server under test
 ## demons
 - D1: a screen whose buttons do nothing (a record button that captures no audio)
   kill_test: app/test/app/test_every_control_has_effect_test.dart
-  negative_check: seen red (2026-11-27, flutter test, reported by the app agent) — Tap: control "Save" changed nothing
+  negative_check: seen red (2026-12-01, flutter test, the redesign's kill test with every grow chevron emptied) — Settings: control "Open proposals" changed nothing
   status: killed
 - D2: a draft card with a Send button that posts fixed words
   kill_test: app/test/app/test_no_canned_replies_test.dart
-  negative_check: seen red (2026-11-27, flutter test, reported by the app agent) — Today: "Send" sent a message the owner did not type
+  negative_check: seen red (2026-12-01, flutter test, the redesign's kill test with a claim's answer circle filling the composer) — Chat: "heard · dale · Dale quoted the culvert pipe." put words in the owner's mouth
   status: killed
-- D3: heard lines styled like settled lines
+- D3: what waits on the owner's word drawn like what is settled (a held line or an open heard line as a closed square)
   kill_test: app/test/app/test_heard_styling_test.dart
-  negative_check: seen red (2026-11-27, flutter test, reported by the app agent) — Expected: Color:<Color(alpha: 1.0000, red: 0.2784, green: 0.3333, blue: 0.3529, ... / Actual: Color:<Color(alpha: 1.0000, red: 0.1176, green: 0.1647, blue: 0.1765, ...
+  negative_check: seen red (2026-12-01, flutter test, the redesign's kill test with a claim drawn closed) — a held entry line is a claim: Expected: true / Actual: <false>
   status: killed
 - D4: a message the agent starts waits silently in the thread while the app is closed
   kill_test: app/test/app/test_notification_with_app_closed_test.dart
@@ -52,7 +52,7 @@ fixtures: Flutter integration tests on an emulator against the server under test
   status: killed
 - D5: an empty screen or section shows a sentence about what will appear there, or a hint about how to use it
   kill_test: app/test/app/test_no_explanatory_strings_test.dart
-  negative_check: seen red (2026-11-27, flutter test, reported by the app agent) — Actual: ['lib/ui/journal.dart: "Nothing waits on you yet."']
+  negative_check: seen red (2026-12-01, flutter test, the redesign's kill test with an empty-state sentence on Tasks) — Actual: ['lib/ui/tasks.dart: "Nothing waits on you yet."']
   status: killed
 
 ## clauses

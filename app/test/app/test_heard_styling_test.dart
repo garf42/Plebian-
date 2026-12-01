@@ -1,62 +1,69 @@
-// n.app D3 kill test: heard lines are not styled like settled lines. Until
-// settled a heard line is lighter (ink_2), sits on a dashed rule and is read
-// "heard · speaker"; settling inks the rule solid over the settle motion.
+// n.app D3 kill test: what waits on the owner's word is not drawn like what is
+// settled. A held line of a page is a claim: a yellow bubble, read
+// "heard · speaker". A heard line is blue: a bubble while its row is open, a
+// square once settled. When an item settles its corners morph from bubble to
+// square over T (and a new colour sweeps in over the same T).
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:plebian/ui/common.dart';
 import 'package:plebian/ui/kit.dart';
+import 'package:plebian/ui/shape.dart';
 
 import '../support/fakes.dart';
-import '../support/fixtures.dart';
+import '../support/fixtures.dart' as fx;
 
-HeardRule rule(WidgetTester t, String text) => t
-    .widget<CustomPaint>(find.ancestor(of: find.text(text), matching: find.byWidgetPredicate((w) => w is CustomPaint && w.foregroundPainter is HeardRule)).first)
-    .foregroundPainter! as HeardRule;
+Glass glassOf(WidgetTester t, String text) =>
+    t.widget<Glass>(find.ancestor(of: find.text(text), matching: find.byType(Glass)).first);
 
-Color colorOf(WidgetTester t, String text) => t.widget<Text>(find.text(text).first).style!.color!;
+GlassPainter painterOf(WidgetTester t, String text) => t
+    .widget<CustomPaint>(find.ancestor(of: find.text(text), matching: find.byWidgetPredicate((w) => w is CustomPaint && w.painter is GlassPainter)).first)
+    .painter! as GlassPainter;
 
 void main() {
-  testWidgets('unsettled heard lines: lighter, dashed, spoken as heard; settled ones are ink', (t) async {
+  testWidgets('heard lines: open rows are blue bubbles, settled rows blue squares, read as heard', (t) async {
     phone(t);
     final m = await model(FakeApi());
-    final heard = heardRow('h1'), settled = heardRow('h2', settled: true, speaker: 'marcus');
-    await t.pumpWidget(host(m, Scaffold(body: Column(children: [HeardRowView(heard), HeardRowView(settled)]))));
+    await t.pumpWidget(host(m, Scaffold(body: ListView(children: [...heardLines(fx.heardRow('h1')), ...heardLines(fx.heardRow('h2', settled: true, speaker: 'marcus'))]))));
     await t.pumpAndSettle();
     const line = 'The twenty foot culvert pipe three forty';
-    final texts = find.text(line);
-    expect(texts, findsNWidgets(2));
-    final unsettledText = t.widget<Text>(texts.at(0)), settledText = t.widget<Text>(texts.at(1));
-    expect(unsettledText.style!.color, C.ink2);
-    expect(settledText.style!.color, C.ink);
-    final rules = t.widgetList<CustomPaint>(find.byWidgetPredicate((w) => w is CustomPaint && w.foregroundPainter is HeardRule)).map((p) => p.foregroundPainter! as HeardRule).toList();
-    expect(rules.first.settled, isFalse, reason: 'a heard line sits on the dashed rule');
-    expect(rules.last.settled, isTrue);
-    expect(find.text('heard · dale'), findsWidgets);
+    final boxes = t.widgetList<Glass>(find.ancestor(of: find.text(line), matching: find.byType(Glass))).toList();
+    expect(boxes, hasLength(2));
+    expect(boxes.first.kind, Kind.blue);
+    expect(boxes.first.open, isTrue, reason: 'a heard line waiting on the owner stays open');
+    expect(boxes.last.kind, Kind.blue);
+    expect(boxes.last.open, isFalse, reason: 'a settled heard line is a square');
+    expect(find.text('HEARD · DALE'), findsWidgets);
     expect(find.bySemanticsLabel(RegExp('^heard · dale')), findsWidgets);
   });
 
-  testWidgets('settling inks the dashed rule solid over 450 ms (the settle motion)', (t) async {
+  testWidgets('a held entry line is a claim: a yellow bubble; settled lines are clear squares', (t) async {
     phone(t);
     final m = await model(FakeApi());
-    Widget line(bool s) => host(m, Scaffold(body: HeardText(text: 'fifty should do it', speaker: 'you', settled: s)));
-    await t.pumpWidget(line(false));
-    expect(rule(t, 'fifty should do it').settled, isFalse);
-    await t.pumpWidget(line(true));
-    await t.pump(const Duration(milliseconds: 225));
-    final mid = rule(t, 'fifty should do it');
-    expect(mid.settled, isTrue);
-    expect(mid.ink, inExclusiveRange(0, 1));
-    await t.pump(const Duration(milliseconds: 300));
-    expect(rule(t, 'fifty should do it').ink, 1);
-    expect(colorOf(t, 'fifty should do it'), C.ink);
+    final entry = (fx.page()['entry'] as List).cast<Map<String, dynamic>>();
+    await t.pumpWidget(host(m, Scaffold(body: ListView(children: [Claim(entry[0])]))));
+    await t.pumpAndSettle();
+    final claim = glassOf(t, 'Dale quoted the culvert pipe.');
+    expect(claim.kind, Kind.yellow);
+    expect(claim.open, isTrue);
+    expect(find.text('HEARD · DALE'), findsOneWidget);
   });
 
-  testWidgets('a held entry line is heard-styled until settled', (t) async {
+  testWidgets('settling morphs the corners from bubble to square over T, and the colour sweeps', (t) async {
     phone(t);
     final m = await model(FakeApi());
-    await t.pumpWidget(host(m, Scaffold(body: Column(children: [EntryLine((page()['entry'] as List)[0] as Map<String, dynamic>), EntryLine((page()['entry'] as List)[1] as Map<String, dynamic>)]))));
-    await t.pumpAndSettle();
-    expect(colorOf(t, 'Dale quoted the culvert pipe.'), C.ink2);
-    expect(colorOf(t, 'You held the orders till Monday.'), C.ink);
+    Widget box(bool open, Kind kind) => host(m, Scaffold(body: Glass(kind: kind, open: open, child: const Text('fifty should do it'))));
+    await t.pumpWidget(box(true, Kind.yellow));
+    expect(painterOf(t, 'fifty should do it').r, bubble);
+    await t.pumpWidget(box(false, Kind.green));
+    await t.pump(look.t ~/ 2);
+    final mid = painterOf(t, 'fifty should do it');
+    expect(mid.r, inExclusiveRange(square, bubble), reason: 'mid-morph');
+    expect(mid.old, isNotNull, reason: 'the old colour is still being swept away');
+    expect(mid.e, inExclusiveRange(0, 1));
+    await t.pump(look.t);
+    final end = painterOf(t, 'fifty should do it');
+    expect(end.r, square);
+    expect(end.color, K.green);
+    expect(end.old, isNull);
   });
 }

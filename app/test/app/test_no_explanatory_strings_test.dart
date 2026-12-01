@@ -8,12 +8,10 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:plebian/strings.dart';
-import 'package:plebian/ui/admin.dart';
-import 'package:plebian/ui/journal.dart';
-import 'package:plebian/ui/shell.dart';
 
 import '../support/fakes.dart';
 import '../support/fixtures.dart';
+import '../support/screens.dart';
 
 /// Words that only instructions, hints and empty-state sentences need.
 final explaining = RegExp(
@@ -95,23 +93,13 @@ void main() {
     expect(offenders, isEmpty);
   });
 
-  final screens = <String, Widget Function()>{
-    'Today': () => const Shell(),
-    'Journal': () => const Scaffold(body: JournalView()),
-    'Open': () => const Scaffold(body: OpenView()),
-    'Day page': () => const DayPage('2026-11-15'),
-    'Omi': () => const OmiPage(),
-    'This week': () => const WeekPage(),
-    'Setup: Mail': () => const SetupForm('mail'),
-    'Pair': () => PairPage(onPaired: (_) {}),
-    'Browser': () => const BrowserPage(),
-  };
   final known = [...S.all]..sort((a, b) => b.length - a.length);
 
-  for (final MapEntry(key: name, value: screen) in screens.entries) {
+  for (final MapEntry(key: name, value: (screen, prep)) in screens.entries) {
     testWidgets('$name over an empty store shows only labels, counts and statuses', (t) async {
       phone(t);
       final m = await model(FakeApi(fixtures(empty: true)));
+      prep?.call(m);
       await t.pumpWidget(host(m, screen()));
       await t.pumpAndSettle();
       for (final w in t.widgetList<Text>(find.byType(Text))) {
@@ -119,7 +107,7 @@ void main() {
         for (final k in known) {
           rest = rest.replaceAll(k.toLowerCase(), ' ');
         }
-        rest = rest.replaceAll(RegExp(r'[\d\s·:%–\-↳/]'), '');
+        rest = rest.replaceAll(RegExp(r'\d+(\.\d+)*'), '').replaceAll(RegExp(r'[\s·:%–\-↳/]'), '');
         expect(rest, isEmpty, reason: '$name shows "${w.data}"');
       }
     });

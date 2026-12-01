@@ -32,16 +32,8 @@ dev_dependencies:
 
 flutter:
   uses-material-design: true
-  assets:
-    - assets/brand/wordmark.png
   fonts:
-    - family: Vollkorn
+    # Plebian Dial Wide (Routed Gothic Wide, OFL 1.1, renamed; see assets/fonts/plebian_dial_wide/FONTLOG.md)
+    - family: Plebian Dial Wide
       fonts:
-        - asset: assets/fonts/vollkorn/Vollkorn-Italic.ttf
-          style: italic
-    - family: Atkinson Hyperlegible Next
-      fonts:
-        - asset: assets/fonts/atkinson_hyperlegible_next/AtkinsonHyperlegibleNext.ttf
-    - family: Atkinson Hyperlegible Mono
-      fonts:
-        - asset: assets/fonts/atkinson_hyperlegible_mono/AtkinsonHyperlegibleMono.ttf
+        - asset: assets/fonts/plebian_dial_wide/PlebianDialWide-Regular.ttf

@@ -1,29 +1,24 @@
 // n.app D2 kill test: nothing in the conversation sends fixed words. Pressing
-// any draft, question, heard line, tap or line only quotes it into the
-// composer; the one message that goes out is the owner's own typing.
+// any draft, question, claim, heard line, tap or line only quotes it into
+// the composer, in its own colour; the one message that goes out is the owner's own typing.
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:plebian/model.dart';
 import 'package:plebian/strings.dart';
-import 'package:plebian/ui/journal.dart';
 import 'package:plebian/ui/kit.dart';
-import 'package:plebian/ui/shell.dart';
 
 import '../support/fakes.dart';
+import '../support/screens.dart';
 
-final conversation = <String, Widget Function()>{
-  'Today': () => const Shell(),
-  'Open': () => const Scaffold(body: OpenView()),
-  'Day page': () => const DayPage('2026-11-15'),
-  'Tap': () => const TapPage('t1'),
-};
+final conversation = {for (final k in const ['Chat', 'Tasks', 'Journal: taps', 'Day page', 'Heard']) k: screens[k]!};
 
-Future<(FakeApi, AppModel)> mount(WidgetTester t, Widget Function() screen) async {
+Future<(FakeApi, AppModel)> mount(WidgetTester t, Screen s) async {
   phone(t);
   final api = FakeApi();
   final m = await model(api);
+  s.$2?.call(m);
   await t.pumpWidget(const SizedBox());
-  await t.pumpWidget(host(m, screen()));
+  await t.pumpWidget(host(m, s.$1()));
   await t.pumpAndSettle();
   return (api, m);
 }
@@ -47,7 +42,7 @@ void main() {
   }
 
   testWidgets('no reply buttons: drafts and questions carry no yes, no, send or approve', (t) async {
-    await mount(t, conversation['Today']!);
+    await mount(t, conversation['Chat']!);
     final canned = RegExp(r'^(yes|no|ok|okay|send|approve|decline|confirm|cancel|reply)$', caseSensitive: false);
     for (final act in t.widgetList<Act>(find.byType(Act))) {
       expect(canned.hasMatch(act.label) && act.label != S.send, isFalse, reason: 'a canned reply "${act.label}"');
@@ -56,7 +51,7 @@ void main() {
   });
 
   testWidgets('a quoted draft goes out with the owner\'s own words and the quote', (t) async {
-    final (api, m) = await mount(t, conversation['Today']!);
+    final (api, m) = await mount(t, conversation['Chat']!);
     t.widget<Act>(find.byWidgetPredicate((w) => w is Act && w.label.startsWith(S.draft))).onTap();
     await t.pumpAndSettle();
     expect(m.quote?.kind, 'draft');

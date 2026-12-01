@@ -12,6 +12,7 @@ import 'package:plebian/main.dart';
 import 'package:plebian/model.dart';
 import 'package:plebian/services.dart';
 import 'package:plebian/strings.dart';
+import 'package:plebian/ui/parts.dart';
 import 'package:plebian/ui/shell.dart';
 
 import '../test/support/fake_server.dart';
@@ -44,9 +45,9 @@ void main() {
       service: () async {},
     );
     await t.pumpWidget(PlebianApp(boot: boot, onOpen: (x) async => m = x));
-    await until(t, () => find.text(S.code).evaluate().isNotEmpty);
+    await until(t, () => find.bySemanticsLabel(S.code).evaluate().isNotEmpty);
     await t.enterText(find.byType(TextField), 'plebian://pair?addr=${Uri.parse(server).authority}&code=$code');
-    await t.tap(find.bySemanticsLabel(S.pair).first);
+    await t.tap(find.bySemanticsLabel(RegExp('^${S.pair} ')).first);
     await until(t, () => m != null);
     expect(find.byType(Shell), findsOneWidget);
 
@@ -59,9 +60,9 @@ void main() {
     await t.enterText(find.byType(TextField).last, 'what did dale say about the gravel');
     await t.tap(find.bySemanticsLabel(S.send));
     await until(t, () => m!.thread.any((e) => e['type'] == 'message' && e['from'] == 'agent'));
-    expect(m!.thread.where((e) => e['from'] == 'agent'), isNotEmpty, reason: 'the agent replied on Today');
+    expect(m!.thread.where((e) => e['from'] == 'agent'), isNotEmpty, reason: 'the agent replied in chat');
     await t.pump();
-    expect(find.textContaining('${S.plebian}${S.dot}'), findsWidgets);
+    expect(find.byWidgetPredicate((w) => w is Message && !w.mine), findsWidgets, reason: "Plebian's message drawn in chat");
 
     final page = '/v1/days/${(await m!.api.get('/v1/today'))['date']}';
     var heard = 0;

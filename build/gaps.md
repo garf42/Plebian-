@@ -245,3 +245,38 @@ Decisions taken by default. Reviewed in batch at phase boundaries, never mid-bui
   The app's halves of A05, A06, A09 and A13 have not run against the release server on the emulator (CI's Flutter is pinned to 3.50.1, the version the app was checked on).
   Assumed: the widget tests and the device-seam tests stand in until the emulator job runs against the release server. Reversible: yes.
   Blocks: the n.app→n.api and n.api→n.app seams.
+
+- G050 — node: n.app — volatility: medium — last_reviewed: redesign
+  The tuned look settings (density, transition, curl, tower height, sun distance, lamp size, glass opacity, shadow colour, shadow pixel, live clock, hour, day cycle, latitude) are fixed at the conventions' tuned values; the design gives them no control and no store.
+  Assumed: the tuned values (conventions: Light and material). Reversible: yes (a settings record on the phone or the server).
+  Blocks: the owner tuning the look; a live clock or real latitude.
+
+- G051 — node: n.app — volatility: low — last_reviewed: redesign
+  The light model's constants are the reference engine's (docs/design/reference/app-logic.js): the atmosphere's optical depths, E0 and the 0.4 sky share, the twilight fits, the moon's 0.27 lux, the white-balance and exposure curves, the Purkinje coefficients and the 0.5 in the lamp height; so are the hatched bars' 55% fill and the 40-bar waveform. None is cited in the reference.
+  Assumed: the reference's values, unchanged, as the owner's own (look_test.dart checks the port against them). Reversible: yes.
+  Blocks: nothing; sources would let them be cited.
+
+- G052 — node: n.app — volatility: medium — last_reviewed: redesign
+  Not yet built from the conventions: the glass towers' coloured shadows and the Fresnel glow on box faces (the shader); the body physics of page changes (wind out, curling stones in, same-identity glide, collisions), a new item launching from where it was made, and consuming settled items into a door; the live clock's tick and the day cycle. Pushed pages slide in; top-level pages switch at once.
+  Assumed: the lit floor and slabs, the sweep and morph, grow, pop-in, the pill and back carry the look until then. Reversible: yes.
+  Blocks: the conventions' Motion and Light sections in full.
+
+- G053 — node: n.app — volatility: high — last_reviewed: redesign
+  Parts of the design that would change behaviour or need the server, not built: Place and Drop circles on a pending order (a draft runs only on the owner's own words, agent.md and A10); Deny on proposals (no endpoint; approve is documented but not implemented, G045); reminders with done and dismiss; the archive and its door (nothing lists decided proposals); several notes per tap (the API holds one); a sent message's quote after a reload (the message event carries none); taps in search; a day row's first line (/v1/days has no `line`; the row shows its counts until it does); reading the model's role assignments (cycling picks from the listing; `fallback` appends on every select).
+  Assumed: each waits for the owner's word or a server change. Reversible: yes.
+  Blocks: those parts of the design.
+
+- G054 — node: n.app — volatility: medium — last_reviewed: redesign
+  Derived from the conventions where the design is silent (each to confirm): today's row (the day by the hour) and the night's claims top chat; the ribbon is 24 hatched bars with the taps as marks above them; the heard day sits behind a door on the day page; draft states map waiting → PENDING (yellow bubble), ran → PLACED (green), declined → DROPPED (red), failed → FAILED (red); a closed question is a clear square; a tool step is a clear square and a browser step's ↗ circle opens the live view; queued and refused messages show the word in their stamp; presence (the agent working) is not shown; the Omi page pairs pendants in a grow bubble; feed and system forms are nested grow bubbles of fields with a check on the last; the live view's wheel is a toggle and its keys field shows only while held, x for backspace; the first run is a page with the code field; search results open under a header that counts each body; a tap's stamp says how it was made and its nearest heard line carries the mark; the find circle pops in once the search has text.
+  Assumed: as listed. Reversible: yes.
+  Blocks: nothing.
+
+- G055 — node: n.app — volatility: low — last_reviewed: redesign
+  Where the reference prototype departs from the conventions, the conventions are built: chat's left padding is 14 (the prototype has 24); the day cycle is off; gaps the prototype hand-picks (10, 8, 7, 5, 4) are the rim; the toggle and the role labels take their own width (not 118 and 72); the day header's date is black (not #9A9A9A); WAITING shows only above zero. Vivid stays on tap marks, the count badge and the open-tasks dot as the prototype draws them, though the conventions keep vivid for what is being operated.
+  Assumed: the conventions win. Reversible: yes.
+  Blocks: nothing.
+
+- G056 — node: n.app — volatility: low — last_reviewed: redesign
+  The conventions fix type in px and rows at 36 and 48; n.app binds text to the system font size. Rows are minimum heights that grow, header rows wrap, and nav labels scale down to fit the pill. The constitution's "Today" (A03) is chat; A05's ribbon is the hatched ribbon.
+  Assumed: accessibility over fixed metrics. Reversible: yes.
+  Blocks: nothing.

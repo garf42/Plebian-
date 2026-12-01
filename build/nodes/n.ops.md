@@ -1,6 +1,6 @@
 # node: n.ops
 
-spec: AG-02 (spend), AG-06 (watchdog, backups, health), AG-08, AG-09; PL-06 (This week), PL-07 (where it runs, cloud option, isolation, Tailscale), PL-08 (setup)
+spec: AG-02 (spend), AG-06 (watchdog, backups, health), AG-08, AG-09; PL-06 (proposals), PL-07 (where it runs, cloud option, isolation, Tailscale), PL-08 (setup)
 
 ## assume
 [BINDING] origin: specified
@@ -17,7 +17,7 @@ spec: AG-02 (spend), AG-06 (watchdog, backups, health), AG-08, AG-09; PL-06 (Thi
 - the server joins the owner's tailnet as its own device through Tailscale's embedded library (state under the root; install prints the sign-in link); the API listens only there and on localhost; every port bound on the host is one found free, and the tailnet port is HTTP's 80 on tsnet's own stack (L0036)
 - with a bucket configured, audio and originals live in the bucket and nothing else changes
 - nightly backups (restic) go to a second disk and an offsite destination, encrypted with the owner's key; a restore into a fresh root replays a page byte-identical
-- an update replays every page and request since the last deploy; any difference blocks the deploy until the owner approves it in This week; a failed start after deploy rolls back to the previous version
+- an update replays every page and request since the last deploy; any difference blocks the deploy until the owner approves it in Settings → Proposals; a failed start after deploy rolls back to the previous version
 - the brief shows each feed's last landing, model reachability, spend per model per day, disk space and days left at the current rate, the last backup and the last restore drill
 - release builds are reproducible from the tagged commit in public CI
 

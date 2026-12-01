@@ -9,7 +9,7 @@ Plebian: a self-hosted, model-agnostic personal agent. A Go server on the owner'
 - `docs/plebian.md` — the product, the app, the Omi flow, where it runs, setup (PL-xx)
 - `docs/agent.md` — loop, models, tools, browser, safety, reliability, install, decisions (AG-xx, Dxx)
 - `docs/tracer-paper-memory.md` — memory and context (TP-xx, tests TP-T1…T17)
-- `docs/design/` — tokens, wordmark, and a working HTML mockup of the app (`mockup.html`; open it in a browser to see look and motion)
+- `docs/design/` — the app's design: `conventions.md` (the contract for look and motion), `reference/` (the prototype and its engine, holding every value), `icons/`, `fonts/`, and the repository's wordmark
 
 ## How the build is governed
 

@@ -24,22 +24,24 @@ Each is a property the built system must show.
 
 ## PL-01 · The app in your hand
 
-Tabs: **Today · Journal · Open**. Header: the Plebian wordmark on the logo gradient, an **Omi chip** (live / syncing / out of range) and a **gear** that opens **This week** (the brief, health, spend and the Setup cards).
+The nav is a slab pill at the top left. Collapsed it shows the wordmark (*plebian*, lowercase) and a pointing hand; open it holds **Chat · Journal · Tasks · Omi · ⚙** spaced across the width, with a vivid dot after Tasks while something waits on the owner and a live dot after Omi while the pendant is connected. Pushed pages (a day, the heard day, the browser) carry a back circle at the top right.
 
-- **Today** — one ongoing thread with the agent. Each night's page tops it: what the day held, the taps, and what needs the owner's word.
-- **Journal** — every day on its own page, newest first. **Taps** lists every moment the owner tapped, across all days. **Search** covers everything said and heard.
-- **Open** — what waits on the owner: the agent's questions, its drafts, and kept orders. Only the owner's own words close one; a draft runs exactly as shown.
+- **Chat** — one ongoing thread with the agent. Today's row tops it (the day by the hour and its taps), with the night's claims that wait on the owner's word.
+- **Journal** — every day as a row, newest first, each opening its page; a toggle switches to **Taps**, every moment the owner tapped across all days. **Search** covers everything said and heard.
+- **Tasks** — what waits on the owner: the agent's questions, its drafts, and kept orders. Only the owner's own words close one; a draft runs exactly as shown.
+- **Omi** — the pendant's state, battery, firmware and anything waiting to sync; pairing a pendant in range.
+- **Settings (⚙)** — Proposals (the weekly brief, PL-06), Model, Pair, Feeds, System (health and storage) and Spend, each a section that opens in place (PL-08).
 - A draft shows exactly what would go out (a message as it would be sent; a site's fields as they would be submitted, decoded for reading, nothing left out) with its step's record: run as drafted, changed, turned down. It runs as shown or not at all.
-- Every message the agent starts arrives as a phone notification; tapping it opens Today at that message.
+- Every message the agent starts arrives as a phone notification; tapping it opens Chat at that message.
 - The Omi pairs with the phone as it does with Omi's app; Plebian sends what it hears to the server as it comes in.
-- Heard lines carry the speaker's name and sit lighter, on a dashed rule, until the owner says something about them. Any reply in the owner's own words settles the line; tapping a line only quotes it into the thread.
-- No canned replies anywhere in the conversation: no Yes/No/Send buttons on drafts, questions or heard lines. Tapping quotes; the owner answers in their own words; the agent interprets.
+- What waits on the owner's word is drawn open and what is settled closed. A held line of the night's page is a claim: a yellow bubble read "heard · speaker". A heard line is blue, a bubble while its row is open and a square once the owner has said something about it. Any reply in the owner's own words settles the line; discussing a line only quotes it into chat.
+- No canned replies anywhere in the conversation: no Yes/No/Send buttons on drafts, questions or heard lines. Discussing an item opens chat with it quoted in its own colour; the owner answers in their own words; the agent interprets. The only circles that decide are the signed admin ones in Settings (approve, grant, deploy).
 - No explanatory text anywhere in the app: no hints, captions, instructions or empty-state sentences. Labels, names, times, counts and statuses only; a section that needs explaining is laid out wrong.
 
 | | Plebian | Claude Duet | Omi app |
 |---|---|---|---|
 | Main surface | One thread, cut into day pages | One ongoing thread | A list of conversations |
-| Waiting on you | Open; only your words close one | Tasks; only you mark one done | Action items |
+| Waiting on you | Tasks; only your words close one | Tasks; only you mark one done | Action items |
 | Each day | The night's entry, verbatim day behind every line; a morning look once you've asked for one twice | A morning brief | A summary per conversation |
 | Capture | The Omi through your phone, plus mail, texts, calendar — all to your box | Your connected accounts | The pendant, through your phone to Omi's servers |
 | Checking | Code watches every feed at no model cost; the agent is called only when what lands touches something open | Every few hours, counted against your usage | — |
@@ -55,7 +57,7 @@ Tabs: **Today · Journal · Open**. Header: the Plebian wordmark on the logo gra
 2. **Omi** double-tap is a **tap**. In the phone's range the app writes it at once and gives the Omi a short buzz (100 ms); out of range the Omi gives itself a long one (500 ms, firmware change). A single tap does nothing (so a bump can't tap); a three-second hold powers the Omi off.
 3. **Phone** sends the audio on to the server as it arrives (Opus frames, never decoded on the phone). Everything Omi's app would send to Omi's servers goes to the owner's server.
 4. **Phone** — out of range, the Omi records to its own storage and syncs when back, stamped with its own clock, as it does with Omi's app.
-5. **Server** transcribes as audio arrives and labels each speaker. A voice it hears in a second conversation with no name (the owner's own included) becomes a question in Open; once the owner names it in their own words it is known from then on. Each conversation lands as it ends, as underlay rows; each tap becomes a pointer into one.
+5. **Server** transcribes as audio arrives and labels each speaker. A voice it hears in a second conversation with no name (the owner's own included) becomes a question in Tasks; once the owner names it in their own words it is known from then on. Each conversation lands as it ends, as underlay rows; each tap becomes a pointer into one.
 6. **Server** fetches mail, texts and calendar by code as they arrive; they land the same way. The agent is called only when what lands (a calendar entry coming due included) lights an open loop or a kept order.
 7. **Memory** — the night's read gets the day with what is open, the kept orders and the taps. The agent writes the entry. A heard answer comes back as a question; nothing heard closes anything.
 8. **App** — the page is up: the entry on top, the taps on the ribbon. Whatever the owner says back about a heard line settles it.
@@ -68,9 +70,8 @@ Tabs: **Today · Journal · Open**. Header: the Plebian wordmark on the logo gra
 ## PL-03 · The page
 
 - A page is a day, cut at 4 am, so a late night stays with its day.
-- Layers stack top to bottom like the tracing paper beneath: **Entry**, **With Plebian** (the owner's talk with the agent), **Taps** in the margin, and the **Heard** day beneath.
-- The **ribbon** across the top is the day by the hour: how much talk there was and where the taps fall.
-- The heard day is only ever peeked at (lift the page). It never mixes into the thread.
+- The day page stacks, top to bottom: its header (the day's name and date over the **ribbon**: the day by the hour, talk as hatched bars and each tap a vivid mark at its minute), the **Entry** (the night's settled lines), the **claims** still waiting on the owner's word, the day's **taps** and its talk **With Plebian** in time order, and a door to the **Heard** day.
+- The heard day sits behind its door and opens as a page of its own. It never mixes into the thread.
 
 | In the app | In the store | Rule |
 |---|---|---|
@@ -79,7 +80,7 @@ Tabs: **Today · Journal · Open**. Header: the Plebian wordmark on the logo gra
 | With Plebian | Sheets stamped that day | As the thread holds them |
 | Heard | Underlay rows: talk, mail, texts, calendar | Never written into the thread |
 | Tap | A pointer row: the time, the stretch around it, the owner's note | The night's read reports every tap |
-| Open | Open loops, kept orders, drafts waiting on the owner's word | Only the owner's words close one; a draft runs exactly as shown |
+| Tasks | Open loops, kept orders, drafts waiting on the owner's word | Only the owner's words close one; a draft runs exactly as shown |
 | Search | The lamp, over both bodies | Counts shown per body: "never said here, heard once" |
 | The owner's reply | Anything the owner says about the line, in their own words | Retraces and settles it; a corrected heard word refits speech's edit costs |
 
@@ -90,35 +91,42 @@ Tabs: **Today · Journal · Open**. Header: the Plebian wordmark on the logo gra
 - Two ways to make a tap, both writing one row: double-tap the Omi, or long-press any line in the app. The row holds a time, the stretch of talk around it, and an optional note.
 - A double-tap reaches the phone at once, so the tap is on the day's ribbon right away. Short buzz: saved. Long buzz: the phone was out of range — the audio still syncs, and long-pressing the line later makes the tap. The two buzzes are the Omi's own shortest and longest (100 and 500 ms).
 - The night's read reports every tap; that line becomes the tap's title, so search finds a tap by what was said.
-- Three ways back to a tap: Journal → Taps, newest first; its dot on each day's ribbon; or search.
+- Three ways back to a tap: Journal → Taps, newest first; its mark on each day's ribbon; or search.
 - A tap says the moment mattered, not that the words were heard right. Heard words still wait until the owner has said something about them.
-- **Tap screen:** the dot, day and time, "tapped on the Omi" or "pressed in the app", the line, a player for the stretch with waveform and playhead, the verbatim talk around the tap (the tapped line highlighted). Tapping the tap's line quotes it into the thread; the owner asks in their own words. A note is typed by the owner and rides on the tap.
+- **A tap** opens in place, a green grow bubble: its mark, time and how it was made (Omi or app), and its line; open, a player for the stretch (a hatched waveform, the played part in full ink) with its play circle, the verbatim talk around the tap (the nearest line carries the mark), the owner's note, and the note field. Discussing the tap quotes it into chat; the owner asks in their own words. A note is typed by the owner and rides on the tap.
 
 ---
 
 ## PL-05 · Look and motion
 
-Taken from the wordmark (`docs/design/wordmark.png`: *Plebian* in Monarcha SemiBold Italic, its *n* ending in a pick). Tokens: `docs/design/tokens.json`. Visual reference with a working phone mockup: `docs/design/mockup.html`.
+A watch face for an agent: very small but readable lettering, glass boxes lit by the real sun, and colour only where it carries meaning. The contract is `docs/design/conventions.md`; every value it names is in the reference prototype `docs/design/reference/App.dc.html` and its engine `app-logic.js`; the icons are `docs/design/icons/`, the face `docs/design/fonts/`.
 
-- The ground is the logo's gradient, five stops from dawn slate to forest. **Ore** is the one warm color and belongs to taps, so a tap stands out on any page.
-- A tap is an ore dot and nothing more: on the ribbon at its minute, beside its line, in its row.
-- Pages are tracing paper laid on that ground: soft white cards, 14 px radius, a light double shadow.
-- Heard text sits a shade lighter on a dashed rule until settled; settling inks the rule solid.
-- Type: **Vollkorn** SemiBold Italic for names and dates (rounded, low-contrast and warm like the wordmark's Monarcha); **Atkinson Hyperlegible Next** for reading, made to be read at a glance, in sun or by tired eyes; **Atkinson Hyperlegible Mono** for times and counts. All under the SIL Open Font License, bundled with the app. Monarcha is commercial, so it appears only in the wordmark image.
-- The agent's messages are plain text on the page; the owner's sit in steel bubbles. The agent's stamp reads "Plebian · time".
-- Every animation stands for something that happened:
-  - **Lay** — a new page is laid over the last, the way trace goes down on a drawing (screen transitions).
-  - **Strike** — a tap lands: an ore dot drops onto the ribbon at its minute.
-  - **Live** — the ribbon's bars grow as the day is heard.
-  - **Peek** — lift the page to see the heard day beneath.
-  - **Presence** — while the agent works, the gradient drifts along the composer's top edge.
-  - **Settle** — once the owner has answered a heard line, its dashed rule inks solid.
-- Touch feedback runs 180–320 ms. The night's read moves at the pace of the real work. With reduced motion on, each animation becomes a short fade.
-- Accessibility: every control reachable by TalkBack with a spoken label; text scales with the system font size; heard lines also carry "heard · speaker", and a tap's dot is read aloud as "tapped".
+- **Grid:** the rim is 6 (a bubble's inner padding); action circles are 36, back 40; control rows (fields, toggles, the composer, doors) are 48; text sits 18 in from a bubble's edge and 11 × 8 inside a square; pages pad 68 on top (clear of the nav), 14 at the sides and 32 below (76 in chat, clear of the composer). The gap between boxes and the line height follow the density setting (16 → 6 and 1.55 → 1.30).
+- **Type:** one face, **Plebian Dial Wide** (Routed Gothic Wide by Darren Embry, SIL Open Font License 1.1, renamed because "Routed Gothic" is a Reserved Font Name, with vertical metrics that centre capitals in the line box), regular weight only, bundled with the app. TEXT 13 for all content, whoever said it; LAB 9 for labels, tags, statuses, keys and nav labels; TITLE 12 for page names; STAMP 7 for times, dates and sources, 24-hour time first (`07:02 · SUN NOV 15`). Labels, titles and stamps are uppercase by construction.
+- **Colour carries meaning**, never decoration:
+
+| Colour | Hex | Means |
+|---|---|---|
+| Clear | `#F5F5F5` | Plebian's words; neutral records and page headers |
+| Orange crystal | `#FFCFB8` | the owner's past words |
+| Blue | `#CCE3F1` | heard: what the Omi heard |
+| Green | `#CCF4DD` | stands: approved, kept, or an open container |
+| Yellow | `#FEFFC8` | pending: waiting on the owner |
+| Red | `#FFC0B4` | rejected |
+| Vivid | `#FF6600` | what the owner is operating right now (the composer, fields); counts and tap marks |
+| Slab | `#49637C` | controls the owner operates (the nav pill, circles, back), lit along a 125° gradient |
+| Live | `#00E05A` | a device is connected |
+| Ink | `#000000` | text and graphics (hatched bars) |
+
+- **Shapes:** a settled record is a square (radius 6), anything still open a bubble (radius 16); both take the cushion outline (each side a shallow arc, bulge 1.5 and 2.5). Single actions are circles. A box nested in a bubble sits inside its rim. When an item settles, its new colour sweeps in from the left over T while its corners morph from bubble to square.
+- **Components:** messages are squares in their source's colour (Plebian's left, at most 86% wide; the owner's right, at most 80%), TEXT then a STAMP; a status item (task, draft, proposal, claim) is a box in its status colour with its tag and status on top and its circles on the right, their room kept; with more than one decision the circles pop in once the item is selected, in the order discuss, deny, approve. Sections and taps are grow bubbles that open in place; a growing collection sits behind a door and opens as a page. Graphics are black hatched bars only (2 px ink, 1 px gaps).
+- **Light:** the sun stands at its real position for the hour and latitude (USNO solar coordinates); daylight, twilight and moonlight are modelled, with exposure and white balance. The floor and the slabs are lit by it, and in low light the ink shifts the way eyes shift in the dark. At the tuned hour (05:15, latitude 1) the scene is twilight: a dark floor, dim slabs, pale glass. Every content box is a glass tower 76 high casting a coloured, pixelated shadow whose tint has the same lightness and chroma for every glass; the vivid composer is lit but casts none.
+- **Motion** (unit T = 0.45 s; travel takes T × √(distance ÷ screen width)): changing pages through the nav blows the outgoing boxes off by a gusting wind in the direction of travel while the incoming ones curl in like curling stones; a box on both pages glides; a new item launches from where it was made; a grow bubble's height animates and what is below reflows; a status change sweeps and morphs; a settled item that would pile up slides into its door. The chevron, the nav pill's width and the back circle move in 0.35 s; circles pop in over 0.25 s.
+- **Accessibility:** every control reachable by TalkBack, its label naming its action and its object ("Discuss: …"); grow bubbles and selectable items carry their expanded state; the nav marks the current page; every field has a screen-reader label. Text scales with the system font size: rows hold their height as a minimum and grow, and a nav label scales down to fit the pill. With reduced motion on, each animation becomes a short fade.
 
 ---
 
-## PL-06 · This week (admin)
+## PL-06 · Proposals (admin)
 
 Research → brief → the owner approves item by item → a mechanic builds on a branch → replay → deploy.
 
@@ -127,7 +135,7 @@ Research → brief → the owner approves item by item → a mechanic builds on 
 - **Standing is granted here and nowhere else.** The brief ranks steps by record; once the owner has given one step of a tool standing, that tool's other steps are offered as their record reaches that line. Grants require the owner's fingerprint on the phone. The agent can hand standing back from the thread, never take it.
 - An approved code change goes to the **mechanic**: the coding agent the owner configured (Setup → Updates), working headless on a branch of the owner's copy of the repository; with none configured, the item becomes an issue on the repository for the owner to hand to any agent.
 - **Replay gates every update:** the candidate rebuilds every page and request since the last deploy from the store; if any differs from what the owner lived, the update waits with the difference shown.
-- **Deploy** is one button; the previous version is kept and comes back on a failed start.
+- **Deploy** is one circle on a proposal that is ready; the previous version is kept and comes back on a failed start.
 - Each sweep restores last night's backup to scratch space and replays a page from it, so the backup is proven, not assumed.
 - Omi firmware updates install from Plebian over Bluetooth, the way Omi's app installs them, carrying Plebian's one change.
 - Hands-on work: a link to the owner's coding agent's remote session, where it has one.
@@ -140,13 +148,13 @@ Research → brief → the owner approves item by item → a mechanic builds on 
 - **Cloud option:** the same program on any Linux machine the owner rents; audio and originals can live in any S3-compatible bucket the owner owns. Pi + bucket, or cloud machine + bucket, or cloud machine + its own disk: the same install, one setting each.
 - **Isolation:** Plebian installs under one root directory with its own system users and their own services; it reads, writes and binds nothing belonging to other software on the box, and picks free ports.
 - **System packages:** what the box's own system must provide is installed through its package manager, only when missing: the libraries Chromium links against (Playwright's list for the distribution, which also brings fonts and Xvfb) and the host programs the tools sandbox uses (pdftotext from poppler-utils). Uninstall removes the root and the two accounts and leaves these packages, which other software may share.
-- **Storage:** the owner points the data directory at any drive mounted on the box (an SSD); the Setup screen shows free space and how many days that lasts at the current rate.
+- **Storage:** the owner points the data directory at any drive mounted on the box (an SSD); Settings → System shows free space and how many days that lasts at the current rate.
 - **Reaching it:** the server joins the owner's Tailscale network as its own device through Tailscale's embedded library, so Tailscale itself needs nothing installed on the box outside Plebian's root; the phone runs the Tailscale app (WireGuard underneath; free for personal use; its relays only ever carry encrypted packets, so it works behind carrier-grade NAT). The phone reaches the server the same way at home and away. Headscale works instead for owners who want the control plane too. The server listens only on its tailnet address and localhost. On the tailnet it serves HTTP's default port (80) on the embedded library's own network stack, which binds nothing on the box; its tailnet address and port stay the same across restarts and updates. On localhost it picks a free port.
 - **Pairing:** the server shows a code once; the app scans it, makes a device key in the phone's secure hardware, and registers it. Admin actions (grants, deploy) are signed with that key behind the owner's fingerprint.
 - **Mail:** any IMAP/SMTP account. Gmail: turn on 2-Step Verification and make an app password (no Google Cloud project). Mail lands as it arrives (IMAP IDLE). A reply is drafted in the thread, complete down to its Date and Message-ID, and goes out over SMTP exactly as shown, only on the owner's word.
 - **Calendar:** any iCalendar feed URL (Google: the calendar's secret address in iCal format), read as a feed. The agent adds or changes entries through its browser, held and drafted like any site action.
 - **Texts:** Plebian links to Google Messages as a linked device, the way Messages for web does. Connecting: the owner signs into Google inside Plebian's own browser (from the app's live view), then taps the matching emoji in Google Messages on the phone. The phone must stay online (Messages relays through it). The pairing is unofficial; if Google breaks it the feed goes quiet and the silence watch says so.
-- **Silence watch:** every feed is watched (for the Omi, the audio arriving); a quiet longer than any it has had becomes the agent's question in Open, so a dead sign-in can't pass for a slow week.
+- **Silence watch:** every feed is watched (for the Omi, the audio arriving); a quiet longer than any it has had becomes the agent's question in Tasks, so a dead sign-in can't pass for a slow week.
 - **Backups:** each night the store, the audio and every message as received are copied to a second disk and to an offsite destination (any restic backend: another drive, S3-compatible bucket, SFTP), encrypted with a key only the owner holds.
 - **Speech:** the phone's keyboard voice input fills the composer.
 
@@ -164,25 +172,25 @@ Research → brief → the owner approves item by item → a mechanic builds on 
 
 ## PL-08 · Setup
 
-From nothing to working, in the order the owner meets it. Each step is one card on the app's Setup screen with a status and one action.
+From nothing to working, in the order the owner meets it. Each step is a section of the app's Settings (the Omi on its own page) showing its status, with the fields and the circle that take its action.
 
 1. **Server** — on the Pi (or cloud machine): one command installs Plebian under its own root, creates its users and services, downloads its speech models and browser, joins the owner's Tailscale network (it prints a sign-in link to open on the phone) and prints a pairing code. The same command updates and uninstalls.
 2. **App** — on the phone, install the Tailscale app (same account) and the APK from the repository's Releases.
 3. **Pair** — scan the pairing code; the app reaches the server over the tailnet, at home or away, and registers its device key (fingerprint).
 4. **Model** — paste an API key, with the provider's endpoint URL unless it is Anthropic's (a local runtime needs only its URL); the wire format is whichever model listing the endpoint answers; pick the model from that list. Optional: a second provider to fall back on, a cheaper model for sub-agents.
-5. **Omi** — pair over Bluetooth; the card shows live, battery, and anything waiting to sync. Voices, the owner's included, are learned by naming them when asked (PL-02).
-6. **Mail · Calendar · Texts** — each its own card (PL-07).
+5. **Omi** — pair over Bluetooth from the Omi page (Pendants); the page shows live, battery, and anything waiting to sync. Voices, the owner's included, are learned by naming them when asked (PL-02).
+6. **Mail · Calendar · Texts** — each a row of Settings → Feeds, with its fields (PL-07).
 7. **Storage · Backups** — data drive, second disk, offsite destination and the backup key (shown once; the owner keeps it).
 8. **Updates** — a GitHub token for the owner's copy of the repository and, if the owner has one, the command that starts their coding agent headless (PL-06).
 
-Every card can be redone any time from This week. Nothing is required except Server, App, Pair and Model; each other card adds one connection.
+Every step can be redone any time from Settings. Nothing is required except Server, App, Pair and Model; each other step adds one connection.
 
 ---
 
 ## PL-09 · The browser you can watch
 
 - The agent's browser runs on the owner's box with its own profile, so sign-ins persist there and nowhere else.
-- **Watch / take the wheel:** from any browser step in the thread, the owner opens a live view of the agent's page, can tap and type into it, and hands it back. While the owner holds the wheel the agent waits.
+- **Watch / take the wheel:** from any browser step in chat (its ↗ circle), the owner opens a live view of the agent's page, can tap and type into it, and hands it back. While the owner holds the wheel the agent waits.
 - **Signing in:** when a site needs the owner, the agent asks in the thread; the owner takes the wheel and signs in. What the owner types goes straight to the page and is never recorded or shown to the model.
 - **Acting:** reading, searching, scrolling and filling fields run freely; an action that would send something to a site (a form submit, an order, a post) is held and drafted with exactly what it would send. Approved, that exact request goes out once.
 

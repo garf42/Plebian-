@@ -1,41 +1,27 @@
 // n.app D1 kill test: every control on every screen does something. Each
 // control (an Act: the app's only control type) is pressed on a fresh screen
-// against the fake server; afterwards a request went out, a page was laid or
-// lifted, a socket frame was sent, the composer quoted something, or what the
-// screen shows changed. Re-pressing the selected segment is exempt.
+// against the fake server; afterwards a request went out, a page was pushed
+// or popped, a socket frame was sent, the composer quoted something, the page
+// or a section changed, an item was selected, or what the screen shows
+// changed. Re-pressing the selected nav item is exempt.
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:plebian/model.dart';
-import 'package:plebian/ui/admin.dart';
-import 'package:plebian/ui/journal.dart';
 import 'package:plebian/ui/kit.dart';
-import 'package:plebian/ui/shell.dart';
 
 import '../support/fakes.dart';
+import '../support/screens.dart';
 
-final screens = <String, Widget Function()>{
-  'Today': () => const Shell(),
-  'Journal': () => const Scaffold(body: JournalView()),
-  'Open': () => const Scaffold(body: OpenView()),
-  'Day page': () => const DayPage('2026-11-15'),
-  'Tap': () => const TapPage('t1'),
-  'Omi': () => const OmiPage(),
-  'This week': () => const WeekPage(),
-  'Setup: Model': () => const SetupForm('model'),
-  'Setup: Backups': () => const SetupForm('backups'),
-  'Omi pairing': () => const OmiScanPage(),
-  'Pair': () => PairPage(onPaired: (_) {}),
-  'Browser': () => const BrowserPage(),
-};
-
-Future<(FakeApi, AppModel, NavLog)> mount(WidgetTester t, Widget Function() screen) async {
+Future<(FakeApi, AppModel, NavLog)> mount(WidgetTester t, Screen s) async {
   phone(t);
   final api = FakeApi();
   final m = await model(api);
+  s.$2?.call(m);
   m.composer.text = 'in my own words';
   final nav = NavLog();
   await t.pumpWidget(const SizedBox()); // a fresh tree: no state carried over
-  await t.pumpWidget(host(m, screen(), nav: nav));
+  await t.pumpWidget(host(m, s.$1(), nav: nav));
   await t.pumpAndSettle();
   return (api, m, nav);
 }
@@ -45,16 +31,30 @@ String signature(WidgetTester t, FakeApi api, AppModel m, NavLog nav) => [
       nav.events,
       m.quote?.id,
       m.tab,
+      m.navOpen,
+      m.journalTaps,
+      m.settingsOpen.join(','),
       m.link.outbox.items.length,
       api.socks.values.fold<int>(0, (a, s) => a + s.sent.length),
       for (final w in t.allWidgets)
         switch (w) {
           Text(:final data) => data,
-          Act(:final label, :final selected) => '$label/$selected',
+          Act(:final label, :final selected, :final expanded) => '$label/$selected/$expanded',
           EditableText(:final controller) => controller.text,
           _ => null,
         },
     ].join('|');
+
+/// A control behind an IgnorePointer is not on offer (a circle that has not
+/// popped in): it cannot be pressed, so it is not asked to do anything.
+bool offered(Element e) {
+  var ok = true;
+  e.visitAncestorElements((a) {
+    if (a.widget is IgnorePointer && (a.widget as IgnorePointer).ignoring) ok = false;
+    return ok;
+  });
+  return ok;
+}
 
 void main() {
   for (final MapEntry(key: name, value: screen) in screens.entries) {
@@ -64,8 +64,9 @@ void main() {
       expect(n, greaterThan(0), reason: '$name has controls');
       for (var i = 0; i < n; i++) {
         final (api, m, nav) = await mount(t, screen);
-        final act = t.widget<Act>(find.byType(Act).at(i));
-        if (act.selected == true) continue;
+        final el = find.byType(Act).evaluate().elementAt(i);
+        final act = el.widget as Act;
+        if (act.selected == true || !offered(el)) continue;
         final before = signature(t, api, m, nav);
         act.onTap();
         await t.pumpAndSettle();

@@ -11,9 +11,13 @@ import 'link.dart';
 import 'services.dart';
 
 class Quote {
-  const Quote(this.kind, this.id, this.text);
+  const Quote(this.kind, this.id, this.text, {this.who = '', this.when = '', this.tone = 'clear'});
   final String kind; // heard | draft | question | tap | line
   final String id, text;
+
+  /// Drawn in the composer: who said it, when, and its source's colour (a box
+  /// kind's name: clear, orange, blue, green, yellow, red).
+  final String who, when, tone;
   Json get json => {'kind': kind, 'id': id};
 }
 
@@ -73,7 +77,16 @@ class AppModel extends ChangeNotifier {
   Json? omiState;
   bool working = false;
   int revision = 0;
+
+  /// The top-level page: 0 chat, 1 journal, 2 tasks, 3 omi, 4 settings.
   int tab = 0;
+  bool navOpen = false;
+
+  /// The journal's last tab: days or taps.
+  bool journalTaps = false;
+
+  /// The settings sections left open.
+  final settingsOpen = <String>{};
   String? focus;
   final _subs = <StreamSubscription>[];
 
@@ -147,13 +160,28 @@ class AppModel extends ChangeNotifier {
           if (e['path'] == '/v1/messages') ((e['body'] as Json)['text'] as String, 'refused'),
       ];
 
-  /// Tapping an item quotes it into the composer on Today; the owner answers
-  /// in their own words.
-  void quoteItem(String kind, String id, String text) {
-    quote = Quote(kind, id, text);
+  /// Discussing an item quotes it into the composer in chat; the owner
+  /// answers in their own words.
+  void quoteItem(String kind, String id, String text, {String who = '', String when = '', String tone = 'clear'}) {
+    quote = Quote(kind, id, text, who: who, when: when, tone: tone);
     tab = 0;
     notifyListeners();
     composerFocus.requestFocus();
+  }
+
+  void toggleNav() {
+    navOpen = !navOpen;
+    notifyListeners();
+  }
+
+  void toggleSection(String id) {
+    settingsOpen.contains(id) ? settingsOpen.remove(id) : settingsOpen.add(id);
+    notifyListeners();
+  }
+
+  void showJournal({required bool taps}) {
+    journalTaps = taps;
+    notifyListeners();
   }
 
   /// Refetch every loaded projection (after an action of the owner's).
@@ -186,7 +214,7 @@ class AppModel extends ChangeNotifier {
   Future<void> makeTap(String at, Json? line) =>
       link.outbox.add('POST', '/v1/taps', {'at': at, 'how': 'app', 'line': line});
 
-  /// A notification was tapped: Today, at that message.
+  /// A notification was tapped: chat, at that message.
   void openAt(String eventId) {
     tab = 0;
     focus = eventId;

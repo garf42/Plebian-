@@ -15,6 +15,7 @@ import 'services.dart';
 import 'strings.dart';
 import 'ui/admin.dart';
 import 'ui/kit.dart';
+import 'ui/light.dart';
 import 'ui/shell.dart';
 
 /// Set by the build to drive the Omi simulator instead of the radio.
@@ -121,10 +122,13 @@ class _PlebianAppState extends State<PlebianApp> {
     return MaterialApp(
       title: S.plebian,
       theme: theme(),
+      // shortcut: the light is computed when the app builds; a live clock or
+      // the day cycle needs the scene to tick (redesign stage 2, gap G052).
+      builder: (context, child) => LightScope(light: Light.at(DateTime.now(), look, MediaQuery.sizeOf(context)), child: child!),
       home: m != null
           ? Scope(model: m, child: const Shell())
           : !_ready
-              ? const Ground(child: SizedBox.expand())
+              ? Builder(builder: (c) => ColoredBox(color: LightScope.of(c).floor, child: const SizedBox.expand()))
               : Pairing(vault: widget.boot.vault, signer: widget.boot.signer, child: PairPage(onPaired: (_) => _start())),
     );
   }

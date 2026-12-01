@@ -69,7 +69,7 @@ Map<String, Object?> page({bool empty = false}) => {
     };
 
 Map<String, Object?> fixtures({bool empty = false}) => {
-      'GET /v1/version': {'commit': 'abc123', 'version': 'v0.0.1'},
+      'GET /v1/version': empty ? {'commit': '', 'version': ''} : {'commit': 'abc123', 'version': 'v0.0.1'},
       'GET /v1/thread': {'events': empty ? [] : thread},
       'GET /v1/today': page(empty: empty),
       'GET /v1/days/2026-11-15': page(empty: empty),

@@ -54,7 +54,7 @@ From CI run 46031944035 (commit 6dc422c, released as v0.0.1), the same on amd64 
    - `sudo /opt/plebian/bin/plebian pair` prints a new code.
    - `sudo /opt/plebian/bin/plebian uninstall` removes the root and the two accounts and leaves the system packages.
 2. **App**: on your Android phone, install the Tailscale app, then install `plebian.apk` from the same release.
-3. **Pair and connect**: enter the code, then go through the Setup cards: model, Omi, mail, calendar, texts, storage, backups.
+3. **Pair and connect**: enter the code, then go through Settings: model, feeds (mail, calendar, texts) and system (storage, backups, updates); pair the Omi from its page.
 
 First run with the real Omi: `tests/probes/omi/first_run_checklist.md`.
 

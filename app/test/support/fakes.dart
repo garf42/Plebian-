@@ -138,7 +138,7 @@ Widget host(AppModel m, Widget screen, {NavLog? nav}) => Scope(
       child: Pairing(
         vault: m.vault,
         signer: m.signer,
-        child: MaterialApp(theme: theme(), navigatorObservers: [?nav], home: screen),
+        child: MaterialApp(theme: theme(), debugShowCheckedModeBanner: false, navigatorObservers: [?nav], home: screen),
       ),
     );
 

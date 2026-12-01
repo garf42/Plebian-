@@ -1,0 +1,33 @@
+// The app's screens, each with what puts it on view; the widget tests share it.
+import 'package:material_ui/material_ui.dart';
+import 'package:plebian/model.dart';
+import 'package:plebian/ui/admin.dart';
+import 'package:plebian/ui/journal.dart';
+import 'package:plebian/ui/shell.dart';
+
+typedef Screen = (Widget Function(), void Function(AppModel)?);
+
+final omiLive = {'id': 'o1', 'type': 'omi', 'state': 'live', 'battery': 82, 'firmware': '2.0.10', 'waiting_files': 0};
+
+final Map<String, Screen> screens = {
+  'Chat': (() => const Shell(), null),
+  'Journal: days': (() => const Shell(), (m) => m.setTab(1)),
+  'Journal: taps': (() => const Shell(), (m) => m
+    ..setTab(1)
+    ..showJournal(taps: true)),
+  'Tasks': (() => const Shell(), (m) => m.setTab(2)),
+  'Omi': (() => const Shell(), (m) => m
+    ..on(omiLive)
+    ..setTab(3)),
+  'Settings': (() => const Shell(), (m) => m.setTab(4)),
+  'Settings, open': (() => const Shell(), (m) {
+    m.setTab(4);
+    for (final s in const ['proposals', 'model', 'pair', 'feeds', 'system', 'spend']) {
+      m.toggleSection(s);
+    }
+  }),
+  'Day page': (() => const DayPage('2026-11-15'), null),
+  'Heard': (() => const HeardPage('2026-11-15'), null),
+  'Pair': (() => PairPage(onPaired: (_) {}), null),
+  'Browser': (() => const BrowserPage(), null),
+};

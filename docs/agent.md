@@ -21,7 +21,7 @@ What runs on the owner's box: the turn loop, models, tools, the browser, safety,
 - **Caching:** the band order (TP-04) is a prefix order, so it caches on every provider: explicit breakpoints where the provider uses them (Anthropic), automatic prefix caching elsewhere.
 - **Thinking:** passed back within a tool round where the provider requires it; never stored; dropped when the exchange closes.
 - **Fallback:** an ordered provider list. A failed call is retried as the provider's `Retry-After` says while the wait stays within the owner's usual time to answer the agent; past that, the next provider takes the turn. Each model keeps its own budget state (TP-06).
-- **Spend:** tokens in, out and cached per model per day, from the providers' own usage fields; shown in This week.
+- **Spend:** tokens in, out and cached per model per day, from the providers' own usage fields; shown in Settings → Spend.
 
 ## AG-03 · Tools
 
@@ -61,7 +61,7 @@ Each tool is one line in the tool band (TP-04): a name and what it does. Each st
 - **Reaching out is acting too:** a read that leaves the box (`fetch`, `search`, `browse`, an open-world MCP tool) goes out on the word that opened its turn — an owner message, or a kept order or clock turn the owner's asks set up. A turn someone else's words opened (a landing) has no such word: its outbound reads are drafted, so a mail can't steer the agent into carrying the owner's record to an address it names.
 - **The owner's word only comes from the owner:** owner messages arrive only through the app's authenticated channel. No tool output, page, email or transcript can become an owner message.
 - **Running a draft:** in the exchange an owner message opens, the agent repeats the drafted call word for word; the harness then runs exactly the stored bytes, whatever is in view by then (a browse draft: its held requests go out and the task resumes). Any other call is a new draft; with no owner message since the draft was shown, the repeat is drafted again.
-- **Standing only from This week:** grants are signed by the phone's device key behind the owner's fingerprint; no tool the agent holds can reach the grant path.
+- **Standing only from Settings → Proposals:** grants are signed by the phone's device key behind the owner's fingerprint; no tool the agent holds can reach the grant path.
 - **Separation by OS users:** the server user owns the store, secrets and browser profile; the tools user owns only the workspace.
 - **Egress:** the server talks to the configured model providers, the connected feeds, the web on the agent's behalf (through the browser, `fetch`, `search` and networked `run` calls), backup destinations, the owner's tailnet (control server and relays), and the repository (releases; issues and the mechanic's branches when Updates is set). Nothing else.
 - **Audit:** every call, draft, approval, run and outcome is in the store, byte-exact.
@@ -73,7 +73,7 @@ Each tool is one line in the tool band (TP-04): a name and what it does. Each st
 - **Retries and fallback:** AG-02.
 - **Watchdog:** the service manager restarts the server when its heartbeat stops.
 - **Silence watch:** every feed (Omi, mail, texts, calendar) is watched; a quiet longer than the longest it has ever been opens a question in Open.
-- **Health in This week:** each feed's last landing, the model's reachability, disk space and days left at the current rate, last backup and last restore drill.
+- **Health in Settings → System:** each feed's last landing, the model's reachability, disk space and days left at the current rate, last backup and last restore drill.
 - **Backups:** nightly, restic, to a second disk and offsite, encrypted with the owner's key; a restore drill replays a page from the restored copy each sweep.
 
 ## AG-07 · Coming to the owner
@@ -83,7 +83,7 @@ Each tool is one line in the tool band (TP-04): a name and what it does. Each st
 
 ## AG-08 · Keeping current
 
-- This week (PL-06): a sweep → brief → the owner approves → the mechanic builds on a branch → CI → replay since the last deploy → one-tap deploy with rollback.
+- Proposals (PL-06): a sweep → brief → the owner approves → the mechanic builds on a branch → CI → replay since the last deploy → one-tap deploy with rollback.
 - The replay that gates updates is the same instrument that can gate a model switch: replay the exchanges since the last deploy on the candidate and show where it differs. Built first for updates; available to models as they keep changing.
 
 ## AG-09 · Install

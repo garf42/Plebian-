@@ -1,0 +1,56 @@
+// The look's math against the reference engine (docs/design/reference/
+// app-logic.js): the cushion outline and its shadow radius, and the light of
+// the tuned scene. The expected values were computed from the reference's own
+// functions for the same inputs.
+import 'dart:math';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:plebian/ui/kit.dart';
+import 'package:plebian/ui/light.dart';
+import 'package:plebian/ui/shape.dart';
+
+void main() {
+  test('bulge follows the line between the square and the bubble', () {
+    expect(bulgeOf(6), 1.5);
+    expect(bulgeOf(16), 2.5);
+    expect(bulgeOf(11), 2.0);
+    expect(bulgeOf(3), .75);
+    expect(bulgeOf(20), 2.5);
+  });
+
+  test('the cushion outline matches the reference: corner circles and the shadow radius', () {
+    for (final (w, h, r, req) in const [(362.0, 48.0, 16.0, 19.936), (300.0, 60.0, 6.0, 9.834), (112.0, 40.0, 16.0, 18.361), (200.0, 100.0, 11.0, 15.601)]) {
+      expect(CushionGeometry.of(Size(w, h), r).req, closeTo(req, 1e-3), reason: '$w × $h r$r');
+    }
+    // The outline touches each side at its midpoint and dips in by the bulge at the ends.
+    final p = CushionGeometry.of(const Size(362, 48), 16).path;
+    expect(p.contains(const Offset(181, .5)), isTrue);
+    expect(p.contains(const Offset(16, 1)), isFalse);
+  });
+
+  test('the tuned scene is twilight: dark floor, dim slabs, ink shifted', () {
+    // 2026-11-30 at the tuned hour 5.25, latitude 1, on the reference canvas, UTC.
+    final l = Light.at(DateTime.utc(2026, 11, 30, 12), look, const Size(390, 844));
+    expect(l.illum[0], closeTo(.1372, 2e-3));
+    expect(l.illum[1], closeTo(.0942, 2e-3));
+    expect(l.illum[2], closeTo(.0576, 2e-3));
+    expect(l.beta, closeTo(.579, 2e-3));
+    final f = l.floor;
+    // The reference's floor at the centre: #4E4C56.
+    expect(((f.r * 255).round() - 0x4E).abs() + ((f.g * 255).round() - 0x4C).abs() + ((f.b * 255).round() - 0x56).abs(), lessThanOrEqualTo(3));
+  });
+
+  test('the sun at noon is high in the south', () {
+    final (alt, az) = astro(DateTime.utc(2026, 11, 30, 12).millisecondsSinceEpoch, 1, 0);
+    expect(alt * 180 / pi, closeTo(67.15, .5));
+    expect(az * 180 / pi, closeTo(186.8, .5));
+  });
+
+  test('stamps: 24-hour time first, then the date', () {
+    final t = DateTime(2026, 11, 15, 7, 2);
+    expect(stamp(t), '07:02 · Sun Nov 15');
+    expect(hmDow(t), '07:02 · Sun');
+    expect(hm(t), '07:02');
+  });
+}

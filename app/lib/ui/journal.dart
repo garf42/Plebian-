@@ -1,4 +1,6 @@
-// Journal (Days, Taps, Search), Open, the Day page and the Tap screen.
+// Journal (days, taps, search), the day page and the heard day behind its
+// door, and the tap: a grow bubble with its audio, the talk around it and the
+// owner's note.
 import 'dart:async';
 import 'dart:typed_data';
 
@@ -9,16 +11,18 @@ import '../model.dart';
 import '../services.dart';
 import '../strings.dart';
 import 'common.dart';
+import 'glyph.dart';
 import 'kit.dart';
+import 'parts.dart';
+import 'shape.dart';
 
-class JournalView extends StatefulWidget {
-  const JournalView({super.key});
+class JournalPane extends StatefulWidget {
+  const JournalPane({super.key});
   @override
-  State<JournalView> createState() => _JournalViewState();
+  State<JournalPane> createState() => _JournalPaneState();
 }
 
-class _JournalViewState extends State<JournalView> {
-  bool _taps = false;
+class _JournalPaneState extends State<JournalPane> {
   String _q = '';
   final _search = TextEditingController();
 
@@ -28,322 +32,230 @@ class _JournalViewState extends State<JournalView> {
     super.dispose();
   }
 
-  void _show({required bool taps}) => setState(() {
-        _taps = taps;
-        _q = '';
-        _search.clear();
-      });
-
-  Widget _seg(String label, bool on, VoidCallback tap) => Expanded(
-        child: Act(
-          label: label,
-          selected: on,
-          onTap: tap,
-          child: Container(
-            padding: const EdgeInsets.symmetric(vertical: 7),
-            alignment: Alignment.center,
-            decoration: BoxDecoration(color: on ? Colors.white : Colors.transparent, borderRadius: BorderRadius.circular(8)),
-            child: Text(label, style: T.body(12.5, color: on ? C.ink : C.ink2, w: FontWeight.w600)),
-          ),
-        ),
-      );
+  void _find() => setState(() => _q = _search.text.trim());
 
   @override
   Widget build(BuildContext context) {
-    final body = _q.isNotEmpty
-        ? Loaded('/v1/search', query: {'q': _q}, builder: (c, r) => _Results(r))
-        : _taps
-            ? Loaded('/v1/taps', builder: (c, r) => Column(children: [for (final t in (r['taps'] as List).cast<Json>()) TapRow(t, withDay: true)]))
-            : Loaded('/v1/days', builder: (c, r) => Column(children: [for (final d in (r['days'] as List).cast<Json>()) _DayCard(d)]));
-    return ListView(padding: const EdgeInsets.fromLTRB(12, 12, 12, 18), children: [
-      Container(
-        padding: const EdgeInsets.all(3),
-        decoration: BoxDecoration(
-            color: const Color.fromRGBO(255, 255, 255, .65), border: Border.all(color: const Color.fromRGBO(0, 0, 0, .06)), borderRadius: BorderRadius.circular(10)),
-        child: Row(children: [
-          _seg(S.days, !_taps && _q.isEmpty, () => _show(taps: false)),
-          _seg(S.taps, _taps && _q.isEmpty, () => _show(taps: true)),
-        ]),
-      ),
-      const SizedBox(height: 10),
-      TextField(
-        controller: _search,
-        textInputAction: TextInputAction.search,
-        onSubmitted: (v) => setState(() => _q = v.trim()),
-        style: T.body(13),
-        decoration: InputDecoration(
-          isDense: true,
-          labelText: S.search,
-          floatingLabelBehavior: FloatingLabelBehavior.never,
-          prefixIcon: const Icon(Icons.search, size: 18, color: C.ink3),
-          filled: true,
-          fillColor: const Color.fromRGBO(255, 255, 255, .7),
-          border: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: const BorderSide(color: Color.fromRGBO(0, 0, 0, .06))),
+    final m = AppModel.of(context);
+    final taps = m.journalTaps;
+    final Widget body;
+    if (_q.isNotEmpty) {
+      body = Loaded('/v1/search', query: {'q': _q}, builder: (c, r) => _Results(_q, r));
+    } else if (taps) {
+      body = Loaded('/v1/taps', builder: (c, r) => _Stack([for (final t in (r['taps'] as List).cast<Json>()) TapGrow(t, withDay: true)]));
+    } else {
+      body = Loaded('/v1/days', builder: (c, r) => _Stack([
+            for (final d in (r['days'] as List).cast<Json>())
+              DayRow(date: d['date'] as String? ?? '', taps: (d['taps'] as num? ?? 0).toInt(), line: d['line'] as String?, counts: dayCounts(d)),
+          ]));
+    }
+    return Pane(children: [
+      Row(spacing: G.rim, children: [
+        Toggle(
+          state: taps ? S.taps : S.days,
+          swapLabel: taps ? S.showDays : S.showTaps,
+          onSwap: () {
+            _search.clear();
+            setState(() => _q = '');
+            m.showJournal(taps: !taps);
+          },
         ),
-      ),
-      const SizedBox(height: 10),
+        Expanded(
+          // The find circle pops in once there is something to find.
+          child: ValueListenableBuilder(
+            valueListenable: _search,
+            builder: (_, v, _) => Field(
+              label: S.search,
+              placeholder: S.searchPh,
+              controller: _search,
+              onSubmitted: (_) => _find(),
+              actions: [
+                PopIn(shown: v.text.trim().isNotEmpty, children: [Disc(Glyph.find, label: '${S.search}: ${v.text.trim()}', onTap: _find)]),
+              ],
+            ),
+          ),
+        ),
+      ]),
       body,
     ]);
   }
 }
 
-class _DayCard extends StatelessWidget {
-  const _DayCard(this.d);
-  final Json d;
+/// Boxes stacked with the density's gap.
+class _Stack extends StatelessWidget {
+  const _Stack(this.children);
+  final List<Widget> children;
   @override
-  Widget build(BuildContext context) {
-    final date = d['date'] as String?;
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 10),
-      child: Act(
-        label: '${weekday(date)} ${monthDay(date)}',
-        onTap: () => Navigator.of(context).push(lay(DayPage(date ?? ''))),
-        child: PaperCard(
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Wrap(crossAxisAlignment: WrapCrossAlignment.end, spacing: 8, children: [
-              Text(weekday(date), style: T.display(18)),
-              Text(monthDay(date), style: T.meta),
-            ]),
-            const SizedBox(height: 7),
-            Wrap(spacing: 6, runSpacing: 6, children: [
-              Tag('${d['heard'] ?? 0} ${S.heard}'),
-              if ((d['taps'] ?? 0) != 0) Tag('${d['taps']} ${d['taps'] == 1 ? S.tap : S.tapsCount}', ore: true),
-              if ((d['messages'] ?? 0) != 0) Tag('${d['messages']} ${S.messages}'),
-              if ((d['open'] ?? 0) != 0) Tag('${d['open']} ${S.openCount}'),
-            ]),
-          ]),
-        ),
-      ),
-    );
-  }
+  Widget build(BuildContext context) => Column(crossAxisAlignment: CrossAxisAlignment.stretch, spacing: look.gap, children: children);
 }
 
-class TapRow extends StatelessWidget {
-  const TapRow(this.t, {super.key, this.withDay = false});
-  final Json t;
-  final bool withDay;
-  @override
-  Widget build(BuildContext context) {
-    final at = when(t['at']);
-    final day = at == null ? '' : S.weekdays[at.weekday - 1].substring(0, 3);
-    final title = t['title'] as String? ?? '';
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 8),
-      child: Act(
-        label: '${S.tapped}${S.dot}${clock(t['at'])}${S.dot}$title',
-        onTap: () => Navigator.of(context).push(lay(TapPage(t['id'] as String))),
-        child: PaperCard(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-          child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            const Padding(padding: EdgeInsets.only(top: 5, right: 9), child: TapDot()),
-            Expanded(
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text((withDay ? '$day${S.dot}${clock(t['at'])}' : clock(t['at'])).toUpperCase(), style: T.meta),
-                Text(title, style: T.line),
-              ]),
-            ),
-          ]),
-        ),
-      ),
-    );
-  }
-}
-
-/// Search over both bodies, counted per body: the thread and the heard day.
+/// Search over both bodies: square rows coloured by source, under a header
+/// that counts each body.
 class _Results extends StatelessWidget {
-  const _Results(this.r);
+  const _Results(this.q, this.r);
+  final String q;
   final Json r;
   @override
   Widget build(BuildContext context) {
-    Widget body(String name, Json? b) {
-      final hits = (b?['hits'] as List? ?? const []).cast<Json>();
-      final span = [clock(b?['first']), clock(b?['last'])].where((s) => s.isNotEmpty).join(' – ');
-      return PaperCard(
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text('$name${S.dot}${b?['count'] ?? 0}${span.isEmpty ? '' : '${S.dot}$span'}'.toUpperCase(), style: T.kicker),
-          for (final h in hits)
-            Act(
-              label: h['text'] as String? ?? '',
-              onTap: () {
-                final t = when(h['at']);
-                if (t != null) Navigator.of(context).push(lay(DayPage(ymd(t.subtract(const Duration(hours: 4))))));
-              },
-              child: Padding(
-                padding: const EdgeInsets.symmetric(vertical: 5),
-                child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  SizedBox(width: 62, child: Text(clock(h['at']), style: T.mono(10))),
-                  Expanded(
-                    child: Text.rich(TextSpan(children: [
-                      if (h['who'] != null) TextSpan(text: '${h['who']} ', style: T.mono(10, color: C.teal)),
-                      TextSpan(text: h['text'] as String? ?? '', style: T.line),
-                    ])),
-                  ),
-                ]),
-              ),
-            ),
-        ]),
+    final said = r['thread'] as Json? ?? const {}, heard = r['heard'] as Json? ?? const {};
+    Widget row(Json h, {required bool isHeard}) {
+      final mine = h['who'] == 'owner';
+      final kind = isHeard ? Kind.blue : (mine ? Kind.orange : Kind.clear);
+      final label = isHeard ? [S.heard, if (h['who'] != null) '${h['who']}'].join(S.dot) : (mine ? S.you : S.plebian);
+      final text = h['text'] as String? ?? '';
+      return Act(
+        label: '$label${S.dot}$text',
+        onTap: () {
+          final t = when(h['at']);
+          if (t != null) Navigator.of(context).push(page(DayPage(ymd(t.subtract(const Duration(hours: 4))))));
+        },
+        shape: const Cushion(square),
+        child: Glass(
+          kind: kind,
+          padding: const EdgeInsets.symmetric(horizontal: G.squareH, vertical: G.squareV),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Wrap(spacing: G.rim, crossAxisAlignment: WrapCrossAlignment.center, children: [Lab(label), Stamp(hmDow(h['at']))]),
+            Body(text),
+          ]),
+        ),
       );
     }
 
-    return Column(children: [body(S.withPlebian, r['thread'] as Json?), const SizedBox(height: 10), body(S.heardTitle, r['heard'] as Json?)]);
-  }
-}
-
-/// What waits on the owner. Tapping an item quotes it; only the owner's words close one.
-class OpenView extends StatelessWidget {
-  const OpenView({super.key});
-  @override
-  Widget build(BuildContext context) => Loaded('/v1/open', builder: (c, o) {
-        Widget section(String name, String key, String kind) {
-          final items = (o[key] as List? ?? const []).cast<Json>();
-          return PaperCard(
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text('$name${S.dot}${items.length}'.toUpperCase(), style: T.kicker),
-              for (final it in items)
-                Act(
-                  label: it['text'] as String? ?? '',
-                  onTap: () => quoteAndGo(c, kind, it['id'] as String, it['text'] as String? ?? ''),
-                  child: Container(
-                    width: double.infinity,
-                    padding: const EdgeInsets.symmetric(vertical: 8),
-                    decoration: const BoxDecoration(border: Border(bottom: BorderSide(color: C.rule))),
-                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                      Text(it['text'] as String? ?? '', style: T.line),
-                      if (it['shown'] != null) Padding(padding: const EdgeInsets.only(top: 4), child: Text(it['shown'] as String, style: T.mono(11.5, color: C.ink2))),
-                      Text(clock(it['at']), style: T.mono(10)),
-                    ]),
-                  ),
-                ),
-            ]),
-          );
-        }
-
-        return Cards(children: [
-          section(S.questions, 'questions', 'question'),
-          section(S.drafts, 'drafts', 'draft'),
-          // Kept orders are quoted as lines: the quote kinds have no order kind.
-          section(S.orders, 'orders', 'line'),
-        ]);
-      });
-}
-
-/// A day: entry on top, With Plebian and its taps, the heard day beneath (peek).
-class DayPage extends StatelessWidget {
-  const DayPage(this.date, {super.key});
-  final String date;
-  @override
-  Widget build(BuildContext context) => PageFrame(
-        title: weekday(date),
-        child: Loaded('/v1/days/$date', builder: (c, p) => _Page(p)),
-      );
-}
-
-class _Page extends StatefulWidget {
-  const _Page(this.p);
-  final Json p;
-  @override
-  State<_Page> createState() => _PageState();
-}
-
-class _PageState extends State<_Page> {
-  bool _peek = false;
-  double _h = 0;
-  final _top = GlobalKey();
-
-  void _measure() => WidgetsBinding.instance.addPostFrameCallback((_) {
-        final h = _top.currentContext?.size?.height ?? 0;
-        if (mounted && h != _h) setState(() => _h = h);
-      });
-
-  @override
-  Widget build(BuildContext context) {
-    _measure();
-    final p = widget.p;
-    final heard = (p['heard'] as List? ?? const []).cast<Json>();
-    final thread = (p['thread'] as List? ?? const []).cast<Json>();
-    final taps = (p['taps'] as List? ?? const []).cast<Json>();
-    final entry = (p['entry'] as List? ?? const []).cast<Json>();
-    final reduced = M.reduced(context);
-    final drop = _peek && _h > 46 ? _h - 46 : 0.0;
-    return Cards(children: [
-      PaperCard(
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text('${monthDay(p['date'])}${S.dot}${heard.length} ${S.heard}'.toUpperCase(), style: T.meta),
-          const SizedBox(height: 8),
-          Ribbon(ribbon: p['ribbon'] as Json?, cut: when(p['cut']), big: true, fresh: AppModel.of(context).freshTaps),
-          if (entry.isNotEmpty) ...[Kicker(S.entry), for (final l in entry) EntryLine(l)],
-        ]),
-      ),
-      ClipRRect(
-        borderRadius: BorderRadius.circular(14),
-        child: Stack(children: [
-          Positioned.fill(
-            child: Container(
-              decoration: BoxDecoration(
-                  color: C.heardUnder, border: Border.all(color: C.rule2), borderRadius: BorderRadius.circular(14)),
-              child: ListView(padding: const EdgeInsets.all(12), children: [
-                Text(S.heardTitle.toUpperCase(), style: T.kicker),
-                for (final r in heard) HeardRowView(r),
-              ]),
-            ),
-          ),
-          AnimatedContainer(
-            duration: reduced ? M.fade : M.peek,
-            curve: M.ease,
-            transform: Matrix4.translationValues(0, drop, 0)..rotateZ(_peek && !reduced ? .6 * 3.14159265 / 180 : 0),
-            child: Container(
-              key: _top,
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(color: C.paper, borderRadius: BorderRadius.circular(14), boxShadow: C.shadow),
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(S.withPlebian.toUpperCase(), style: T.kicker),
-                for (final e in thread)
-                  if (e['type'] == 'message')
-                    Act(
-                      label: e['text'] as String? ?? '',
-                      onTap: () => quoteAndGo(context, 'line', e['id'] as String, e['text'] as String? ?? ''),
-                      onLongPress: () => AppModel.of(context).makeTap(e['at'] as String, {'kind': 'event', 'id': e['id']}),
-                      child: Container(
-                        width: double.infinity,
-                        padding: const EdgeInsets.symmetric(vertical: 6),
-                        decoration: const BoxDecoration(border: Border(bottom: BorderSide(color: C.rule))),
-                        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                          Text('${clock(e['at'])}${S.dot}${e['from'] == 'owner' ? S.you : S.plebian}', style: T.mono(10)),
-                          Text(e['text'] as String? ?? '', style: T.body(13)),
-                        ]),
-                      ),
-                    ),
-                Kicker(S.taps),
-                for (final t in taps) TapRow(t),
-                const SizedBox(height: 6),
-                Pill(S.heardTitle, selected: _peek, onTap: () => setState(() => _peek = !_peek)),
-              ]),
-            ),
-          ),
-        ]),
-      ),
+    return _Stack([
+      PageHead(title: q, trailing: Lab('${said['count'] ?? 0} ${S.said}${S.dot}${heard['count'] ?? 0} ${S.heard}')),
+      for (final h in (said['hits'] as List? ?? const []).cast<Json>()) row(h, isHeard: false),
+      for (final h in (heard['hits'] as List? ?? const []).cast<Json>()) row(h, isHeard: true),
     ]);
   }
 }
 
-/// One tap: the dot, day and time, how it was made, its line, the stretch's
-/// audio, the verbatim talk around it, and the owner's note.
-class TapPage extends StatelessWidget {
-  const TapPage(this.id, {super.key});
-  final String id;
+/// A day: its header with the day by the hour, the entry, the claims waiting
+/// on the owner, the day's taps and messages in time order, and the heard day
+/// behind a door.
+class DayPage extends StatelessWidget {
+  const DayPage(this.date, {super.key});
+  final String date;
   @override
-  Widget build(BuildContext context) => PageFrame(title: S.tap, child: Loaded('/v1/taps/$id', builder: (c, t) => _Tap(t)));
+  Widget build(BuildContext context) => Frame(child: Loaded('/v1/days/$date', builder: (c, p) => _Day(date, p)));
 }
 
-class _Tap extends StatefulWidget {
-  const _Tap(this.t);
+class _Day extends StatelessWidget {
+  const _Day(this.date, this.p);
+  final String date;
+  final Json p;
+  @override
+  Widget build(BuildContext context) {
+    final m = AppModel.of(context);
+    final heard = (p['heard'] as List? ?? const []).cast<Json>();
+    final entry = (p['entry'] as List? ?? const []).cast<Json>();
+    final settled = entry.where((l) => l['held'] != true).toList();
+    final items = <(DateTime, Widget)>[
+      for (final t in (p['taps'] as List? ?? const []).cast<Json>())
+        if (when(t['at']) != null) (when(t['at'])!, TapGrow(t)),
+      for (final e in (p['thread'] as List? ?? const []).cast<Json>())
+        if (e['type'] == 'message' && when(e['at']) != null)
+          (
+            when(e['at'])!,
+            Message(
+              mine: e['from'] == 'owner',
+              text: e['text'] as String? ?? '',
+              stamp: hm(e['at']),
+              onTap: () => quoteAndGo(context, 'line', e['id'] as String, e['text'] as String? ?? '',
+                  who: e['from'] == 'owner' ? S.you : S.plebian, when: stamp(e['at']), tone: e['from'] == 'owner' ? Kind.orange : Kind.clear),
+              onLongPress: () => m.makeTap(e['at'] as String, {'kind': 'event', 'id': e['id']}),
+            ),
+          ),
+    ]..sort((a, b) => a.$1.compareTo(b.$1));
+    return Pane(children: [
+      PageHead(
+        title: weekday(p['date'] ?? date),
+        trailing: Stamp('${monthDay(p['date'] ?? date)}${S.dot}${heard.length} ${S.heard}'),
+        below: [Ribbon(ribbon: p['ribbon'] as Json? ?? const {}, cut: when(p['cut']))],
+      ),
+      if (settled.isNotEmpty)
+        LayoutBuilder(
+          builder: (context, c) => Align(
+            alignment: Alignment.centerLeft,
+            child: ConstrainedBox(
+              constraints: BoxConstraints(maxWidth: c.maxWidth * G.agent),
+              child: Glass(
+                kind: Kind.clear,
+                padding: const EdgeInsets.symmetric(horizontal: G.squareH, vertical: G.squareV),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  for (final l in settled)
+                    Act(
+                      label: l['text'] as String? ?? '',
+                      onTap: () => quoteAndGo(context, 'line', l['id'] as String, l['text'] as String? ?? '', who: weekday(p['date'] ?? date)),
+                      shape: const RoundedRectangleBorder(),
+                      child: Body(l['text'] as String? ?? ''),
+                    ),
+                ]),
+              ),
+            ),
+          ),
+        ),
+      for (final l in entry.where((l) => l['held'] == true)) Claim(l),
+      for (final (_, w) in items) w,
+      Door(title: S.heardTitle, count: heard.length, onTap: () => Navigator.of(context).push(page(HeardPage(date)))),
+    ]);
+  }
+}
+
+/// The heard day: every heard row of the day, its lines blue.
+class HeardPage extends StatelessWidget {
+  const HeardPage(this.date, {super.key});
+  final String date;
+  @override
+  Widget build(BuildContext context) => Frame(
+        child: Loaded('/v1/days/$date', builder: (c, p) => Pane(children: [
+              PageHead(title: S.heardTitle, trailing: Stamp('${weekday(date)} ${monthDay(date)}')),
+              for (final r in (p['heard'] as List? ?? const []).cast<Json>()) ...heardLines(r),
+            ])),
+      );
+}
+
+/// A tap: a grow bubble with its mark, time and line; open, its audio, the
+/// talk around it (the nearest line marked), the owner's note and the note
+/// field.
+class TapGrow extends StatefulWidget {
+  const TapGrow(this.t, {super.key, this.withDay = false});
+  final Json t;
+  final bool withDay;
+  @override
+  State<TapGrow> createState() => _TapGrowState();
+}
+
+class _TapGrowState extends State<TapGrow> {
+  bool _open = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = widget.t;
+    final title = t['title'] as String? ?? '';
+    final how = t['how'] == 'omi' ? S.viaOmi : S.viaApp;
+    final time = widget.withDay ? hmDow(t['at']) : hm(t['at']);
+    return Grow(
+      title: title,
+      open: _open,
+      onToggle: () => setState(() => _open = !_open),
+      header: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(spacing: G.rim, children: [const Mark(), Stamp('$time${S.dot}$how')]),
+        Body(title),
+      ]),
+      children: () => [Loaded('/v1/taps/${t['id']}', builder: (c, full) => _TapBody(full))],
+    );
+  }
+}
+
+class _TapBody extends StatefulWidget {
+  const _TapBody(this.t);
   final Json t;
   @override
-  State<_Tap> createState() => _TapState();
+  State<_TapBody> createState() => _TapBodyState();
 }
 
-class _TapState extends State<_Tap> {
-  late final _note = TextEditingController(text: widget.t['note'] as String? ?? '');
+class _TapBodyState extends State<_TapBody> {
+  late final _note = TextEditingController();
 
   @override
   void dispose() {
@@ -358,67 +270,62 @@ class _TapState extends State<_Tap> {
     final at = when(t['at']);
     final stretch = t['stretch'] as Json?;
     final title = t['title'] as String? ?? '';
-    return Cards(children: [
-      PaperCard(
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Row(children: [
-            const TapDot(),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Text(
-                  '${at == null ? '' : S.weekdays[at.weekday - 1]}${S.dot}${clock(t['at'])}${S.dot}${t['how'] == 'omi' ? S.tappedOnOmi : S.pressedInApp}'
-                      .toUpperCase(),
-                  style: T.meta),
-            ),
-          ]),
-          const SizedBox(height: 6),
-          Act(
-            label: '${S.quote}${S.dot}$title',
-            onTap: () => quoteAndGo(context, 'tap', t['id'] as String, title),
-            child: SizedBox(width: double.infinity, child: Text(title, style: T.body(15))),
-          ),
-          if (stretch?['blob'] is String) StretchPlayer(stretch!['blob'] as String),
+    final note = t['note'] as String? ?? '';
+    void save() {
+      final text = _note.text.trim();
+      if (text.isEmpty) return;
+      m.link.outbox.add('PATCH', '/v1/taps/${t['id']}', {'note': text});
+      _note.clear();
+    }
+
+    return Padding(
+      padding: const EdgeInsets.only(left: G.inner),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, spacing: G.rim, children: [
+        Row(spacing: G.rim, children: [
+          Expanded(child: stretch?['blob'] is String ? StretchPlayer(stretch!['blob'] as String, title: title) : const SizedBox.shrink()),
+          Disc(Glyph.reply,
+              label: '${S.discuss}: $title',
+              onTap: () => quoteAndGo(context, 'tap', t['id'] as String, title, who: S.tap, when: stamp(t['at']), tone: Kind.green)),
         ]),
-      ),
-      if (stretch != null)
-        PaperCard(
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(S.heardTitle.toUpperCase(), style: T.kicker),
-            HeardRowView(stretch, highlightAt: at),
-          ]),
+        if (stretch != null) ...heardLines(stretch, tapAt: at),
+        if (note.isNotEmpty)
+          Align(
+            alignment: Alignment.centerRight,
+            child: Glass(kind: Kind.orange, padding: const EdgeInsets.symmetric(horizontal: G.squareH, vertical: G.squareV), child: Body(note)),
+          ),
+        Field(
+          label: S.note,
+          placeholder: S.notePh,
+          controller: _note,
+          nested: true,
+          lines: 4,
+          capitalize: true,
+          onSubmitted: (_) => save(),
+          actions: [Disc(Glyph.check, label: '${S.saveNote}: $title', onTap: save)],
         ),
-      PaperCard(
-        child: Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
-          Expanded(
-            child: TextField(
-              controller: _note,
-              minLines: 1,
-              maxLines: 4,
-              style: T.line,
-              decoration: InputDecoration(labelText: S.note, labelStyle: T.meta, border: InputBorder.none),
-            ),
-          ),
-          Pill(S.save, primary: true, onTap: () => m.link.outbox.add('PATCH', '/v1/taps/${t['id']}', {'note': _note.text})),
-        ]),
-      ),
-    ]);
+      ]),
+    );
   }
 }
 
-/// The stretch's audio: a waveform of its Opus packet sizes and a playhead.
+/// The stretch's audio: a hatched waveform of its Opus packet sizes, played
+/// bars in ink and the rest at half, and its play circle.
 class StretchPlayer extends StatefulWidget {
-  const StretchPlayer(this.sha, {super.key});
-  final String sha;
+  const StretchPlayer(this.sha, {super.key, required this.title});
+  final String sha, title;
   @override
   State<StretchPlayer> createState() => _StretchPlayerState();
 }
 
 class _StretchPlayerState extends State<StretchPlayer> {
   Uint8List? _ogg;
-  List<int> _sizes = const [];
+  List<double> _levels = const [];
   bool _playing = false;
   double _at = 0;
   StreamSubscription? _sub;
+
+  // The reference's waveform: 40 bars.
+  static const _bars = 40;
 
   @override
   void didChangeDependencies() {
@@ -427,12 +334,19 @@ class _StretchPlayerState extends State<StretchPlayer> {
     final m = AppModel.of(context);
     _sub ??= m.player.progress.listen((v) => mounted ? setState(() => _at = v) : null);
     m.api.bytes('/v1/blobs/${widget.sha}').then((b) {
-      if (mounted) {
-        setState(() {
-          _ogg = b;
-          _sizes = oggPacketSizes(b);
-        });
+      if (!mounted) return;
+      final sizes = oggPacketSizes(b);
+      final levels = <double>[];
+      if (sizes.isNotEmpty) {
+        final per = (sizes.length / _bars).ceil();
+        final buckets = [for (var i = 0; i < sizes.length; i += per) sizes.skip(i).take(per).reduce((a, b) => a + b) / per];
+        final top = buckets.reduce((a, b) => a > b ? a : b);
+        levels.addAll(buckets.map((v) => top == 0 ? 0.0 : v / top));
       }
+      setState(() {
+        _ogg = b;
+        _levels = levels;
+      });
     }, onError: (_) {});
   }
 
@@ -445,55 +359,22 @@ class _StretchPlayerState extends State<StretchPlayer> {
   @override
   Widget build(BuildContext context) {
     final m = AppModel.of(context);
-    return Padding(
-      padding: const EdgeInsets.only(top: 10),
-      child: Row(children: [
-        Act(
-          label: _playing ? S.pause : S.play,
-          onTap: () {
-            final ogg = _ogg;
-            setState(() => _playing = !_playing);
-            if (!_playing) {
-              m.player.pause();
-            } else if (ogg != null) {
-              m.player.play(ogg);
-            }
-          },
-          child: Container(
-            width: 34,
-            height: 34,
-            decoration: const BoxDecoration(color: C.forest, shape: BoxShape.circle),
-            child: Icon(_playing ? Icons.pause : Icons.play_arrow, color: Colors.white, size: 20),
-          ),
-        ),
-        const SizedBox(width: 9),
-        Expanded(child: SizedBox(height: 26, child: CustomPaint(painter: _Wave(_sizes, _at)))),
-      ]),
-    );
+    return Row(spacing: G.rim, children: [
+      Expanded(child: ExcludeSemantics(child: Hatch(_levels, at: _playing || _at > 0 ? _at : null))),
+      Disc(
+        _playing ? Glyph.pause : Glyph.play,
+        label: '${_playing ? S.pause : S.play}: ${widget.title}',
+        selected: _playing,
+        onTap: () {
+          final ogg = _ogg;
+          setState(() => _playing = !_playing);
+          if (!_playing) {
+            m.player.pause();
+          } else if (ogg != null) {
+            m.player.play(ogg);
+          }
+        },
+      ),
+    ]);
   }
-}
-
-class _Wave extends CustomPainter {
-  _Wave(this.sizes, this.at);
-  final List<int> sizes;
-  final double at;
-  @override
-  void paint(Canvas canvas, Size s) {
-    const bars = 60; // the mockup's waveform: 60 bars
-    final p = Paint()..color = C.ink3;
-    if (sizes.isNotEmpty) {
-      final per = (sizes.length / bars).ceil();
-      final buckets = [for (var i = 0; i < sizes.length; i += per) sizes.skip(i).take(per).reduce((a, b) => a + b) / per];
-      final top = buckets.reduce((a, b) => a > b ? a : b);
-      final w = s.width / buckets.length;
-      for (var i = 0; i < buckets.length; i++) {
-        final h = top == 0 ? 1.0 : (buckets[i] / top) * s.height;
-        canvas.drawRect(Rect.fromLTWH(i * w, (s.height - h) / 2, w * .6, h), p);
-      }
-    }
-    canvas.drawRect(Rect.fromLTWH(at * s.width, 0, 2, s.height), Paint()..color = C.ore);
-  }
-
-  @override
-  bool shouldRepaint(_Wave o) => o.sizes != sizes || o.at != at;
 }

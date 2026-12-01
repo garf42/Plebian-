@@ -24,6 +24,6 @@ It builds on the following work, each under its own license:
 - **go-qrcode** (Tom Harwood) — MIT. The pairing code. https://github.com/skip2/go-qrcode
 - **wordfreq** (Robyn Speer) — data CC-BY-SA 4.0, code Apache-2.0. The English word frequencies the grammar prices words by (`server/grammar/wordfreq_en.tsv.gz`). https://github.com/rspeer/wordfreq
 - **poppler** (pdftotext) — GPL-2.0-or-later. Used from the host when installed; not shipped.
-- **Vollkorn, Atkinson Hyperlegible Next, Atkinson Hyperlegible Mono** — SIL Open Font License 1.1. The wordmark is set in Monarcha (Isaco Type, commercial) and ships only as an image.
+- **Plebian Dial Wide** — a modified version of Routed Gothic Wide, © 2017 Darren Embry (github.com/dse/routed-gothic), SIL Open Font License 1.1; renamed because "Routed Gothic" is a Reserved Font Name, vertical metrics changed (`app/assets/fonts/plebian_dial_wide/FONTLOG.md`, with `OFL.md` beside it). The repository's wordmark image is set in Monarcha (Isaco Type, commercial) and is not part of the app.
 
 Speech models (transcription, segmentation, speaker embeddings) are downloaded at install with their licenses recorded beside them.
