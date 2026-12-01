@@ -404,7 +404,7 @@ class _ProposalState extends State<_Proposal> with SingleTickerProviderStateMixi
     final tag = _lanes[b['lane']] ?? '${b['lane'] ?? ''}';
     void discuss() => quoteAndGo(context, 'line', id, text, who: tag, tone: kind);
     final (verb, path, body) = switch ((b['lane'], b['state'])) {
-      (_, 'ready') => (S.deploy, '/v1/admin/deploy', <String, dynamic>{'candidate': id}),
+      (_, 'ready') => (S.deploy, '/v1/admin/deploy', <String, dynamic>{'item': id}),
       ('standing', _) => (S.grant, '/v1/admin/grant', <String, dynamic>{'step': id}),
       _ => (S.approve, '/v1/admin/approve', <String, dynamic>{'item': id}),
     };

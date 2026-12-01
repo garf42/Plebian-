@@ -137,8 +137,9 @@ abstract final class LinkService {
   final u = Uri.tryParse(s.trim());
   if (u == null || u.scheme != 'plebian' || u.host != 'pair') return null;
   final addr = u.queryParameters['addr'] ?? '', code = u.queryParameters['code'] ?? '';
+  // The port is read from the text: Uri drops a scheme's default one, and the tailnet's is 80.
   final base = Uri.tryParse('http://$addr');
-  if (code.isEmpty || base == null || base.host.isEmpty || !base.hasPort || base.path.isNotEmpty) return null;
+  if (code.isEmpty || base == null || base.host.isEmpty || !RegExp(r':\d+$').hasMatch(addr) || base.path.isNotEmpty) return null;
   return (base, code);
 }
 
