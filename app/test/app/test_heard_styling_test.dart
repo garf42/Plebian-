@@ -33,7 +33,11 @@ void main() {
     expect(boxes.first.open, isTrue, reason: 'a heard line waiting on the owner stays open');
     expect(boxes.last.kind, Kind.blue);
     expect(boxes.last.open, isFalse, reason: 'a settled heard line is a square');
-    expect(find.text('HEARD · DALE'), findsWidgets);
+    expect(find.text('DALE'), findsOneWidget, reason: 'inside a tap the colour says heard; the label names the speaker');
+    expect(find.bySemanticsLabel(RegExp('^heard · dale')), findsOneWidget, reason: 'and it is read "heard · speaker"');
+    await t.pumpWidget(host(m, Scaffold(body: ListView(children: heardLines(fx.heardRow('h1'), nested: false)))));
+    await t.pumpAndSettle();
+    expect(find.text('HEARD · DALE'), findsOneWidget, reason: 'on its own page a heard line says so');
     expect(find.bySemanticsLabel(RegExp('^heard · dale')), findsWidgets);
   });
 

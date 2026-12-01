@@ -10,6 +10,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:plebian/model.dart';
 import 'package:plebian/ui/kit.dart';
+import 'package:plebian/ui/parts.dart';
 
 import '../support/expand.dart';
 import '../support/fakes.dart';
@@ -26,6 +27,12 @@ Future<(FakeApi, AppModel, NavLog)> mount(WidgetTester t, Screen s) async {
   await t.pumpWidget(host(m, s.$1(), nav: nav));
   await t.pumpAndSettle();
   await expandAll(t); // every section, tap and form open; every item selected
+  // Every field whose own circle acts on it holds the owner's words, as the
+  // composer does: a save, pair or connect circle acts on what was typed.
+  for (final f in t.widgetList<Field>(find.byType(Field))) {
+    if (f.actions.isNotEmpty && f.controller != null && f.controller!.text.isEmpty) f.controller!.text = 'in my own words';
+  }
+  await t.pumpAndSettle();
   return (api, m, nav);
 }
 

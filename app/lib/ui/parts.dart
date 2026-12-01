@@ -113,6 +113,8 @@ class Field extends StatelessWidget {
     this.onSubmitted,
     this.onChanged,
     this.capitalize = false,
+    this.leading,
+    this.id,
   });
   final String label, placeholder;
   final TextEditingController? controller;
@@ -122,14 +124,20 @@ class Field extends StatelessWidget {
   final List<Widget> actions;
   final ValueChanged<String>? onSubmitted, onChanged;
 
+  /// An icon before the input that names what the field does (find).
+  final Glyph? leading;
+  final String? id;
+
   @override
   Widget build(BuildContext context) => Glass(
         kind: Kind.vivid,
         open: true,
-        padding: EdgeInsets.fromLTRB(nested ? G.inner : G.inset, G.rim, G.rim, G.rim),
+        id: id,
+        padding: EdgeInsets.fromLTRB(nested ? G.inner : G.inset, G.rim, actions.isEmpty ? (nested ? G.inner : G.inset) : G.rim, G.rim),
         child: ConstrainedBox(
           constraints: const BoxConstraints(minHeight: G.circle),
           child: Row(spacing: G.rim, children: [
+            if (leading != null) ExcludeSemantics(child: GlyphIcon(leading!, color: K.ink)),
             Expanded(
               child: Semantics(
                 label: label,
@@ -160,13 +168,15 @@ class Field extends StatelessWidget {
 
 /// A toggle: a green bubble showing the current state, with a swap circle.
 class Toggle extends StatelessWidget {
-  const Toggle({super.key, required this.state, required this.swapLabel, required this.onSwap});
+  const Toggle({super.key, required this.state, required this.swapLabel, required this.onSwap, this.id});
   final String state, swapLabel;
   final VoidCallback onSwap;
+  final String? id;
   @override
   Widget build(BuildContext context) => Glass(
         kind: Kind.green,
         open: true,
+        id: id,
         padding: const EdgeInsets.fromLTRB(G.inset, G.rim, G.rim, G.rim),
         child: Row(mainAxisSize: MainAxisSize.min, spacing: G.inner, children: [
           Flexible(child: FittedBox(fit: BoxFit.scaleDown, child: Lab(state, trim: true))),
@@ -180,7 +190,7 @@ class Toggle extends StatelessWidget {
 /// A grow bubble: a green bubble with a header row inside the rim (title, any
 /// badge, a chevron that turns when open); its contents expand in place.
 class Grow extends StatelessWidget {
-  const Grow({super.key, required this.title, required this.open, required this.onToggle, this.badge, this.header, required this.children});
+  const Grow({super.key, required this.title, required this.open, required this.onToggle, this.badge, this.header, this.id, this.textEnd = false, required this.children});
   final String title;
   final bool open;
   final VoidCallback onToggle;
@@ -188,12 +198,18 @@ class Grow extends StatelessWidget {
 
   /// A custom header instead of the title (a tap's time and line).
   final Widget? header;
+  final String? id;
+
+  /// The contents end in text (a key/value grid), which sits 18 from the edge
+  /// like the title, not on the rim like a box.
+  final bool textEnd;
   final List<Widget> Function() children;
 
   @override
   Widget build(BuildContext context) => Glass(
         kind: Kind.green,
         open: true,
+        id: id,
         padding: const EdgeInsets.all(G.rim),
         child: AnimatedSize(
           duration: M.t(context),
@@ -213,6 +229,7 @@ class Grow extends StatelessWidget {
             if (open) ...[
               const SizedBox(height: G.rim),
               Column(crossAxisAlignment: CrossAxisAlignment.stretch, spacing: G.rim, children: children()),
+              if (textEnd) const SizedBox(height: G.inner),
             ],
           ]),
         ),
@@ -221,19 +238,21 @@ class Grow extends StatelessWidget {
 
 /// A door: a clear bubble a control row high; behind it, a growing collection.
 class Door extends StatelessWidget {
-  const Door({super.key, required this.title, required this.count, required this.onTap, this.nested = false});
+  const Door({super.key, required this.title, required this.count, required this.onTap, this.nested = false, this.id});
   final String title;
   final int count;
   final VoidCallback onTap;
   final bool nested;
+  final String? id;
   @override
   Widget build(BuildContext context) => Act(
-        label: '$title $count',
+        label: count > 0 ? '$title $count' : title,
         onTap: onTap,
         shape: const Cushion(bubble),
         child: Glass(
           kind: Kind.clear,
           open: true,
+          id: id,
           padding: EdgeInsets.symmetric(horizontal: nested ? G.inner : G.inset),
           child: ConstrainedBox(
             constraints: const BoxConstraints(minHeight: G.row),
@@ -280,13 +299,15 @@ class Val extends StatelessWidget {
 /// A page header: a clear square, the TITLE left, a label or stamp right,
 /// anything else below.
 class PageHead extends StatelessWidget {
-  const PageHead({super.key, required this.title, this.trailing, this.below = const []});
+  const PageHead({super.key, required this.title, this.trailing, this.below = const [], this.id});
   final String title;
   final Widget? trailing;
   final List<Widget> below;
+  final String? id;
   @override
   Widget build(BuildContext context) => Glass(
         kind: Kind.clear,
+        id: id,
         padding: const EdgeInsets.symmetric(horizontal: G.squareH, vertical: G.squareV),
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           Wrap(alignment: WrapAlignment.spaceBetween, crossAxisAlignment: WrapCrossAlignment.center, spacing: G.squareV, children: [Heading(title), ?trailing]),
@@ -364,6 +385,7 @@ class _HatchPainter extends CustomPainter {
     if (levels.isEmpty) return;
     final slot = s.width / levels.length;
     for (var i = 0; i < levels.length; i++) {
+      if (levels[i] <= 0) continue; // nothing heard: no bar
       final h = max(2.0, (levels[i].clamp(0, 1) * s.height / 3).round() * 3.0);
       final top = (s.height - h) / 2;
       final ink = Paint()..color = K.ink;
@@ -475,16 +497,17 @@ class QuoteBox extends StatelessWidget {
 /// A message: a square in its source's colour, TEXT then a STAMP. Plebian's
 /// sit left (at most 86% wide), yours right (at most 80%).
 class Message extends StatelessWidget {
-  const Message({super.key, required this.mine, required this.text, required this.stamp, this.quote, this.label, this.onTap, this.onLongPress});
+  const Message({super.key, required this.mine, required this.text, required this.stamp, this.quote, this.label, this.onTap, this.onLongPress, this.id});
   final bool mine;
   final String text, stamp;
   final Widget? quote;
-  final String? label;
+  final String? label, id;
   final VoidCallback? onTap, onLongPress;
   @override
   Widget build(BuildContext context) {
     final box = Glass(
       kind: mine ? Kind.orange : Kind.clear,
+      id: id,
       padding: const EdgeInsets.symmetric(horizontal: G.squareH, vertical: G.squareV),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
         if (quote != null) Padding(padding: const EdgeInsets.only(bottom: G.rim), child: quote),
@@ -504,10 +527,15 @@ class Message extends StatelessWidget {
   }
 }
 
-/// A status item (task, proposal, draft, claim): a box in its status colour,
-/// a bubble while open and a square once settled. Tag and status on top, then
-/// TEXT, then metadata; its actions as circles on the right, with their room
-/// kept. With more than one decision the circles pop in once it is selected.
+/// A status item (task, proposal, draft, claim, cart): a box in its status
+/// colour, a bubble while open and a square once settled. Tag and status on
+/// top, then TEXT, then metadata; its actions as circles on the right, with
+/// their room kept. Three layouts, as the reference draws them:
+/// - beside: the circle beside the words (tasks, claims, questions);
+/// - panel: circles that wait for the item to be selected (proposals, the
+///   archive): the top row spans the box and the circles pop in beside the
+///   words;
+/// - card: a card with a source (a cart): the stamp row is also its action row.
 class StatusItem extends StatefulWidget {
   const StatusItem({
     super.key,
@@ -520,18 +548,28 @@ class StatusItem extends StatefulWidget {
     this.meta,
     this.source,
     this.actions = const [],
+    this.selectable,
+    this.nested = false,
     this.width,
     this.onTap,
     this.onLongPress,
+    this.id,
   });
   final Kind kind;
   final bool open;
   final String tag, text;
-  final String? status, time, meta, source;
+  final String? status, time, meta, source, id;
   final List<Widget> actions;
+
+  /// The circles pop in once the item is selected; by default, with more than
+  /// one decision.
+  final bool? selectable;
+
+  /// Inside a section's rim: the words sit 12 in, level with its title.
+  final bool nested;
   final double? width;
 
-  /// Tapping the words (discuss, when the item has at most one decision).
+  /// Tapping the words (discuss), when the item is not selectable.
   final VoidCallback? onTap;
   final VoidCallback? onLongPress;
   @override
@@ -544,49 +582,77 @@ class _StatusItemState extends State<StatusItem> {
   @override
   Widget build(BuildContext context) {
     final w = widget;
-    final many = w.actions.length > 1;
+    final pick = w.actions.isNotEmpty && (w.selectable ?? w.actions.length > 1);
     final right = w.status != null ? Lab(w.status!) : (w.time != null ? Stamp(w.time!) : null);
-    final hInset = w.open ? G.inset : G.squareH, vInset = w.open ? G.inner : G.squareV;
-    final circles = w.actions.isEmpty ? null : (many ? PopIn(shown: _sel, children: w.actions) : w.actions.single);
-    Widget column = Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-      SizedBox(
-        width: double.infinity,
-        child: Wrap(alignment: WrapAlignment.spaceBetween, crossAxisAlignment: WrapCrossAlignment.center, spacing: G.squareV, children: [Lab(w.tag), ?right]),
-      ),
-      Padding(padding: const EdgeInsets.only(top: G.line), child: Body(w.text)),
+    final left = w.nested ? G.inner : (w.open ? G.inset : G.squareH);
+    final vInset = w.open ? G.inner : G.squareV;
+    final circles = w.actions.isEmpty
+        ? null
+        : pick
+            ? PopIn(shown: _sel, children: w.actions)
+            : Row(mainAxisSize: MainAxisSize.min, spacing: G.rim, children: w.actions);
+    final top = SizedBox(
+      width: double.infinity,
+      child: Wrap(alignment: WrapAlignment.spaceBetween, crossAxisAlignment: WrapCrossAlignment.center, spacing: G.squareV, children: [Lab(w.tag), ?right]),
+    );
+    final words = Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+      Body(w.text),
       if (w.meta != null && w.meta!.isNotEmpty) Padding(padding: const EdgeInsets.only(top: G.line), child: Lab(w.meta!)),
     ]);
-    final tap = many ? () => setState(() => _sel = !_sel) : w.onTap;
-    if (tap != null) {
-      column = Act(
-        label: '${w.tag}${S.dot}${w.text}',
-        onTap: tap,
-        onLongPress: w.onLongPress,
-        expanded: many ? _sel : null,
-        shape: const RoundedRectangleBorder(),
-        child: SizedBox(width: double.infinity, child: column),
-      );
-    }
-    // The stamp row doubles as the action row when the card has a source.
+    final tap = pick ? () => setState(() => _sel = !_sel) : w.onTap;
+    Widget act(Widget child) => tap == null
+        ? child
+        : Act(
+            label: '${w.tag}${S.dot}${w.text}',
+            onTap: tap,
+            onLongPress: w.onLongPress,
+            expanded: pick ? _sel : null,
+            shape: const RoundedRectangleBorder(),
+            child: SizedBox(width: double.infinity, child: child),
+          );
+    final room = circles == null ? null : SizedBox(width: G.reserve(w.actions.length), child: Align(alignment: Alignment.centerRight, child: circles));
     final Widget inner;
     if (w.source != null) {
       inner = Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
-        Padding(padding: EdgeInsets.only(right: G.inner, top: vInset - G.rim), child: column),
+        Padding(
+          padding: EdgeInsets.only(right: left - G.rim, top: vInset - G.rim),
+          child: act(Column(crossAxisAlignment: CrossAxisAlignment.start, children: [top, Padding(padding: const EdgeInsets.only(top: G.line), child: words)])),
+        ),
         ConstrainedBox(
           constraints: const BoxConstraints(minHeight: G.circle),
           child: Row(spacing: G.squareV, children: [Expanded(child: Stamp(w.source!)), ?circles]),
         ),
       ]);
+    } else if (pick) {
+      inner = act(Padding(
+        padding: EdgeInsets.symmetric(vertical: vInset - G.rim),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
+          Padding(padding: const EdgeInsets.only(right: G.rim), child: top),
+          ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: G.circle),
+            child: Row(spacing: G.inner, children: [Expanded(child: words), ?room]),
+          ),
+        ]),
+      ));
     } else {
       inner = Row(spacing: G.inner, children: [
-        Expanded(child: Padding(padding: EdgeInsets.symmetric(vertical: vInset - G.rim), child: column)),
-        if (circles != null) SizedBox(width: G.reserve(w.actions.length), child: Align(alignment: Alignment.centerRight, child: circles)),
+        Expanded(
+          child: Padding(
+            padding: EdgeInsets.symmetric(vertical: vInset - G.rim),
+            child: act(Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+              top,
+              Padding(padding: const EdgeInsets.only(top: G.line), child: words),
+            ])),
+          ),
+        ),
+        ?room,
       ]);
     }
     final box = Glass(
       kind: w.kind,
       open: w.open,
-      padding: EdgeInsets.fromLTRB(hInset, G.rim, w.actions.isEmpty ? hInset : G.rim, G.rim),
+      id: w.id,
+      padding: EdgeInsets.fromLTRB(left, G.rim, w.actions.isEmpty ? left : G.rim, G.rim),
       child: inner,
     );
     return w.width == null

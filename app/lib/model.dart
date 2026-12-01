@@ -15,10 +15,23 @@ class Quote {
   final String kind; // heard | draft | question | tap | line
   final String id, text;
 
-  /// Drawn in the composer: who said it, when, and its source's colour (a box
-  /// kind's name: clear, orange, blue, green, yellow, red).
+  /// Drawn in the composer and on the sent message: who said it, when, and its
+  /// source's colour (a box kind's name: clear, orange, blue, green, yellow, red).
   final String who, when, tone;
-  Json get json => {'kind': kind, 'id': id};
+
+  /// As the message carries it (API.md: Quote): what it answers, as the owner saw it.
+  Json get json => {
+        'kind': kind,
+        'id': id,
+        if (who.isNotEmpty) 'who': who,
+        if (when.isNotEmpty) 'when': when,
+        if (text.isNotEmpty) 'text': text,
+        if (tone.isNotEmpty) 'tone': tone,
+      };
+
+  static Quote? from(Object? j) => j is Json && j['kind'] is String && j['id'] != null
+      ? Quote(j['kind'] as String, '${j['id']}', '${j['text'] ?? ''}', who: '${j['who'] ?? ''}', when: '${j['when'] ?? ''}', tone: '${j['tone'] ?? 'clear'}')
+      : null;
 }
 
 /// Pairs and reconnects the Omi; the simulator stands in for the radio when
@@ -70,6 +83,9 @@ class AppModel extends ChangeNotifier {
 
   final composer = TextEditingController();
   final composerFocus = FocusNode();
+
+  /// Journal's search, shared by days and taps as the owner types it.
+  final search = TextEditingController();
   Quote? quote;
   final thread = <Json>[];
   final _awaiting = <Json>[];
@@ -87,6 +103,10 @@ class AppModel extends ChangeNotifier {
 
   /// The settings sections left open.
   final settingsOpen = <String>{};
+
+  /// The taps left open, by their identity on their page (`taps:<id>` in
+  /// Journal); a search result opens its tap.
+  final tapsOpen = <String>{};
 
   /// The blob the player is playing, so one stretch plays at a time.
   String? playing;
@@ -119,6 +139,7 @@ class AppModel extends ChangeNotifier {
     }
     composer.dispose();
     composerFocus.dispose();
+    search.dispose();
     super.dispose();
   }
 
@@ -156,13 +177,13 @@ class AppModel extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Owner messages not yet echoed by the stream: (text, status).
-  List<(String, String?)> get pending => [
-        for (final a in _awaiting) (a['text'] as String, null),
+  /// Owner messages not yet echoed by the stream: (text, quote, status).
+  List<(String, Quote?, String?)> get pending => [
+        for (final a in _awaiting) (a['text'] as String, Quote.from(a['quote']), null),
         for (final e in link.outbox.items)
-          if (e['path'] == '/v1/messages') ((e['body'] as Json)['text'] as String, 'queued'),
+          if (e['path'] == '/v1/messages') ((e['body'] as Json)['text'] as String, Quote.from((e['body'] as Json)['quote']), 'queued'),
         for (final e in link.outbox.refused)
-          if (e['path'] == '/v1/messages') ((e['body'] as Json)['text'] as String, 'refused'),
+          if (e['path'] == '/v1/messages') ((e['body'] as Json)['text'] as String, Quote.from((e['body'] as Json)['quote']), 'refused'),
       ];
 
   /// Discussing an item quotes it into the composer in chat; the owner
@@ -191,6 +212,19 @@ class AppModel extends ChangeNotifier {
 
   void showJournal({required bool taps}) {
     journalTaps = taps;
+    notifyListeners();
+  }
+
+  void toggleTap(String id) {
+    tapsOpen.contains(id) ? tapsOpen.remove(id) : tapsOpen.add(id);
+    notifyListeners();
+  }
+
+  /// Journal's taps with [id] open (a search result for a tap).
+  void openTap(String id) {
+    tab = 1;
+    journalTaps = true;
+    tapsOpen.add('taps:$id');
     notifyListeners();
   }
 

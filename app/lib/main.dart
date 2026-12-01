@@ -18,6 +18,7 @@ import 'strings.dart';
 import 'ui/admin.dart';
 import 'ui/kit.dart';
 import 'ui/light.dart';
+import 'ui/shape.dart';
 import 'ui/shell.dart';
 
 /// Set by the build to drive the Omi simulator instead of the radio.
@@ -105,6 +106,9 @@ class _PlebianAppState extends State<PlebianApp> {
   AppModel? _model;
   bool _ready = false;
 
+  /// Every glass box on view, for the light and motion drawn over the screens.
+  final _scene = Scene();
+
   @override
   void initState() {
     super.initState();
@@ -132,7 +136,8 @@ class _PlebianAppState extends State<PlebianApp> {
       theme: theme(),
       // shortcut: the light is computed when the app builds; a live clock or
       // the day cycle needs the scene to tick (redesign stage 2, gap G052).
-      builder: (context, child) => LightScope(light: Light.at(DateTime.now(), look, MediaQuery.sizeOf(context)), child: child!),
+      builder: (context, child) =>
+          LightScope(light: Light.at(DateTime.now(), look, MediaQuery.sizeOf(context)), child: SceneScope(scene: _scene, child: child!)),
       home: m != null
           ? Scope(model: m, child: const Shell())
           : !_ready
