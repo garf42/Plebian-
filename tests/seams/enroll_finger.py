@@ -47,6 +47,15 @@ def main(pin, rounds):
             continue
         nodes = list(root.iter("node"))
         texts = [n.get("text", "") for n in nodes if n.get("text")]
+        if any(re.search(r"isn't responding$", t) for t in texts):
+            # Another app's ANR dialog (app run 46727301417: "Pixel Launcher isn't responding")
+            # covers Settings and takes every touch; Wait leaves that app running, and
+            # enrollment is started again in case the dialog came up before it had the screen.
+            for n in nodes:
+                if n.get("text", "") == "Wait":
+                    tap(n)
+            adb("shell", "am", "start", "-a", "android.settings.FINGERPRINT_ENROLL")
+            continue
         if any(re.search(r"fingerprint added", t, re.I) for t in texts):
             for n in nodes:
                 if n.get("text", "").lower() == "done":

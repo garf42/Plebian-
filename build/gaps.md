@@ -558,21 +558,25 @@ Decisions taken by default. Reviewed in batch at phase boundaries, never mid-bui
   TP-07's redo (an owner message leading the same step to rerun with other arguments) writes no outcome, so the CUSUM sees failures and in-view re-tells but no redos. The controller counts outcome rows of kind 'redo' once the ledger writes them.
   Assumed: redos absent from the CUSUM until built. Reversible: yes.
   Blocks: the redo input of TP-06's CUSUM.
+  Closed (2026-12-01): Readings of TP-07's redo that the spec leaves open. 'The agent's next move' is the first sheet of the exchange an owner message opened (TP-02 step 2). 'The first call' is the newest call of that step (core.Step) sent since the owner's last message. 'Other arguments' means a different canonical JSON input. Each earlier call is charged once (R.Charge, kind 'redo', success 0). A drafted call so redone is TP-07's changed draft: state 'failed' and standing.changed + 1. A run so redone loses its step's standing at once (TP-03 standing row). A call written in a turn overheard words opened is not redone (TP-06: correcting a line written from heard speech leaves B alone). Better approach, one sentence: core.Step's first word makes 'git status' and 'git add' one step, so 'commit it' leading to git add reads as a redo of git status; it is built as specified.
 
 - G108 — node: n.proof — volatility: medium — last_reviewed: phase-5
   TP-T16 does not time the budget controller's work at an opening: newLife pins B with no controller, and deepPast leaves the outcome cursor at 0. Bounded by construction (outcomes past the cursor by primary key, one row per model, the tail and one exchange's turns), but not measured.
   Assumed: flat by construction. Reversible: yes.
   Blocks: TP-T16 coverage of the controller.
+  Closed (2026-12-01): TP-T16 times the budget controller's opening read: deepPast sets 'budget_outcomes' to the deep past's last outcome, each store's controller has read the outcomes both lives share before the first timed opening, and Controller.Open is timed inside assembleOpening (tests/recall/flat_test.go). n.assemble D29 was seen red there.
 
 - G109 — node: n.recall — volatility: medium — last_reviewed: phase-5
   Signature check (TP-02 step 9, TP-07 strikes) not built: new writing that reuses struck wording rarer than the store's median word does not bring back the failed call with its redline, because nothing keeps the store's median word (by token information).
   Assumed: Open redlines ride the spotlight as open loops and strikes ride as built; a closed redline does not come back with its struck call. Reversible: yes (one sleep-pass setting plus a spotlight section).
   Blocks: n.recall out 'signature-check recalls'.
+  Closed (2026-12-01): Built: the signature check (TP-02 step 9, TP-07 strikes). The sleep pass keeps the store's median word (setting median_word): the word at which the thread's words, most used first, reach half of all word uses, kept as its information in bits. New writing that reuses a word whose record is under the strike line and whose information is above the median word's brings back the newest call that failed with it, struck, beside its redline: the reading it failed with, from the turn after the redline's opened turn, under its call's or job's id. Readings the spec leaves open: 'new writing' is the owner's words that opened the exchange plus the newest sealed sheet's words and calls; 'the call that failed with it' is the newest call fragment, among the word's newest Reach holders, that has a redline; an open redline is not brought back because it already rides as an open loop; a call in the tail is not brought back; the median word is 0 until the first sleep pass, as the covering zero point is; the redline shows its first fragment and a gap marker when the whole reading does not fit the spotlight cap.
 
 - G110 — node: n.recall — volatility: medium — last_reviewed: phase-5
   What followed (TP-04) read-throughs not built: a message too short to match anything through what was last heard; a clock turn through that window's past runs; a waited call showing the owner's last two; a draft showing its step's tally; a struck call showing what it was redone as.
   Assumed: Only an exchange opened by an owner message gets what followed: the owner's words are the cue, a reply shorter than the median line is read through the agent's last words, and tool rounds read the opening words less the steps already run. Reversible: yes (recall/followed.go).
   Blocks: nothing a scenario names.
+  Closed (2026-12-01): Built: what followed's read-throughs (TP-04). Readings the spec leaves open: 'a message too short to match anything' is an owner message shorter than the median line that matches nothing through the question it answers (the agent's last words). 'What was last heard' is the newest heard row at or before now by wall time, any source; its lines' text (not the row header) is matched against past owner words as the owner's words are. 'That window's past runs' are the step's runs the clock counts (AnsweredRuns) before the clock turn's inbound, in the window windowOf finds at the inbound's time; each run's exchange is a match, in season by its run's time. 'A call that waited for the owner's reply' is an ask call or a call drafted. 'The owner's last two' are the owner's words in the next owner-opened turn after each such call across the matches: the newest two, oldest first. 'A draft its step's tally' is the standing row's as_drafted, changed and turned_down. 'What it was redone as' is the first later call of its step with other words, in its own exchange or the one the owner's next message opened, shown when the step's newest wording in the matches is under the strike line. A draft run as drafted counts as worked (TP-07: run as drafted is a success). Consequence of the share rule (over both messages' words, G111): a long stretch of talk rarely shares a third with a short owner request. Better approach in one sentence: read through the newest heard row's lines, each as its own cue.
 
 - G111 — node: n.recall — volatility: medium — last_reviewed: phase-5
   Readings of what followed the spec leaves open: same season = within Season of today's date in any year; whole year = every match; escape by its own novelty = PPM method C with exclusion, q/(n+q); share = shared information over the union of both messages' words, each once; too short to match = fewer words than the median line.
@@ -588,31 +592,36 @@ Decisions taken by default. Reviewed in batch at phase boundaries, never mid-bui
   go-ical (with rrule-go) misreads three RFC 5545 forms src.calendar names (tests/probes/ical, 4 of 7): an EXDATE with a list of values fails RecurrenceSet, so only the series start comes due; a RECURRENCE-ID override does not remove the master's instance, so it lands twice; a TZID that is not an IANA name, defined by its own VTIMEZONE, fails time.LoadLocation and the event is skipped.
   Assumed: The feed lands these forms as the probe shows until n.feeds handles them: expand an EXDATE list one value at a time; drop the master's instance at each RECURRENCE-ID; resolve a TZID through its VTIMEZONE when LoadLocation fails. The in-use probe job stays red on ical until then. Reversible: yes.
   Blocks: Calendar entries from producers that use these forms (recurrences with exceptions, moved instances, Windows zone names) come due wrong or not at all.
+  Closed (2026-12-01): built. The calendar builds each recurrence set itself (server/feeds/calendar.go entries, entry.starts, recurrence). It is DTSTART plus the RRULE expanded by rrule-go in wall time and placed by the event's zone, plus every value of every RDATE, minus every value of every EXDATE and each instant an override's RECURRENCE-ID names, compared as instants. A TZID resolves through the tz database, otherwise through the feed's VTIMEZONE (zones, vzone). Every zone reads a local time a change skips or repeats in the offset before the change (zone.at, 3.3.5). A rule with no UNTIL runs to rrule.MAXYEAR, because rrule-go's default stops 2^63 ns after DTSTART and Windows zones' observances start in 1601. tests/probes/ical 7/7 twice (same 31aa3ecd2982371c), amd64; n.feeds D12, D13, D14, D17 seen red.
 
 - G114 — node: n.feeds — volatility: medium — last_reviewed: phase-5
   The mail feed's first sync collects UID FETCH 1:* whole (imapclient Fetch(...).Collect()), so memory grows with the mailbox: peak heap 167–168 MB for a year of mail at 122 a day (44,530 messages, 38.6 MB), tests/probes/imap.
   Assumed: Mailboxes fit in memory at connect until n.feeds fetches in UID batches or streams with Next(). Reversible: yes.
   Blocks: Connecting a mailbox larger than the box's free memory.
+  Closed (2026-12-01): built. A sync lands each message as go-imap hands it over (FetchCommand.Next, then Collect of that one message); go-imap reads no further until its literal is taken, so the feed holds one message however large the mailbox. tests/probes/imap (Dovecot 2.3.21, amd64): 90 days (10,980 messages, 9.5 MB) peak heap 19 MB, RSS 43 MB; 365 days (44,530, 38.6 MB) peak heap 43 MB, RSS 68 MB, down from 167-168 MB and 195-196 MB. The rest of the growth is n.grammar's in-memory symbols (heap profile), not the feed. n.feeds D15 seen red.
 
 - G115 — node: n.feeds — volatility: medium — last_reviewed: phase-5
   Mail.Connect while a session is running ends that session through the kick channel. Run then waits retry(usual), half the owner's usual time to answer, before the new account's first session, because the session already consumed the kick.
   Assumed: An account change takes effect after half the owner's usual time to answer, until Run starts the next session at once when the session ended on a kick. Reversible: yes.
   Blocks: Prompt mail after the owner changes the account or password in Settings.
+  Closed (2026-12-01): built. A Connect ends the running session in any phase: the session's watchdog takes the kick and closes the connection, the session returns errKicked, and Run starts the next session at once. The mail cursor and each row's key name the account (IMAP address and user), because UIDs are one account's own (RFC 3501 2.3.1.1); without this the new account's mail sat under the old account's cursor. A cursor kept before this is taken as the current account's. n.feeds D16 seen red.
 
 - G116 — node: n.store — volatility: medium — last_reviewed: phase-5
   The S3-compatible bucket (src.host's optional bucket) has no prefab row. A18's fixture checks the access key ID, not the SigV4 signature, so server/store/s3.go's signing has met no verifying server.
   Assumed: The hand-written SigV4 is correct until S3Blobs runs against a verifying server (MinIO in CI), or against the owner's bucket at first run. Reversible: yes.
   Blocks: Nothing in CI. A signing error would first show on the owner's bucket.
+  Closed (2026-12-01): Built: the S3 fixture verifies SigV4 header auth as S3 does, held to AWS's suite vectors (TestSigV4Suite), and refuses requests signed with another secret or key, another path, another body, a stale date or no payload hash (TestSignedRequests). S3Blobs passes tests/store and A18 against it, and n.store-D7 is red there. The owner's bucket now has a prefab row, blocked on the owner's credentials.
 
 - G117 — node: n.proof — volatility: medium — last_reviewed: phase-5
   The biometric probe's enrollment uses an emulator lock-screen PIN of 1111 and at most 180 one-second rounds of screen reads (tests/seams/emulator.sh, enroll_finger.py). Neither number has a source beyond Android requiring a PIN of at least four digits before it enrolls a fingerprint.
-  Measured: enrollment took 30 s of the 180-round bound in app run 46679432152 (9cae14b), one sample. Assumed: Any four-digit PIN. 180 rounds (3 min) cover the Settings flow plus the touches the emulator's HAL asks for; the job's 75-minute timeout (G089) bounds it regardless. Reversible: yes (two arguments in tests/seams/emulator.sh).
+  Measured: enrollment took 30 s of the 180-round bound in app run 46679432152 (9cae14b), one sample. In app run 46727301417 (ae3a137) a "Pixel Launcher isn't responding" dialog covered Settings for all 180 rounds; the script now answers Wait and starts enrollment again. Assumed: Any four-digit PIN. 180 rounds (3 min) cover the Settings flow plus the touches the emulator's HAL asks for; the job's 75-minute timeout (G089) bounds it regardless. Reversible: yes (two arguments in tests/seams/emulator.sh).
   Blocks: nothing.
 
 - G118 — node: n.proof — volatility: medium — last_reviewed: phase-5
   first_red is keyed by (scenario, assertion id). An assertion whose predicate changes under the same id keeps its earlier first_red. A14/drafted_with_outside_words's record is the old predicate's undriven red; the new predicate was seen red only with n.proof-D6 locally. A better key would be the Check call's source text (a hash), so a changed predicate needs a new red; proposed, not built.
   Assumed: A changed predicate keeps its id; its demon's negative_check carries the new red. Reversible: yes.
   Blocks: nothing.
+  Closed (2026-12-01): Built: every RESULT line carries a stamp, the hash of its c.Check call's predicate taken from the sources compiled into the test binary (tests/acceptance/stamp.go). first_red.py keys records by (assertion, stamp) and computes the same stamp from the sources; check.py fails any site whose current predicate has no red. TestCheckStamps holds the two computations equal. All 126 records were re-stamped from their own commits, and the 5 stale ones now have new reds.
 
 - G119 — node: n.proof — volatility: medium — last_reviewed: phase-5
   fixture_seam_test's timeout is 210 s and the device seam's heard-row wait is 90 s. These are the earlier 3-minute timeout with its 60 s stored-file wait replaced by the skeleton's 90 s heard-row wait, not a fitted duration.
@@ -623,31 +632,36 @@ Decisions taken by default. Reviewed in batch at phase boundaries, never mid-bui
   TP-07's release of a loop held longer than any loop of its step (or any question) has stayed open is not built: core.Params.LoopHeld ('a loop held a day') has no reader outside params.go.
   Assumed: open loops stay open until closed by an answer, a success or a retrace. Reversible: yes.
   Blocks: TP-07's held-loop release.
+  Closed (2026-12-01): Readings of TP-07's held-loop release that the spec leaves open. How long a loop stayed open is wall time from the turn that opened it to the turn that closed it; the cold-start prior, a day, is a wall duration. Pools are a redline's step and all questions together. A sample is a loop closed by a success, a retrace or an answer; a release or a newer reading of the same failure adds none, so idle time never raises the line. The cold start counts each pool's own samples. Each pool's count and longest are kept in the settings row 'loop_held <pool>' (no migration; one read per open loop). Release is decided as the outcome ledger settles each turn, never while idle or in the sleep pass, so TP-T15 holds. Kept orders are never released (TP-07: only the owner closes them).
 
 - G121 — node: n.assemble — volatility: medium — last_reviewed: phase-5
   The strata fill does not apply TP-05's deadband: core.Params.Deadband (5%) has no reader outside params.go, so a band rebuilds on any change in what it would show.
   Assumed: bands rebuild at each fold as built. Reversible: yes.
   Blocks: nothing a scenario names.
+  Closed (2026-12-01): TP-05's deadband is applied by the strata fill (server/assemble/strata.go held): a line a band showed keeps its place against a line it did not show unless that line's v beats its own by more than core.Params.Deadband. This covers each band's fill, the deep shortlist at a promotion, and one step up's margin.
 
 - G122 — node: n.assemble — volatility: medium — last_reviewed: phase-5
   Right after a promotion the deep and recent bands render the same lines: Merge resets the recent strata to the folded turns the deep shortlist was just drawn from (seen while debugging TestRetellOneStepUpGrows: Lines.Deep equal to Lines.Recent).
   Assumed: one request after each promotion repeats lines across the two bands. Reversible: yes.
   Blocks: the budget spent on the repeated lines in that request.
+  Closed (2026-12-01): A promotion is an LSM compaction at size ratio 4. The recent pool (sheets folded since the last promotion) joins the deep pool; the deep shortlist is drawn from the old shortlist and those sheets; the merge's fold starts the recent pool afresh. No line renders in both bands, and the deep band holds nothing before the first promotion. `rank` takes each fragment once, so a store an earlier build left with overlapping pools renders each line once at its next promotion. Kill tests: strike_test.go TestStrikeRidesUntilRebuild (D26, D27) and promotion_test.go TestPromotionRanksEachFragmentOnce (D31).
 
 - G123 — node: n.assemble — volatility: medium — last_reviewed: phase-5
   Two records of what each band shows: Lines (Deep, Recent), which the budget controller reads re-tells against, and DeepLines/RecentLines with each band's newest loop id, which strikes read; DeepLines is Lines.Deep less struck lines and kept orders. They came from two branches merged together (wf/budget, wf/recall2).
   Assumed: both kept as built; each has its kill tests. Reversible: yes (one record with a struck flag).
   Blocks: nothing.
+  Closed (2026-12-01): One record per band (strata state 'shown': the band's lines, each marked when it renders struck, and the newest loop id at its build). Re-tells read every line in it; strikes read its unstruck lines and its loop id. 'margin' stays as the separate record of what one step up would have shown. Kill tests: budget_test.go TestRetellInStrataIsMissed (D30) and strike_test.go TestStrikeRidesUntilRebuild (D28).
 
 - G124 — node: n.loop — volatility: medium — last_reviewed: phase-5
-  max_tokens is B − n, which can be close to 0 when an opening request ends just under B: the fill leaves the strata and spotlight slack, but nothing reserves room for the reply.
-  Assumed: replies fit in what B leaves. Reversible: yes.
-  Blocks: a reply cut short on a request filled to the line.
+  The reply's room. The specs set aside output room only for a sub-agent (AG-01: a part is at most half of what B leaves; the other half is room for its own words). For the main loop, B caps what is sent: an opening request never passes B, a request within an exchange may pass B up to the ceiling (TP-02 step 6, TP-05, TP-T4), and the reply joins its exchange's next request. TP-04's 'headroom 7.4K' is what B left at one drawn turn, not a reserve. So the reply's room is what the ceiling leaves after the request (min(BudgetCeiling, context limit) − n), within the model's listed output cap. This reading loses no owner words: nothing folds or is cut to make room for a reply, and B never cuts one short. As built, max_tokens = B − n while n is within B (marked 'shortcut:' in server/loop/exchange.go call()), so a request ending just under B leaves the reply a few tokens.
+  Assumed: Replies fit in what B leaves. Reversible: yes.
+  Blocks: Building the reading needs three things. (1) A15 budget_per_model (tests/acceptance/budget_test.go sentUnder) and tests/assemble/budget_test.go bOf must stop reading B as the fixture's count plus max_tokens. (2) n.models must know the output cap of a model whose listing gives none (OpenAI's /v1/models), because ceiling − n past it is refused with a 400. (3) Gap F, the overflow misread.
 
 - G125 — node: n.app — volatility: medium — last_reviewed: phase-5
   KeystoreSigner.publicKey() calls createKeys on every call, so a second call replaces the device key; pair() calls it once, so pairing holds, but a re-pair or any other caller rotates the key the server holds.
   Assumed: publicKey is called once per pairing. Reversible: yes.
   Blocks: nothing yet.
+  Closed (2026-12-01): Built: KeystoreSigner.publicKey() reads the key with getKeyInfo(checkValidity: true) and calls createKeys only when there is no key or it is invalid (a fingerprint enrolled since), so a re-pair or a second caller registers the key the phone signs with.
 
 - G126 — node: n.tools — volatility: medium — last_reviewed: phase-5
   The search tool's live endpoint (html.duckduckgo.com, the DefaultSearch HTML results page) has no prefab row: its markup and any bot wall for a home address are met only at first run; A11 reads a fixture page.
@@ -749,3 +763,123 @@ Decisions taken by default. Reviewed in batch at phase boundaries, never mid-bui
   PL-07's table and Sources give the Omi's battery as 10 to 14 hours of offline recording (omi.me). The pendant guide at the pinned commit gives about a day, or about 17 to 20 hours if it never pauses, as design estimates. Better idea, in one sentence: reconcile PL-07's row with the pinned guide, naming the condition behind each figure.
   Assumed: The omi skill states both figures, each with its source and condition; PL-07 stays as written. Reversible: Yes (one table row).
   Blocks: nothing.
+
+- G146 — node: n.feeds — volatility: low — last_reviewed: phase-5
+  RFC 5545 3.8.4.4's RANGE=THISANDFUTURE override moves its instance and every later one by the same offset and gives them its duration. The feed reads every RECURRENCE-ID entry as replacing only its own instance, so after a THISANDFUTURE change the later instances come due at the master's old times. No spec says the owner's feeds write RANGE. Google's secret iCal address is believed to split a series into a new UID instead (not verified on a live feed).
+  Assumed: A RECURRENCE-ID entry replaces exactly one instance, whatever its RANGE. Reversible: Yes (entry.starts).
+  Blocks: Entries from a producer that writes RANGE=THISANDFUTURE come due at their old times after the moved one.
+
+- G147 — node: n.feeds — volatility: low — last_reviewed: phase-5
+  No spec says what identifies a mail account. The feed takes the IMAP address as the owner typed it (host:port) plus the user. The same mailbox reached under another address therefore counts as another account: its cursor restarts and every message lands again as new rows.
+  Assumed: An account is its IMAP address as typed plus the user (Account.key). Reversible: Yes (Account.key).
+  Blocks: Nothing, unless the owner retypes the server address of the same mailbox in Settings.
+
+- G148 — node: n.loop — volatility: medium — last_reviewed: phase-5
+  TP-07's owner-side loop closings are not built. A question never closes on the owner's reply: TP-07 says it closes when the reply retraces it, or, if the reply is too short to retrace anything, when it is the newest one open. G022 assumes the reply closes it, but no code writes closed_turn on a question except the G120 release. The owner cannot dismiss a loop (no API), and a draft the owner turns down is not settled as failed.
+  Assumed: Questions stay open until the release (a day). The question pool gets no samples, so its line stays at the prior. Reversible: Yes.
+  Blocks: TP-07 question closing; the question pool of the held-loop release; the owner's dismissal; TP-07's 'turned down → failed' for drafts.
+
+- G149 — node: n.loop — volatility: medium — last_reviewed: phase-5
+  TP-07's approval by the owner's next message is not built: 'whatever it passes over is approved (one success shared across those lines by their information)'. The TP-03 trust table (lines other than calls) is never written, and outcomes of kind 'owner' have no writer. So the agent's lines other than calls are never charged by the owner's next message (TP-07 table: 'the agent's lines also by the owner's next message').
+  Assumed: Lines other than calls stay at their prior; only calls carry a record (symbols rec_a/rec_b). Reversible: Yes.
+  Blocks: TP-07 line trust from owner messages; outcomes kind 'owner'.
+
+- G150 — node: n.models — volatility: medium — last_reviewed: phase-5
+  An overflow error caused by the completion's room is read as the input passing the window. When a provider answers 'maximum context length is X ... (N in the messages, M in the completion)', classify() marks it 'overflow' and n.loop call() runs Counter.Overflowed(model, n), which learns n − 1 as the context limit although input plus max_tokens caused the error. The ceiling − n branch (n > B) reaches this on any model with no listed context under 200K.
+  Assumed: Models list their context (Anthropic's listing gives max_input_tokens and max_tokens). Reversible: Yes.
+  Blocks: Correct context limits on OpenAI-compatible providers without a listed context; building G124's reading.
+
+- G151 — node: n.loop — volatility: medium — last_reviewed: phase-5
+  TP-05's idle re-rank is not made: after an idle gap past the cache lifetime (1 h, Cache lifetimes row), both strata should be re-ranked (TP-04, TP-05). server/assemble offers Assembler.Rebuild(ctx, model, B, up, fixed, now), which re-ranks both strata from their pools at the turn clock and folds and promotes nothing, but the loop never calls it.
+  Assumed: Bands rebuild only at merges and promotions. Reversible: Yes.
+  Blocks: TP-05's last bullet and TP-04's 'the harness re-ranks both strata at no extra cost'.
+
+- G152 — node: n.assemble — volatility: medium — last_reviewed: phase-5
+  Kept orders ride in the spotlight on every request, even once the deep band renders them: Spotlight puts every open loop first, kept orders included. The Parameter schedule fills the cap 'open loops; strikes and kept orders waiting for a rebuild; ...', and TP-04 puts 'a newly kept order' in the spotlight only until the next rebuild. Read that way, a kept order the deep band already shows takes spotlight room twice. Not built: no demon numbers were left for it this round.
+  Assumed: All open loops, kept orders included, ride every request; this also keeps kept orders in view before the first promotion, while the deep band is empty. Reversible: Yes.
+  Blocks: Spotlight room spent twice on each kept order after a promotion.
+
+- G153 — node: n.assemble — volatility: medium — last_reviewed: phase-5
+  A store updated from v0.0.2 (da2fe01) has no record of what its bands show ('shown') until each band's next build. Until the deep band's next promotion, a strike reaching a line it shows unstruck does not ride in the spotlight, and a re-tell of its lines reads as the lamp's miss. v0.0.2 also kept the last promotion's fold as the recent pool, so its recent band may repeat deep-band lines until that promotion. Replay is unaffected (it reads the bands table).
+  Assumed: Bounded by four merges after an update. No migration is built: the band bytes cannot be mapped back to fragment ids without parsing them, and a cold rebuild at the first opening after an update would be the loop's call. Reversible: Yes.
+  Blocks: Strike riding and re-tell reading for up to four merges after an update from v0.0.2.
+
+- G154 — node: n.loop — volatility: medium — last_reviewed: phase-5
+  The standing tally TP-07 shows with each draft is wrong. The first draft of a step is counted 0: exchange.go:904 inserts standing(step) with drafts at its default and increments only on conflict. Nothing writes changed or turned_down: only as_drafted is incremented, at exchange.go:917. A draft changed (a redo) or turned down never moves the tally that the draft event's record, what followed and the admin brief (server/ops/brief.go:248) read.
+  Assumed: What followed renders the tally as the table keeps it: as_drafted, changed, turned_down. Reversible: Yes.
+  Blocks: TP-07's draft tally (changed / turned down); standing offers read from the same table.
+
+- G155 — node: n.assemble — volatility: medium — last_reviewed: phase-5
+  <open kind="redline"> spotlight lines render loops.text. That text is composed at server/loop/exchange.go:662 (tool name, call, ' → ', reading cut at 400 bytes with no gap marker) and is not a byte-exact span of a sealed turn (TP-T3). Better approach in one sentence: render an open redline as the failed call and the reading it failed with, each a span, as the signature check's recalled redline already is.
+  Assumed: Open redline lines keep the composed text until rebuilt; the new <redline> lines are spans. Reversible: Yes.
+  Blocks: TP-T3 for open redline lines.
+
+- G156 — node: n.recall — volatility: medium — last_reviewed: phase-5
+  A job's result opens an exchange of its own (opener job), and l.exOwner is set only for exchanges an owner message opened, so what followed brings nothing back for it. TP-04's 'a tool's result through its exchange's last request' holds only for results inside the exchange whose owner words started the call.
+  Assumed: Job results get no what followed. Reversible: Yes.
+  Blocks: nothing a scenario names.
+
+- G157 — node: n.proof — volatility: medium — last_reviewed: phase-5
+  The stamp hashes the predicate as written, not the code that computes the values it reads (e.g. A10's `full`, A02/A03's `saw`, A15's `first && moved && kept`). A change in how those values are computed keeps the stamp and the old red.
+  Assumed: Predicates read named values; a change to how they are computed is caught in review, not by check.py. Upgrade path: hash the enclosing Assert body. Reversible: Yes.
+  Blocks: nothing.
+
+- G158 — node: n.proof — volatility: medium — last_reviewed: phase-5
+  The S3 fixture's S3-specific rules (beyond AWS's suite vectors) follow MinIO's server source, because the proxy refused docs.aws.amazon.com. It verifies the header form only: presigned query auth is refused, and x-amz-meta-* signing and the credential's region are not checked.
+  Assumed: S3Blobs uses only header auth with no meta headers, in the one region the owner sets. Reversible: Yes.
+  Blocks: nothing until a client uses presigned URLs or metadata headers.
+
+- G159 — node: n.proof — volatility: medium — last_reviewed: phase-5
+  check_clause_kill_tests matches by token. Go test names are matched by name alone; a clause item naming only a file is satisfied by any demon naming that file; 'A## id' items count only for real assertion ids. NO_DEMON_YET holds the 8 misses on record when the rule came in.
+  Assumed: Go test names are unique across the repo and a demon on a file's test stands for a clause naming the whole file. Reversible: Yes.
+  Blocks: nothing.
+
+- G160 — node: n.store — volatility: medium — last_reviewed: phase-5
+  Each landing's tick is SELECT COALESCE(MAX(tick),0)+1 FROM heard WHERE source=? with no index on heard(source, tick), so each landing scans its source's rows and a first sync is quadratic: 6.1 of 9.4 s per 1,000 landings at 15,000 rows; a year of mail's first sync takes 652 s (tests/probes/imap, round 4 feeds run).
+  Assumed: Landing time grows with the source's rows. Reversible: yes.
+  Blocks: A year's first mail sync takes about 11 minutes on amd64; the Pi is slower. Closes when: a migration adding heard(source, tick), or the tick kept with the source's cursor.
+
+- G161 — node: n.grammar — volatility: medium — last_reviewed: phase-5
+  The grammar keeps every symbol in Go memory: after 20,000 mail landings (*G).Spell holds 12.9 of 16.5 MB in use (newLabel 6.2 MB cumulative, terminal 2.6 MB), so the process's peak heap grows with what has landed (19 MB at 90 days of mail, 43 MB at 365; tests/probes/imap heap profile, round 4 feeds run). TP names no bound for the index in memory.
+  Assumed: Memory grows with distinct words and labels. Reversible: yes.
+  Blocks: A Pi's memory after years of mail and talk. Closes when: a bound from TP, or symbols read from the store on demand.
+
+- G162 — node: n.feeds — volatility: medium — last_reviewed: phase-5
+  A UIDVALIDITY change makes every message land again as new rows: Lander.Put keys by ext, and ext carries UIDVALIDITY. One option: on a new UIDVALIDITY, skip a message whose original sha256 already landed from the same account.
+  Assumed: A server's UIDVALIDITY changes rarely (RFC 3501 2.3.1.1). Reversible: yes.
+  Blocks: A mailbox the server renumbers lands twice. Closes when: the sha256 check.
+
+- G163 — node: n.feeds — volatility: medium — last_reviewed: phase-5
+  A landing error during a FETCH closes the go-imap client from another goroutine (go c.Close(), then the command is drained), because Client.Close waits for the reader and the reader waits for the consumer (imapclient client.go, fetch.go). The guard is built but has no kill test: no demon number was left in round 4.
+  Assumed: The guard holds as read from go-imap's source. Reversible: yes.
+  Blocks: nothing in CI. Closes when: a demon: the store's write failing mid-sync, Run continuing within a bound.
+
+- G164 — node: n.feeds — volatility: medium — last_reviewed: phase-5
+  An all-day event with no DTEND or DURATION ends DTSTART + 24 h as go-ical had it, not on the next calendar day (RFC 5545 3.6.1: 'one day'), and a DURATION is exact time, not nominal days: across a clock change the end is an hour off.
+  Assumed: As built. Reversible: yes.
+  Blocks: an all-day event's end across a clock change. Closes when: entry end read in the event's zone by calendar day.
+
+- G165 — node: n.loop — volatility: medium — last_reviewed: phase-5
+  server/loop/clock.go AnsweredRuns counts a clock run only when the owner answered within '+1 day', a literal equal to core.Params.LoopHeld's prior, and server/ops/brief.go reads it. It is not that field's reader.
+  Assumed: The literal stands. Reversible: yes.
+  Blocks: nothing a scenario names. Closes when: AnsweredRuns reading core.Params.
+
+- G166 — node: n.recall — volatility: medium — last_reviewed: phase-5
+  Charge records the settling turn as an outcome's call_turn for redo and exit outcomes (server/recall/recall.go), so the budget controller charges the model that was serving at the settling turn, not the model that wrote the call. They differ only across a model switch.
+  Assumed: One model per exchange. Reversible: yes.
+  Blocks: B per model across a model switch (A15 runs one model per exchange). Closes when: Charge taking the call's own turn.
+
+- G167 — node: n.proof — volatility: medium — last_reviewed: phase-5
+  A01's pkgFiles (tests/acceptance/a01_test.go) allows only `dpkg -L poppler-utils` outside the root, while constitution A01 allows the system packages the box lacks, installed by the package manager. On a box that also lacks poppler-utils' dependencies (plebian-sysd:22.04 as built; possibly an owner's minimal Pi OS), writes_only_root_accounts_linger and uninstall_restores go red with no demon: 242 paths such as /etc/fonts and libpoppler.so.118.
+  Assumed: The CI boxes carry poppler-utils' dependencies (the pi jobs pass). Reversible: yes.
+  Blocks: A01 on a box missing poppler-utils' libraries. Closes when: pkgFiles allows every package dpkg shows installed after install and not before; a new stamped red for the changed predicate.
+
+- G168 — node: n.proof — volatility: medium — last_reviewed: phase-5
+  tests/fixtures/s3/sigv4_test.go embeds 18 signed requests from AWS's SigV4 suite (aws-c-auth, Apache-2.0), credited in NOTICE.md. n.proof's guarantee asks for content the repository may redistribute '(generated, or public domain)'. Apache-2.0 test vectors with their notice are redistributable; the parenthetical reads as examples.
+  Assumed: Apache-2.0 vectors with notice meet the guarantee. Reversible: yes.
+  Blocks: nothing. Closes when: the guarantee names licensed vectors.
+
+- G169 — node: n.assemble — volatility: medium — last_reviewed: phase-5
+  D22 (the spotlight's once-per-line guard) can no longer arise once no line renders in both bands; its record says killed by structure and names D26, D27 and D31, whose kill tests guard that structure. check.py does not read demon statuses.
+  Assumed: As recorded. Reversible: yes.
+  Blocks: nothing. Closes when: a check.py rule on statuses.

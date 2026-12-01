@@ -383,7 +383,6 @@ def clause_kill_text(line):
 NO_DEMON_YET = {
     ("n.api", "TestModelSwitchReplayedFirst"),
     ("n.api", "app/test/app/test_hands_on_link_test.dart"),
-    ("n.assemble", "TestTP16FlatPerTurn"),
     ("n.firmware", "firmware/build.sh"),
     ("n.firmware", "app/test/support/seam_scenario.dart"),
     ("n.loop", "TestRetellInViewIsMissed"),

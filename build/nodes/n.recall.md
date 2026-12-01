@@ -5,7 +5,8 @@ spec: TP-01 (S, L, τ, λ), TP-02 (step 9, signature check), TP-04 (what followe
 ## assume
 [BINDING] origin: specified
 - in: n.grammar — uses with d fixed, labels per fragment, retraced shares, parent candidates
-- in: n.loop — outcomes (exit codes, readings, owner messages, draft answers, redos) each naming the call it settles, and the ids in view for each action
+- in: n.loop — outcomes (exit codes, readings, owner messages, draft answers, redos) each naming the call it settles, and the ids in view for each action, and a clock turn's window runs (the turns of the step's counted runs in the window the clock found)
+- in: n.underlay — the newest heard row at or before now by wall time, read through underlay.Parse as what followed's cue for a short owner message
 
 ## guarantee
 [BINDING] origin: specified
@@ -119,6 +120,10 @@ reference: a naive implementation (every sum taken over every use, every cover r
 - D22: a struck call shows the step's newest later call, not the one that redid it
   kill_test: tests/assemble/readthrough_test.go TestFollowedRedoneAs
   negative_check: seen red (2026-12-01, local amd64, wf/recall, every later call of the step read, newest first) — readthrough_test.go:197: the struck call does not show what it was redone as
+  status: killed
+- D23: what followed never reads a drafted step's tally from the standing table, so the owner sees a draft with no count of how its step's drafts went (TP-07)
+  kill_test: tests/assemble/readthrough_test.go TestFollowedDraftTally
+  negative_check: seen red (2026-12-01, go test ./tests/assemble locally on the merged round-4 tree, the standing read skipped for a drafted run) — readthrough_test.go:170: the draft's followed line does not carry its step's tally
   status: killed
 
 ## clauses

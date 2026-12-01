@@ -119,7 +119,7 @@ fixtures: `tests/assemble/` (TP-04 drawing at turn 48: 6K / 4.4K / 6.7K / 4.8K /
 - D22: a line both bands show is struck in the spotlight once per band
   kill_test: tests/assemble/strike_test.go TestStrikeRidesUntilRebuild
   negative_check: seen red (2026-12-01, local amd64, wf/recall2, the first build of this round) — strike_test.go:86: after the failure the spotlight carries the strike 2 times; no longer seen (2026-12-01, local amd64, wf/assemble): with the spotlight's once-per-line read removed the rewritten test stays green, because no line renders in both bands (D26, D27)
-  status: moot by structure
+  status: killed by structure (D26, D27, D31: no line renders in both bands, so the guard has nothing to catch; G169)
 - D23: what followed is tallied and left out of the spotlight
   kill_test: tests/assemble/followed_test.go TestWhatFollowed
   negative_check: seen red (2026-12-01, local amd64, wf/recall2) — followed_test.go:62: what followed the owner's words: the spotlight holds no <followed> line
