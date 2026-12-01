@@ -92,9 +92,9 @@ void main() {
   });
 
   test('chunk sizes are the library\'s', () {
-    // First packet: 8 header + map 1 + "data" 5 + "off" 4 + off 1 + "len" 4 + len 3 + "sha" 4 + 2 + 32.
-    expect(chunkSize(2475, 0, 10000, 0), (2475 - 64 - 3) ~/ 4 * 4);
-    expect(chunkSize(2475, 2404, 10000, 0), (2475 - 21 - 3) ~/ 4 * 4);
+    // First packet: 8 header + map 2 + "data" 5 + "off" 4 + off 1 + "len" 4 + len 3 + "sha" 4 + 2 + 32.
+    expect(chunkSize(2475, 0, 10000, 0), (2475 - 65 - 3) ~/ 4 * 4);
+    expect(chunkSize(2475, 2404, 10000, 0), (2475 - 22 - 3) ~/ 4 * 4);
     expect(chunkSize(2475, 9000, 10000, 0), 1000, reason: 'the last chunk is what is left');
   });
 }

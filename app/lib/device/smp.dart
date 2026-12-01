@@ -3,12 +3,12 @@
 //
 // Omi's app (https://github.com/BasedHardware/omi, app/lib/pages/home/firmware_mixin.dart
 // startMCUDfu; MIT License, Copyright (c) 2024 Based Hardware Contributors) hands the OTA
-// zip's images to Nordic's nRF Connect Device Manager (the mcumgr_flutter plugin, BSD-3-Clause;
-// on Android no.nordicsemi.android.mcumgr, Apache-2.0; Nordic Semiconductor ASA) in
+// zip's images to Nordic's nRF Connect Device Manager (the mcumgr_flutter plugin 0.4.2,
+// BSD-3-Clause, which on Android runs mcumgr-ble 1.8.2, Apache-2.0; Nordic Semiconductor ASA) in
 // confirm-only mode, erasing app settings, one request in flight, 4-byte alignment. This is
-// that library's path for those settings (McuMgrBleTransport, ImageUploader and Uploader, and
-// the FirmwareUpgradeManager tasks Validate, Upload, EraseStorage, Confirm and Reset), with
-// the same SMP requests, sizes, order and waits.
+// that library's path for those settings, as of 1.8.2 (McuMgrBleTransport, ImageUploader and
+// Uploader, and the FirmwareUpgradeManager tasks Validate, Upload, EraseStorage, Confirm and
+// Reset), with the same SMP header version, requests, sizes, order and waits.
 // Changes: it runs over the one link Plebian holds (DeviceTransport) instead of a second GATT
 // client of its own; the bootloader-info queries, which select modes CV1's overwrite-only
 // MCUboot does not use, are not sent; an image left pending in the secondary slot is uploaded
@@ -142,6 +142,9 @@ int cborStringLength(String s) => cborUintLength(s.length) + s.length;
 
 /// SMP groups and commands (Zephyr mgmt_defines.h, smp_group_0 and _1 and zephyr_basic).
 const opRead = 0, opWrite = 2;
+
+/// The header's protocol version: SMP version 2, as the library sends it (McuManager SMP_VERSION).
+const smpVersion = 1;
 const groupOs = 0, groupImage = 1, groupBasic = 63;
 const idOsReset = 5, idOsParams = 6, idImageState = 0, idImageUpload = 1, idBasicEraseStorage = 0;
 
@@ -182,7 +185,7 @@ class Smp {
   Future<Map<String, Object?>> _request(int op, int group, int id, Map<String, Object?>? body, Duration wait) async {
     final seq = _seq = (_seq + 1) & 0xFF;
     final payload = cborEncode(body ?? const <String, Object?>{});
-    final packet = [op, 0, payload.length >> 8, payload.length & 0xFF, group >> 8, group & 0xFF, seq, id, ...payload];
+    final packet = [smpVersion << 3 | op, 0, payload.length >> 8, payload.length & 0xFF, group >> 8, group & 0xFF, seq, id, ...payload];
     final got = Completer<Map<String, Object?>>();
     final buf = <int>[];
     final sub = notifications.listen((v) {
@@ -320,9 +323,10 @@ Future<void> dfu(Smp smp, List<FirmwareImage> images, {void Function(DfuStage)? 
 }
 
 /// The longest chunk of [size] bytes an upload request at [offset] can carry (Uploader
-/// getMaxChunkSize for the BLE scheme, with ImageUploader's first-packet "sha" and "image").
+/// getMaxChunkSize for the BLE scheme, its map counted as 2 bytes, with ImageUploader's
+/// first-packet "sha" and "image").
 int chunkSize(int maxPacket, int offset, int size, int image) {
-  var combined = 8 + 1 + cborStringLength('data') + cborStringLength('off') + cborUintLength(offset);
+  var combined = 8 + 2 + cborStringLength('data') + cborStringLength('off') + cborUintLength(offset);
   if (offset == 0) {
     combined += cborStringLength('len') + cborUintLength(size);
     combined += cborStringLength('sha') + cborUintLength(32) + 32;
@@ -341,15 +345,14 @@ Future<void> _upload(Smp smp, FirmwareImage im, void Function(double)? progress)
   progress?.call(0);
   while (off < size) {
     final n = chunkSize(smp.maxPacket, off, size, im.index);
-    final last = off + n >= size;
     final req = <String, Object?>{'data': Uint8List.sublistView(data, off, off + n), 'off': off};
     if (off == 0) {
       req['len'] = size;
       if (im.index > 0) req['image'] = im.index;
       req['sha'] = Uint8List.fromList(sha256.convert(data).bytes);
     }
-    // The first chunk waits while the device erases; the last while it checks (Uploader).
-    final wait = off == 0 ? smpDefaultWait : (last ? const Duration(seconds: 20) : smpShortWait);
+    // The first chunk waits while the device erases the slot (Uploader).
+    final wait = off == 0 ? smpDefaultWait : smpShortWait;
     Map<String, Object?> rsp;
     try {
       rsp = await smp.request(opWrite, groupImage, idImageUpload, req, wait);

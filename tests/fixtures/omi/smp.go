@@ -29,14 +29,15 @@ const (
 	smpBufCount = 4    // MCUMGR_TRANSPORT_NETBUF_COUNT default
 	smpResetMs  = 250  // MCUMGR_GRP_OS_RESET_MS default: the reset waits for its answer to go out
 
-	mgmtErrEInval   = 3
-	mgmtErrENoEnt   = 5
-	mgmtErrENotSup  = 8
-	imageMagic      = 0x96f3b83d
-	tlvInfoMagic    = 0x6907
-	tlvProtMagic    = 0x6908
-	tlvSHA256       = 0x10
-	mcubootHdrBytes = 32
+	mgmtErrEInval      = 3
+	mgmtErrENoEnt      = 5
+	mgmtErrENotSup     = 8
+	imgErrHashNotFound = 8 // IMG_MGMT_ERR_HASH_NOT_FOUND
+	imageMagic         = 0x96f3b83d
+	tlvInfoMagic       = 0x6907
+	tlvProtMagic       = 0x6908
+	tlvSHA256          = 0x10
+	mcubootHdrBytes    = 32
 )
 
 // mcuImage is an MCUboot image in a slot, as img_mgmt_read_info reads it.
@@ -210,6 +211,10 @@ func (d *Device) smpHandleLocked(h smpHeader, req map[string]any) (string, map[s
 			d.flash.pending, d.flash.permanent = true, confirm
 		case bytes.Equal(hash, d.flash.primary.hash) || hash == nil && confirm:
 		default:
+			// SMP version 2 carries the group's own error; the original protocol, its translation.
+			if h.op>>3 == 1 {
+				return "smp image state: no such hash", map[string]any{"err": map[string]any{"group": 1, "rc": imgErrHashNotFound}}, nil
+			}
 			return "smp image state: no such hash", map[string]any{"rc": mgmtErrENoEnt}, nil
 		}
 		return fmt.Sprintf("smp image %s %s", map[bool]string{true: "confirm", false: "test"}[confirm], hex.EncodeToString(hash)), d.imageListLocked(), nil
