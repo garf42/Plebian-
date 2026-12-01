@@ -148,10 +148,11 @@ Decisions taken by default. Reviewed in batch at phase boundaries, never mid-bui
   Assumed: a bucket once set stays (the storage card takes another bucket, not none); originals in the owner's bucket are not copied again by restic, which backs up the store and any originals still on disk. Reversible: yes.
   Blocks: nothing.
 
-- G030 — node: n.loop — volatility: medium — last_reviewed: phase-4
+- G030 — node: n.loop — volatility: medium — last_reviewed: phase-5
   TP-11 names three clock windows (same weekday within 90 minutes, the same time of day standing in until a step has two weekly periods, the same date within a day and three hours); only the daily one is built, and the clock opens at the time of day of a past run in the window.
   Assumed: daily windows over page days (cut at 4 am); the turn opens at the earliest past run's time of day that the rule of succession holds for. Reversible: yes (loop/clock.go).
   Blocks: nothing (A13 needs the daily window).
+  Closed (2026-12-01): built — server/loop/clock.go keeps the time-of-day window until a step's runs span two weeks, then the weekday window; the date window where its rule-of-succession estimate beats it; widths from core.Params (tests/loop/clock_week_test.go, n.loop D25–D27). The readings are G112.
 
 - G031 — node: n.underlay — volatility: medium — last_reviewed: phase-4
   The lamp prices a heard word by its chance in the heard body, so a box that has heard little wakes on no landing: a word unseen before reaches the 10-bit line only once the underlay holds about ten thousand words (a few days of talk, or about a thousand short messages).
@@ -173,10 +174,11 @@ Decisions taken by default. Reviewed in batch at phase boundaries, never mid-bui
   The sandbox's networked runs share the host network, where Chromium's DevTools listens on loopback with no credential. Held now by time: a networked run refuses to start while the browser is up, and the browser closes when no task, live view or held request needs it. A pipe-only DevTools (or a network namespace without host loopback) would hold it by place instead.
   Blocks: a networked run while a held browser request waits for the owner.
 
-- G035 — node: n.feeds — volatility: medium — last_reviewed: phase-4
+- G035 — node: n.feeds — volatility: medium — last_reviewed: phase-5
   Dependencies in use without a probe row: go-imap v2.0.0-beta.9 and go-ical (n.feeds), coder/websocket v1.8.15 (n.api, n.browser), the sherpa-onnx Go binding v1.13.8 (n.audio; the speech probe ran the Python wheel 2.0.3, same models), tailscale.com v1.106.1 tsnet (n.api; needs the owner's tailnet), universal_ble 3.3.0 (n.app_device; needs the owner's phone and Omi). Each is exercised by its node's tests against fixtures (the IMAP fixture is built on go-imap itself, so those tests do not separate the library from the fixture).
   Assumed: the tests stand in for probes until a probe at real dimensions runs twice per arch (a Dovecot IMAP server with a year of mail and IDLE; the Go speech binding on the probe's audio; tsnet and BLE at first run). Reversible: yes.
   Blocks: nothing yet; a misbehaviour at the owner's dimensions would surface first on the box.
+  Closed (2026-12-01): each dependency has a prefabs.jsonl row at the version in use and a probe through Plebian's own code, run twice per arch by probes.yml's in-use job (tests/probes/{speech/binding,sandbox,imap,ical,tailnet,qr}); universal_ble stays deferred in its own row; build/scripts/check.py check_prefab_coverage fails any direct dependency without a row at its version (n.proof D12).
 
 - G036 — node: n.recall — volatility: medium — last_reviewed: phase-5
   TP-T16 (flat per-turn work on a million-turn store) and TP-T17 (fewer re-tells and repeated struck steps than a plain recent window over a year-long thread) are not built as tests. TP-T16 needs a synthetic store at the grammar and use-table level (sealing a million turns through the loop is hours per run); TP-T17 needs a year-long replay thread and a fixture model that answers only from what is in view.
@@ -248,7 +250,7 @@ Decisions taken by default. Reviewed in batch at phase boundaries, never mid-bui
   Blocks: byte-reproducible releases.
 
 - G049 — node: n.app — volatility: low — last_reviewed: phase-5
-  The app's halves of A05, A06, A09 and A13 have not run against the release server on the emulator (CI's Flutter is pinned to 3.50.1, the version the app was checked on).
+  The app's halves of A09 and A13 have not run against the server under test on the emulator. A05 and A06's app halves pair with the server under test built from the commit (tests/seams/serve.sh), on the host and on the emulator.
   Assumed: the widget tests and the device-seam tests stand in until the emulator job runs against the release server. Reversible: yes.
   Blocks: the n.app→n.api and n.api→n.app seams.
 
@@ -485,6 +487,7 @@ Decisions taken by default. Reviewed in batch at phase boundaries, never mid-bui
   TP-06's budget controller is not built: B never grows by 8K on a re-tell the next step up would have shown, never shrinks by a quarter on the CUSUM, and BudgetFloor is never applied. Nothing writes the budget table.
   Assumed: B fixed at 32K per model. TP-T17 compares both lives at that pinned B. Reversible: yes.
   Blocks: n.assemble guarantee 'moves per TP-06'; the adaptive half of A15's 'each model keeps its own budget'.
+  Closed (2026-12-01): built — server/budget: B per model in its own budget row, moved only as an exchange opens; a Bernoulli CUSUM tuned to an in-control run length of 1,000 shrinks it by a quarter to the floor; a re-tell one step up grows it by 8K at most once per 20 outcomes; floor, start and ceiling capped at the model's limit (tests/assemble/budget_test.go, n.assemble D6–D18; A15 budget_per_model reads B from each model's fixture requests, red with tests/demons/n.loop-D19.patch).
 
 - G094 — node: n.proof — volatility: medium — last_reviewed: phase-5
   TP-T17 replays the year with no sleep pass, because the kit wires none and the grammar's Re-Pair rescans every row each round. The production server runs Re-Pair plus ResampleCover after 10 min idle or 500 turns, so the year test does not cover respelling or the resampled zero point.
@@ -525,3 +528,128 @@ Decisions taken by default. Reviewed in batch at phase boundaries, never mid-bui
   The firmware endpoints have no acceptance scenario: CI builds are not releases, so an acceptance install fetches no package (FirmwareDir empty). They are driven by tests/api and by the app's seam drivers against the server under test carrying a simulator-built package (tests/seams/serve.sh).
   Assumed: the release path (n.firmware->n.proof) and the seam drivers cover it. Reversible: yes.
   Blocks: nothing.
+
+- G102 — node: n.assemble — volatility: medium — last_reviewed: phase-5
+  What counts as a re-tell: TP-06 gives no test beyond 'the owner telling the agent again something the store held'. Built: an owner's line whose parent (TP-02 step 5) the owner wrote or a tool read, in a turn no heard words opened. The agent's own lines are excluded because an answer retraces the agent's question, which TP-07 counts as closing it. Repeated owner requests and questions also read as re-tells.
+  Assumed: as built in server/budget Retells. Reversible: yes.
+  Blocks: precision of TP-06's growth and miss signals.
+
+- G103 — node: n.assemble — volatility: medium — last_reviewed: phase-5
+  The CUSUM's in-control rate ('their rate at 32K'): the rule-of-succession rate over the model's outcomes while its B was at the start, counted before each outcome (self-starting), from the cold start's 20 samples on, with nothing run before. An in-view re-tell is one bad observation and one outcome toward 'once per 20 outcomes'.
+  Assumed: as built. Reversible: yes.
+  Blocks: refit of BudgetRise and BudgetARL (G001).
+
+- G104 — node: n.assemble — volatility: medium — last_reviewed: phase-5
+  The CUSUM chart: Bernoulli CUSUM (Reynolds & Stoumbos 1999) with gamma at the zero of the LLR of p0+0.10 against p0, rounded to 1/m with m at least 2; threshold the least whole h with exact in-control average run length at least 1,000. Above p0 of about 0.62, m is forced to 2 and detection slows.
+  Assumed: as built (budget.Chart, budget.ARL). Reversible: yes.
+  Blocks: none.
+
+- G105 — node: n.assemble — volatility: medium — last_reviewed: phase-5
+  'One step up would have shown' and 'in view'. One step up is recorded at each fold for B+8K (the extra strata lines, with the spotlight cap grown too; the folded sheets when that fold would not have been needed at B+8K) and held until the next fold. In view is the answered request's strata lines, tail and written spotlight lines; after a restart, the newest turn's spotlight only. A line the spotlight would have lit at B+8K is the lamp's miss.
+  Assumed: as built (Assembler.Merge Lines/Margin, Loop.retellView). Reversible: yes.
+  Blocks: none.
+
+- G106 — node: n.assemble — volatility: medium — last_reviewed: phase-5
+  An opening request whose owner's or agent's words alone pass B goes out past B, within the ceiling: TP-08 names only tool results as cut, and owner words are never cut. Readings fill to the tail's share, (1 − StrataShare) of what B leaves after tools, system and the spotlight cap. At the ceiling, 'what came before it' is read as the sheets before the exchange, and readings then refill to B.
+  Assumed: as built (Loop.fit, Loop.ceiling). Reversible: yes.
+  Blocks: n.assemble guarantee 'one that opens an exchange never exceeds B' in that one case.
+
+- G107 — node: n.loop — volatility: medium — last_reviewed: phase-5
+  TP-07's redo (an owner message leading the same step to rerun with other arguments) writes no outcome, so the CUSUM sees failures and in-view re-tells but no redos. The controller counts outcome rows of kind 'redo' once the ledger writes them.
+  Assumed: redos absent from the CUSUM until built. Reversible: yes.
+  Blocks: the redo input of TP-06's CUSUM.
+
+- G108 — node: n.proof — volatility: medium — last_reviewed: phase-5
+  TP-T16 does not time the budget controller's work at an opening: newLife pins B with no controller, and deepPast leaves the outcome cursor at 0. Bounded by construction (outcomes past the cursor by primary key, one row per model, the tail and one exchange's turns), but not measured.
+  Assumed: flat by construction. Reversible: yes.
+  Blocks: TP-T16 coverage of the controller.
+
+- G109 — node: n.recall — volatility: medium — last_reviewed: phase-5
+  Signature check (TP-02 step 9, TP-07 strikes) not built: new writing that reuses struck wording rarer than the store's median word does not bring back the failed call with its redline, because nothing keeps the store's median word (by token information).
+  Assumed: Open redlines ride the spotlight as open loops and strikes ride as built; a closed redline does not come back with its struck call. Reversible: yes (one sleep-pass setting plus a spotlight section).
+  Blocks: n.recall out 'signature-check recalls'.
+
+- G110 — node: n.recall — volatility: medium — last_reviewed: phase-5
+  What followed (TP-04) read-throughs not built: a message too short to match anything through what was last heard; a clock turn through that window's past runs; a waited call showing the owner's last two; a draft showing its step's tally; a struck call showing what it was redone as.
+  Assumed: Only an exchange opened by an owner message gets what followed: the owner's words are the cue, a reply shorter than the median line is read through the agent's last words, and tool rounds read the opening words less the steps already run. Reversible: yes (recall/followed.go).
+  Blocks: nothing a scenario names.
+
+- G111 — node: n.recall — volatility: medium — last_reviewed: phase-5
+  Readings of what followed the spec leaves open: same season = within Season of today's date in any year; whole year = every match; escape by its own novelty = PPM method C with exclusion, q/(n+q); share = shared information over the union of both messages' words, each once; too short to match = fewer words than the median line.
+  Assumed: As stated; each is a reading of the spec's words, and none is a new number. Reversible: yes.
+  Blocks: nothing.
+
+- G112 — node: n.loop — volatility: medium — last_reviewed: phase-5
+  Readings of the clock windows (TP-11) the spec leaves open: 'two periods of its own' = the step's runs span 14 days; 'where that has guessed better' = the date window's best (k+1)/(n+2) beats the weekday (or time-of-day) window's best; a date past a month's end falls into the next month (time.Date normalization, marked shortcut in clock.go). Closes G030.
+  Assumed: As stated. Reversible: yes (loop/clock.go).
+  Blocks: nothing.
+
+- G113 — node: n.feeds — volatility: medium — last_reviewed: phase-5
+  go-ical (with rrule-go) misreads three RFC 5545 forms src.calendar names (tests/probes/ical, 4 of 7): an EXDATE with a list of values fails RecurrenceSet, so only the series start comes due; a RECURRENCE-ID override does not remove the master's instance, so it lands twice; a TZID that is not an IANA name, defined by its own VTIMEZONE, fails time.LoadLocation and the event is skipped.
+  Assumed: The feed lands these forms as the probe shows until n.feeds handles them: expand an EXDATE list one value at a time; drop the master's instance at each RECURRENCE-ID; resolve a TZID through its VTIMEZONE when LoadLocation fails. The in-use probe job stays red on ical until then. Reversible: yes.
+  Blocks: Calendar entries from producers that use these forms (recurrences with exceptions, moved instances, Windows zone names) come due wrong or not at all.
+
+- G114 — node: n.feeds — volatility: medium — last_reviewed: phase-5
+  The mail feed's first sync collects UID FETCH 1:* whole (imapclient Fetch(...).Collect()), so memory grows with the mailbox: peak heap 167–168 MB for a year of mail at 122 a day (44,530 messages, 38.6 MB), tests/probes/imap.
+  Assumed: Mailboxes fit in memory at connect until n.feeds fetches in UID batches or streams with Next(). Reversible: yes.
+  Blocks: Connecting a mailbox larger than the box's free memory.
+
+- G115 — node: n.feeds — volatility: medium — last_reviewed: phase-5
+  Mail.Connect while a session is running ends that session through the kick channel. Run then waits retry(usual), half the owner's usual time to answer, before the new account's first session, because the session already consumed the kick.
+  Assumed: An account change takes effect after half the owner's usual time to answer, until Run starts the next session at once when the session ended on a kick. Reversible: yes.
+  Blocks: Prompt mail after the owner changes the account or password in Settings.
+
+- G116 — node: n.store — volatility: medium — last_reviewed: phase-5
+  The S3-compatible bucket (src.host's optional bucket) has no prefab row. A18's fixture checks the access key ID, not the SigV4 signature, so server/store/s3.go's signing has met no verifying server.
+  Assumed: The hand-written SigV4 is correct until S3Blobs runs against a verifying server (MinIO in CI), or against the owner's bucket at first run. Reversible: yes.
+  Blocks: Nothing in CI. A signing error would first show on the owner's bucket.
+
+- G117 — node: n.proof — volatility: medium — last_reviewed: phase-5
+  The biometric probe's enrollment uses an emulator lock-screen PIN of 1111 and at most 180 one-second rounds of screen reads (tests/seams/emulator.sh, enroll_finger.py). Neither number has a source beyond Android requiring a PIN of at least four digits before it enrolls a fingerprint.
+  Assumed: Any four-digit PIN. 180 rounds (3 min) cover the Settings flow plus the touches the emulator's HAL asks for; the job's 75-minute timeout (G089) bounds it regardless. Reversible: yes (two arguments in tests/seams/emulator.sh).
+  Blocks: nothing.
+
+- G118 — node: n.proof — volatility: medium — last_reviewed: phase-5
+  first_red is keyed by (scenario, assertion id). An assertion whose predicate changes under the same id keeps its earlier first_red. A14/drafted_with_outside_words's record is the old predicate's undriven red; the new predicate was seen red only with n.proof-D6 locally. A better key would be the Check call's source text (a hash), so a changed predicate needs a new red; proposed, not built.
+  Assumed: A changed predicate keeps its id; its demon's negative_check carries the new red. Reversible: yes.
+  Blocks: nothing.
+
+- G119 — node: n.proof — volatility: medium — last_reviewed: phase-5
+  fixture_seam_test's timeout is 210 s and the device seam's heard-row wait is 90 s. These are the earlier 3-minute timeout with its 60 s stored-file wait replaced by the skeleton's 90 s heard-row wait, not a fitted duration.
+  Assumed: The host run took about 9 s, so the bound is loose; fit it from CI's app runs. Reversible: yes.
+  Blocks: nothing.
+
+- G120 — node: n.loop — volatility: medium — last_reviewed: phase-5
+  TP-07's release of a loop held longer than any loop of its step (or any question) has stayed open is not built: core.Params.LoopHeld ('a loop held a day') has no reader outside params.go.
+  Assumed: open loops stay open until closed by an answer, a success or a retrace. Reversible: yes.
+  Blocks: TP-07's held-loop release.
+
+- G121 — node: n.assemble — volatility: medium — last_reviewed: phase-5
+  The strata fill does not apply TP-05's deadband: core.Params.Deadband (5%) has no reader outside params.go, so a band rebuilds on any change in what it would show.
+  Assumed: bands rebuild at each fold as built. Reversible: yes.
+  Blocks: nothing a scenario names.
+
+- G122 — node: n.assemble — volatility: medium — last_reviewed: phase-5
+  Right after a promotion the deep and recent bands render the same lines: Merge resets the recent strata to the folded turns the deep shortlist was just drawn from (seen while debugging TestRetellOneStepUpGrows: Lines.Deep equal to Lines.Recent).
+  Assumed: one request after each promotion repeats lines across the two bands. Reversible: yes.
+  Blocks: the budget spent on the repeated lines in that request.
+
+- G123 — node: n.assemble — volatility: medium — last_reviewed: phase-5
+  Two records of what each band shows: Lines (Deep, Recent), which the budget controller reads re-tells against, and DeepLines/RecentLines with each band's newest loop id, which strikes read; DeepLines is Lines.Deep less struck lines and kept orders. They came from two branches merged together (wf/budget, wf/recall2).
+  Assumed: both kept as built; each has its kill tests. Reversible: yes (one record with a struck flag).
+  Blocks: nothing.
+
+- G124 — node: n.loop — volatility: medium — last_reviewed: phase-5
+  max_tokens is B − n, which can be close to 0 when an opening request ends just under B: the fill leaves the strata and spotlight slack, but nothing reserves room for the reply.
+  Assumed: replies fit in what B leaves. Reversible: yes.
+  Blocks: a reply cut short on a request filled to the line.
+
+- G125 — node: n.app — volatility: medium — last_reviewed: phase-5
+  KeystoreSigner.publicKey() calls createKeys on every call, so a second call replaces the device key; pair() calls it once, so pairing holds, but a re-pair or any other caller rotates the key the server holds.
+  Assumed: publicKey is called once per pairing. Reversible: yes.
+  Blocks: nothing yet.
+
+- G126 — node: n.tools — volatility: medium — last_reviewed: phase-5
+  The search tool's live endpoint (html.duckduckgo.com, the DefaultSearch HTML results page) has no prefab row: its markup and any bot wall for a home address are met only at first run; A11 reads a fixture page.
+  Assumed: the results page keeps its markup. Reversible: yes.
+  Blocks: search at first run if the markup moved.

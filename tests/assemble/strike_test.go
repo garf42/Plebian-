@@ -68,7 +68,7 @@ func TestStrikeRidesUntilRebuild(t *testing.T) {
 	}, Default: &model.Reply{Text: "ok"}}, pumpctl{})
 	model := k.Route.Model.ID
 	merge := func(turns ...int64) {
-		k.L.A.Merge(ctx, model, 200000, 0, turns, float64(turns[len(turns)-1]+1))
+		k.L.A.Merge(ctx, model, 200000, 0, 0, false, turns, float64(turns[len(turns)-1]+1))
 	}
 	k.Say("the pump in the culvert needs a restart")
 	k.Say("noted for the morning")
