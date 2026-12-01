@@ -18,7 +18,7 @@ spec: AG-04; PL-09; Plebian bindings (browser actions); RFC 9110 §9.2.1; RFC 10
 ## oracle
 type: derivable
 risk: semantic,reproducibility
-fixtures: `tests/browser/` fixture sites (form POST, fetch POST, XHR PUT, DELETE, a GET search form, a sign-in form, a sendBeacon, a GraphQL endpoint taking queries, mutations, mixed documents, batches and persisted documents, a file download); probe `tests/probes/browser`; MR-1…MR-3
+fixtures: `tests/browser/` fixture sites (form POST, fetch POST, XHR PUT, DELETE, a GET search form, a sign-in form, a sendBeacon, a GraphQL endpoint taking queries, mutations, mixed documents, batches and persisted documents, a file download); the fake Google sign-in and Messages config (`tests/fixtures/texts`); probe `tests/probes/browser`; MR-1…MR-3
 
 ## metamorphic relations
 [BINDING] origin: specified
@@ -47,10 +47,21 @@ fixtures: `tests/browser/` fixture sites (form POST, fetch POST, XHR PUT, DELETE
   kill_test: tests/browser/guard_test.go TestGraphQLMutationHeld
   negative_check: seen red (re-run 2026-11-27) — guard_test.go:172: the mutation was not held: []
   status: killed
+- D6: the sign-in's throwaway context outlives the hand-over of its cookies
+  kill_test: tests/browser/signin_test.go TestSignInThrowaway
+  negative_check: seen red (2026-12-01, the context never disposed) — signin_test.go:142: D6: the throwaway context outlived the hand-over: [7B4BA2909201370CEC0988AB36EA0FB8]
+  status: killed
+- D7: the sign-in runs in the agent's own profile, leaving the Google session in the browser the agent drives
+  kill_test: tests/browser/signin_test.go TestSignInThrowaway
+  negative_check: seen red (2026-12-01, no context of its own) — signin_test.go:135: D7: the agent's profile holds the Google session's SID
+  status: killed
 
 ## clauses
 - [ADVISORY] origin: derived — probe: a paused POST reached the fixture zero times while held and exactly once, byte-identical, after release; owner input through CDP Input events on the same page worked; cookies read back (prefab: Chromium via CDP)
 - [ADVISORY] origin: derived — Playwright MCP snapshot text varied by a few bytes between identical runs; compare snapshots by content, never byte for byte (ledger: L0004)
+- [ADVISORY] origin: derived — a sign-in page's cookies are read at each of its navigations and responses: a response sets its cookies even when its navigation never commits (the fake's Messages config answers protobuf JSON, which headless Chromium does not show as a page). Kill test: TestSignInThrowaway
+- [ADVISORY] origin: derived — the guard publishes a page target's session only after resuming it (Runtime.runIfWaitingForDebugger); a page driven before that answers "Not attached to an active page", and a screencast of a page mid-navigation does too, so a sign-in page is shown once loaded. Kill test: TestSignInThrowaway
+- [ADVISORY] origin: derived — a sign-in's live view holds the wheel for the owner from the start (the agent waits) and the guard holds nothing in its context; the cookies are handed over before the context is disposed, and the hand-over returns at once (the pairing runs on without the view). Kill test: TestSignInThrowaway
 
 ## open gaps
 - G011 — how long a held request survives

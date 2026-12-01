@@ -84,6 +84,9 @@ Run these and stop at the first hard failure, saying what the box lacks.
   - The page head then shows the live dot and `live`, with **Battery** and **Firmware**; **Waiting** counts recordings still to sync.
   - Voices, the owner's included, are learned when the agent asks who a voice is (in **Tasks**); the owner answers in their own words.
 - Optional, each a section of Settings, any time (PL-08 steps 6–8): **Feeds** (Mail, Calendar, Texts), **System** (Storage, Backups and the backup key, Updates).
+- Texts (the owner, on the phone), as PL-07: in Google Messages, profile picture → **Device pairing** on for their Google account. Then **Settings** → **Feeds** → **Texts** → the check circle beside **Google** (Connect texts): the live view opens on Google's sign-in in the box's browser, with the owner's hand on it; they sign in, and the view closes by itself. The **Texts** row then shows **Emoji** and one emoji; on the phone they tap that same emoji in the pairing request, and the row reads `connected`.
+  - Google refusing the sign-in ("this browser or app may not be secure") is gap G015: the owner signs into messages.google.com in a private window on a computer, copies a request to messages.google.com/web/config as cURL from the developer tools, pastes it into **Cookies** in the **Texts** row and taps its check circle (Save texts); the emoji step is the same.
+  - The row's other words say why a pairing stopped: `wrong emoji`, `timed out`, `phone not responding`, `no phone` (Device pairing off, or another account), `signed out`.
 
 ## 6. Verify
 
@@ -95,6 +98,7 @@ Run these and stop at the first hard failure, saying what the box lacks.
 - A tool: the owner asks something that needs the web, in their own words; the reply cites the pages it read (AG-03, A11).
 - Errors, if any: `sudo journalctl _UID=$(id -u plebian) --since -15min --no-pager -o cat` (the server) and `_UID=$(id -u plebian-tools)` (the tools runner).
 - The real Omi, first run: `tests/probes/omi/first_run_checklist.md`.
+- Texts, if connected: `tests/probes/texts/first_run_checklist.md`.
 
 ## Repair, update, uninstall
 
