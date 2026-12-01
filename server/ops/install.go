@@ -593,7 +593,7 @@ func Uninstall(r Root) error {
 		}
 	}
 	if len(errs) > 0 {
-		// The root, the program in it, stays while an account does: the same command finishes.
+		// The root, the program in it, stays while an account does: the same command retries.
 		return fmt.Errorf("%s; %s stays until the accounts are removed: run uninstall again", strings.Join(errs, "; "), r)
 	}
 	if _, err := os.Stat(r.Bin()); err == nil {
