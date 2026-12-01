@@ -39,8 +39,11 @@ const LibraryDir = "library"
 var shipped embed.FS
 
 // Ship lays the release's skills into a workspace's library, each replacing the folder of
-// its name, so after an install or an update the library holds exactly the release's copy
-// of each (the runner does this as it starts: it is the workspace's only writer).
+// its name, so after an install or an update the library holds the release's copy of each
+// (the runner does this as it starts, as the tools user: it is the workspace's writer). A
+// skill the agent wrote under another name stays.
+// shortcut: a skill a later release no longer carries stays in the library; mark the
+// shipped folders when a release first drops one.
 func Ship(workspace string) error {
 	return fs.WalkDir(shipped, "skills", func(p string, d fs.DirEntry, err error) error {
 		if err != nil || p == "skills" {
