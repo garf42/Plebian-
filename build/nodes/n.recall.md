@@ -52,9 +52,26 @@ reference: a naive implementation (every sum taken over every use, every cover r
   kill_test: tests/loop/loop_test.go TestHeldOnce
   negative_check: seen red (re-run 2026-11-27) — loop_test.go:199: held 2, open redlines 1
   status: killed
+- D6: the ink fold keeps a bucket per use whenever d varies between neighbouring uses (time buckets held to one mean d), so an irregularly used label's lookup is a sum over nearly every use
+  kill_test: tests/recall/recall_test.go TestFlatPerTurn
+  negative_check: seen red (2026-12-01, the bucket fold restored) — recall_test.go:201: ink with a use in 100% of turns: 89315 ns at 200K uses vs 37567 ns at 10K (at 70% of turns it held 8,159 buckets at 10K uses)
+  status: killed
+- D7: the lamp counts N by scanning every thread fragment
+  kill_test: tests/recall/flat_test.go TestTP16FlatPerTurn
+  negative_check: pending
+  status: live
+- D8: a word's first and last turns are read by walking every use of it
+  kill_test: tests/recall/flat_test.go TestTP16FlatPerTurn
+  negative_check: pending
+  status: live
+- D9: the lamp ranks lit lines by v alone, dropping λ, so an old line the cue pins loses to fresher lines sharing a common word
+  kill_test: tests/recall/remembers_test.go TestTP17Remembers
+  negative_check: pending
+  status: live
 
 ## clauses
-- [BINDING] origin: derived — ink is never a sum over every use: uses fold into time buckets that merge only while width ≤ (deadband / d) × age and (spread of d) × ln(age) ≤ deadband, so cost grows with the logarithm of a label's uses, and on every fixture the ranking equals the exact sum's except where two values lie within the deadband (ledger: L0001, L0012) (kill_test: tests/recall/test_ink_rank_matches_reference)
+- [BINDING] origin: derived — ink is never a sum over every use: age^−d is a sum of exponentials on one fixed grid of decay rates (½ apart in ln rate, from e^−4/2^53 to e × the fastest a use's d needs; d past log2(1/deadband) + α·53 folds as that cap), each label keeping one decaying accumulator per rate, so a use and a lookup cost the same whatever the history's length or regularity; the kernel stays within half the deadband at every age to 2^53 and each coarser grid breaks that, and on every fixture the ranking equals the exact sum's except where two values lie within the deadband (ledger: L0001, L0012, and the entry this round proposes) (kill_test: tests/recall/recall_test.go TestInkKernel, TestFlatPerTurn, TestInkRankMatchesReference)
+- [BINDING] origin: derived — the reads v needs for a turn's reach are bounded by what the turn reaches: the lamp's and the cover's candidates come newest-first off the store's (symbol, fragment) index, N off the count the store keeps, a word's first and last turns off the (symbol, turn) index, and a label's ink is computed once per lookup however many reached fragments hold it (kill_test: tests/recall/flat_test.go TestTP16FlatPerTurn)
 - [BINDING] origin: derived — τ moves only when an outcome is charged; each word is weighted by its ordinary-English information and read from the innermost symbol around it that has a record (ledger: L0013) (kill_test: tests/recall/test_repetition_never_moves_trust)
 
 ## open gaps

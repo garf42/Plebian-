@@ -40,6 +40,18 @@ fixtures: `tests/store/` (synthetic sheets with known bytes); probe `tests/probe
   kill_test: tests/store/test_kill9_durable
   negative_check: seen red (re-run 2026-11-27) — store_test.go:149: turn 200 (of 200 reported sealed) lost after kill -9: sql: no rows in result set
   status: killed
+- D4: the newest fragments holding a symbol are found by sorting every fragment that ever held it (no (symbol, fragment) index)
+  kill_test: tests/recall/flat_test.go TestTP16FlatPerTurn
+  negative_check: pending
+  status: live
+- D5: a label's pair (its retired twin) is found by scanning every symbol
+  kill_test: tests/recall/flat_test.go TestTP16FlatPerTurn
+  negative_check: pending
+  status: live
+- D6: an earlier reading of the same size is found by scanning every earlier fragment
+  kill_test: tests/recall/flat_test.go TestTP16FlatPerTurn
+  negative_check: pending
+  status: live
 
 ## clauses
 - [BINDING] origin: derived — no read before a reply scans the history: the newest fragments holding a symbol come off the (symbol, fragment) index, a label's pair off (left, right), an earlier reading of the same size off (kind, tokens, size, turn), open loops off a partial index, and the thread's fragment count off a counter the store's triggers keep (migration 8) (kill_test: tests/recall/flat_test.go TestTP16FlatPerTurn)
