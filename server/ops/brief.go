@@ -181,7 +181,7 @@ func (b *Brief) offers(ctx context.Context) []Item {
 	}
 	line := map[string]float64{}
 	var cands []st
-	rows, err := b.S.DB.QueryContext(ctx, `SELECT step, has_standing, COALESCE(granted_tau, -1), as_drafted, changed, turned_down FROM standing WHERE drafts > 0 OR has_standing = 1`)
+	rows, err := b.S.DB.QueryContext(ctx, `SELECT step, has_standing, COALESCE(granted_tau, -1), as_drafted, changed, turned_down FROM standing WHERE drafts > 0 OR has_standing <> 0`)
 	if err != nil {
 		return nil
 	}
@@ -191,7 +191,7 @@ func (b *Brief) offers(ctx context.Context) []Item {
 		var g float64
 		rows.Scan(&s.step, &has, &g, &s.ran, &s.changed, &s.turned)
 		tool, _, _ := strings.Cut(s.step, " ")
-		if has == 1 {
+		if has != 0 {
 			if l, ok := line[tool]; !ok || g < l {
 				line[tool] = g
 			}
