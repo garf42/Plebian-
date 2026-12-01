@@ -52,23 +52,23 @@ fixtures: `tests/assemble/` (TP-04 drawing at turn 48: 6K / 4.4K / 6.7K / 4.8K /
   kill_test: tests/recall/remembers_test.go TestTP17Remembers
   negative_check: seen red (2026-12-01, Build clearing Deep, Recent and Spots) — remembers_test.go:99: tracer paper drew no fewer re-tells and repeats of a struck step than a plain window of the same B (87 vs 68 re-tells, 146 vs 71 repeats); tests/assemble went red on it too (assemble_test.go:67 the tail never folded into recent strata; :105 no strata lines rendered; :180 the lit heard line never reached the request it was lit for)
   status: killed
-- D6: the spotlight carries no strike: a line a frozen band shows unstruck stays unstruck in view after a failure strikes it
+- D19: the spotlight carries no strike: a line a frozen band shows unstruck stays unstruck in view after a failure strikes it
   kill_test: tests/assemble/strike_test.go TestStrikeRidesUntilRebuild
   negative_check: seen red (2026-12-01, local amd64, wf/recall2) — strike_test.go:86: after the failure the spotlight carries the strike 0 times
   status: killed
-- D7: a struck line renders in a rebuilt band like any other (the strike hidden)
+- D20: a struck line renders in a rebuilt band like any other (the strike hidden)
   kill_test: tests/assemble/strike_test.go TestStrikeRidesUntilRebuild
   negative_check: seen red (2026-12-01, local amd64, wf/recall2) — strike_test.go:91: the rebuilt recent band does not render the line struck
   status: killed
-- D8: one rebuild record for both bands, so a strike stops riding when the recent band is rebuilt while the deep band still shows the line unstruck
+- D21: one rebuild record for both bands, so a strike stops riding when the recent band is rebuilt while the deep band still shows the line unstruck
   kill_test: tests/assemble/strike_test.go TestStrikeRidesUntilRebuild
   negative_check: seen red (2026-12-01, local amd64, wf/recall2) — strike_test.go:96: with the deep band still frozen the spotlight carries the strike 0 times
   status: killed
-- D9: a line both bands show is struck in the spotlight once per band
+- D22: a line both bands show is struck in the spotlight once per band
   kill_test: tests/assemble/strike_test.go TestStrikeRidesUntilRebuild
   negative_check: seen red (2026-12-01, local amd64, wf/recall2, the first build of this round) — strike_test.go:86: after the failure the spotlight carries the strike 2 times
   status: killed
-- D10: what followed is tallied and left out of the spotlight
+- D23: what followed is tallied and left out of the spotlight
   kill_test: tests/assemble/followed_test.go TestWhatFollowed
   negative_check: seen red (2026-12-01, local amd64, wf/recall2) — followed_test.go:62: what followed the owner's words: the spotlight holds no <followed> line
   status: killed

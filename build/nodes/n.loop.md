@@ -110,35 +110,35 @@ fixtures: scripted fixture provider (`tests/fixtures/model`) and the acceptance 
   kill_test: tests/loop/jobs_test.go TestWaitingInboundIsNoArrival
   negative_check: seen red (2026-12-01, arrivals counted from the exchange's opening, as merged) — jobs_test.go:308: jobs 2 (job 1 "running"): only the call running when the owner's message arrived is a job
   status: killed
-- D19: a lookup's rows longer than half of what B leaves are quoted whole in the next request
+- D20: a lookup's rows longer than half of what B leaves are quoted whole in the next request
   kill_test: tests/loop/sub_test.go TestLongLookupReadBySubAgent
   negative_check: seen red (2026-12-01, local amd64, wf/recall2; the room check never true) — sub_test.go:206: long rows: sub-agent read false, quoted whole in a main request false
   status: killed
-- D20: the call that became a job is settled by its "still running" reading
+- D21: the call that became a job is settled by its "still running" reading
   kill_test: tests/loop/jobs_test.go TestJobSettledByItsResult
   negative_check: seen red (2026-12-01, local amd64, wf/recall2; settle's job check removed) — jobs_test.go:275: a job still running was settled (1 outcomes)
   status: killed
-- D21: open loops' words never get stand-in rows (the writer after the exchange skipped)
+- D22: open loops' words never get stand-in rows (the writer after the exchange skipped)
   kill_test: tests/loop/standin_test.go TestStandInsForOpenLoops
   negative_check: seen red (2026-12-01, local amd64, wf/recall2) — standin_test.go:65: timed out (the open question's word culvert never got a row)
   status: killed
-- D22: a failure closes only on a success of its own step
+- D23: a failure closes only on a success of its own step
   kill_test: tests/loop/redline_test.go TestRedlineClosedByRetrace
   negative_check: seen red (2026-12-01, local amd64, wf/recall2) — redline_test.go:59: sudo's restart succeeded and 1 redlines stay open
   status: killed
-- D23: any success closes every open failure, whatever share of it the success retraces
+- D24: any success closes every open failure, whatever share of it the success retraces
   kill_test: tests/loop/redline_test.go TestRedlineClosedByRetrace
   negative_check: seen red (2026-12-01, local amd64, wf/recall2) — redline_test.go:55: a success sharing only the frame closed the failure: 0 open redlines
   status: killed
-- D24: the clock keeps the time-of-day window forever, so a weekly habit never opens a turn
+- D25: the clock keeps the time-of-day window forever, so a weekly habit never opens a turn
   kill_test: tests/loop/clock_week_test.go TestClockWeekdayWindow
   negative_check: seen red (2026-12-01, local amd64, wf/recall2) — clock_week_test.go:56: the clock opened 0 turns on the third Monday at nine
   status: killed
-- D25: the clock has no date window, so a monthly habit never opens a turn
+- D26: the clock has no date window, so a monthly habit never opens a turn
   kill_test: tests/loop/clock_week_test.go TestClockDateWindow
   negative_check: seen red (2026-12-01, local amd64, wf/recall2) — clock_week_test.go:84: the clock opened 0 turns on the first of March
   status: killed
-- D26: the date window is taken wherever it holds, not where it guessed better
+- D27: the date window is taken wherever it holds, not where it guessed better
   kill_test: tests/loop/clock_week_test.go TestClockWeekdayWindow; tests/loop/clock_test.go TestClockFromTwoAsks
   negative_check: seen red (2026-12-01, local amd64, wf/recall2) — clock_test.go:50: the clock opened 0 turns on the third night; clock_cut_test.go:42: from 04:09: the clock opened 0 turns on the third night; TestClockWeekdayWindow failed too
   status: killed
