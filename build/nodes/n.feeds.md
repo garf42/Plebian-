@@ -62,11 +62,11 @@ fixtures: fixture IMAP/SMTP server (`tests/fixtures/mail`), fixture iCal feed wi
   kill_test: tests/feeds/texts_test.go TestTextsSignedOut
   negative_check: seen red (2026-12-01, a polling 401 not read as a sign-out) — texts_test.go:243: waited 30s: /control/poll: the link to unpair
   status: killed
-- D9: a text's stamp is read as milliseconds, so it lands a thousand times further from the epoch than Google Messages stamped it
+- D10: a text's stamp is read as milliseconds, so it lands a thousand times further from the epoch than Google Messages stamped it
   kill_test: tests/feeds/texts_test.go TestTextsLand
   negative_check: seen red (2026-12-01, go test ./tests/feeds locally, time.UnixMilli for the message's Timestamp) — texts_test.go:169: row c-dale/m1 at 58892-07-23T04:40:00Z
   status: killed
-- D10: every message the long poll carries lands, so the owner's own sends land as someone else's heard words
+- D11: every message the long poll carries lands, so the owner's own sends land as someone else's heard words
   kill_test: tests/feeds/texts_test.go TestTextsLand
   negative_check: seen red (2026-12-01, go test ./tests/feeds locally, the 100–199 status filter removed) — texts_test.go:188: the owner's own text landed as heard (3 rows)
   status: killed

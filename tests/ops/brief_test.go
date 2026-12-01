@@ -274,7 +274,7 @@ func ctxTimeout(t *testing.T, d time.Duration) context.Context {
 
 // PL-06: a pushed branch is followed through CI; once its server workflow passes, the
 // run's release artifact for this box is the candidate, replayed, and ready to deploy.
-// Another workflow's run on the branch (D30) and the other architecture's artifact (D31)
+// Another workflow's run on the branch (D33) and the other architecture's artifact (D34)
 // are not the candidate.
 func TestBranchThroughCIToCandidate(t *testing.T) {
 	k := newBrief(t)

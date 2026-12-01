@@ -149,11 +149,11 @@ fixtures: scenarios A01, A17, A18, A20; probe `tests/probes/backup`; TestOwnerPa
   kill_test: tests/acceptance A01 install_after_unfinished_uninstall (tests/demons/n.ops-D29.patch)
   negative_check: seen red (2026-12-01, the patch on d264080, plebian-sysd:22.04 box) — harness.go:182: install over the removed root's accounts: systemctl --user enable --now plebian-runner.service: Failed to enable unit: Unit file plebian-runner.service does not exist
   status: killed
-- D30: the CI follower reads the first run the mechanic's branch lists, whatever its workflow, so another workflow's run decides the change (a failed app run fails it; a passing one offers a run with no release artifact)
+- D33: the CI follower reads the first run the mechanic's branch lists, whatever its workflow, so another workflow's run decides the change (a failed app run fails it; a passing one offers a run with no release artifact)
   kill_test: tests/ops/brief_test.go TestBranchThroughCIToCandidate
   negative_check: seen red (2026-12-01, go test ./tests/ops locally, the server.yml filter in Brief.ci removed) — brief_test.go:319: while CI runs: map[c1:{… Replay:CI failure:  State:proposed …}]
   status: killed
-- D31: the candidate is the run's first build artifact, whatever its architecture, so an arm64 box is offered the amd64 program (or the reverse)
+- D34: the candidate is the run's first build artifact, whatever its architecture, so an arm64 box is offered the amd64 program (or the reverse)
   kill_test: tests/ops/brief_test.go TestBranchThroughCIToCandidate
   negative_check: seen red (2026-12-01, go test ./tests/ops locally, Brief.artifact taking any build-* artifact) — brief_test.go:330: candidate …/run/candidates/c1/plebian-linux-amd64.tar.gz: "arm64 release bytes"
   status: killed
