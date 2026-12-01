@@ -72,9 +72,9 @@ Decisions taken by default. Reviewed in batch at phase boundaries, never mid-bui
   Assumed: until two voices are named, the threshold sherpa-onnx's speaker-identification example uses; after that, the point where same-voice and different-voice similarities among named stretches err equally (equal error rate). Reversible: yes (one named parameter; a relabel is a newer reading).
   Blocks: live speaker labels on n.audio (fixtures use distinct synthetic voices).
 
-- G015 — node: n.browser — volatility: high — last_reviewed: phase-0
-  Google blocks sign-in from browsers that provide automation (Google developers blog, Aug 2020), and the texts link needs a Google sign-in in Plebian's browser.
-  Assumed: the owner signs in within the throwaway context with no agent attached; if Google refuses, the Texts card says so and takes the Google cookies from a private window the owner signs into elsewhere, as the mautrix-gmessages docs describe (n.feeds pairs from them the same way). Reversible: yes.
+- G015 — node: n.browser — volatility: high — last_reviewed: phase-5
+  Google blocks sign-in from browsers that provide automation (Google developers blog, Aug 2020), and the texts link needs a Google sign-in in Plebian's browser. Built: the sign-in runs in a throwaway context with no agent attached, the wheel the owner's from the start; the Texts row also takes the cookies of a session signed in elsewhere as a JSON object, a Cookie header or a cURL command (feeds.CookieMap). Whether Google accepts the sign-in in Plebian's browser is checked at first run (tests/probes/texts/first_run_checklist.md steps 2 and 9).
+  Assumed: the owner signs in within the throwaway context; if Google refuses, the pasted cookies pair the same way. Reversible: yes.
   Blocks: the texts half of A10 (live use only) on n.browser and n.feeds.
 
 - G016 — node: n.browser — volatility: medium — last_reviewed: phase-0
@@ -132,10 +132,11 @@ Decisions taken by default. Reviewed in batch at phase boundaries, never mid-bui
   Assumed: half the owner's usual time to answer, the cadence the calendar fetch already keeps, so a broken connection retries within one stop window. Reversible: yes (feeds.retry).
   Blocks: nothing.
 
-- G027 — node: n.feeds — volatility: high — last_reviewed: phase-4
+- G027 — node: n.feeds — volatility: high — last_reviewed: phase-5
   libgm pairs from Google cookies that only n.browser's throwaway context can supply, and n.browser is not built yet.
   Assumed: the texts feed speaks the library's interface (pair, status, stream, send) over HTTP to a link endpoint, which the fixture serves; a libgm-backed link implementing the same Link interface in-process joins when n.browser hands over cookies. Reversible: yes (one Link implementation).
   Blocks: the texts half of A10 for live use.
+  Closed (2026-12-01): built — libgm runs in process behind the Link interface (server/feeds/messages.go); the owner signs into Google in Plebian's browser in a throwaway context and the cookies are handed over (server/browser/signin.go); the fixture is a fake Google Messages at libgm's HTTP boundary (tests/fixtures/texts); driven by A10 and tests/feeds TestText*; n.feeds D4–D8, n.browser D6–D7.
 
 - G028 — node: n.tools — volatility: low — last_reviewed: phase-5
   The agent opens a PDF "the way it reads any file" with the host's pdftotext (the sandbox sees the host's /usr); install puts poppler-utils on through apt when it is missing (L0051), and A01 removes it before installing to check that.
@@ -372,11 +373,13 @@ Decisions taken by default. Reviewed in batch at phase boundaries, never mid-bui
   AG-09 and the n.ops guarantee name a `backup` command; none exists (backups run inside serve each night at the 4 am cut), and the usage line no longer names one.
   Assumed: the nightly backup inside serve covers what the spec needs. Reversible: yes (a `backup` command calling ops.Backup.Once as the server account).
   Blocks: nothing in A01–A20.
+  Closed (2026-12-01): built — `plebian backup` runs the nightly backup now as the server's account, and its drill replays the newest page against the snapshot sent (n.ops D16).
 
 - G073 — node: n.ops — volatility: medium — last_reviewed: phase-5
   update downloads the speech models (~530 MB) and the release's browser bundle (~240 MB) again even when the installed ones match their pins.
   Assumed: acceptable on the owner's connection. Reversible: yes (keep each file's pinned sum beside it and skip a match).
   Blocks: nothing.
+  Closed (2026-12-01): built — `plebian update` keeps the speech models and the browser bundle when what is installed matches the release's pinned sums, file by file (server/ops/sums.go; n.ops D17–D19).
 
 - G074 — node: n.ops — volatility: medium — last_reviewed: phase-5
   Pi 5 kernels use 16K pages; v0.0.1's arm64 program, speech libraries, restic, bubblewrap, Node and Chromium all have 64K-aligned LOAD segments (readelf), so they load; running correctly under 16K pages is unverified (CI runners use 4K).
@@ -392,6 +395,7 @@ Decisions taken by default. Reviewed in batch at phase boundaries, never mid-bui
   The first sweep comes a week after a model is first connected; PL-06 says weekly but not when the first sweep runs. The clock does not learn another cadence.
   Assumed: SweepEvery = 7 days from the first connected model (setting sweep_at). Reversible: yes.
   Blocks: a learned sweep cadence.
+  Closed (2026-12-01): built — the sweep runs weekly by default; where the owner asked for its work in a window by the clock's rule, it opens there (loop.Window; n.ops D22, D23).
 
 - G077 — node: n.ops — volatility: medium — last_reviewed: phase-5
   The mechanic's interface is underspecified. Built: the owner's command runs in a clone under the outside folder, as the tools user with the network, with the item text in $PLEBIAN_TASK (modelled on a coding agent's headless mode, e.g. `claude -p "$PLEBIAN_TASK"`). Its own credentials must live under the tools user's HOME (the workspace); no named secret can be handed to it.
@@ -412,6 +416,7 @@ Decisions taken by default. Reviewed in batch at phase boundaries, never mid-bui
   When an update is ready, a difference waits, or the mechanic fails, nothing notifies the owner; only the Proposals badge counts it. Claude Duet messages the user 'when something is done or needs a decision' (Anthropic's research preview of Oct 21 2026, as reported by hackernoon.com/what-is-claude-duet-inside-anthropics-always-on-ai-assistant and betanews.com/article/proactive-ai-agent-claude-duet). AG-07 notifications are only messages the agent starts.
   Assumed: the badge carries it. Reversible: yes.
   Blocks: learning of a ready deploy without opening Settings.
+  Closed (2026-12-01): built — a ready candidate, a difference waiting, a failed change and an issue filed come to the owner through the question inbound, once each; a mechanic's remote session link is the change's hands-on link (n.ops D20, D21).
 
 - G081 — node: n.tools — volatility: medium — last_reviewed: phase-5
   Owner-added MCP servers speak streamable HTTP only. A stdio server would have to run as the tools user through the runner, and that is not built.
@@ -419,7 +424,7 @@ Decisions taken by default. Reviewed in batch at phase boundaries, never mid-bui
   Blocks: stdio MCP servers.
 
 - G082 — node: n.tools — volatility: medium — last_reviewed: phase-5
-  There is no Settings path for the owner to store a named secret for tools, scripts or MCP servers. Secrets come only from the cards (provider keys, mail, texts, bucket, GitHub token). AG-03 has tools refer to secrets by name.
+  G082 (restated, kept open): no path for the owner to set a named secret, though AG-03 has tools, the shell's `secrets` list and `use` add_server's `secret` refer to secrets by name. Not built: (1) the original handoff's Setup cards (PL-08: Model, Mail/Calendar/Texts, Storage/Backups, Updates) name none; (2) the prototype's Settings sections (proposals, model, pair, feeds, system, spend; docs/design/reference/app-logic.js) have no such entry, and UI follows the prototype; (3) a reply in the owner's own words lands in the store the model reads, which AG-03 forbids for a secret. When built, follow Claude's own credential request: the agent asks for a key by name and host, a secure form takes the value, only the secrets file holds it, and the model sees only the name and whether it is set. Until then a tool needing one reads 'no secret named <name>'.
   Assumed: none needed by the scenarios. Reversible: yes.
   Blocks: MCP servers and scripts that need a key.
 
@@ -437,3 +442,8 @@ Decisions taken by default. Reviewed in batch at phase boundaries, never mid-bui
   `propose` is read-class, like `entry`, so a turn a landing opened can write a brief item that the owner may then approve into the mechanic.
   Assumed: the owner reads every item before approving. Reversible: yes (draft propose with someone else's words in view, or stamp the item's origin).
   Blocks: nothing.
+
+- G086 — node: n.loop — volatility: medium — last_reviewed: phase-5
+  A replayed model switch (Loop.ReplayModel, server/loop/replay.go) rebuilds each opening request from bands, tail and inbound but leaves out the spotlight. The spotlight is computed from the store as it stood and is not kept per turn, so the candidate model answers without the spotlight the owner's model had.
+  Assumed: a switch decided on exchanges without spotlight still shows a step difference where one exists. Reversible: yes (keep each opening's spotlight bytes as a blob, its sha in turns.bands).
+  Blocks: a byte-faithful model replay.
