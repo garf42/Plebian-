@@ -352,7 +352,7 @@ func (u *Use) Def() models.Tool {
 	}
 	return models.Tool{Name: "use", Description: desc, Schema: Schema(nil, map[string][2]string{
 		"name":       {"string", "the capability"},
-		"input":      {"object", "the MCP tool's arguments, or {\"args\": [...]} for a script"},
+		"input":      {"object", "the MCP tool's arguments; {\"args\": [...]} for a script; {\"question\": \"...\"} for a skill: the owner's question, in their words, that it is loaded for"},
 		"network":    {"boolean", "a script needs the network"},
 		"describe":   {"string", "a capability whose full schema to return"},
 		"add_server": {"object", "an MCP server to add: {\"name\", \"url\", \"secret\"}"},
