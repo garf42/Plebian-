@@ -186,9 +186,10 @@ func (m *Messages) SignIn() (string, map[string]string, []string) {
 
 func (m *Messages) set(state string) {
 	m.mu.Lock()
+	same := m.state == state
 	m.state = state
 	m.mu.Unlock()
-	if m.Changed != nil {
+	if !same && m.Changed != nil {
 		m.Changed()
 	}
 }
@@ -249,6 +250,15 @@ func why(err error) string {
 }
 
 var errSignedOut = errors.New("Google Messages signed this link out")
+
+// signedOut is an error that ends the link's session, as the bridge reads a connect or
+// a fatal long-poll error (handlegmessages.go invalidateSessionIfCredentialError): the
+// pairing gone, bad credentials, or the long poll answered 401.
+func signedOut(err error) bool {
+	var he events.HTTPError
+	return errors.Is(err, events.ErrRequestedEntityNotFound) || errors.Is(err, events.ErrInvalidCredentials) ||
+		errors.As(err, &he) && he.Action == "polling" && he.Resp != nil && he.Resp.StatusCode == http.StatusUnauthorized
+}
 
 // Pair starts pairing from a Google session's cookies and returns the emoji the phone
 // will offer; the pairing finishes when the owner taps it (or the phone refuses).
@@ -356,7 +366,7 @@ func (m *Messages) Stream(ctx context.Context, fn func(raw []byte, t Text) error
 		return m.unpair(ad, errSignedOut) // the cookies no longer sign in (bridge: GMLoggedOutNoEmailInConfig)
 	}
 	if err := cli.Connect(ctx); err != nil {
-		if errors.Is(err, events.ErrInvalidCredentials) || errors.Is(err, events.ErrRequestedEntityNotFound) {
+		if signedOut(err) {
 			return m.unpair(ad, errSignedOut)
 		}
 		return err
@@ -401,7 +411,7 @@ func (m *Messages) Stream(ctx context.Context, fn func(raw []byte, t Text) error
 					return err
 				}
 			case *events.ListenFatalError:
-				if errors.Is(e.Error, events.ErrInvalidCredentials) || errors.Is(e.Error, events.ErrRequestedEntityNotFound) {
+				if signedOut(e.Error) {
 					return m.unpair(ad, errSignedOut)
 				}
 				return e.Error

@@ -227,17 +227,60 @@ func TestTextsBurst(t *testing.T) {
 	until(t, 90*time.Second, fmt.Sprintf("%d texts to land", n+1), func() bool { return len(rows(t, g.e.s, "text")) == n+1 })
 }
 
-// A link Google signs out stops, unpairs and says so.
+// A link Google signs out stops, unpairs and says so. D8: Google answering the long
+// poll 401 is a sign-out too, as the bridge reads it (GMLoggedOut401).
 func TestTextsSignedOut(t *testing.T) {
+	for _, out := range []struct {
+		path string
+		in   any
+	}{{"/control/sign_out", nil}, {"/control/poll", map[string]int{"status": 401}}} {
+		g := newGM(t)
+		g.pair(t)
+		g.run(t)
+		g.fake.Inject(texts.Message{ConversationID: "c1", MessageID: "a", Sender: "+15550100", Text: "first"})
+		until(t, 30*time.Second, "the first text", func() bool { return len(rows(t, g.e.s, "text")) == 1 })
+		g.control(t, out.path, out.in, nil)
+		until(t, 30*time.Second, out.path+": the link to unpair", func() bool { p, _ := g.link.Paired(ctx); return !p })
+		if st := g.feed.Status(ctx); st != "signed out" {
+			t.Fatalf("%s: status %q", out.path, st)
+		}
+	}
+}
+
+// D7: a stream Google ends while the link stays paired is tried again at the feed's own
+// pace (half the owner's usual time to answer), never at once and without end: the
+// link's own reconnect does not wake the feed.
+func TestTextsStreamBackoff(t *testing.T) {
 	g := newGM(t)
-	g.pair(t)
+	g.pair(t) // the pairing's end wakes the feed once
 	g.run(t)
 	g.fake.Inject(texts.Message{ConversationID: "c1", MessageID: "a", Sender: "+15550100", Text: "first"})
 	until(t, 30*time.Second, "the first text", func() bool { return len(rows(t, g.e.s, "text")) == 1 })
-	g.control(t, "/control/sign_out", nil, nil)
-	until(t, 30*time.Second, "the link to unpair", func() bool { p, _ := g.link.Paired(ctx); return !p })
-	if st := g.feed.Status(ctx); st != "signed out" {
-		t.Fatalf("status %q", st)
+	connects := func() (n int) { // each connect fetches Messages' config first
+		var reqs []struct{ Method, URL string }
+		resp, err := http.Get(g.url + "/control/requests")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		json.NewDecoder(resp.Body).Decode(&reqs)
+		for _, r := range reqs {
+			if r.Method == "GET" && strings.HasPrefix(r.URL, "/web/config") {
+				n++
+			}
+		}
+		return n
+	}
+	before := connects()
+	g.control(t, "/control/poll", map[string]int{"status": 403}, nil) // not a sign-out: the link stays paired
+	time.Sleep(3 * time.Second)
+	// One reconnect at most, on the wake the pairing's end left; the next waits for half
+	// an hour (Usual is an hour here).
+	if n := connects() - before; n > 1 {
+		t.Fatalf("the feed connected %d times in 3s after Google ended the stream", n)
+	}
+	if p, _ := g.link.Paired(ctx); !p {
+		t.Fatal("a 403 on the long poll unpaired the link")
 	}
 }
 

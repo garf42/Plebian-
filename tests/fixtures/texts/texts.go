@@ -14,6 +14,7 @@
 //	POST /control/inject     {"conversation_id","message_id","sender","name","text","ts_ms"} a text arrives
 //	POST /control/token_ttl  {"seconds"} the lifetime of tokens issued from now on
 //	POST /control/sign_out   the account signs Messages out on the phone
+//	POST /control/poll       {"status"} Google ends the open long polls and answers new ones with this status (0: as usual)
 //	GET  /control/sent       texts the phone sent for the link
 //	GET  /control/state      {"signed_in","pairing","paired","listeners","refreshes","emoji"}
 //	GET  /control/requests   every request, byte-exact
@@ -120,6 +121,7 @@ type GM struct {
 	out        [][]byte // long-poll payloads, in order
 	delivered  int      // payloads some listener has taken
 	listeners  int
+	poll       int // the long poll's answer while not 0
 	changed    chan struct{}
 	seq        int
 	log        *fixtures.Log
@@ -326,6 +328,17 @@ func (g *GM) Handler() http.Handler {
 		g.mu.Unlock()
 		fixtures.WriteJSON(w, 200, map[string]bool{"ok": true})
 	})
+	mux.HandleFunc("POST /control/poll", func(w http.ResponseWriter, r *http.Request) {
+		var x struct{ Status int }
+		if !fixtures.ReadJSON(w, r, &x) {
+			return
+		}
+		g.mu.Lock()
+		g.poll = x.Status
+		g.notify()
+		g.mu.Unlock()
+		fixtures.WriteJSON(w, 200, map[string]bool{"ok": true})
+	})
 	mux.HandleFunc("GET /control/sent", func(w http.ResponseWriter, r *http.Request) {
 		g.mu.Lock()
 		out := append([]Sent{}, g.sent...)
@@ -474,6 +487,21 @@ func (g *GM) receive(w http.ResponseWriter, r *http.Request) {
 		unauthorized(w)
 		return
 	}
+	g.mu.Lock()
+	status := g.poll
+	g.mu.Unlock()
+	switch status {
+	case 0:
+	case 401:
+		unauthorized(w)
+		return
+	case 403: // libgm's events.ErrCallerNoPermission
+		writePB(w, 403, &gmproto.ErrorResponse{Type: 7, Message: "The caller does not have permission"})
+		return
+	default:
+		http.Error(w, http.StatusText(status), status)
+		return
+	}
 	f, _ := w.(http.Flusher)
 	w.Header().Set("Content-Type", contentPBLite)
 	w.WriteHeader(200)
@@ -508,6 +536,10 @@ func (g *GM) receive(w http.ResponseWriter, r *http.Request) {
 	}
 	for {
 		g.mu.Lock()
+		if g.poll != 0 {
+			g.mu.Unlock()
+			return
+		}
 		batch, wait := g.out[next:], g.changed
 		next = len(g.out)
 		if next > g.delivered {

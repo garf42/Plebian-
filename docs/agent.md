@@ -68,6 +68,7 @@ Each tool is one line in the tool band (TP-04): a name and what it does. Each st
   - The throwaway context has its own cookie jar, holds nothing of the profile's, and is the owner's alone: the wheel is the owner's from the start, the guard holds nothing there, and the agent's live view never shows it.
   - The page opens at Google's account chooser continuing to Messages for web's config; the server reads the context's cookies at each navigation and response, and once Messages' cookies are all there (SID, HSID, SSID, APISID, SAPISID on google.com, OSID on messages.google.com, as mautrix-gmessages' Google login takes them) it hands them over, disposes the context and closes the view.
   - The Messages link is libgm, in process: it signs in with the cookies, finds the phone on the account, and runs the pairing handshake with it; the emoji is derived from that handshake, so only the phone holding the other half offers the same one. The link's session (keys, token, cookies) is kept in the secrets file, its refreshed token included.
+  - Google ending the session — the pairing gone, bad credentials, or the long poll answered 401, as mautrix-gmessages reads them — unpairs the link and the Texts row reads `signed out`; any other dropped stream is tried again at half the owner's usual time to answer.
   - If Google refuses the sign-in in Plebian's browser, the Texts row takes the cookies of a session signed in elsewhere (a private window): a JSON object, a Cookie header, or a cURL command copied from that browser's developer tools.
 
 ## AG-05 · Safety
