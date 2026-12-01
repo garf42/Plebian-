@@ -284,6 +284,28 @@ func TestRetellInViewIsMissed(t *testing.T) {
 	}
 }
 
+// TP-06: a line a strata band showed is in view as much as one in the tail; told again,
+// it is the model's miss. The record of what each band shows is the one strikes read too.
+// The fact's sheet is folded into the recent band and the loop restarts with its tail
+// past it, so only the band shows it.
+func TestRetellInStrataIsMissed(t *testing.T) {
+	k := kit.New(t, "anthropic", model.Script{Default: &model.Reply{Text: "noted"}})
+	k.Say("the code for the north gate is 4417")
+	k.Say("and the gravel comes on tuesday")
+	k.L.A.Merge(ctx, k.Route.Model.ID, 200000, 0, 0, false, []int64{1}, 3)
+	k.S.SetSetting(ctx, "tail_from", "2")
+	k.Restart()
+	if _, recent := k.L.A.Bands(ctx); !strings.Contains(string(recent), ">the code for the north gate is 4417</line>") {
+		t.Fatalf("the recent band does not show the fact: %s", recent)
+	}
+	k.Say("the code for the north gate is 4417")
+	var st string
+	k.S.DB.QueryRow(`SELECT state FROM budget WHERE model=?`, k.Route.Model.ID).Scan(&st)
+	if !strings.Contains(st, `"missed":1`) {
+		t.Fatalf("the re-tell of a line the recent band showed was not read as a miss: %q", st)
+	}
+}
+
 // TP-06 through the loop: a line the window dropped that one step up would have kept,
 // told again, grows B a step at the next opening. The line is a tool's reading (readings
 // hold no strata place), and the fold that dropped it would not have been needed one step
