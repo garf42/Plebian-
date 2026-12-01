@@ -14,7 +14,7 @@ void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
   const sim = String.fromEnvironment('OMI_SIM');
 
-  testWidgets('double-tap ⇒ tap and 100 ms buzz; out of range ⇒ no tap; stored audio syncs late', (t) async {
+  testWidgets('double-tap ⇒ tap and 100 ms buzz; out of range ⇒ no tap; stored audio syncs late; the firmware update', (t) async {
     final server = await FakeServer.start();
     addTearDown(server.close);
     AppModel? m;
@@ -26,5 +26,6 @@ void main() {
     final omi = OmiControl(Uri.parse(sim));
     await a05DoubleTap(server, omi);
     await a06OutOfRange(server, omi, m!);
+    await firmwareUpdate(server, omi, m!);
   }, skip: sim.isEmpty);
 }

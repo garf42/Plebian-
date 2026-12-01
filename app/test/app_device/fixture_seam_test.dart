@@ -10,7 +10,7 @@ import '../support/seam_scenario.dart';
 
 void main() {
   final fixture = Platform.environment['OMI_FIXTURE'] ?? '';
-  test('double-tap in range, nothing out of range, stored audio lands late', () async {
+  test('double-tap in range, nothing out of range, stored audio lands late, the firmware update', () async {
     final server = await FakeServer.start();
     addTearDown(server.close);
     final omi = OmiControl(Uri.parse(fixture));
@@ -18,5 +18,6 @@ void main() {
     addTearDown(m.link.close);
     await a05DoubleTap(server, omi);
     await a06OutOfRange(server, omi, m);
+    await firmwareUpdate(server, omi, m);
   }, skip: fixture.isEmpty ? 'OMI_FIXTURE is not set' : false, timeout: const Timeout(Duration(minutes: 3)));
 }
