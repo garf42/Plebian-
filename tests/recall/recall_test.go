@@ -2,10 +2,12 @@ package recall_test
 
 import (
 	"context"
+	"fmt"
 	"math"
 	"math/rand"
 	"path/filepath"
 	"sort"
+	"strings"
 	"testing"
 
 	"plebian/server/core"
@@ -13,6 +15,7 @@ import (
 	"plebian/server/ink"
 	"plebian/server/recall"
 	"plebian/server/store"
+	"plebian/tests/fixtures/year"
 )
 
 var ctx = context.Background()
@@ -116,6 +119,42 @@ func TestIdleIsFree(t *testing.T) {
 	a, b := values("2026-11-27T10:00:00Z"), values("2036-01-01T00:00:00Z")
 	if a != b {
 		t.Fatalf("ink depends on wall time: %v vs %v", a, b)
+	}
+}
+
+// TP-01, λ = N^r: a cue that pins a fragment outweighs any age gap. On a store past its
+// first sleep pass, a fact told once, a season of the synthetic year ago, is lit above
+// every fresher line that shares only the cue's common words, however much ink those
+// lines hold. The sleep pass's part in recall runs as the loop runs it when the agent
+// never idles (every SleepTurns turns), so a later line darkens the fact only by what it
+// retraces past the store's own median.
+func TestCuePinsOld(t *testing.T) {
+	s, g, r := open(t)
+	var n int64
+	line := func(i int) {
+		n = seal(t, s, g, r, core.Owner, core.PartOwner, fmt.Sprintf("the code for shed %d is fine", i))
+		if n%int64(core.Defaults.SleepTurns) == 0 {
+			if err := r.ResampleCover(ctx); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	for n < int64(core.Defaults.SleepTurns) {
+		line(int(n))
+	}
+	told := seal(t, s, g, r, core.Owner, core.PartOwner, "the ferry reservation code is QX7M2")
+	for n-told < int64(year.Turns*31/year.Days) {
+		line(int(n))
+	}
+	lit := r.Lamp(ctx, []byte("what is the ferry reservation code"), float64(n+1), nil)
+	if len(lit) == 0 || !strings.Contains(lit[0].Text, "QX7M2") {
+		var top []string
+		for _, l := range lit {
+			if len(top) < 3 || strings.Contains(l.Text, "QX7M2") {
+				top = append(top, fmt.Sprintf("%q (λ %.1f, v %.4f)", l.Text, l.Lambda, l.V))
+			}
+		}
+		t.Fatalf("the cue that pins the fact %d turns back lit %v", n-told, top)
 	}
 }
 

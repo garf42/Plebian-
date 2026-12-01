@@ -6,7 +6,9 @@ package recall
 import (
 	"context"
 	"math"
+	"math/rand"
 	"sort"
+	"strconv"
 	"strings"
 
 	"plebian/server/core"
@@ -278,6 +280,72 @@ func (r *R) medianShare(ctx context.Context) float64 {
 		return 0
 	}
 	return v
+}
+
+// ResampleCover is the recall part of the sleep pass (TP-08): the covering zero point is
+// set to the median share a later thread fragment retraces of an earlier one, over random
+// pairs of fragments from different turns, as many as the cold start's count of samples a
+// fit needs. The draw is seeded by the store's own fragment count, so the same store
+// resamples the same in any process (MR-4). It reads and writes no use, cover or outcome.
+func (r *R) ResampleCover(ctx context.Context) error {
+	var n, lo, hi int64
+	r.S.DB.QueryRowContext(ctx, `SELECT n FROM counts WHERE key='thread_fragments'`).Scan(&n)
+	r.S.DB.QueryRowContext(ctx, `SELECT COALESCE(MIN(id), 0), COALESCE(MAX(id), 0) FROM fragments WHERE turn IS NOT NULL`).Scan(&lo, &hi)
+	if n < 2 || hi <= lo {
+		return nil
+	}
+	rng := rand.New(rand.NewSource(n))
+	// shortcut: a draw takes the first thread fragment at or after a random id, so one
+	// that follows a run of heard rows is drawn more often; draw by rank when heard rows
+	// come to outnumber the thread's.
+	draw := func() (reached, error) {
+		var c reached
+		err := r.S.DB.QueryRowContext(ctx, `SELECT id, turn, start, stop FROM fragments WHERE id >= ? AND turn IS NOT NULL ORDER BY id LIMIT 1`, lo+rng.Int63n(hi-lo+1)).Scan(&c.id, &c.turn, &c.start, &c.stop)
+		return c, err
+	}
+	var shares []float64
+	// Every draw yields a pair unless both land in one turn; a store whose fragments all
+	// share one turn has no pair to give, so the draws stop after the cold start's count
+	// for each fragment.
+	for tries := int64(0); len(shares) < r.P.ColdStart && tries < n*int64(r.P.ColdStart); tries++ {
+		a, err := draw()
+		if err != nil {
+			return err
+		}
+		b, err := draw()
+		if err != nil {
+			return err
+		}
+		if a.turn == b.turn {
+			continue
+		}
+		if b.turn < a.turn {
+			a, b = b, a
+		}
+		text, err := r.S.TurnBytes(ctx, a.turn)
+		if err != nil || a.stop > len(text) {
+			continue
+		}
+		labels := map[int64]float64{}
+		rows, err := r.S.DB.QueryContext(ctx, `SELECT symbol FROM fragment_symbols WHERE fragment=?`, b.id)
+		if err != nil {
+			return err
+		}
+		for rows.Next() {
+			var s int64
+			if rows.Scan(&s) == nil {
+				labels[s] = 1
+			}
+		}
+		rows.Close()
+		shares = append(shares, r.retraced(ctx, text[a.start:a.stop], labels))
+	}
+	if len(shares) == 0 {
+		return nil
+	}
+	sort.Float64s(shares)
+	m := (shares[(len(shares)-1)/2] + shares[len(shares)/2]) / 2
+	return r.S.SetSetting(ctx, "cover_zero", strconv.FormatFloat(m, 'g', -1, 64))
 }
 
 // reached is a fragment a label reaches, with the columns the lamp and the cover read.
