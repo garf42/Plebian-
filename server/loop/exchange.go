@@ -297,6 +297,11 @@ func (l *Loop) call(ctx context.Context, routes []models.Route, start int, spots
 			ceilingHit = true
 			continue
 		}
+		// shortcut: while n is within B the reply's room is B − n, so a request filled to the
+		// line leaves the reply a few tokens; the specs bound only what is sent by B, so the
+		// room is what the ceiling leaves within the model's output cap, once A15's and
+		// n.assemble's budget tests stop reading B as n + max_tokens and n.models knows the
+		// output cap of a model whose listing gives none.
 		req.MaxTokens = B - n
 		if req.MaxTokens <= 0 || n > B {
 			// Within an exchange the request only grows and may pass B; the output room is
