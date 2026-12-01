@@ -459,7 +459,7 @@ func (a *Server) admin(w http.ResponseWriter, r *http.Request, dev string) {
 func (a *Server) omiState(w http.ResponseWriter, r *http.Request, dev string) {
 	b, err := store.ReadAllLimit(r.Body, maxBody)
 	if err == nil {
-		err = fieldsOnly(b, "connected", "battery", "firmware", "clock_offset_ms", "waiting_files")
+		err = fieldsOnly(b, "connected", "battery", "model", "firmware", "clock_offset_ms", "waiting_files")
 	}
 	if err != nil {
 		http.Error(w, "", http.StatusBadRequest)

@@ -383,6 +383,7 @@ class Link {
       await api.send('POST', '/v1/omi/state', json: {
         'connected': omiConnected,
         'battery': d.battery,
+        'model': d.model,
         'firmware': d.firmware,
         'clock_offset_ms': d.clockOffsetMs,
         'waiting_files': waitingFiles,

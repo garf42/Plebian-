@@ -137,9 +137,10 @@ abstract final class LinkService {
 
 // --- Pairing ----------------------------------------------------------------------
 
-/// `plebian://pair?addr=HOST:PORT&code=CODE` → (base URL, code); null otherwise.
+/// `plebian://pair?addr=HOST:PORT&code=CODE` → (base URL, code); null otherwise. A link holds
+/// no whitespace, so what a terminal's wrap put in a copied one (line breaks, indents) goes.
 (Uri, String)? parsePair(String s) {
-  final u = Uri.tryParse(s.trim());
+  final u = Uri.tryParse(s.replaceAll(RegExp(r'\s'), ''));
   if (u == null || u.scheme != 'plebian' || u.host != 'pair') return null;
   final addr = u.queryParameters['addr'] ?? '', code = u.queryParameters['code'] ?? '';
   // The port is read from the text: Uri drops a scheme's default one, and the tailnet's is 80.

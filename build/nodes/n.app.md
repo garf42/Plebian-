@@ -84,10 +84,25 @@ fixtures: the seam drivers (app/test/seams) on the host and Flutter integration 
   kill_test: app/test/seams/test_api_to_app_test.dart ("the app's fixtures are the real server's shapes: every field, every type, nothing invented")
   negative_check: seen red (2026-12-01, flutter test against the server under test, the fixtures as they stood) — "GET /v1/week: the fixture has $.health.disk as string, the server sends map"; "GET /v1/search: the fixture has $.thread.first as string|null, the server sends string"; "events: the server sends $[type=omi].connected, which the fixture never shows"; "GET /v1/taps/{id}: the fixture has $.stretch, which the server never sends"
   status: killed
+- D19: the app's report of the Omi leaves out the model it read from the Omi, so the agent's live state cannot say which Omi the owner wears
+  kill_test: app/test/app_device/test_omi_report_test.dart
+  negative_check: seen red (2026-12-01, flutter test locally, 'model' removed from Link.postOmiState) — test_omi_report_test.dart 22:5: Expected: contains pair 'model' => 'Omi CV 1' Which: doesn't contain key 'model'
+  status: killed
+
+- D15: the pair field takes a link only from the scanner: a long press on **Code** offers no Paste, so an owner reaching the box over SSH from the phone, with no screen to scan, cannot pair (PL-08)
+  kill_test: app/test/app/test_pair_link_test.dart ("a link pasted into Code pairs the phone on first run")
+  negative_check: seen red (2026-12-01, flutter test on the host, `enableInteractiveSelection: false` on Field) — a long press on Code offers Paste: Expected: exactly one matching candidate / Actual: Found 0 widgets with text "Paste"
+  status: killed
+- D16: a link copied from a terminal carries the line breaks and indents its wrap put in, and the app sends the box a code with spaces in it (or refuses the link), so pasting never pairs
+  kill_test: app/test/app/test_pair_link_test.dart ("a link the terminal wrapped is taken whole"; "a link pasted into Code pairs the phone on first run")
+  negative_check: seen red (2026-12-01, flutter test on the host, parsePair as it stood, trimming the ends only) — the wrapped link was refused: "plebian://pair?addr=100.64.0.1:80&co\nde=MFRGGZDFMZTWQ2LKNNWG23TPOA"; the pasted link reached the box with at location [0]['code'] 'K7QX    ABCD' instead of 'K7QXABCD'
+  status: killed
 
 ## clauses
 - [BINDING] origin: derived — every call the screens form goes, as formed, to the server built from the same commit and is taken; every endpoint API.md names is called and nothing else is (D11) kill_test: app/test/seams/test_app_to_api_test.dart
 - [BINDING] origin: derived — app/test/support/fixtures.dart holds only shapes the server under test sends, checked against its answers in the same CI run (D12) kill_test: app/test/seams/test_api_to_app_test.dart
+- [BINDING] origin: derived — the app's report of the Omi (POST /v1/omi/state) carries what the Omi said of itself at the link: its DIS model and firmware revision, its battery, the link's state, the clock offset and the recordings waiting (kill_test: app/test/app_device/test_omi_report_test.dart)
+- [BINDING] origin: derived — the first-run page pairs from the `plebian://pair?…` link pasted into **Code** as from a scan; a link holds no whitespace, so parsePair drops all of it before reading the link (Claude Code's changelog records wrapped URLs copied with spaces at their breaks) (kill_test: app/test/app/test_pair_link_test.dart)
 
 ## open gaps
 - G009 — Android developer verification registration

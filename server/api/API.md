@@ -44,7 +44,7 @@ The app's only surface on the server. JSON over HTTP; one WebSocket for events, 
   - `tap` — `Tap`.
   - `entry` — no fields: the night's entry was written (its lines are on the page).
   - `speech` — `{"minute": "<RFC 3339 minute>", "seconds": n}` (live ribbon fill).
-  - `omi` — `{"state": "live|syncing|out_of_range", "connected", "battery", "firmware", "clock_offset_ms", "waiting_files"}`: the app's last `POST /v1/omi/state` and the state it means.
+  - `omi` — `{"state": "live|syncing|out_of_range", "connected", "battery", "model", "firmware", "clock_offset_ms", "waiting_files"}`: the app's last `POST /v1/omi/state` and the state it means.
   - `presence` — `{"working": bool}`.
   - `decision` — `{"item", "state": "approved|skipped|granted", "device"}`: the owner's signed word on a brief item.
 
@@ -62,7 +62,7 @@ The app's only surface on the server. JSON over HTTP; one WebSocket for events, 
 
 - `GET /v1/audio/live?codec=<20|21>&offset_ms=<device clock offset>` — WebSocket. App → server binary frames, one Opus frame each: `u16 LE packet number`, `i64 LE arrival unix ms`, payload. Server → app text frames `{"speech": {"minute", "seconds"}}`.
 - `POST /v1/audio/files` — one stored offline file, as the Opus frames the app's port of Omi's storage sync read out of it, in order: body = repeated `u16 LE length` + frame. Headers `X-Omi-File-Index`, `X-Omi-File-Timestamp` (device unix milliseconds of the first frame), `X-Omi-Clock-Offset-Ms` (wall = device + offset), `X-Omi-Codec`. → `{"sha256": "<sha256 of the body>"}` only once the body is durable in the blob store; the app deletes the file from the Omi only when this answer equals the sha256 it computed over the body it sent.
-- `POST /v1/omi/state` — `{"connected": bool, "battery": n, "firmware": "...", "clock_offset_ms": n, "waiting_files": n}`.
+- `POST /v1/omi/state` — `{"connected": bool, "battery": n, "model": "<DIS model number>", "firmware": "<DIS firmware revision>", "clock_offset_ms": n, "waiting_files": n}`. The server keeps the last one, with the state it means and when it came, as the Omi's live state the agent's `omi` skill reads beside the firmware package (`GET /v1/firmware`'s body).
 
 ## Omi firmware
 

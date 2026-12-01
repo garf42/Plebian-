@@ -76,12 +76,18 @@ fixtures: the manifest itself; CI history of `first_red`
   negative_check: seen red (2026-12-01, build session) — the coder/websocket row removed from build/prefabs.jsonl: "FAIL prefab: github.com/coder/websocket v1.8.15 (go.mod) is in use but no prefabs.jsonl row names it at that version"; the same line with the row's version written v1.8.14; and before the go-sasl and cbor rows named their module paths, two such lines
   status: killed
 
+- D19: a first-run checklist item carries no id, so nothing ties it to a step the owner is asked and its outcome has no name to be recorded under
+  kill_test: tests/ops/setup_test.go TestSetupAsksEveryFirstRunItem
+  negative_check: seen red (2026-12-01, go test ./tests/ops on the host, `texts.burst` taken off item 6 of tests/probes/texts/first_run_checklist.md; seen again with the test as it now stands) — setup_test.go:84: tests/probes/texts/first_run_checklist.md item 6 carries no id: "Several texts in a few seconds (a group chat burst): all lan"
+  status: killed
+
 ## clauses
 - [BINDING] origin: derived — synthetic speech fixtures are generated with espeak-ng at test time (two distinct voices); the sherpa-onnx 2.0.3 pip wheel's Piper voices failed with no espeak frontend (ledger: L0005) (kill_test: tests/fixtures/speech/speech_test.go TestSpeechFixtureDeterministic)
 - [BINDING] origin: derived — every c.Check site in tests/acceptance has a first_red in tests/acceptance/first_red.jsonl: the earliest RESULT line that showed it red, read from CI's job logs (first_red.py fetch <run>) or a local run's log (first_red.py add); a site outside every scenario's block is satisfied by its id red in any scenario; build/scripts/check.py fails while one has none, so an assertion is added together with the run that saw it red (kill_test: tests/acceptance/test_first_red.py)
 - [BINDING] origin: derived — the A05/A06 app halves pair with the server under test (tests/seams/serve.sh: on the host for app/test, a second one at 10.0.2.2 for the emulator) and assert what the app did on that server's own projections: GET /v1/taps, the day page's talk rows, GET /v1/firmware (kill_test: app/test/app_device/fixture_seam_test.dart; app/integration_test/device_seam_test.dart)
 - [ADVISORY] origin: derived — a step an assertion reports (A01's second and unfinished-uninstall installs) runs under Attempt, so its failure is that assertion's red line, not a harness fatal (kill_test: tests/acceptance A01 reinstall_serves)
 - [BINDING] origin: derived — every dependency in use (the server's and the fixtures' direct Go requirements, the app's dependencies) has a prefabs.jsonl row naming its module path at the version in use, probed through Plebian's own code at the boundary it calls it, twice per arch where it is arch-specific (tests/probes, probes.yml in-use job) (kill_test: build/scripts/check.py check_prefab_coverage)
+- [BINDING] origin: derived — what only real hardware or the owner's accounts can prove is a numbered first-run checklist item under tests/probes/<part>/ with an id unique across them (`<area>.<name>`), never a CI assertion; the setup skill asks it and records its outcome on the box (kill_test: tests/ops/setup_test.go TestSetupAsksEveryFirstRunItem)
 
 ## open gaps
 - G002 — Remembers on a real year-long thread

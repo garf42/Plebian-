@@ -168,9 +168,13 @@ func (l *limited) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
-// Serve accepts jobs on the runner's socket, one JSON request and one JSON answer per
-// connection. Only the server (through the tools group) can reach the socket.
+// Serve lays the release's skills into the library (Ship), then accepts jobs on the
+// runner's socket, one JSON request and one JSON answer per connection. Only the server
+// (through the tools group) can reach the socket.
 func (r *Runner) Serve(ctx context.Context, ln net.Listener) error {
+	if err := Ship(r.Workspace); err != nil {
+		fmt.Fprintln(os.Stderr, "the release's skills:", err) // the runner serves on without them
+	}
 	go func() { <-ctx.Done(); ln.Close() }()
 	for {
 		c, err := ln.Accept()

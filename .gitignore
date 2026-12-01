@@ -6,3 +6,5 @@ build/packets/
 .claude/*
 !.claude/skills/
 __pycache__/
+# The setup skill's first-run records on the owner's box (.claude/skills/setup/SKILL.md).
+/first-run.jsonl
