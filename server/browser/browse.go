@@ -24,6 +24,10 @@ import (
 type Box struct {
 	Chrome, Node, MCPCli, Profile string // paths under Plebian's root
 	Draft                         func(ctx context.Context, group int64, reqs []Request) (int64, error)
+	// HandBack hears the owner's turn at the wheel end, with the page as it stands, when
+	// no browse task is running: a running task is what waited for the wheel, and its next
+	// action reads the page itself (AG-04).
+	HandBack func(ctx context.Context, page string)
 
 	mu      sync.Mutex
 	chrome  *Chrome
@@ -122,7 +126,14 @@ func (b *Box) Live(w http.ResponseWriter, r *http.Request) {
 	}
 	b.mu.Lock()
 	if b.live == nil || b.live.G != g {
-		b.live = &Live{G: g}
+		b.live = &Live{G: g, HandBack: func(page string) {
+			b.mu.Lock()
+			busy := b.busy
+			b.mu.Unlock()
+			if busy == 0 && b.HandBack != nil {
+				b.HandBack(context.Background(), page)
+			}
+		}}
 	}
 	lv := b.live
 	b.viewers++

@@ -18,6 +18,10 @@ import (
 type Live struct {
 	G   *Guard
 	Log *log.Logger // errors only; never input
+	// HandBack hears that the owner's actions in the live view ended (the wheel handed
+	// back, or the view dropped while the owner held it), with the page as it stands: its
+	// address and title. It is the one reading taken from the owner's turn (AG-04).
+	HandBack func(page string)
 
 	once sync.Once
 	mu   sync.Mutex
@@ -65,6 +69,22 @@ type input struct {
 
 var keys = map[string]int{"Tab": 9, "Enter": 13, "Backspace": 8, "Escape": 27}
 
+// give ends the owner's turn at the wheel, if the owner held it: the agent may act again,
+// and HandBack hears the page as it now stands.
+func (l *Live) give() {
+	if !l.G.Holding() {
+		return
+	}
+	l.G.Owner(false)
+	if l.HandBack == nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	url, title := l.G.PageInfo(ctx)
+	l.HandBack("page: " + url + "\ntitle: " + title)
+}
+
 // Handler serves GET /v1/browser/live.
 func (l *Live) Handler(w http.ResponseWriter, r *http.Request) {
 	l.init()
@@ -88,7 +108,7 @@ func (l *Live) Handler(w http.ResponseWriter, r *http.Request) {
 		l.mu.Lock()
 		delete(l.subs, session)
 		l.mu.Unlock()
-		l.G.Owner(false) // a dropped view hands the wheel back
+		l.give() // a dropped view hands the wheel back
 		l.G.C.Call(context.Background(), session, "Page.stopScreencast", nil, nil)
 	}()
 	if err := l.G.C.Call(ctx, session, "Page.startScreencast", map[string]any{"format": "jpeg", "quality": 60, "everyNthFrame": 1}, nil); err != nil {
@@ -122,7 +142,7 @@ func (l *Live) Handler(w http.ResponseWriter, r *http.Request) {
 		case "take":
 			l.G.Owner(true)
 		case "give":
-			l.G.Owner(false)
+			l.give()
 		case "mouse":
 			if !l.G.Holding() {
 				continue // input reaches the page only while the owner holds the wheel

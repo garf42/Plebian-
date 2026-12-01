@@ -239,6 +239,36 @@ func (g *Guard) Session(target string) string {
 	return g.targets[target]
 }
 
+// PageInfo is the page the live view shows, as the browser's own target list names it:
+// its address and title (nothing runs in the page, and no form field is read).
+func (g *Guard) PageInfo(ctx context.Context) (url, title string) {
+	session := g.Page()
+	var target string
+	g.mu.Lock()
+	for t, s := range g.targets {
+		if s == session {
+			target = t
+		}
+	}
+	g.mu.Unlock()
+	var r struct {
+		TargetInfos []struct {
+			TargetID string `json:"targetId"`
+			URL      string `json:"url"`
+			Title    string `json:"title"`
+		} `json:"targetInfos"`
+	}
+	if g.C.Call(ctx, "", "Target.getTargets", nil, &r) != nil {
+		return "", ""
+	}
+	for _, ti := range r.TargetInfos {
+		if ti.TargetID == target {
+			return ti.URL, ti.Title
+		}
+	}
+	return "", ""
+}
+
 // Owner sets who holds the wheel.
 func (g *Guard) Owner(on bool) { g.mu.Lock(); g.owner = on; g.mu.Unlock() }
 

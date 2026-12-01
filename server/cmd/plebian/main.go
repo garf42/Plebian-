@@ -340,6 +340,12 @@ func serve(args []string) error {
 				shown = append(shown, q.Shown())
 			}
 			return lp.HeldDraft(ctx, strings.Join(shown, "\n\n"))
+		},
+		// The owner's turn at the wheel ended: an inbound of its own (AG-01).
+		HandBack: func(ctx context.Context, page string) {
+			if err := lp.Enqueue(ctx, "wheel", page); err != nil {
+				logger.Printf("wheel: %v", err)
+			}
 		}}
 	reg := tools.NewRegistry(append(loop.CoreTools(s, an.Name, feeds.PutOut(s, runner)),
 		browser.Browse{B: box, Model: subModel{&lp}},
