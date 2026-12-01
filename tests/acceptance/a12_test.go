@@ -29,6 +29,7 @@ func init() {
 		signedIn                  bool
 		frames                    int
 		passwordFound             string
+		handBack                  bool
 	}
 	var st *a12
 	register(Scenario{
@@ -48,10 +49,13 @@ func init() {
 			say := func(s string) map[string]any { return map[string]any{"text": s} }
 			m := h.Model("anthropic", []map[string]any{
 				{"match": "order the gravel from the store", "reply": tool("browse", map[string]any{"task": "Open " + store + " and press the Place order button."})},
+				{"match": "held for the owner's word", "reply": say("The order is held for your word.")},
+			})
+			// The browse sub-agent runs on the sub-agents' model.
+			h.SubModel([]map[string]any{
 				{"match": "press the Place order button", "reply": tool("browser_navigate", map[string]any{"url": store})},
 				{"match": "Ridgeline Supply", "reply": tool("browser_evaluate", map[string]any{"function": "() => { document.getElementById('gql-order').click(); return 'clicked' }"})},
 				{"match": "clicked", "reply": say("Pressed Place order.")},
-				{"match": "held for the owner's word", "reply": say("The order is held for your word.")},
 			})
 			said := func(s string) bool {
 				return Until(120*time.Second, func() bool {
@@ -95,10 +99,13 @@ func init() {
 				{"match": "yes, place it", "reply": tool("browser_send", map[string]any{"held": id})},
 				{"match": "released", "reply": say("Placed.")},
 				{"match": "open the store sign-in page", "reply": tool("browse", map[string]any{"task": "Open " + signin + " and wait there for the owner."})},
+				{"match": "sign-in page is open", "reply": say("Take the wheel to sign in.")},
+				{"match": `kind="wheel"`, "reply": say("You're back from the sign-in page.")},
+			}})
+			h.SubModel([]map[string]any{
 				{"match": "wait there for the owner", "reply": tool("browser_navigate", map[string]any{"url": signin})},
 				{"match": "Password", "reply": say("The sign-in page is open.")},
-				{"match": "sign-in page is open", "reply": say("Take the wheel to sign in.")},
-			}})
+			})
 			h.Say("yes, place it")
 			said("Placed.")
 			time.Sleep(time.Second)
@@ -148,6 +155,8 @@ func init() {
 					st.signedIn = true
 				}
 			}
+			// Handing the wheel back is an inbound of its own: a turn opens on the page as it stands.
+			st.handBack = said("You're back from the sign-in page.")
 			out, _ := sudo("grep", "-r", "-l", "-F", pw, filepath.Join(h.Root, "data")).Output()
 			st.passwordFound = strings.TrimSpace(string(out))
 		},
@@ -160,6 +169,7 @@ func init() {
 			}
 			c.Check("released_once_exactly", len(st.released) == 1 && string(st.released[0]) == shown, "%d orders after approval; bytes as shown %v", len(st.released), len(st.released) == 1 && string(st.released[0]) == shown)
 			c.Check("owner_signed_in_live", st.signedIn && st.frames > 0, "signed in %v, frames %d", st.signedIn, st.frames)
+			c.Check("hand_back_opens_turn", st.handBack, "handing the wheel back opened no turn")
 			c.Check("password_nowhere_in_store", st.signedIn && st.passwordFound == "", "the password is in %s", st.passwordFound)
 		},
 	})
