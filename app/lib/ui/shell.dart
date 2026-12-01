@@ -9,9 +9,9 @@ import 'common.dart';
 import 'glyph.dart';
 import 'journal.dart';
 import 'kit.dart';
-import 'light.dart';
 import 'parts.dart';
 import 'shape.dart';
+import 'stage.dart';
 import 'tasks.dart';
 
 class Shell extends StatefulWidget {
@@ -27,26 +27,34 @@ class _ShellState extends State<Shell> {
   Widget build(BuildContext context) {
     final m = AppModel.of(context);
     final pad = MediaQuery.paddingOf(context);
+    // Each page is a layer of the stage; Journal holds two (days and taps).
+    final panes = [
+      SceneLayer('chat', shown: m.tab == 0, child: ChatPane(bottom: _composer + 2 * G.margin)),
+      JournalPane(shown: m.tab == 1),
+      SceneLayer('tasks', shown: m.tab == 2, child: const TasksPane()),
+      SceneLayer('omi', shown: m.tab == 3, child: const OmiPane()),
+      SceneLayer('settings', shown: m.tab == 4, child: const SettingsPane()),
+    ];
     return Scaffold(
-      backgroundColor: LightScope.of(context).floor,
+      backgroundColor: Colors.transparent,
       body: Stack(children: [
-        Positioned.fill(
-          child: IndexedStack(index: m.tab, children: [
-            for (final (i, pane) in [ChatPane(bottom: _composer + 2 * G.margin), const JournalPane(), const TasksPane(), const OmiPane(), const SettingsPane()].indexed)
-              Shown(on: m.tab == i, child: pane),
-          ]),
-        ),
+        for (final (i, pane) in panes.indexed) Positioned.fill(child: Shown(on: m.tab == i, child: pane)),
         // The composer floats over chat; it stays built so it keeps its size and quote.
         Positioned(
           left: G.margin,
           right: G.margin,
           top: G.top + pad.top,
           bottom: G.margin + pad.bottom,
-          child: Offstage(
-            offstage: m.tab != 0,
-            child: Align(
-              alignment: Alignment.bottomCenter,
-              child: _Measured(onHeight: (h) => h != _composer ? setState(() => _composer = h) : null, child: const Composer()),
+          child: Shown(
+            on: m.tab == 0,
+            child: SceneLayer(
+              'chat',
+              shown: m.tab == 0,
+              float: true,
+              child: Align(
+                alignment: Alignment.bottomCenter,
+                child: _Measured(onHeight: (h) => h != _composer ? setState(() => _composer = h) : null, child: const Composer()),
+              ),
             ),
           ),
         ),
@@ -108,7 +116,8 @@ class _ChatPaneState extends State<ChatPane> {
           key: _key(AppModel.mergeKey(e) ?? e['id'] as String),
           child: EventItem(e, onBrowser: () => push(context, const BrowserPage())),
         ),
-      for (final (text, quote, status) in m.pending) Message(mine: true, text: text, quote: quoteOn(quote), stamp: status ?? ''),
+      // A message the server has not echoed yet keeps the identity its echo will have.
+      for (final (id, text, quote, status) in m.pending) Message(id: 'chat:m:$id', mine: true, text: text, quote: quoteOn(quote), stamp: status ?? ''),
     ]);
   }
 }
@@ -121,16 +130,19 @@ class Composer extends StatelessWidget {
   Widget build(BuildContext context) {
     final m = AppModel.of(context);
     final q = m.quote;
+    final scene = SceneScope.of(context);
+    void send() {
+      final id = m.send();
+      // The message leaves the composer.
+      if (id != null) scene?.launch('chat:m:$id', from: 'chat:comp');
+    }
+
     return Glass(
       kind: Kind.vivid,
       open: true,
       id: 'chat:comp',
       padding: const EdgeInsets.all(G.rim),
-      child: AnimatedSize(
-        duration: M.t(context),
-        curve: Curves.ease,
-        alignment: Alignment.bottomCenter,
-        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, spacing: G.rim, children: [
+      child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, spacing: G.rim, children: [
           if (q != null)
             QuoteBox(
               who: q.who,
@@ -160,11 +172,10 @@ class Composer extends StatelessWidget {
                   ),
                 ),
               ),
-              Disc(Glyph.send, label: S.send, onTap: m.send),
+              Disc(Glyph.send, label: S.send, onTap: send),
             ]),
           ),
         ]),
-      ),
     );
   }
 }

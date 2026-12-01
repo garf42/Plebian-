@@ -16,7 +16,8 @@ spec: PL-01 … PL-09 (what the app does); `docs/design/conventions.md` (how it 
 - nothing in the conversation sends fixed words: drafts, questions, claims, heard lines and taps are answered by the owner typing; discussing quotes the item into the composer in its own colour
 - what waits on the owner's word is drawn open and what is settled closed: a held entry line is a claim, a yellow bubble read "heard · speaker"; a heard line is blue, a bubble until its row is settled and a square after; settling sweeps the new colour in and morphs the corners over T
 - taps render as vivid marks; the ribbon shows talk density by the hour as hatched bars and the taps on it
-- the look follows `docs/design/conventions.md`, read from one set of tokens (grid, colour meanings, the face's four roles, the cushion shapes, the tuned settings) and the lit floor and slabs of the scene's light; the status sweep and corner morph, grow, pop-in, the nav pill and back run on their events with T from the tuned settings; with reduced motion each becomes a fade
+- the look follows `docs/design/conventions.md`, read from one set of tokens (grid, colour meanings, the face's four roles, the cushion shapes, the tuned settings) and the scene's light: the lit floor; every glass box on a page a tower casting its coloured, pixelated shadow through the reference's own shader; the light through the walls of every box (nested ones too) and every slab, blocked by neighbouring towers; the scene reads the clock every 30 s and every frame while the day cycles, and asks for no frame otherwise
+- every glass box is a body: a page left is blown off by the wind in the direction of travel while the page arrived at curls in like curling stones and rests exactly home; a box on both pages glides; a new item launches from where it was made; a grow bubble's height animates with what is below reflowing; a decided item slides into its door; bodies in the wind collide with what stands; the status sweep and corner morph, pop-in, the nav pill and back run on their events; all with T from the tuned settings; with reduced motion no box leaves its place and pages fade
 - every control has a TalkBack label with its actions: a circle's names its action and its object, any other control is read by its words; text follows the system font size
 - messages and audio queue while the server is unreachable and send in order when it returns
 - setup (Server, Pair, Model, Omi, Mail, Calendar, Texts, Storage, Backups, Updates) lives in Settings and on the Omi page, each showing its status and taking its action; only Server, Pair and Model are required
@@ -53,6 +54,23 @@ fixtures: Flutter integration tests on an emulator against the server under test
 - D5: an empty screen or section shows a sentence about what will appear there, or a hint about how to use it
   kill_test: app/test/app/test_no_explanatory_strings_test.dart
   negative_check: seen red (2026-12-01, flutter test, the redesign's kill test with an empty-state sentence on Tasks) — Actual: ['lib/ui/tasks.dart: "Nothing waits on you yet."']
+  status: killed
+
+- D6: a box drawn flat, outside the light (a box casting no shadow, a box or slab not lit through its walls)
+  kill_test: app/test/app/test_every_box_lit_test.dart
+  negative_check: seen red (2026-12-01, flutter test, with the vivid fields left out of the shadow pass) — Journal: days: "journal:find at Rect.fromLTRB(132.4, 68.0, 397.4, 116.0) casts no shadow"; seen red (2026-12-01, flutter test, with nested boxes left unlit) — Chat: "yellow (nested) at Rect.fromLTRB(101.7, 740.3, 386.4, 797.3) is not lit through its walls"
+  status: killed
+- D7: a screen that teleports (pages swapped without wind or curling stones, a box on two pages jumping, a new item appearing from nowhere, a grow bubble jumping to its height, a decided item vanishing, boxes passing through each other, boxes moving under reduced motion)
+  kill_test: app/test/app/test_boxes_move_as_bodies_test.dart; app/test/app/engine_parity_test.dart (contact in the physics step)
+  negative_check: seen red (2026-12-01, flutter test, each demon installed alone in lib/ui/stage.dart, lib/ui/admin.dart or lib/ui/motion.dart) — no wind: "going up the ranking…" (a chat box not in the wind); no stones: "going up the ranking…" (a settings box not past the right edge); reduced motion ignored: "with reduced motion no box is ever drawn away from its place"; no launch: "a sent message leaves the composer and glides into place"; no twin: "a box on both pages glides from where it stood…"; no grow: "a grow bubble's height animates and the boxes below reflow with it, both ways"; consume skipped: "a decided proposal slides into the door and fades…"; no contact: "nothing passes through anything: a box thrown at one standing bounces off it" (frame 0)
+  status: killed
+- D8: a light frozen at the moment the app opened (the clock never read again, the day cycle standing still)
+  kill_test: app/test/app/test_scene_ticks_test.dart
+  negative_check: seen red (2026-12-01, flutter test) — the 30 s tick removed: "the tuned scene keeps its light between ticks and takes the clock every 30 s"; the cycle frozen: "with the day cycle on, the sun moves every frame"
+  status: killed
+- D9: shadows drawn by a shader that has drifted from the reference's
+  kill_test: app/test/app/engine_parity_test.dart ("the shader is the reference's, changed only where Flutter needs it"), with the light's, the shadow pass's uniforms', the face and slab light's and the physics' parity against vectors the reference's own functions computed (app/test/app/reference/vectors.js)
+  negative_check: seen red (2026-12-01, flutter test, one constant of app/shaders/glass.frag changed, 0.84 → 0.85) — "the shader is the reference's, changed only where Flutter needs it"
   status: killed
 
 ## clauses

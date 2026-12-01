@@ -174,13 +174,12 @@ class AppModel extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Owner messages not yet echoed by the stream: (text, quote, status).
-  List<(String, Quote?, String?)> get pending => [
-        for (final a in _awaiting) (a['text'] as String, Quote.from(a['quote']), null),
-        for (final e in link.outbox.items)
-          if (e['path'] == '/v1/messages') ((e['body'] as Json)['text'] as String, Quote.from((e['body'] as Json)['quote']), 'queued'),
-        for (final e in link.outbox.refused)
-          if (e['path'] == '/v1/messages') ((e['body'] as Json)['text'] as String, Quote.from((e['body'] as Json)['quote']), 'refused'),
+  /// Owner messages not yet echoed by the stream: (client message id, text, quote, status).
+  List<(String, String, Quote?, String?)> get pending => [
+        for (final a in _awaiting) ('${a['client_msg_id']}', a['text'] as String, Quote.from(a['quote']), null),
+        for (final (e, w) in [for (final e in link.outbox.items) (e, 'queued'), for (final e in link.outbox.refused) (e, 'refused')])
+          if (e['path'] == '/v1/messages')
+            ('${(e['body'] as Json)['client_msg_id']}', (e['body'] as Json)['text'] as String, Quote.from((e['body'] as Json)['quote']), w),
       ];
 
   /// Discussing an item quotes it into the composer in chat; the owner
@@ -241,14 +240,15 @@ class AppModel extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> send() async {
+  /// Sends what the owner typed; returns its client message id (null: nothing typed).
+  String? send() {
     final text = composer.text.trim();
-    if (text.isEmpty) return;
+    if (text.isEmpty) return null;
     final q = quote;
     composer.clear();
     quote = null;
     notifyListeners();
-    await link.outbox.message(text, q?.json);
+    return link.outbox.message(text, q?.json);
   }
 
   /// Long-press on any line: a tap at that line's time.

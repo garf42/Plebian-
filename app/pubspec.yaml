@@ -32,6 +32,8 @@ dev_dependencies:
 
 flutter:
   uses-material-design: true
+  shaders:
+    - shaders/glass.frag
   assets:
     - assets/fonts/plebian_dial_wide/OFL.md
     - assets/fonts/plebian_dial_wide/FONTLOG.md

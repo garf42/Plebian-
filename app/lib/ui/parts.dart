@@ -3,6 +3,8 @@
 // dots, hatched graphics, page headers, messages, quotes and status items.
 import 'dart:math';
 
+import 'package:flutter/foundation.dart' show ValueListenable;
+import 'package:flutter/rendering.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../api.dart';
@@ -14,27 +16,86 @@ import 'shape.dart';
 
 // --- Slabs -------------------------------------------------------------------------
 
-/// Paints the lit slab gradient inside [shape] (a circle or a cushion).
+/// Paints the lit slab gradient inside [shape] (a circle or a cushion), and
+/// over it the light through its walls.
 class SlabPaint extends CustomPainter {
-  SlabPaint(this.light, {this.radius});
+  SlabPaint(this.light, {this.radius, this.lit}) : super(repaint: lit);
   final Light light;
 
   /// null: a true circle; else the cushion radius.
   final double? radius;
+  final ValueListenable<List<Glow>>? lit;
 
   @override
   void paint(Canvas canvas, Size size) {
     final r = Offset.zero & size;
-    final paint = Paint()..shader = light.slab(r);
-    if (radius == null) {
-      canvas.drawOval(r, paint);
-    } else {
-      canvas.drawPath(CushionGeometry.of(size, radius!).path, paint);
+    final path = radius == null ? (Path()..addOval(r)) : CushionGeometry.of(size, radius!).path;
+    canvas.drawPath(path, Paint()..shader = light.slab(r));
+    final g = lit?.value ?? const [];
+    if (g.isEmpty) return;
+    canvas.save();
+    canvas.clipPath(path);
+    paintGlow(canvas, size, g);
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(SlabPaint o) => o.light != light || o.radius != radius || o.lit != lit;
+}
+
+/// A slab in the scene: lit through its walls by the stage.
+class Slab extends StatefulWidget {
+  const Slab({super.key, this.radius, required this.child});
+
+  /// null: a true circle; else the cushion radius.
+  final double? radius;
+  final Widget child;
+  @override
+  State<Slab> createState() => _SlabState();
+}
+
+class _SlabState extends State<Slab> implements SlabBody {
+  final _lit = ValueNotifier<List<Glow>>(const []);
+  @override
+  ValueListenable<List<Glow>> get lit => _lit;
+  Scene? _scene;
+  PageLayer? _layer;
+
+  @override
+  PageLayer? get layer => _layer;
+
+  @override
+  Rect? get rect {
+    final b = context.findRenderObject(), st = _scene?.stage;
+    if (b is! RenderBox || !b.attached || !b.hasSize || st == null || !st.attached) return null;
+    return MatrixUtils.transformRect(b.getTransformTo(st), Offset.zero & b.size);
+  }
+
+  @override
+  set glow(List<Glow> g) {
+    if (!sameGlow(g, _lit.value)) _lit.value = g;
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _layer = LayerScope.of(context)?.layer;
+    final s = SceneScope.of(context);
+    if (s != _scene) {
+      _scene?.removeSlab(this);
+      _scene = s?..addSlab(this);
     }
   }
 
   @override
-  bool shouldRepaint(SlabPaint o) => o.light != light || o.radius != radius;
+  void dispose() {
+    _scene?.removeSlab(this);
+    _lit.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => CustomPaint(painter: SlabPaint(LightScope.of(context), radius: widget.radius, lit: _lit), child: widget.child);
 }
 
 /// A single action: a slab circle with its icon (36; the back button is 40).
@@ -57,8 +118,7 @@ class Disc extends StatelessWidget {
         shape: const CircleBorder(),
         child: SizedBox.square(
           dimension: size,
-          child: CustomPaint(
-            painter: SlabPaint(LightScope.of(context)),
+          child: Slab(
             child: Center(
               child: AnimatedRotation(turns: turned ? .5 : 0, duration: M.ui(context, M.small), curve: Curves.ease, child: GlyphIcon(glyph)),
             ),
@@ -189,7 +249,7 @@ class Toggle extends StatelessWidget {
 
 /// A grow bubble: a green bubble with a header row inside the rim (title, any
 /// badge, a chevron that turns when open); its contents expand in place.
-class Grow extends StatelessWidget {
+class Grow extends StatefulWidget {
   const Grow({super.key, required this.title, required this.open, required this.onToggle, this.badge, this.header, this.id, this.textEnd = false, required this.children});
   final String title;
   final bool open;
@@ -206,34 +266,71 @@ class Grow extends StatelessWidget {
   final List<Widget> Function() children;
 
   @override
-  Widget build(BuildContext context) => Glass(
-        kind: Kind.green,
-        open: true,
-        id: id,
-        padding: const EdgeInsets.all(G.rim),
-        child: AnimatedSize(
-          duration: M.t(context),
-          curve: Curves.ease,
-          alignment: Alignment.topCenter,
-          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            ConstrainedBox(
-              constraints: const BoxConstraints(minHeight: G.circle),
-              child: Row(spacing: G.inner, children: [
-                const SizedBox(width: 0),
-                Expanded(child: header ?? Lab(title, trim: true)),
-                ?badge,
-                Disc(Glyph.chevron,
-                    label: '${open ? S.close : S.open} ${title.toLowerCase()}', onTap: onToggle, turned: open, expanded: open),
-              ]),
-            ),
-            if (open) ...[
-              const SizedBox(height: G.rim),
-              Column(crossAxisAlignment: CrossAxisAlignment.stretch, spacing: G.rim, children: children()),
-              if (textEnd) const SizedBox(height: G.inner),
-            ],
+  State<Grow> createState() => _GrowState();
+}
+
+class _GrowState extends State<Grow> {
+  /// Closing: the contents stay drawn, taking no room, while the bubble
+  /// shrinks over them; they go once it comes to rest.
+  bool _closing = false;
+
+  @override
+  void didUpdateWidget(Grow old) {
+    super.didUpdateWidget(old);
+    if (old.open && !widget.open) _closing = SceneScope.of(context) != null && !M.reduced(context);
+    if (widget.open) _closing = false;
+  }
+
+  Widget _contents() => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        const SizedBox(height: G.rim),
+        Column(crossAxisAlignment: CrossAxisAlignment.stretch, spacing: G.rim, children: widget.children()),
+        if (widget.textEnd) const SizedBox(height: G.inner),
+      ]);
+
+  @override
+  Widget build(BuildContext context) {
+    final w = widget;
+    return Glass(
+      kind: Kind.green,
+      open: true,
+      id: w.id,
+      grow: true,
+      onRest: _closing ? () => setState(() => _closing = false) : null,
+      padding: const EdgeInsets.all(G.rim),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: G.circle),
+          child: Row(spacing: G.inner, children: [
+            const SizedBox(width: 0),
+            Expanded(child: w.header ?? Lab(w.title, trim: true)),
+            ?w.badge,
+            Disc(Glyph.chevron, label: '${w.open ? S.close : S.open} ${w.title.toLowerCase()}', onTap: w.onToggle, turned: w.open, expanded: w.open),
           ]),
         ),
-      );
+        if (w.open) _contents(),
+        if (_closing) IgnorePointer(child: ExcludeSemantics(child: _Overhang(child: _contents()))),
+      ]),
+    );
+  }
+}
+
+/// Lays its child out at full height but takes no room: what a closing grow
+/// bubble still shows below its header while it shrinks.
+class _Overhang extends SingleChildRenderObjectWidget {
+  const _Overhang({super.child});
+  @override
+  RenderObject createRenderObject(BuildContext context) => _RenderOverhang();
+}
+
+class _RenderOverhang extends RenderProxyBox {
+  @override
+  void performLayout() {
+    child?.layout(constraints.copyWith(minHeight: 0, maxHeight: double.infinity), parentUsesSize: false);
+    size = constraints.constrain(Size(constraints.maxWidth, 0));
+  }
+
+  @override
+  bool hitTestChildren(BoxHitTestResult result, {required Offset position}) => false;
 }
 
 /// A door: a clear bubble a control row high; behind it, a growing collection.

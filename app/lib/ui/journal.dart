@@ -15,14 +15,36 @@ import 'glyph.dart';
 import 'kit.dart';
 import 'parts.dart';
 import 'shape.dart';
+import 'stage.dart';
 
+/// Journal: two pages of the stage, days and taps, each under the toggle
+/// and the search field (the same two boxes on both, so they stay put).
 class JournalPane extends StatelessWidget {
-  const JournalPane({super.key});
+  const JournalPane({super.key, required this.shown});
+  final bool shown;
 
   @override
   Widget build(BuildContext context) {
     final m = AppModel.of(context);
-    final taps = m.journalTaps;
+    return Stack(children: [
+      for (final taps in const [false, true])
+        Positioned.fill(
+          child: Shown(
+            on: shown && m.journalTaps == taps,
+            child: SceneLayer(taps ? 'taps' : 'days', shown: shown && m.journalTaps == taps, child: _Journal(taps: taps)),
+          ),
+        ),
+    ]);
+  }
+}
+
+class _Journal extends StatelessWidget {
+  const _Journal({required this.taps});
+  final bool taps;
+
+  @override
+  Widget build(BuildContext context) {
+    final m = AppModel.of(context);
     // Search runs as the owner types.
     return ValueListenableBuilder(
       valueListenable: m.search,
@@ -127,7 +149,7 @@ class DayPage extends StatelessWidget {
   const DayPage(this.date, {super.key});
   final String date;
   @override
-  Widget build(BuildContext context) => Frame(child: Loaded('/v1/days/$date', builder: (c, p) => _Day(date, p)));
+  Widget build(BuildContext context) => Frame(layer: 'day', child: Loaded('/v1/days/$date', builder: (c, p) => _Day(date, p)));
 }
 
 class _Day extends StatelessWidget {
@@ -204,6 +226,7 @@ class HeardPage extends StatelessWidget {
   final String date;
   @override
   Widget build(BuildContext context) => Frame(
+        layer: 'heard',
         child: Loaded('/v1/days/$date', builder: (c, p) => Pane(children: [
               PageHead(id: 'heard:$date:head', title: S.heardTitle, trailing: Stamp(dateOf(date) == null ? '' : '${dow(dateOf(date)!)} ${monthDay(date)}')),
               for (final r in (p['heard'] as List? ?? const []).cast<Json>()) ...heardLines(r, nested: false),
