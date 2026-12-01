@@ -16,23 +16,23 @@ The app's only surface on the server. JSON over HTTP; one WebSocket for events, 
 
 ## Owner
 
-- `POST /v1/messages` — `{"client_msg_id": "...", "text": "...", "sent_at": "<RFC 3339>", "quote": {"kind": "heard|draft|question|tap|line", "id": "..."} | null}` → `{"id": "..."}`. Idempotent on `(device_id, client_msg_id)`.
+- `POST /v1/messages` — `{"client_msg_id": "...", "text": "...", "sent_at": "<RFC 3339>", "quote": Quote | null}` → `{"id": "..."}`. Idempotent on `(device_id, client_msg_id)`. A quote naming no known kind and id, or carrying other fields → `400`, nothing stored.
 - `GET /v1/thread?before=<event id>&limit=<n>` — `{"events": [Event...]}`, oldest first.
-- `GET /v1/days?before=<YYYY-MM-DD>&limit=<n>` — `{"days": [{"date", "heard", "taps", "messages", "open"}]}`, newest first.
+- `GET /v1/days?before=<YYYY-MM-DD>&limit=<n>` — `{"days": [{"date", "heard", "taps", "messages", "open", "line"}]}`, newest first. `line`: the first line of the day's entry, else the title of its first titled tap, else `""`.
 - `GET /v1/days/{YYYY-MM-DD}` — `Page`.
 - `GET /v1/today` — the current `Page` (day cut at 4 am in the owner's time zone).
 - `GET /v1/taps?before=<id>&limit=<n>` — `{"taps": [Tap...]}`, newest first. `GET /v1/taps/{id}` — `Tap` with `"stretch": HeardRow`.
 - `POST /v1/taps` — `{"at": "<RFC 3339>", "how": "omi|app", "line": {"kind": "heard|event", "id": "..."} | null}` → `Tap`.
 - `PATCH /v1/taps/{id}` — `{"note": "..."}` → `Tap`.
 - `GET /v1/open` — `{"questions": [Item], "drafts": [Item], "orders": [Item]}`.
-- `GET /v1/search?q=<text>` — `{"thread": {"count", "first", "last", "hits": [Hit]}, "heard": {"count", "first", "last", "hits": [Hit]}}`.
+- `GET /v1/search?q=<text>` — `{"thread": {"count", "first", "last", "hits": [Hit]}, "heard": {"count", "first", "last", "hits": [Hit]}, "taps": {"count", "first", "last", "hits": [Hit]}}`. Taps match on their title or note; a tap hit's `text` is its title (its note when untitled), its `who` how it was made.
 - `GET /v1/blobs/{sha256}` — the original bytes (audio as Ogg Opus; messages as received); supports `Range`.
 
 ## Events
 
 - `GET /v1/events?after=<event id>` — WebSocket. Server → app text frames, one `Event` each, in order. Backlog after `after` first, then live.
 - `Event`: `{"id", "at", "type", ...}`; `type` is one of:
-  - `message` — `{"from": "owner|agent", "text", "notify": bool}`; `notify` true for every message the agent starts (not a reply).
+  - `message` — `{"from": "owner|agent", "text", "notify": bool, "quote"?: Quote}`; `notify` true for every message the agent starts (not a reply); an owner message carries the quote it was sent with.
   - `draft` — `{"draft_id", "step", "shown": "<exact bytes as UTF-8, decoded for reading>", "record": {"as_drafted", "changed", "turned_down"}, "state": "waiting|ran|failed|declined"}`.
   - `question` — `{"question_id", "text", "state": "open|closed"}`.
   - `step` — `{"tool", "summary", "state": "running|done|failed|held|interrupted", "browser": bool}`.
@@ -41,6 +41,7 @@ The app's only surface on the server. JSON over HTTP; one WebSocket for events, 
   - `speech` — `{"minute": "<RFC 3339 minute>", "seconds": n}` (live ribbon fill).
   - `omi` — `{"state": "live|syncing|out_of_range", "battery", "firmware", "waiting_files"}`.
   - `presence` — `{"working": bool}`.
+  - `decision` — `{"item", "state": "approved|skipped|granted", "device"}`: the owner's signed word on a brief item.
 
 ## Shapes
 
@@ -50,6 +51,7 @@ The app's only surface on the server. JSON over HTTP; one WebSocket for events, 
 - `Tap`: `{"id", "at", "how": "omi|app", "title": "...", "note": "...", "stretch_id": "..."|null}`.
 - `Item`: `{"id", "kind": "question|draft|order", "text", "at", "shown"?}`.
 - `Hit`: `{"id", "kind", "text", "at", "who"}`.
+- `Quote`: `{"kind": "heard|draft|question|tap|line", "id", "who"?, "when"?, "text"?, "tone"?: "clear|orange|blue|green|yellow|red"}` — the item answered, and as the owner saw it: who said it, when, its words, its colour.
 
 ## Omi audio
 
@@ -59,7 +61,7 @@ The app's only surface on the server. JSON over HTTP; one WebSocket for events, 
 
 ## This week and Setup
 
-- `GET /v1/week` — `{"brief": [{"id", "lane": "breakage|security|ideas|standing", "text", "replay": "...", "state"}], "health": {...}, "spend": [{"model", "day", "in", "out", "cached"}]}`.
+- `GET /v1/week` — `{"brief": [{"id", "lane": "breakage|security|ideas|standing", "text", "replay": "...", "state"}], "health": {...}, "spend": [{"model", "day", "in", "out", "cached"}]}`. `state`: `proposed`, `offered` (standing) or `ready` (to deploy) while it waits on the owner; `approved`, `skipped`, `granted` or `deployed` once decided. Each item reads the owner's last decision on it; decided items stay in the brief.
 - `GET /v1/setup` — `{"cards": [{"id": "server|pair|model|omi|mail|calendar|texts|storage|backups|updates", "status": "...", "required": bool}]}`.
 - `POST /v1/setup/model` — `{"base_url": "..."|"", "api_key": "..."|""}` → `{"provider_id", "format": "anthropic|openai", "models": [{"id", "context"}]}`. `POST /v1/setup/model/select` — `{"provider_id", "model", "role": "main|sub|stand_in|fallback"}`.
 - `POST /v1/setup/mail` — `{"imap": "host:port", "smtp": "host:port", "user", "password"}`.
@@ -68,7 +70,7 @@ The app's only surface on the server. JSON over HTTP; one WebSocket for events, 
 - `POST /v1/setup/storage` — `{"bucket": {"endpoint", "bucket", "key", "secret", "region"} | null}`.
 - `POST /v1/setup/backups` — `{"second_disk": "/path"|"", "offsite": "<restic repository>"|""}` → `{"key": "..."}` shown once.
 - `POST /v1/setup/updates` — `{"github_token", "mechanic": "<command>"|""}`.
-- Signed: `POST /v1/admin/grant` `{"step", "nonce", "at"}`; `POST /v1/admin/approve` `{"item", "nonce", "at"}`; `POST /v1/admin/deploy` `{"candidate", "nonce", "at"}`.
+- Signed: `POST /v1/admin/grant` `{"step", "nonce", "at"}`; `POST /v1/admin/approve` `{"item", "nonce", "at"}`; `POST /v1/admin/skip` `{"item", "nonce", "at"}`; `POST /v1/admin/deploy` `{"candidate", "nonce", "at"}`. Approve, skip and grant each record a `decision` event on the item; approve and skip are data only, read by what acts on the brief.
 
 ## Browser live view
 
