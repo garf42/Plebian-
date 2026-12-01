@@ -58,12 +58,12 @@ reference: a naive implementation (every sum taken over every use, every cover r
   status: killed
 - D7: the lamp counts N by scanning every thread fragment
   kill_test: tests/recall/flat_test.go TestTP16FlatPerTurn
-  negative_check: pending
-  status: live
+  negative_check: seen red (2026-12-01, the lamp's N as COUNT(*) over thread fragments, on a copy of the million-turn store TP-T16 wrote) — flat_test.go:141: assemble: median 113.236378ms on the million-turn store past the thousand-turn store's largest 28.73295ms; event: median 320.455128ms on the million-turn store past the thousand-turn store's largest 152.929501ms
+  status: killed
 - D8: a word's first and last turns are read by walking every use of it
   kill_test: tests/recall/flat_test.go TestTP16FlatPerTurn
-  negative_check: pending
-  status: live
+  negative_check: seen red (2026-12-01, MIN(turn) and MAX(turn) over the word's thread uses, on a copy of the million-turn store TP-T16 wrote) — flat_test.go:141: assemble: median 39.363869ms on the million-turn store past the thousand-turn store's largest 17.046722ms; event: median 135.524661ms on the million-turn store past the thousand-turn store's largest 105.024904ms
+  status: killed
 - D9: the lamp ranks lit lines by v alone, dropping λ, so an old line the cue pins loses to fresher lines sharing a common word
   kill_test: tests/recall/remembers_test.go TestTP17Remembers
   negative_check: pending
@@ -73,6 +73,8 @@ reference: a naive implementation (every sum taken over every use, every cover r
 - [BINDING] origin: derived — ink is never a sum over every use: age^−d is a sum of exponentials on one fixed grid of decay rates (½ apart in ln rate, from e^−4/2^53 to e × the fastest a use's d needs; d past log2(1/deadband) + α·53 folds as that cap), each label keeping one decaying accumulator per rate, so a use and a lookup cost the same whatever the history's length or regularity; the kernel stays within half the deadband at every age to 2^53 and each coarser grid breaks that, and on every fixture the ranking equals the exact sum's except where two values lie within the deadband (ledger: L0001, L0012, and the entry this round proposes) (kill_test: tests/recall/recall_test.go TestInkKernel, TestFlatPerTurn, TestInkRankMatchesReference)
 - [BINDING] origin: derived — the reads v needs for a turn's reach are bounded by what the turn reaches: the lamp's and the cover's candidates come newest-first off the store's (symbol, fragment) index, N off the count the store keeps, a word's first and last turns off the (symbol, turn) index, and a label's ink is computed once per lookup however many reached fragments hold it (kill_test: tests/recall/flat_test.go TestTP16FlatPerTurn)
 - [BINDING] origin: derived — τ moves only when an outcome is charged; each word is weighted by its ordinary-English information and read from the innermost symbol around it that has a record (ledger: L0013) (kill_test: tests/recall/test_repetition_never_moves_trust)
+- [ADVISORY] origin: derived — TP-T16 as run (2026-12-01, amd64, four cores shared with other builds): the million-turn store (999,000 turns of the synthetic year written at the grammar and use-table level in 31 min, 1,000 lived through the loop; 2,000,000 fragments, 559,327 inked labels, 33.4M uses, 6.4 GB) against the thousand-turn store over 20 task events, medians 1M / 1K (1K largest): assemble 11.4 / 7.0 ms (65.4), index 5.8 / 8.6 (62.5), cover 18.9 / 13.9 (23.0), event 79.4 / 65.1 (203.1). Cover runs 1.4–1.5× its 1K median in every run so far and passed its bound by 7–22%: each reached label gives its newest 32 earlier fragments, a cap the big store fills and the young one does not
+- [ADVISORY] origin: derived — TP-T17 as run (2026-12-01): the synthetic year (19,825 owner messages, 116 probes, 84 tellings; both lives at B = 32K): tracer paper 9 re-tells and 11 repeats of a struck step in 194 calls; the plain recent window 68 re-tells and 71 repeats in 254 calls; 33 min for both lives on one machine
 
 ## open gaps
 - G001 — default parameters are conventions awaiting refit

@@ -112,6 +112,8 @@ func TestTP16FlatPerTurn(t *testing.T) {
 		a, b := samples[s1][s], samples[s2][s]
 		mb, xa := median(b), maxOf(a)
 		t.Logf("%-8s per task over %d tasks: 1K median %v max %v · 1M median %v max %v", s, len(a), median(a), xa, mb, maxOf(b))
+		t.Logf("%-8s 1K sorted %v", s, sorted(a))
+		t.Logf("%-8s 1M sorted %v", s, sorted(b))
 		if mb > xa {
 			fails = append(fails, fmt.Sprintf("%s: median %v on the million-turn store past the thousand-turn store's largest %v", s, mb, xa))
 		}
@@ -134,6 +136,17 @@ func median(d []time.Duration) time.Duration {
 		return 0
 	}
 	return (s[(len(s)-1)/2] + s[len(s)/2]) / 2
+}
+
+// sorted is a sample in order, each to the tenth of a millisecond (the log keeps the
+// whole spread, not only its median and largest).
+func sorted(d []time.Duration) []time.Duration {
+	s := make([]time.Duration, len(d))
+	for i, x := range d {
+		s[i] = x.Round(100 * time.Microsecond)
+	}
+	sort.Slice(s, func(i, j int) bool { return s[i] < s[j] })
+	return s
 }
 
 func maxOf(d []time.Duration) time.Duration {

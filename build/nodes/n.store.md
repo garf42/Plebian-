@@ -46,12 +46,12 @@ fixtures: `tests/store/` (synthetic sheets with known bytes); probe `tests/probe
   status: live
 - D5: a label's pair (its retired twin) is found by scanning every symbol
   kill_test: tests/recall/flat_test.go TestTP16FlatPerTurn
-  negative_check: pending
-  status: live
+  negative_check: seen red (2026-12-01, migration 9 without symbols_pair, on a copy of the million-turn store TP-T16 wrote with that index dropped) — flat_test.go:141: event: median 562.926797ms on the million-turn store past the thousand-turn store's largest 101.872022ms (assemble also crossed its bound in that run, 12.345702ms past 11.81629ms, a stage the demon does not touch: see the run's open item)
+  status: killed
 - D6: an earlier reading of the same size is found by scanning every earlier fragment
   kill_test: tests/recall/flat_test.go TestTP16FlatPerTurn
-  negative_check: pending
-  status: live
+  negative_check: seen red (2026-12-01, migration 9 without fragments_size, on a copy of the million-turn store TP-T16 wrote with that index dropped) — flat_test.go:141: index: median 405.313943ms on the million-turn store past the thousand-turn store's largest 28.928145ms; event: median 494.715271ms on the million-turn store past the thousand-turn store's largest 152.030681ms
+  status: killed
 
 ## clauses
 - [BINDING] origin: derived — no read before a reply scans the history: the newest fragments holding a symbol come off the (symbol, fragment) index, a label's pair off (left, right), an earlier reading of the same size off (kind, tokens, size, turn), open loops off a partial index, and the thread's fragment count off a counter the store's triggers keep (migration 9) (kill_test: tests/recall/flat_test.go TestTP16FlatPerTurn)

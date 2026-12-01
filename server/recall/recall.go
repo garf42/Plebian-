@@ -209,36 +209,32 @@ func (r *R) Cover(ctx context.Context, frs []grammar.Fragment, turn int64) error
 		for _, s := range f.Symbols {
 			info[s] = 1
 		}
-		// Earlier fragments the new one's distinctive labels reach (bounded per label).
-		cands := map[int64]bool{}
+		// Earlier fragments the new one's distinctive labels reach (bounded per label), each
+		// with the columns the cover reads, in the one query that finds it: a reached
+		// fragment costs no statement of its own.
+		cands := map[int64]reached{}
 		for _, s := range f.Symbols {
-			rows, err := r.S.DB.QueryContext(ctx, `SELECT fs.fragment FROM fragment_symbols fs JOIN fragments fr ON fr.id=fs.fragment
+			rows, err := r.S.DB.QueryContext(ctx, `SELECT fs.fragment, fr.turn, fr.start, fr.stop, fr.kind FROM fragment_symbols fs JOIN fragments fr ON fr.id=fs.fragment
 				WHERE fs.symbol=? AND fr.turn IS NOT NULL AND fr.turn < ? AND fr.open=0 ORDER BY fs.fragment DESC LIMIT 32`, s, turn)
 			if err != nil {
 				return err
 			}
 			for rows.Next() {
-				var id int64
-				rows.Scan(&id)
-				cands[id] = true
+				var c reached
+				if rows.Scan(&c.id, &c.turn, &c.start, &c.stop, &c.kind) == nil {
+					cands[c.id] = c
+				}
 			}
 			rows.Close()
 		}
-		for id := range cands {
-			var start, stop int
-			var tn int64
-			var writer, kind string
-			var light float64
-			if r.S.DB.QueryRowContext(ctx, `SELECT turn, start, stop, writer, kind, light FROM fragments WHERE id=?`, id).Scan(&tn, &start, &stop, &writer, &kind, &light) != nil {
+		for id, c := range cands {
+			b, err := r.S.TurnBytes(ctx, c.turn)
+			if err != nil || c.stop > len(b) {
 				continue
 			}
-			b, err := r.S.TurnBytes(ctx, tn)
-			if err != nil || stop > len(b) {
-				continue
-			}
-			old := b[start:stop]
+			old := b[c.start:c.stop]
 			if string(old) == string(f.Text) {
-				if f.Writer == core.Tool && kind == core.PartReading {
+				if f.Writer == core.Tool && c.kind == core.PartReading {
 					r.S.DB.ExecContext(ctx, `UPDATE fragments SET light=0 WHERE id=?`, id) // the newer reading covers the older
 				} else {
 					r.S.DB.ExecContext(ctx, `UPDATE fragments SET light=1 WHERE id=?`, id) // a whole repeat: only later sheets count
@@ -284,6 +280,14 @@ func (r *R) medianShare(ctx context.Context) float64 {
 	return v
 }
 
+// reached is a fragment a label reaches, with the columns the lamp and the cover read.
+type reached struct {
+	id, turn    int64
+	start, stop int
+	kind        string
+	light       float64
+}
+
 // Lit is a fragment the lamp lights.
 type Lit struct {
 	Fragment int64
@@ -309,35 +313,29 @@ func (r *R) Lamp(ctx context.Context, cue []byte, now float64, exclude map[int64
 	}
 	medLine := float64(r.P.MedianLineWords) * r.meanInfo(ctx, cueWords)
 	memo := map[int64]float64{}
-	cands := map[int64]bool{}
+	// Each reached fragment comes with the columns the lamp reads, in the query that finds it.
+	cands := map[int64]reached{}
 	for k := range keys {
-		rows, err := r.S.DB.QueryContext(ctx, `SELECT fs.fragment FROM fragment_symbols fs JOIN fragments fr ON fr.id=fs.fragment WHERE fs.symbol=? AND fr.turn IS NOT NULL ORDER BY fs.fragment DESC LIMIT 64`, k)
+		rows, err := r.S.DB.QueryContext(ctx, `SELECT fs.fragment, fr.turn, fr.start, fr.stop, fr.light FROM fragment_symbols fs JOIN fragments fr ON fr.id=fs.fragment WHERE fs.symbol=? AND fr.turn IS NOT NULL ORDER BY fs.fragment DESC LIMIT 64`, k)
 		if err != nil {
 			continue
 		}
 		for rows.Next() {
-			var id int64
-			rows.Scan(&id)
-			if !exclude[id] {
-				cands[id] = true
+			var c reached
+			if rows.Scan(&c.id, &c.turn, &c.start, &c.stop, &c.light) == nil && !exclude[c.id] {
+				cands[c.id] = c
 			}
 		}
 		rows.Close()
 	}
 	var out []Lit
-	for id := range cands {
-		var tn int64
-		var start, stop int
-		var writer string
-		var light float64
-		if r.S.DB.QueryRowContext(ctx, `SELECT turn, start, stop, writer, light FROM fragments WHERE id=?`, id).Scan(&tn, &start, &stop, &writer, &light) != nil {
-			continue
-		}
+	for id, c := range cands {
+		tn, light := c.turn, c.light
 		b, err := r.S.TurnBytes(ctx, tn)
-		if err != nil || stop > len(b) {
+		if err != nil || c.stop > len(b) {
 			continue
 		}
-		text := b[start:stop]
+		text := b[c.start:c.stop]
 		ws := r.words(ctx, text, grammar.Thread)
 		var found, all float64
 		for _, w := range ws {
