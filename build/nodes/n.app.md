@@ -72,6 +72,10 @@ fixtures: Flutter integration tests on an emulator against the server under test
   kill_test: app/test/app/engine_parity_test.dart ("the shader is the reference's, changed only where Flutter needs it"), with the light's, the shadow pass's uniforms', the face and slab light's and the physics' parity against vectors the reference's own functions computed (app/test/app/reference/vectors.js)
   negative_check: seen red (2026-12-01, flutter test, one constant of app/shaders/glass.frag changed, 0.84 → 0.85) — "the shader is the reference's, changed only where Flutter needs it"
   status: killed
+- D10: refuses a pairing link at the tailnet's port 80, so a phone can never pair over the tailnet (Dart's Uri drops a scheme's default port, and the check asked for an explicit one)
+  kill_test: app/test/app/test_pair_link_test.dart ("a tailnet pairing link at port 80 is taken")
+  negative_check: seen red (2026-12-01, flutter test, parsePair requiring base.hasPort) — "the tailnet link was refused"
+  status: killed
 
 ## clauses
 (none yet)

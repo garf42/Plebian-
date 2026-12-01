@@ -129,7 +129,7 @@ func TestSweepWeekly(t *testing.T) {
 	}
 }
 
-// D6 (n.ops), PL-06: an approved change goes on: with no mechanic configured it becomes
+// D14 (n.ops), PL-06: an approved change goes on: with no mechanic configured it becomes
 // an issue on the repository, once; a skipped one goes nowhere.
 func TestApprovedChangeBecomesIssue(t *testing.T) {
 	k := newBrief(t)
@@ -187,7 +187,7 @@ func fakeRunner(t *testing.T, exit int) (tools.Client, *[]tools.Job) {
 	return tools.Client{Socket: sock}, &jobs
 }
 
-// D7 (n.ops), PL-06: with a mechanic configured, an approved change runs it once, headless,
+// D15 (n.ops), PL-06: with a mechanic configured, an approved change runs it once, headless,
 // as the tools user with the network, on its own branch that it pushes; a restart while
 // it runs never runs it again.
 func TestMechanicRunsOnceOnBranch(t *testing.T) {
@@ -280,7 +280,7 @@ func TestBranchThroughCIToCandidate(t *testing.T) {
 	}
 }
 
-// D5 (n.ops), PL-06: a candidate whose replayed pages differ from what the owner lived
+// D13 (n.ops), PL-06: a candidate whose replayed pages differ from what the owner lived
 // does not deploy; the difference waits in the brief, and only the owner's approval of
 // exactly that difference lets the deploy go. A new difference blocks it again.
 func TestDifferenceNeedsApproval(t *testing.T) {
