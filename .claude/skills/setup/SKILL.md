@@ -87,7 +87,7 @@ Run these and stop at the first hard failure, saying what the box lacks.
 
 ## 6. Verify
 
-- Version: `addr=$(python3 -c 'import json; print(json.load(open("/opt/plebian/run/api.json"))["addr"])'); curl -s "http://$addr/v1/version"` prints the release's `version` (the tag) and `commit`.
+- Version: `addr=$(sudo cat /opt/plebian/run/api.json | python3 -c 'import json,sys; print(json.load(sys.stdin)["addr"])'); curl -s "http://$addr/v1/version"` prints the release's `version` (the tag) and `commit` (`api.json` is the server account's; the local address changes at each start).
 - Services: both `active` (step 3).
 - The tools sandbox: `sudo runuser -u plebian-tools -- /opt/plebian/bin/bwrap --die-with-parent --new-session --unshare-all --ro-bind / / --dev /dev --proc /proc true && echo sandbox ok` prints `sandbox ok` (the namespaces the agent's shell steps run in).
 - Health, read by the owner in the app: **Settings** → **System**: **Server** shows the tag and commit, **Storage** free space and days left, **Model** `answered` with a time once a reply has come; **Settings** → **Model** shows the main model.
