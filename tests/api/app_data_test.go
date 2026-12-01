@@ -10,12 +10,15 @@ import (
 	"crypto/x509"
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 
 	"plebian/server/api"
+	"plebian/server/store"
+	"plebian/server/underlay"
 	"plebian/tests/fixtures/model"
 	"plebian/tests/kit"
 )
@@ -250,5 +253,27 @@ func TestModelCardNamesRolesAndListing(t *testing.T) {
 	}
 	if c["status"] != "big + 1 fallback" {
 		t.Fatalf("a second fallback choice added a route: %v", c["status"])
+	}
+}
+
+// D5 (n.api): a tap carries the stretch it was made in, whatever its start's precision.
+// The stretch's start is kept to the nanosecond the audio arrived, and RFC 3339 drops
+// trailing zeros, so a lookup by a time range compared as text misses it.
+func TestTapCarriesItsStretch(t *testing.T) {
+	p := pairedServer(t, api.Hooks{})
+	ctx := context.Background()
+	at := "2026-11-15T19:09:00.5Z"
+	r := underlay.Row{Source: "talk", Lines: []underlay.Line{{Speaker: "voice 1", At: at, Text: "the twenty foot culvert pipe is three forty"}}}
+	id, err := p.k.S.AddHeard(ctx, store.HeardRow{Source: "talk", At: at, End: "2026-11-15T19:09:04.25Z", Bytes: r.Bytes(), Blob: strings.Repeat("ab", 32), Landed: at})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.k.S.DB.ExecContext(ctx, `INSERT INTO taps(at, how, stretch) VALUES('2026-11-15T19:09:02Z', 'omi', ?)`, id); err != nil {
+		t.Fatal(err)
+	}
+	code, out := p.do("GET", "/v1/taps/1", "", false)
+	st, _ := out["stretch"].(map[string]any)
+	if code != 200 || st == nil || st["id"] != fmt.Sprint(id) || st["at"] != at || len(st["lines"].([]any)) != 1 {
+		t.Fatalf("the tap answered %d without its stretch %d: %v", code, id, out)
 	}
 }

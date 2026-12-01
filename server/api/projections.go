@@ -153,7 +153,11 @@ type HeardOut struct {
 }
 
 func (a *Server) heardIn(ctx context.Context, start, end time.Time) ([]HeardOut, error) {
-	rows, err := a.S.DB.QueryContext(ctx, `SELECT id, at, end_at, blob, settled FROM heard WHERE at >= ? AND at < ? AND id NOT IN (SELECT covers FROM heard WHERE covers IS NOT NULL) ORDER BY at, id`, rfc(start), rfc(end))
+	return a.heardWhere(ctx, `at >= ? AND at < ? AND id NOT IN (SELECT covers FROM heard WHERE covers IS NOT NULL) ORDER BY at, id`, rfc(start), rfc(end))
+}
+
+func (a *Server) heardWhere(ctx context.Context, where string, args ...any) ([]HeardOut, error) {
+	rows, err := a.S.DB.QueryContext(ctx, `SELECT id, at, end_at, blob, settled FROM heard WHERE `+where, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -434,15 +438,9 @@ func (a *Server) tap(w http.ResponseWriter, r *http.Request, _ string) {
 	}
 	t := ts[0]
 	if t.StretchID != nil {
-		var at string
-		a.S.DB.QueryRowContext(r.Context(), `SELECT at FROM heard WHERE id=?`, *t.StretchID).Scan(&at)
-		if st, err := time.Parse(time.RFC3339Nano, at); err == nil {
-			hs, _ := a.heardIn(r.Context(), st, st.Add(time.Nanosecond))
-			for i := range hs {
-				if hs[i].ID == *t.StretchID {
-					t.Stretch = &hs[i]
-				}
-			}
+		// By its id: a start kept to the nanosecond compares as text with no range.
+		if hs, _ := a.heardWhere(r.Context(), `id = ?`, *t.StretchID); len(hs) == 1 {
+			t.Stretch = &hs[0]
 		}
 	}
 	writeJSON(w, t)
