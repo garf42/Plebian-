@@ -130,15 +130,15 @@ fixtures: `tests/assemble/` (TP-04 drawing at turn 48: 6K / 4.4K / 6.7K / 4.8K /
   status: killed
 - D33: a drafted step's followed line carries no tally
   kill_test: tests/assemble/readthrough_test.go TestFollowedDraftTally
-  negative_check: seen red (2026-12-01, local amd64, wf/recall, the tally attributes dropped) — readthrough_test.go:167: the draft's followed line does not carry its step's tally
+  negative_check: seen red (2026-12-01, local amd64, wf/recall, the tally attributes dropped) — readthrough_test.go:170: the draft's followed line does not carry its step's tally
   status: killed
 - D34: the owner's replies are kept across followed lines, so a step that never waited shows another step's replies
   kill_test: tests/assemble/readthrough_test.go TestFollowedWaitedShowsReplies
-  negative_check: seen red (2026-12-01, local amd64, wf/recall, the replies not reset per line) — readthrough_test.go:145: a step that never waited shows replies
+  negative_check: seen red (2026-12-01, local amd64, wf/recall, the replies not reset per line) — readthrough_test.go:148: a step that never waited shows replies
   status: killed
 - D35: what a struck call was redone as is kept across followed lines, so a step whose wording is not struck shows a redo
   kill_test: tests/assemble/readthrough_test.go TestFollowedRedoneAs
-  negative_check: seen red (2026-12-01, local amd64, wf/recall, the redo not reset per line) — readthrough_test.go:197: a step whose wording is not struck shows a redo
+  negative_check: seen red (2026-12-01, local amd64, wf/recall, the redo not reset per line) — readthrough_test.go:200: a step whose wording is not struck shows a redo
   status: killed
 
 ## clauses
