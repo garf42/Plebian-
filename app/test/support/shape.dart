@@ -72,6 +72,26 @@ List<Endpoint> apiEndpoints([String file = '../server/api/API.md']) {
   ];
 }
 
+/// The text frames API.md lets the app send on the live view, each as its fields with the
+/// values a field is limited to (null: any value): `{"type": {"take", "give"}}`.
+List<Map<String, Set<String>?>> liveFrames([String file = '../server/api/API.md']) {
+  final line = File(file).readAsLinesSync().firstWhere((l) => l.contains('/v1/browser/live'));
+  final frames = line.substring(line.indexOf('App → server text frames:'));
+  return [
+    for (final f in RegExp(r'`(\{[^`]*\})`').allMatches(frames))
+      {
+        for (final k in RegExp(r'"(\w+)"(\s*:\s*((?:"[^"]*"\s*\|?\s*)+))?').allMatches(f[1]!))
+          k[1]!: k[3] == null ? null : {for (final v in RegExp(r'"([^"]*)"').allMatches(k[3]!)) ...v[1]!.split('|')},
+      },
+  ];
+}
+
+/// Whether [frame] is one of [frames]: the same fields, each within its values.
+bool isFrame(Map frame, List<Map<String, Set<String>?>> frames) => frames.any((f) =>
+    f.keys.toSet().containsAll(frame.keys) &&
+    frame.keys.toSet().containsAll(f.keys) &&
+    f.entries.every((e) => e.value == null || e.value!.contains('${frame[e.key]}')));
+
 /// The endpoint [method] [path] is, or null when API.md names none.
 Endpoint? endpointOf(List<Endpoint> api, String method, String path) {
   final p = Uri.parse(path).path;

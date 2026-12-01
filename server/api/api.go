@@ -3,6 +3,7 @@
 package api
 
 import (
+	"bytes"
 	"context"
 	"crypto/ecdsa"
 	"crypto/rand"
@@ -19,6 +20,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -98,7 +100,19 @@ func (a *Server) Handler() http.Handler {
 			http.Error(w, "", http.StatusNotImplemented)
 			return
 		}
-		a.Hooks.Setup(w, r, r.PathValue("card"))
+		card := r.PathValue("card")
+		if fields, ok := cardFields[card]; ok {
+			b, err := store.ReadAllLimit(r.Body, maxBody)
+			if err == nil {
+				err = fieldsOnly(b, fields...)
+			}
+			if err != nil {
+				http.Error(w, err.Error(), http.StatusBadRequest)
+				return
+			}
+			r.Body = io.NopCloser(bytes.NewReader(b))
+		}
+		a.Hooks.Setup(w, r, card)
 	}))
 	mux.HandleFunc("POST /v1/admin/{action}", auth(a.admin))
 	mux.HandleFunc("GET /v1/browser/live", auth(func(w http.ResponseWriter, r *http.Request, d string) {
@@ -117,6 +131,49 @@ func (a *Server) hook(h func(http.ResponseWriter, *http.Request, string), w http
 		return
 	}
 	h(w, r, d)
+}
+
+// strictJSON reads one JSON body into v, refusing a field v does not have: a body that
+// drifted from API.md is refused whole, never half-taken.
+func strictJSON(r io.Reader, v any) error {
+	dec := json.NewDecoder(r)
+	dec.DisallowUnknownFields()
+	return dec.Decode(v)
+}
+
+// fieldsOnly refuses a JSON object naming a field outside fields.
+func fieldsOnly(b []byte, fields ...string) error {
+	var m map[string]json.RawMessage
+	if err := json.Unmarshal(b, &m); err != nil {
+		return err
+	}
+	for k := range m {
+		if !slices.Contains(fields, k) {
+			return fmt.Errorf("unknown field %q", k)
+		}
+	}
+	return nil
+}
+
+// cardFields are the fields each setup card's body names (API.md), checked before the
+// card's own handler reads it. The Texts card reads its own (its sign-in hand-over).
+var cardFields = map[string][]string{
+	"model":        {"base_url", "api_key"},
+	"model/select": {"provider_id", "model", "role"},
+	"search":       {"url"},
+	"mail":         {"imap", "smtp", "user", "password"},
+	"calendar":     {"url"},
+	"storage":      {"bucket"},
+	"backups":      {"second_disk", "offsite"},
+	"updates":      {"github_token", "mechanic"},
+}
+
+// adminFields are the fields each signed action's body names (API.md).
+var adminFields = map[string][]string{
+	"approve": {"item", "nonce", "at"},
+	"skip":    {"item", "nonce", "at"},
+	"grant":   {"step", "nonce", "at"},
+	"deploy":  {"item", "candidate", "nonce", "at"},
 }
 
 func writeJSON(w http.ResponseWriter, v any) {
@@ -167,7 +224,11 @@ func (a *Server) pair(w http.ResponseWriter, r *http.Request) {
 		PublicKey string `json:"public_key"`
 		Name      string `json:"name"`
 	}
-	if err := json.NewDecoder(io.LimitReader(r.Body, maxBody)).Decode(&req); err != nil || req.Code == "" {
+	if err := strictJSON(io.LimitReader(r.Body, maxBody), &req); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	if req.Code == "" {
 		w.WriteHeader(http.StatusUnauthorized)
 		return
 	}
@@ -212,7 +273,7 @@ func (a *Server) postMessage(w http.ResponseWriter, r *http.Request, dev string)
 		SentAt      string          `json:"sent_at"`
 		Quote       json.RawMessage `json:"quote"`
 	}
-	if err := json.NewDecoder(io.LimitReader(r.Body, maxBody)).Decode(&m); err != nil || strings.TrimSpace(m.Text) == "" || m.ClientMsgID == "" {
+	if err := strictJSON(io.LimitReader(r.Body, maxBody), &m); err != nil || strings.TrimSpace(m.Text) == "" || m.ClientMsgID == "" {
 		http.Error(w, "bad message", http.StatusBadRequest)
 		return
 	}
@@ -341,11 +402,17 @@ func (a *Server) admin(w http.ResponseWriter, r *http.Request, dev string) {
 		w.WriteHeader(http.StatusForbidden)
 		return
 	}
+	action := r.PathValue("action")
+	if fields, ok := adminFields[action]; ok {
+		if err := fieldsOnly(body, fields...); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+	}
 	if _, err := a.S.DB.ExecContext(r.Context(), `INSERT INTO nonces(device, nonce) VALUES(?,?)`, dev, v.Nonce); err != nil {
 		w.WriteHeader(http.StatusForbidden) // a replayed nonce
 		return
 	}
-	action := r.PathValue("action")
 	var it struct {
 		Item string `json:"item"`
 		Step string `json:"step"`
@@ -384,7 +451,10 @@ func (a *Server) admin(w http.ResponseWriter, r *http.Request, dev string) {
 
 func (a *Server) omiState(w http.ResponseWriter, r *http.Request, dev string) {
 	b, err := store.ReadAllLimit(r.Body, maxBody)
-	if err != nil || !json.Valid(b) {
+	if err == nil {
+		err = fieldsOnly(b, "connected", "battery", "firmware", "clock_offset_ms", "waiting_files")
+	}
+	if err != nil {
 		http.Error(w, "", http.StatusBadRequest)
 		return
 	}

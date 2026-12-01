@@ -455,7 +455,7 @@ func (a *Server) postTap(w http.ResponseWriter, r *http.Request, _ string) {
 			ID   string `json:"id"`
 		} `json:"line"`
 	}
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBody)).Decode(&t); err != nil || (t.How != "omi" && t.How != "app") {
+	if err := strictJSON(http.MaxBytesReader(w, r.Body, maxBody), &t); err != nil || (t.How != "omi" && t.How != "app") {
 		http.Error(w, "bad tap", http.StatusBadRequest)
 		return
 	}
@@ -487,7 +487,7 @@ func (a *Server) patchTap(w http.ResponseWriter, r *http.Request, _ string) {
 	var t struct {
 		Note string `json:"note"`
 	}
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBody)).Decode(&t); err != nil {
+	if err := strictJSON(http.MaxBytesReader(w, r.Body, maxBody), &t); err != nil {
 		http.Error(w, "", http.StatusBadRequest)
 		return
 	}

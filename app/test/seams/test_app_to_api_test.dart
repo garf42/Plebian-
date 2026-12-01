@@ -14,6 +14,7 @@ import 'package:plebian/api.dart';
 import 'package:plebian/model.dart';
 import 'package:plebian/services.dart';
 import 'package:plebian/strings.dart';
+import 'package:plebian/ui/admin.dart';
 import 'package:plebian/ui/kit.dart';
 import 'package:plebian/ui/parts.dart';
 
@@ -59,6 +60,10 @@ String formOf(Element field) {
   });
   return form;
 }
+
+/// A 16×10 JPEG (baseline, grey).
+const _frame =
+    '/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAFA3PEY8MlBGQUZaVVBfeMiCeG5uePWvuZHI////////////////////////////////////////////////////wAALCAAKABABAREA/8QAHwAAAQUBAQEBAQEAAAAAAAAAAAECAwQFBgcICQoL/8QAtRAAAgEDAwIEAwUFBAQAAAF9AQIDAAQRBRIhMUEGE1FhByJxFDKBkaEII0KxwRVS0fAkM2JyggkKFhcYGRolJicoKSo0NTY3ODk6Q0RFRkdISUpTVFVWV1hZWmNkZWZnaGlqc3R1dnd4eXqDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uHi4+Tl5ufo6erx8vP09fb3+Pn6/9oACAEBAAA/ALtFFFf/2Q==';
 
 /// One call a screen made.
 typedef Made = (String method, String path, Object? body, Map<String, String> headers);
@@ -134,6 +139,44 @@ void main() {
     }, skip: realServerSkip != null);
   }
 
+  // The wheel: the owner takes it, the page's frame arrives, the owner's pointer and keys
+  // go to the page, the wheel is given back. Every frame the live view sends is one
+  // API.md names. (The live socket itself opens only on a box with its browser and a
+  // page open, n.browser's tests/browser/live_test.go.)
+  testWidgets('Browser: the owner holds the wheel', (t) async {
+    phone(t);
+    final api = FakeApi(l!.routes);
+    final m = await model(api);
+    await t.pumpWidget(host(m, const BrowserPage()));
+    await t.pumpAndSettle();
+    final sock = api.socks['/v1/browser/live']!;
+    sock.push(base64.decode(_frame)); // a 16×10 JPEG, as the page's screencast sends
+    await t.pump();
+    Act act(String label) => t.widget<Act>(find.byWidgetPredicate((w) => w is Act && w.label.startsWith(label)));
+    act(S.take).onTap();
+    await t.pumpAndSettle();
+    await t.dragFrom(t.getCenter(find.byType(Image)), const Offset(12, 0));
+    await t.pumpAndSettle();
+    await t.enterText(find.byType(EditableText), 'o');
+    await t.testTextInput.receiveAction(TextInputAction.done);
+    act(S.backspace).onTap();
+    act(S.give).onTap();
+    await t.pumpAndSettle();
+    final sent = [for (final f in sock.sent) jsonDecode(f as String) as Map];
+    expect({for (final f in sent) '${f['type']}${f['event'] ?? ''}${f['key'] ?? ''}'},
+        containsAll(['take', 'mousedown', 'mousemove', 'mouseup', 'key', 'keyEnter', 'keyBackspace', 'give']),
+        reason: 'the wheel sends every kind of frame: $sent');
+    frames.addAll(sock.sent);
+  }, skip: realServerSkip != null);
+
+  test('every frame the live view sends is one API.md names', () {
+    final named = liveFrames();
+    expect(named, isNotEmpty);
+    final strays = [for (final f in frames) if (!isFrame(jsonDecode(f as String) as Map, named)) f];
+    expect(frames, isNotEmpty);
+    expect(strays, isEmpty, reason: 'frames API.md does not name (it names $named)');
+  }, skip: realServerSkip);
+
   // n.api D6: a deploy the server cannot act on is answered when it is sent. Taken and
   // then dropped where the owner never looks, a body the app formed wrong passed every
   // test (the Deploy circle sent the ready item as a candidate until 835bf79).
@@ -154,7 +197,9 @@ void main() {
     final h = HttpApi(s!.base, await l!.vault.read('token'));
     final seen = <String>{}, refused = <String>[], answered = <String>{};
     for (final (method, path, body, headers) in made) {
-      final key = '$method $path ${body is Uint8List ? utf8.decode(body) : jsonEncode(body)}';
+      // One signed action per item: the same action pressed on two screens is one word.
+      final json = body is Uint8List ? ((jsonDecode(utf8.decode(body)) as Map)..removeWhere((k, _) => k == 'nonce' || k == 'at')) : body;
+      final key = '$method $path ${jsonEncode(json)}';
       if (!seen.add(key)) continue;
       final sig = headers['X-Plebian-Signature'];
       final hs = sig == null ? headers : {...headers, 'X-Plebian-Signature': await l!.signer.sign(body as Uint8List)};
