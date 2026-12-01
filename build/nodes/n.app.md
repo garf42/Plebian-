@@ -17,7 +17,7 @@ spec: PL-01 … PL-09 (what the app does); `docs/design/conventions.md` (how it 
 - what waits on the owner's word is drawn open and what is settled closed: a held entry line is a claim, a yellow bubble read "heard · speaker"; a heard line is blue, a bubble until its row is settled and a square after; settling sweeps the new colour in and morphs the corners over T
 - taps render as vivid marks; the ribbon shows talk density by the hour as hatched bars and the taps on it
 - the look follows `docs/design/conventions.md`, read from one set of tokens (grid, colour meanings, the face's four roles, the cushion shapes, the tuned settings) and the lit floor and slabs of the scene's light; the status sweep and corner morph, grow, pop-in, the nav pill and back run on their events with T from the tuned settings; with reduced motion each becomes a fade
-- every control has a TalkBack label naming its action and its object; text follows the system font size
+- every control has a TalkBack label with its actions: a circle's names its action and its object, any other control is read by its words; text follows the system font size
 - messages and audio queue while the server is unreachable and send in order when it returns
 - setup (Server, Pair, Model, Omi, Mail, Calendar, Texts, Storage, Backups, Updates) lives in Settings and on the Omi page, each showing its status and taking its action; only Server, Pair and Model are required
 - every message the agent starts raises an Android notification through the service's own server link (no push service); tapping it opens chat at that message
@@ -36,11 +36,11 @@ fixtures: Flutter integration tests on an emulator against the server under test
 ## demons
 - D1: a screen whose buttons do nothing (a record button that captures no audio)
   kill_test: app/test/app/test_every_control_has_effect_test.dart
-  negative_check: seen red (2026-12-01, flutter test, the redesign's kill test with every grow chevron emptied) — Settings: control "Open proposals" changed nothing
+  negative_check: seen red (2026-12-01, flutter test, the kill test opening every section, tap and form first, with a proposal's approve circle emptied) — Settings: control "Approve: Tailscale has a security patch out." changed nothing
   status: killed
 - D2: a draft card with a Send button that posts fixed words
   kill_test: app/test/app/test_no_canned_replies_test.dart
-  negative_check: seen red (2026-12-01, flutter test, the redesign's kill test with a claim's answer circle filling the composer) — Chat: "heard · dale · Dale quoted the culvert pipe." put words in the owner's mouth
+  negative_check: seen red (2026-12-01, flutter test, the kill test opening every tap first, with a tap's discuss circle typing for the owner) — Journal: taps: "Discuss: Dale quoted the culvert pipe" put words in the owner's mouth
   status: killed
 - D3: what waits on the owner's word drawn like what is settled (a held line or an open heard line as a closed square)
   kill_test: app/test/app/test_heard_styling_test.dart

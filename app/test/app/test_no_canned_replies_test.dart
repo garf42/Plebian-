@@ -7,6 +7,7 @@ import 'package:plebian/model.dart';
 import 'package:plebian/strings.dart';
 import 'package:plebian/ui/kit.dart';
 
+import '../support/expand.dart';
 import '../support/fakes.dart';
 import '../support/screens.dart';
 
@@ -20,6 +21,7 @@ Future<(FakeApi, AppModel)> mount(WidgetTester t, Screen s) async {
   await t.pumpWidget(const SizedBox());
   await t.pumpWidget(host(m, s.$1()));
   await t.pumpAndSettle();
+  await expandAll(t);
   return (api, m);
 }
 
@@ -60,6 +62,6 @@ void main() {
     await t.pumpAndSettle();
     final sent = api.sent('/v1/messages').single.body as Map;
     expect(sent['text'], 'send it but say thirty foot');
-    expect(sent['quote'], {'kind': 'draft', 'id': 'd1'});
+    expect(sent['quote'], {'kind': 'draft', 'id': '12'});
   });
 }

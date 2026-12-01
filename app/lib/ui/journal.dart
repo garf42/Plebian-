@@ -42,10 +42,10 @@ class _JournalPaneState extends State<JournalPane> {
     if (_q.isNotEmpty) {
       body = Loaded('/v1/search', query: {'q': _q}, builder: (c, r) => _Results(_q, r));
     } else if (taps) {
-      body = Loaded('/v1/taps', builder: (c, r) => _Stack([for (final t in (r['taps'] as List).cast<Json>()) TapGrow(t, withDay: true)]));
+      body = Loaded('/v1/taps', builder: (c, r) => _Stack([for (final t in (r['taps'] as List? ?? const []).cast<Json>()) TapGrow(t, key: ValueKey(t['id']), withDay: true)]));
     } else {
       body = Loaded('/v1/days', builder: (c, r) => _Stack([
-            for (final d in (r['days'] as List).cast<Json>())
+            for (final d in (r['days'] as List? ?? const []).cast<Json>())
               DayRow(date: d['date'] as String? ?? '', taps: (d['taps'] as num? ?? 0).toInt(), line: d['line'] as String?, counts: dayCounts(d)),
           ]));
     }
@@ -107,7 +107,7 @@ class _Results extends StatelessWidget {
         label: '$label${S.dot}$text',
         onTap: () {
           final t = when(h['at']);
-          if (t != null) Navigator.of(context).push(page(DayPage(ymd(t.subtract(const Duration(hours: 4))))));
+          if (t != null) push(context, DayPage(ymd(t.subtract(const Duration(hours: 4)))));
         },
         shape: const Cushion(square),
         child: Glass(
@@ -121,8 +121,12 @@ class _Results extends StatelessWidget {
       );
     }
 
+    final counts = [
+      if ((said['count'] ?? 0) != 0) '${said['count']} ${S.said}',
+      if ((heard['count'] ?? 0) != 0) '${heard['count']} ${S.heard}',
+    ].join(S.dot);
     return _Stack([
-      PageHead(title: q, trailing: Lab('${said['count'] ?? 0} ${S.said}${S.dot}${heard['count'] ?? 0} ${S.heard}')),
+      PageHead(title: S.search, trailing: counts.isEmpty ? null : Lab(counts)),
       for (final h in (said['hits'] as List? ?? const []).cast<Json>()) row(h, isHeard: false),
       for (final h in (heard['hits'] as List? ?? const []).cast<Json>()) row(h, isHeard: true),
     ]);
@@ -151,12 +155,13 @@ class _Day extends StatelessWidget {
     final settled = entry.where((l) => l['held'] != true).toList();
     final items = <(DateTime, Widget)>[
       for (final t in (p['taps'] as List? ?? const []).cast<Json>())
-        if (when(t['at']) != null) (when(t['at'])!, TapGrow(t)),
+        if (when(t['at']) != null) (when(t['at'])!, TapGrow(t, key: ValueKey('t:${t['id']}'))),
       for (final e in (p['thread'] as List? ?? const []).cast<Json>())
         if (e['type'] == 'message' && when(e['at']) != null)
           (
             when(e['at'])!,
             Message(
+              key: ValueKey('e:${e['id']}'),
               mine: e['from'] == 'owner',
               text: e['text'] as String? ?? '',
               stamp: hm(e['at']),
@@ -169,7 +174,7 @@ class _Day extends StatelessWidget {
     return Pane(children: [
       PageHead(
         title: weekday(p['date'] ?? date),
-        trailing: Stamp('${monthDay(p['date'] ?? date)}${S.dot}${heard.length} ${S.heard}'),
+        trailing: Stamp([monthDay(p['date'] ?? date), if (heard.isNotEmpty) '${heard.length} ${S.heard}'].join(S.dot)),
         below: [Ribbon(ribbon: p['ribbon'] as Json? ?? const {}, cut: when(p['cut']))],
       ),
       if (settled.isNotEmpty)
@@ -196,7 +201,7 @@ class _Day extends StatelessWidget {
         ),
       for (final l in entry.where((l) => l['held'] == true)) Claim(l),
       for (final (_, w) in items) w,
-      Door(title: S.heardTitle, count: heard.length, onTap: () => Navigator.of(context).push(page(HeardPage(date)))),
+      Door(title: S.heardTitle, count: heard.length, onTap: () => push(context, HeardPage(date))),
     ]);
   }
 }
@@ -208,8 +213,8 @@ class HeardPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Frame(
         child: Loaded('/v1/days/$date', builder: (c, p) => Pane(children: [
-              PageHead(title: S.heardTitle, trailing: Stamp('${weekday(date)} ${monthDay(date)}')),
-              for (final r in (p['heard'] as List? ?? const []).cast<Json>()) ...heardLines(r),
+              PageHead(title: S.heardTitle, trailing: Stamp(dateOf(date) == null ? '' : '${dow(dateOf(date)!)} ${monthDay(date)}')),
+              for (final r in (p['heard'] as List? ?? const []).cast<Json>()) ...heardLines(r, nested: false),
             ])),
       );
 }
@@ -257,6 +262,9 @@ class _TapBody extends StatefulWidget {
 class _TapBodyState extends State<_TapBody> {
   late final _note = TextEditingController();
 
+  /// The tap's one note as the owner last left it (the API keeps one).
+  late String _kept = widget.t['note'] as String? ?? '';
+
   @override
   void dispose() {
     _note.dispose();
@@ -270,17 +278,19 @@ class _TapBodyState extends State<_TapBody> {
     final at = when(t['at']);
     final stretch = t['stretch'] as Json?;
     final title = t['title'] as String? ?? '';
-    final note = t['note'] as String? ?? '';
+    void keep(String text) {
+      m.link.outbox.add('PATCH', '/v1/taps/${t['id']}', {'note': text});
+      setState(() => _kept = text);
+    }
+
     void save() {
       final text = _note.text.trim();
       if (text.isEmpty) return;
-      m.link.outbox.add('PATCH', '/v1/taps/${t['id']}', {'note': text});
+      keep(text);
       _note.clear();
     }
 
-    return Padding(
-      padding: const EdgeInsets.only(left: G.inner),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, spacing: G.rim, children: [
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, spacing: G.rim, children: [
         Row(spacing: G.rim, children: [
           Expanded(child: stretch?['blob'] is String ? StretchPlayer(stretch!['blob'] as String, title: title) : const SizedBox.shrink()),
           Disc(Glyph.reply,
@@ -288,23 +298,34 @@ class _TapBodyState extends State<_TapBody> {
               onTap: () => quoteAndGo(context, 'tap', t['id'] as String, title, who: S.tap, when: stamp(t['at']), tone: Kind.green)),
         ]),
         if (stretch != null) ...heardLines(stretch, tapAt: at),
-        if (note.isNotEmpty)
+        // The note is the owner's words: an orange square; x takes it off.
+        if (_kept.isNotEmpty)
           Align(
             alignment: Alignment.centerRight,
-            child: Glass(kind: Kind.orange, padding: const EdgeInsets.symmetric(horizontal: G.squareH, vertical: G.squareV), child: Body(note)),
+            child: Glass(
+              kind: Kind.orange,
+              padding: const EdgeInsets.fromLTRB(G.squareH, G.rim, G.rim, G.rim),
+              child: Row(mainAxisSize: MainAxisSize.min, spacing: G.inner, children: [
+                Flexible(child: Body(_kept)),
+                Disc(Glyph.x, label: '${S.removeNote}: $_kept', onTap: () => keep('')),
+              ]),
+            ),
           ),
-        Field(
-          label: S.note,
-          placeholder: S.notePh,
-          controller: _note,
-          nested: true,
-          lines: 4,
-          capitalize: true,
-          onSubmitted: (_) => save(),
-          actions: [Disc(Glyph.check, label: '${S.saveNote}: $title', onTap: save)],
+        // The check pops in once there is a note to save.
+        ValueListenableBuilder(
+          valueListenable: _note,
+          builder: (_, v, _) => Field(
+            label: S.note,
+            placeholder: S.notePh,
+            controller: _note,
+            nested: true,
+            lines: null,
+            capitalize: true,
+            onSubmitted: (_) => save(),
+            actions: [PopIn(shown: v.text.trim().isNotEmpty, children: [Disc(Glyph.check, label: '${S.saveNote}: $title', onTap: save)])],
+          ),
         ),
-      ]),
-    );
+    ]);
   }
 }
 
@@ -320,9 +341,9 @@ class StretchPlayer extends StatefulWidget {
 class _StretchPlayerState extends State<StretchPlayer> {
   Uint8List? _ogg;
   List<double> _levels = const [];
-  bool _playing = false;
   double _at = 0;
   StreamSubscription? _sub;
+  late AppModel _m;
 
   // The reference's waveform: 40 bars.
   static const _bars = 40;
@@ -330,9 +351,10 @@ class _StretchPlayerState extends State<StretchPlayer> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    _m = AppModel.of(context);
     if (_ogg != null) return;
-    final m = AppModel.of(context);
-    _sub ??= m.player.progress.listen((v) => mounted ? setState(() => _at = v) : null);
+    final m = _m;
+    _sub ??= m.player.progress.listen((v) => mounted && m.playing == widget.sha ? setState(() => _at = v) : null);
     m.api.bytes('/v1/blobs/${widget.sha}').then((b) {
       if (!mounted) return;
       final sizes = oggPacketSizes(b);
@@ -353,25 +375,32 @@ class _StretchPlayerState extends State<StretchPlayer> {
   @override
   void dispose() {
     _sub?.cancel();
+    if (_m.playing == widget.sha) {
+      _m.player.pause();
+      _m.playing = null;
+    }
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
     final m = AppModel.of(context);
+    final playing = m.playing == widget.sha;
     return Row(spacing: G.rim, children: [
-      Expanded(child: ExcludeSemantics(child: Hatch(_levels, at: _playing || _at > 0 ? _at : null))),
+      Expanded(child: ExcludeSemantics(child: Hatch(_levels, at: playing ? _at : null))),
       Disc(
-        _playing ? Glyph.pause : Glyph.play,
-        label: '${_playing ? S.pause : S.play}: ${widget.title}',
-        selected: _playing,
+        playing ? Glyph.pause : Glyph.play,
+        label: '${playing ? S.pause : S.play}: ${widget.title}',
+        selected: playing,
         onTap: () {
           final ogg = _ogg;
-          setState(() => _playing = !_playing);
-          if (!_playing) {
+          if (playing) {
             m.player.pause();
+            m.play(null);
           } else if (ogg != null) {
             m.player.play(ogg);
+            setState(() => _at = 0);
+            m.play(widget.sha);
           }
         },
       ),

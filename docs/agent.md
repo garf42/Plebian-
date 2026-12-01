@@ -72,8 +72,8 @@ Each tool is one line in the tool band (TP-04): a name and what it does. Each st
 - **At most once for changes:** a change-making call interrupted mid-run is reported to the agent as interrupted and never re-run on its own; a mail draft's bytes, Date and Message-ID included, are fixed when it is drafted.
 - **Retries and fallback:** AG-02.
 - **Watchdog:** the service manager restarts the server when its heartbeat stops.
-- **Silence watch:** every feed (Omi, mail, texts, calendar) is watched; a quiet longer than the longest it has ever been opens a question in Open.
-- **Health in Settings → System:** each feed's last landing, the model's reachability, disk space and days left at the current rate, last backup and last restore drill.
+- **Silence watch:** every feed (Omi, mail, texts, calendar) is watched; a quiet longer than the longest it has ever been opens a question in Tasks.
+- **Health in Settings:** each feed's last landing (Feeds); the model's reachability, disk space and days left at the current rate, last backup and last restore drill (System).
 - **Backups:** nightly, restic, to a second disk and offsite, encrypted with the owner's key; a restore drill replays a page from the restored copy each sweep.
 
 ## AG-07 · Coming to the owner

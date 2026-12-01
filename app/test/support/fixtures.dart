@@ -39,11 +39,11 @@ final thread = [
   {'id': '1', 'at': '2026-11-15T07:02:00-05:00', 'type': 'message', 'from': 'agent', 'text': 'Morning. 28 orders wait on your word.', 'notify': true},
   {'id': '2', 'at': '2026-11-15T07:10:00-05:00', 'type': 'message', 'from': 'owner', 'text': 'hold them till monday', 'notify': false, 'client_msg_id': 'c1'},
   {
-    'id': '3', 'at': '2026-11-15T07:11:00-05:00', 'type': 'draft', 'draft_id': 'd1', 'step': 'mail.send',
+    'id': '3', 'at': '2026-11-15T07:11:00-05:00', 'type': 'draft', 'draft_id': 12, 'step': 'mail.send',
     'shown': 'To: dale@example.com\nSubject: culvert\n\nTwenty foot, please.',
     'record': {'as_drafted': 6, 'changed': 1, 'turned_down': 0}, 'state': 'waiting',
   },
-  {'id': '4', 'at': '2026-11-15T07:12:00-05:00', 'type': 'question', 'question_id': 'q1', 'text': 'Who is the second voice at 2:09?', 'state': 'open'},
+  {'id': '4', 'at': '2026-11-15T07:12:00-05:00', 'type': 'question', 'question_id': 7, 'text': 'Who is the second voice at 2:09?', 'state': 'open'},
   {'id': '5', 'at': '2026-11-15T07:13:00-05:00', 'type': 'step', 'tool': 'browser', 'summary': 'example.com/order', 'state': 'held', 'browser': true},
 ];
 
@@ -104,6 +104,7 @@ Map<String, Object?> fixtures({bool empty = false}) => {
             : [
                 {'id': 'b1', 'lane': 'breakage', 'text': 'The transcriber labels speakers differently.', 'replay': '3 pages differ', 'state': 'ready'},
                 {'id': 's1', 'lane': 'standing', 'text': 'mail.send to Dale', 'replay': '', 'state': 'offered'},
+                {'id': 'p1', 'lane': 'security', 'text': 'Tailscale has a security patch out.', 'replay': 'no pages change', 'state': 'proposed'},
               ],
         'health': empty ? {} : {'mail': '2026-11-15T07:00:00Z', 'disk': '412 days'},
         'spend': empty ? [] : [{'model': 'm1', 'day': '2026-11-15', 'in': 1200, 'out': 300, 'cached': 800}],

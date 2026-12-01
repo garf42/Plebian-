@@ -3,7 +3,7 @@
 // moonlight, exposure and white balance, the ink shift in low light, the lit
 // floor and the lit slabs. Port of docs/design/reference/app-logic.js astro,
 // lightParams, inkFns and the base layer of barLight; the constants are the
-// reference's (their sources are listed in build/gaps.md G051).
+// reference's, uncited there too (build/gaps.md G051).
 import 'dart:math';
 import 'dart:ui' as ui;
 
@@ -52,7 +52,7 @@ class Light {
     var ms = now.millisecondsSinceEpoch;
     final midnight = DateTime(now.year, now.month, now.day).millisecondsSinceEpoch;
     // shortcut: the day cycle is drawn at its 05:00 start; running it needs a
-    // ticking scene (stage 3 of the redesign).
+    // ticking scene (redesign stage 2, gap G052).
     if (look.dayCycle) {
       ms = midnight + 5 * 3600000;
     } else if (!look.liveClock) {

@@ -6,6 +6,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:plebian/ui/common.dart';
+import 'package:plebian/ui/journal.dart';
 import 'package:plebian/ui/kit.dart';
 import 'package:plebian/ui/shape.dart';
 
@@ -46,6 +47,30 @@ void main() {
     expect(claim.kind, Kind.yellow);
     expect(claim.open, isTrue);
     expect(find.text('HEARD · DALE'), findsOneWidget);
+  });
+
+  testWidgets('on the day page the settled lines are a clear square; the held one a claim', (t) async {
+    phone(t);
+    final m = await model(FakeApi());
+    await t.pumpWidget(host(m, const DayPage('2026-11-15')));
+    await t.pumpAndSettle();
+    final settled = glassOf(t, 'You held the orders till Monday.');
+    expect(settled.kind, Kind.clear);
+    expect(settled.open, isFalse);
+    final held = glassOf(t, 'Dale quoted the culvert pipe.');
+    expect(held.kind, Kind.yellow);
+    expect(held.open, isTrue);
+  });
+
+  testWidgets('with reduced motion the morph is a short fade', (t) async {
+    phone(t);
+    final m = await model(FakeApi());
+    Widget box(bool open) => host(m, MediaQuery(data: const MediaQueryData(disableAnimations: true), child: Scaffold(body: Glass(kind: Kind.green, open: open, child: const Text('x')))));
+    await t.pumpWidget(box(true));
+    await t.pumpWidget(box(false));
+    await t.pump(M.fade);
+    expect(painterOf(t, 'x').r, square, reason: 'done within the fade, not T');
+    expect(M.fade, lessThan(look.t));
   });
 
   testWidgets('settling morphs the corners from bubble to square over T, and the colour sweeps', (t) async {

@@ -74,6 +74,7 @@ abstract final class S {
   static const note = 'Note';
   static const notePh = 'note';
   static const saveNote = 'Save note';
+  static const removeNote = 'Remove note';
 
   static const battery = 'Battery';
   static const firmware = 'Firmware';
@@ -152,7 +153,7 @@ abstract final class S {
     unreachable, queued, refused, days, taps, showDays, showTaps, search, searchPh, heard, heardTitle, said, tap, tapped,
     tapsCount, openCount, messages, you, viaOmi, viaApp, message, messagePh, send, removeQuote, discuss, answer, pending,
     approved, denied, placed, dropped, failed, question, draft, kept, breakage, security, idea, standing, replay, asDrafted,
-    changed, turnedDown, browser, play, pause, note, notePh, saveNote, battery, firmware, waiting, pendants, proposals,
+    changed, turnedDown, browser, play, pause, note, notePh, saveNote, removeNote, battery, firmware, waiting, pendants, proposals,
     archive, approve, grant, deploy, model, pair, paired, feeds, system, spend, tokensIn, tokensOut, cached, answered,
     server, mail, calendar, texts, storage, backup, backups, restore, updates, gb, daysUnit, thousand, connect, save, change, code, codePh, scanCode,
     endpoint, key, imap, smtp, user, password, url, bucket, secret, region, secondDisk, offsite, githubToken, mechanic,

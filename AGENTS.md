@@ -57,6 +57,6 @@ Standing instructions from the owner:
 - **Settled stays settled.** If you see a better approach than a spec or a settled decision, say so in one sentence in a gap, then build what is specified.
 - **Never commit a secret.** The live model key exists only as the repository secret `PLEBIAN_LIVE_KEY`.
 
-Where the code lives is yours to decide; the suggested shape is `server/` (one Go module), `app/` (Flutter; assets already in `app/assets/brand/`), `firmware/` (the Omi patch and its CI), `tests/` (acceptance, fixtures, seams, probes).
+Where the code lives is yours to decide; the suggested shape is `server/` (one Go module), `app/` (Flutter; the font in `app/assets/fonts/`), `firmware/` (the Omi patch and its CI), `tests/` (acceptance, fixtures, seams, probes).
 
 Third-party code you port or vendor keeps its notice; list it in `NOTICE.md`.

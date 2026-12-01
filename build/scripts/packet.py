@@ -83,6 +83,13 @@ def main(argv):
     for g in gaps:
         if re.search(rf"node: {re.escape(node)}\b", g) or re.search(rf"\b{re.escape(node)}\b", g.split("Blocks:")[-1]):
             print(g.strip(), "\n")
+    # A whole document the spec line names by path (a contract such as
+    # docs/design/conventions.md) goes in whole.
+    for path in re.findall(r"`(docs/[^`]+\.md)`", spec.group(1) if spec else ""):
+        f = repo / path
+        if f.is_file():
+            print(f"\n## {path} (named by the spec line)\n")
+            print(f.read_text())
     print("\n## Doc sections named by the spec line\n")
     for s in doc_sections(repo, spec.group(1) if spec else ""):
         print(s)

@@ -2,6 +2,7 @@
 // app-logic.js): the cushion outline and its shadow radius, and the light of
 // the tuned scene. The expected values were computed from the reference's own
 // functions for the same inputs.
+import 'dart:io';
 import 'dart:math';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -45,6 +46,18 @@ void main() {
     final (alt, az) = astro(DateTime.utc(2026, 11, 30, 12).millisecondsSinceEpoch, 1, 0);
     expect(alt * 180 / pi, closeTo(67.15, .5));
     expect(az * 180 / pi, closeTo(186.8, .5));
+  });
+
+  test('the look is defined once: no screen picks its own colour, size or face', () {
+    final own = RegExp(r'Color\(0x|Color\.fromRGBO|fontSize:|fontFamily:|FontWeight\.w[5-9]|FontStyle\.italic');
+    final offenders = <String>[];
+    for (final f in Directory('lib/ui').listSync().whereType<File>()) {
+      if (f.path.endsWith('kit.dart') || f.path.endsWith('light.dart')) continue; // where the tokens are
+      for (final (i, l) in f.readAsLinesSync().indexed) {
+        if (own.hasMatch(l)) offenders.add('${f.path}:${i + 1}: ${l.trim()}');
+      }
+    }
+    expect(offenders, isEmpty);
   });
 
   test('stamps: 24-hour time first, then the date', () {

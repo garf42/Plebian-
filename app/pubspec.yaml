@@ -32,6 +32,9 @@ dev_dependencies:
 
 flutter:
   uses-material-design: true
+  assets:
+    - assets/fonts/plebian_dial_wide/OFL.md
+    - assets/fonts/plebian_dial_wide/FONTLOG.md
   fonts:
     # Plebian Dial Wide (Routed Gothic Wide, OFL 1.1, renamed; see assets/fonts/plebian_dial_wide/FONTLOG.md)
     - family: Plebian Dial Wide

@@ -37,6 +37,20 @@ void main() {
     expect(find.bySemanticsLabel(S.send), findsOneWidget);
   });
 
+  testWidgets('discussing an item quotes it in its own colour', (t) async {
+    phone(t);
+    final m = await model(FakeApi());
+    await t.pumpWidget(host(m, const Shell()));
+    await t.pumpAndSettle();
+    t.widget<Act>(find.byWidgetPredicate((w) => w is Act && w.label.startsWith('${S.answer}: Dale quoted'))).onTap();
+    await t.pumpAndSettle();
+    expect(m.quote?.tone, Kind.yellow.name, reason: 'a claim is yellow');
+    expect(t.widget<QuoteBox>(find.byType(QuoteBox)).kind, Kind.yellow);
+    t.widget<Act>(find.byWidgetPredicate((w) => w is Act && w.label == 'hold them till monday')).onTap();
+    await t.pumpAndSettle();
+    expect(t.widget<QuoteBox>(find.byType(QuoteBox)).kind, Kind.orange, reason: "the owner's words are orange");
+  });
+
   testWidgets('a notification opens chat at its message', (t) async {
     phone(t);
     final m = await model(FakeApi());
@@ -58,7 +72,7 @@ void main() {
     await t.tap(find.bySemanticsLabel(S.menu));
     await t.pumpAndSettle();
     expect(t.widget<Act>(find.byWidgetPredicate((w) => w is Act && w.label == S.chat)).selected, isTrue);
-    await t.tap(find.bySemanticsLabel(S.tasks));
+    await t.tap(find.bySemanticsLabel(RegExp('^${S.tasks}')));
     await t.pumpAndSettle();
     expect(m.tab, 2);
   });

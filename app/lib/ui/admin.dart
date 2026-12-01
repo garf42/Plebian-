@@ -35,6 +35,7 @@ class _OmiPaneState extends State<OmiPane> {
     setState(() => _scan = !_scan);
     _sub?.cancel();
     _sub = null;
+    if (!_scan && m.omi.sim == null) m.omi.stopScan().catchError((_) {});
     if (_scan && m.omi.sim == null) {
       _sub = m.omi.scan().listen((d) => mounted ? setState(() => _found[d.$1] = d.$2) : null, onError: (_) {});
     }
@@ -42,13 +43,19 @@ class _OmiPaneState extends State<OmiPane> {
 
   @override
   void dispose() {
-    _sub?.cancel();
+    if (_sub != null) {
+      _sub!.cancel();
+      _stop?.call().catchError((_) {});
+    }
     super.dispose();
   }
+
+  Future<void> Function()? _stop;
 
   @override
   Widget build(BuildContext context) {
     final m = AppModel.of(context);
+    _stop = m.omi.stopScan;
     final o = m.omiState ?? const {};
     final state = switch (o['state']) { 'live' => S.live, 'syncing' => S.syncing, 'out_of_range' => S.outOfRange, _ => '' };
     final connected = const {'live', 'syncing'}.contains(o['state']);
@@ -152,7 +159,7 @@ class SettingsPane extends StatelessWidget {
           String status(String id) => '${cards[id]?['status'] ?? ''}';
           return Pane(children: [
             section('proposals', S.proposals, badge: CountBadge(pending), () => [for (final b in brief) _Proposal(b)]),
-            section('model', S.model, () => const [_Model()]),
+            section('model', S.model, () => [KV([(S.model, Val(status('model')))]), const _Model()]),
             section('pair', S.pair, () => [KV([(S.paired, Lab(status('pair')))]), const _PairField(nested: true)]),
             section('feeds', S.feeds, () => [
                   KV([
@@ -242,6 +249,7 @@ class _Proposal extends StatelessWidget {
     final state = '${b['state'] ?? ''}';
     final decided = _decided.contains(state);
     final kind = state == 'denied' ? Kind.red : (decided ? Kind.green : Kind.yellow);
+    final word = state == 'denied' ? S.denied : (decided ? S.approved : S.pending);
     final text = b['text'] as String? ?? '';
     final tag = _lanes[b['lane']] ?? '${b['lane'] ?? ''}';
     void discuss() => quoteAndGo(context, 'line', '${b['id']}', text, who: tag, tone: kind);
@@ -255,7 +263,7 @@ class _Proposal extends StatelessWidget {
       kind: kind,
       open: !decided,
       tag: tag,
-      status: state,
+      status: word,
       text: text,
       meta: '${b['replay'] ?? ''}'.isEmpty ? null : '${S.replay}${S.dot}${b['replay']}',
       onTap: discuss,
@@ -290,14 +298,16 @@ class _ModelState extends State<_Model> {
   Future<void> _connect(AppModel m) async {
     try {
       final r = await m.api.send('POST', '/v1/setup/model', json: {'base_url': _endpoint.text.trim(), 'api_key': _key.text.trim()});
+      if (!mounted) return;
       setState(() {
         _res = r is Json ? r : null;
+        _chosen.clear(); // a new listing: picks from the last one mean nothing here
         _status = null;
       });
     } on ApiError catch (e) {
-      setState(() => _status = '${S.refused} ${e.status}');
+      if (mounted) setState(() => _status = '${S.refused} ${e.status}');
     } catch (_) {
-      setState(() => _status = S.unreachable);
+      if (mounted) setState(() => _status = S.unreachable);
     }
     m.refresh();
   }
@@ -306,14 +316,15 @@ class _ModelState extends State<_Model> {
     final next = ((_chosen[role] ?? -1) + 1) % models.length;
     try {
       await m.api.send('POST', '/v1/setup/model/select', json: {'provider_id': _res?['provider_id'], 'model': models[next]['id'], 'role': role});
+      if (!mounted) return;
       setState(() {
         _chosen[role] = next;
         _status = null;
       });
     } on ApiError catch (e) {
-      setState(() => _status = '${S.refused} ${e.status}');
+      if (mounted) setState(() => _status = '${S.refused} ${e.status}');
     } catch (_) {
-      setState(() => _status = S.unreachable);
+      if (mounted) setState(() => _status = S.unreachable);
     }
     m.refresh();
   }
@@ -344,7 +355,7 @@ class _ModelState extends State<_Model> {
               for (final (role, name) in _roles)
                 TableRow(children: [
                   Padding(padding: const EdgeInsets.only(right: G.inner), child: Lab(name)),
-                  Body(_chosen[role] == null ? S.none : '${models[_chosen[role]!]['id']}'),
+                  Body(_chosen[role] == null || _chosen[role]! >= models.length ? S.none : '${models[_chosen[role]!]['id']}'),
                   Padding(
                     padding: const EdgeInsets.only(top: G.rim),
                     child: Disc(Glyph.cycle, label: '${S.change} ${name.toLowerCase()} ${S.model.toLowerCase()}', onTap: () => _cycle(m, role, models)),
@@ -387,14 +398,15 @@ class _SetupFormState extends State<_SetupForm> {
     final body = widget.id == 'storage' ? {'bucket': v.values.every((x) => x.isEmpty) ? null : v} : v;
     try {
       final r = await m.api.send('POST', _form.$1, json: body);
+      if (!mounted) return;
       setState(() {
         _res = r is Json ? r : null;
         _status = null;
       });
     } on ApiError catch (e) {
-      setState(() => _status = '${S.refused} ${e.status}');
+      if (mounted) setState(() => _status = '${S.refused} ${e.status}');
     } catch (_) {
-      setState(() => _status = S.unreachable);
+      if (mounted) setState(() => _status = S.unreachable);
     }
     m.refresh();
   }
@@ -446,9 +458,9 @@ class _TextsState extends State<_Texts> {
         Disc(Glyph.check, label: '${S.connect} ${S.texts.toLowerCase()}', onTap: () async {
           try {
             final r = await m.api.send('POST', '/v1/setup/texts', json: <String, dynamic>{}) as Json?;
-            setState(() => _got = '${S.emoji} ${r?['emoji'] ?? ''}');
+            if (mounted) setState(() => _got = '${S.emoji} ${r?['emoji'] ?? ''}');
           } catch (_) {
-            setState(() => _got = S.unreachable);
+            if (mounted) setState(() => _got = S.unreachable);
           }
           m.refresh();
         }),
@@ -501,12 +513,12 @@ class _PairFieldState extends State<_PairField> {
     if (parsed == null || keys == null) return setState(() => _status = S.refused);
     try {
       await pair(keys.$1, keys.$2, parsed.$1, parsed.$2);
-      setState(() => _status = null);
+      if (mounted) setState(() => _status = null);
       widget.onPaired?.call(true);
     } on ApiError catch (e) {
-      setState(() => _status = '${S.refused} ${e.status}');
+      if (mounted) setState(() => _status = '${S.refused} ${e.status}');
     } catch (_) {
-      setState(() => _status = S.unreachable);
+      if (mounted) setState(() => _status = S.unreachable);
     }
   }
 
@@ -520,7 +532,7 @@ class _PairFieldState extends State<_PairField> {
           onSubmitted: (_) => _pair(),
           actions: [
             Disc(Glyph.scan, label: S.scanCode, onTap: () async {
-              final v = await Navigator.of(context).push<String>(page(const _ScanPage()));
+              final v = await push<String>(context, const _ScanPage());
               if (v != null) {
                 _code.text = v;
                 await _pair();
@@ -640,13 +652,15 @@ class _BrowserPageState extends State<BrowserPage> {
             ),
           ),
           Row(spacing: G.rim, children: [
-            Toggle(
+            Flexible(
+              child: Toggle(
               state: '${S.wheel}${S.dot}${_held ? S.you : S.plebian}',
-              swapLabel: _held ? S.give : S.take,
+              swapLabel: '${_held ? S.give : S.take}: ${S.wheel.toLowerCase()}',
               onSwap: () {
                 setState(() => _held = !_held);
                 _send({'type': _held ? 'take' : 'give'});
               },
+              ),
             ),
             if (_held)
               Expanded(
@@ -660,7 +674,7 @@ class _BrowserPageState extends State<BrowserPage> {
                   _keys.clear();
                 },
                 onSubmitted: (_) => _send({'type': 'key', 'key': 'Enter'}),
-                actions: [Disc(Glyph.x, label: S.backspace, onTap: () => _send({'type': 'key', 'key': 'Backspace'}))],
+                actions: [Disc(Glyph.x, label: '${S.backspace}: ${S.keys.toLowerCase()}', onTap: () => _send({'type': 'key', 'key': 'Backspace'}))],
               ),
             ),
           ]),

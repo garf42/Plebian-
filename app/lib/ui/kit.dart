@@ -61,6 +61,9 @@ abstract final class G {
   static const kvCol = 14.0, kvRow = 5.0;
   static const icon = 18.0, gear = 15.0;
 
+  /// A line under another inside a box (a message's STAMP sits 2 below its TEXT).
+  static const line = 2.0;
+
   /// Room a text box keeps on its right for n circles.
   static double reserve(int n) => n <= 0 ? 0 : n * circle + (n - 1) * rim;
 }
@@ -182,7 +185,7 @@ class Heading extends StatelessWidget {
 abstract final class M {
   static const small = Duration(milliseconds: 350); // chevrons, the pill, back
   static const pop = Duration(milliseconds: 250), popFade = Duration(milliseconds: 200); // pop-in circles
-  static const fade = Duration(milliseconds: 150); // reduced motion
+  static const fade = popFade; // reduced motion: the conventions' shortest fade
   static const sweep = Smoothstep();
   static bool reduced(BuildContext c) => MediaQuery.maybeDisableAnimationsOf(c) ?? false;
   static Duration t(BuildContext c) => reduced(c) ? fade : look.t;
@@ -259,6 +262,8 @@ class Act extends StatelessWidget {
         selected: selected,
         expanded: expanded,
         label: label,
+        onTap: onTap,
+        onLongPress: onLongPress,
         excludeSemantics: true,
         child: InkWell(
           onTap: onTap,

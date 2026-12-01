@@ -4,6 +4,8 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart' show LicenseEntryWithLineBreaks, LicenseRegistry;
+import 'package:flutter/services.dart' show rootBundle;
 import 'package:material_ui/material_ui.dart';
 import 'package:path_provider/path_provider.dart';
 
@@ -66,6 +68,12 @@ class Boot {
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
+  // The face's licence travels with it (SIL OFL 1.1, with its modification log).
+  LicenseRegistry.addLicense(() async* {
+    const dir = 'assets/fonts/plebian_dial_wide';
+    final text = '${await rootBundle.loadString('$dir/OFL.md')}\n${await rootBundle.loadString('$dir/FONTLOG.md')}';
+    yield LicenseEntryWithLineBreaks(const [T.family], text);
+  });
   late final PhoneNotifier notifier;
   AppModel? model;
   notifier = PhoneNotifier((id) => model?.openAt(id));

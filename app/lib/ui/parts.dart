@@ -118,7 +118,7 @@ class Field extends StatelessWidget {
   final TextEditingController? controller;
   final FocusNode? focusNode;
   final bool obscure, enabled, nested, capitalize;
-  final int lines;
+  final int? lines;
   final List<Widget> actions;
   final ValueChanged<String>? onSubmitted, onChanged;
 
@@ -169,7 +169,7 @@ class Toggle extends StatelessWidget {
         open: true,
         padding: const EdgeInsets.fromLTRB(G.inset, G.rim, G.rim, G.rim),
         child: Row(mainAxisSize: MainAxisSize.min, spacing: G.inner, children: [
-          Lab(state, trim: true),
+          Flexible(child: FittedBox(fit: BoxFit.scaleDown, child: Lab(state, trim: true))),
           Disc(Glyph.swap, label: swapLabel, onTap: onSwap),
         ]),
       );
@@ -346,7 +346,7 @@ class Hatch extends StatelessWidget {
   final List<double> levels;
   final double height;
 
-  /// Played share 0..1: bars after it at half ink.
+  /// Played share 0..1 while the owner plays it: a vivid playhead there.
   final double? at;
   @override
   Widget build(BuildContext context) =>
@@ -366,11 +366,12 @@ class _HatchPainter extends CustomPainter {
     for (var i = 0; i < levels.length; i++) {
       final h = max(2.0, (levels[i].clamp(0, 1) * s.height / 3).round() * 3.0);
       final top = (s.height - h) / 2;
-      final ink = Paint()..color = at != null && (i + .5) / levels.length > at! ? K.half : K.ink;
+      final ink = Paint()..color = K.ink;
       for (var y = top; y < top + h - .5; y += 3) {
         canvas.drawRect(Rect.fromLTWH(i * slot, y, slot * _fill, 2), ink);
       }
     }
+    if (at != null) canvas.drawRect(Rect.fromLTWH(at!.clamp(0, 1) * s.width, 0, 2, s.height), Paint()..color = K.vivid);
   }
 
   @override
@@ -488,7 +489,7 @@ class Message extends StatelessWidget {
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
         if (quote != null) Padding(padding: const EdgeInsets.only(bottom: G.rim), child: quote),
         Body(text),
-        if (stamp.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 2), child: Stamp(stamp)),
+        if (stamp.isNotEmpty) Padding(padding: const EdgeInsets.only(top: G.line), child: Stamp(stamp)),
       ]),
     );
     return LayoutBuilder(
@@ -552,8 +553,8 @@ class _StatusItemState extends State<StatusItem> {
         width: double.infinity,
         child: Wrap(alignment: WrapAlignment.spaceBetween, crossAxisAlignment: WrapCrossAlignment.center, spacing: G.squareV, children: [Lab(w.tag), ?right]),
       ),
-      Padding(padding: const EdgeInsets.only(top: 4), child: Body(w.text)),
-      if (w.meta != null && w.meta!.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 3), child: Lab(w.meta!)),
+      Padding(padding: const EdgeInsets.only(top: G.line), child: Body(w.text)),
+      if (w.meta != null && w.meta!.isNotEmpty) Padding(padding: const EdgeInsets.only(top: G.line), child: Lab(w.meta!)),
     ]);
     final tap = many ? () => setState(() => _sel = !_sel) : w.onTap;
     if (tap != null) {

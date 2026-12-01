@@ -33,6 +33,14 @@ jobs:
       - name: Analyze and unit tests
         if: steps.app.outputs.present == 'yes'
         run: cd app && flutter pub get && flutter analyze && flutter test
+      - name: Every screen rendered with the app's face, for review (n.app oracle)
+        if: steps.app.outputs.present == 'yes'
+        run: cd app && mkdir -p build/screens && SHOTS="$PWD/build/screens" flutter test test/app/shots_test.dart
+      - if: steps.app.outputs.present == 'yes'
+        uses: actions/upload-artifact@v7
+        with:
+          name: screens
+          path: app/build/screens/*.png
       - name: Build the APK
         if: steps.app.outputs.present == 'yes'
         run: cd app && flutter build apk --debug --dart-define=PLEBIAN_COMMIT="${GITHUB_SHA}"

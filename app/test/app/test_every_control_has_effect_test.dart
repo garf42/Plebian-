@@ -3,13 +3,15 @@
 // against the fake server; afterwards a request went out, a page was pushed
 // or popped, a socket frame was sent, the composer quoted something, the page
 // or a section changed, an item was selected, or what the screen shows
-// changed. Re-pressing the selected nav item is exempt.
+// changed. Everything that opens is opened first, so the circles inside are
+// pressed too. Re-pressing the selected nav item is exempt.
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:plebian/model.dart';
 import 'package:plebian/ui/kit.dart';
 
+import '../support/expand.dart';
 import '../support/fakes.dart';
 import '../support/screens.dart';
 
@@ -23,6 +25,7 @@ Future<(FakeApi, AppModel, NavLog)> mount(WidgetTester t, Screen s) async {
   await t.pumpWidget(const SizedBox()); // a fresh tree: no state carried over
   await t.pumpWidget(host(m, s.$1(), nav: nav));
   await t.pumpAndSettle();
+  await expandAll(t); // every section, tap and form open; every item selected
   return (api, m, nav);
 }
 
@@ -44,17 +47,6 @@ String signature(WidgetTester t, FakeApi api, AppModel m, NavLog nav) => [
           _ => null,
         },
     ].join('|');
-
-/// A control behind an IgnorePointer is not on offer (a circle that has not
-/// popped in): it cannot be pressed, so it is not asked to do anything.
-bool offered(Element e) {
-  var ok = true;
-  e.visitAncestorElements((a) {
-    if (a.widget is IgnorePointer && (a.widget as IgnorePointer).ignoring) ok = false;
-    return ok;
-  });
-  return ok;
-}
 
 void main() {
   for (final MapEntry(key: name, value: screen) in screens.entries) {

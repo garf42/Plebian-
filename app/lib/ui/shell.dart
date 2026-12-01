@@ -33,42 +33,44 @@ class _ShellState extends State<Shell> {
       body: Stack(children: [
         Positioned.fill(
           child: IndexedStack(index: m.tab, children: [
-            ChatPane(bottom: _composer + 2 * G.margin),
-            const JournalPane(),
-            const TasksPane(),
-            const OmiPane(),
-            const SettingsPane(),
+            for (final (i, pane) in [ChatPane(bottom: _composer + 2 * G.margin), const JournalPane(), const TasksPane(), const OmiPane(), const SettingsPane()].indexed)
+              Shown(on: m.tab == i, child: pane),
           ]),
         ),
-        if (m.tab == 0)
-          Positioned(
-            left: G.margin,
-            right: G.margin,
-            bottom: G.margin + pad.bottom,
-            child: _Measured(onHeight: (h) => h != _composer ? setState(() => _composer = h) : null, child: const Composer()),
+        // The composer floats over chat; it stays built so it keeps its size and quote.
+        Positioned(
+          left: G.margin,
+          right: G.margin,
+          top: G.top + pad.top,
+          bottom: G.margin + pad.bottom,
+          child: Offstage(
+            offstage: m.tab != 0,
+            child: Align(
+              alignment: Alignment.bottomCenter,
+              child: _Measured(onHeight: (h) => h != _composer ? setState(() => _composer = h) : null, child: const Composer()),
+            ),
           ),
+        ),
         const Chrome(),
       ]),
     );
   }
 }
 
-/// Reports its child's height after layout.
+/// Reports its child's height after every layout.
 class _Measured extends StatelessWidget {
   const _Measured({required this.onHeight, required this.child});
   final ValueChanged<double> onHeight;
   final Widget child;
   @override
-  Widget build(BuildContext context) => NotificationListener<SizeChangedLayoutNotification>(
-        onNotification: (_) {
-          WidgetsBinding.instance.addPostFrameCallback((_) {
-            final h = context.size?.height;
-            if (h != null) onHeight(h);
-          });
-          return true;
-        },
-        child: SizeChangedLayoutNotifier(child: child),
-      );
+  Widget build(BuildContext context) => LayoutBuilder(builder: (context, _) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!context.mounted) return;
+          final h = context.size?.height;
+          if (h != null) onHeight(h);
+        });
+        return child;
+      });
 }
 
 /// Chat: one thread with Plebian, newest at the bottom. Today's row tops it,
@@ -91,8 +93,10 @@ class _ChatPaneState extends State<ChatPane> {
     final focus = m.focus;
     if (focus != null) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        final c = _keys[focus]?.currentContext;
-        if (c != null) Scrollable.ensureVisible(c, duration: M.t(context), curve: Curves.ease);
+        final e = m.thread.where((e) => e['id'] == focus).firstOrNull;
+        final c = e == null ? null : _keys[AppModel.mergeKey(e) ?? focus]?.currentContext;
+        // Centred, so the message is clear of the composer floating below.
+        if (c != null) Scrollable.ensureVisible(c, alignment: .5, duration: M.t(context), curve: Curves.ease);
         m.focus = null;
       });
     }
@@ -108,8 +112,8 @@ class _ChatPaneState extends State<ChatPane> {
       }),
       for (final e in m.thread)
         KeyedSubtree(
-          key: _key(e['id'] as String),
-          child: EventItem(e, onBrowser: () => Navigator.of(context).push(page(const BrowserPage()))),
+          key: _key(AppModel.mergeKey(e) ?? e['id'] as String),
+          child: EventItem(e, onBrowser: () => push(context, const BrowserPage())),
         ),
       for (final (text, status) in m.pending) Message(mine: true, text: text, stamp: status ?? ''),
     ]);
@@ -154,7 +158,7 @@ class Composer extends StatelessWidget {
                     controller: m.composer,
                     focusNode: m.composerFocus,
                     minLines: 1,
-                    maxLines: 5,
+                    maxLines: null,
                     textCapitalization: TextCapitalization.sentences,
                     style: T.text(),
                     cursorColor: K.ink,

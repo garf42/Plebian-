@@ -87,6 +87,9 @@ class AppModel extends ChangeNotifier {
 
   /// The settings sections left open.
   final settingsOpen = <String>{};
+
+  /// The blob the player is playing, so one stretch plays at a time.
+  String? playing;
   String? focus;
   final _subs = <StreamSubscription>[];
 
@@ -119,7 +122,8 @@ class AppModel extends ChangeNotifier {
     super.dispose();
   }
 
-  static String? _merge(Json e) => switch (e['type']) {
+  /// One item per draft and per question, whatever event last updated it.
+  static String? mergeKey(Json e) => switch (e['type']) {
         'draft' => 'd:${e['draft_id']}',
         'question' => 'q:${e['question_id']}',
         _ => null,
@@ -127,9 +131,10 @@ class AppModel extends ChangeNotifier {
 
   void _upsert(Json e) {
     if (thread.any((x) => x['id'] == e['id'])) return;
-    final k = _merge(e);
-    final i = k == null ? -1 : thread.indexWhere((x) => _merge(x) == k);
-    i >= 0 ? thread[i] = e : thread.add(e);
+    final k = mergeKey(e);
+    final i = k == null ? -1 : thread.indexWhere((x) => mergeKey(x) == k);
+    // An update carries what changed; what it leaves out stays as it was.
+    i >= 0 ? thread[i] = {...thread[i], ...e} : thread.add(e);
   }
 
   /// One event from the server's stream.
@@ -171,6 +176,11 @@ class AppModel extends ChangeNotifier {
 
   void toggleNav() {
     navOpen = !navOpen;
+    notifyListeners();
+  }
+
+  void play(String? blob) {
+    playing = blob;
     notifyListeners();
   }
 

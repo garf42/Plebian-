@@ -1,6 +1,8 @@
 // What every page shares: loading a projection, the page's scroll with the
 // page padding, the nav pill and back, pushed pages, and the items several
 // pages draw: thread events, claims, heard lines and day rows.
+import 'dart:math';
+
 import 'package:material_ui/material_ui.dart';
 
 import '../api.dart';
@@ -28,12 +30,14 @@ class _LoadedState extends State<Loaded> {
   Json? _data;
   bool _failed = false;
   int _rev = -1;
+  int _asked = 0;
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
     final m = AppModel.of(context);
-    if (m.revision != _rev) {
+    // A page the owner is not looking at waits to refetch until it is shown.
+    if (m.revision != _rev && (Shown.of(context) || _data == null)) {
       _rev = m.revision;
       _fetch(m);
     }
@@ -49,16 +53,17 @@ class _LoadedState extends State<Loaded> {
   }
 
   Future<void> _fetch(AppModel m) async {
+    final n = ++_asked;
     try {
       final d = await m.api.get(widget.path, widget.query) as Json;
-      if (mounted) {
+      if (mounted && n == _asked) {
         setState(() {
           _data = d;
           _failed = false;
         });
       }
     } catch (_) {
-      if (mounted) setState(() => _failed = true);
+      if (mounted && n == _asked) setState(() => _failed = true);
     }
   }
 
@@ -68,6 +73,16 @@ class _LoadedState extends State<Loaded> {
     if (d != null) return widget.builder(context, d);
     return _failed ? Lab(S.unreachable, color: K.half) : const SizedBox.shrink();
   }
+}
+
+/// Whether the page below is the one on view (the root's pages stay built
+/// behind the one shown).
+class Shown extends InheritedWidget {
+  const Shown({super.key, required this.on, required super.child});
+  final bool on;
+  static bool of(BuildContext c) => c.dependOnInheritedWidgetOfExactType<Shown>()?.on ?? true;
+  @override
+  bool updateShouldNotify(Shown old) => old.on != on;
 }
 
 /// A page's content: a column of boxes on the lit ground, with the page
@@ -91,7 +106,7 @@ class Pane extends StatelessWidget {
         padding: edge,
         child: reverse
             ? ConstrainedBox(
-                constraints: BoxConstraints(minHeight: box.maxHeight - edge.vertical),
+                constraints: BoxConstraints(minHeight: max(0, box.maxHeight - edge.vertical)),
                 child: Column(mainAxisAlignment: MainAxisAlignment.end, crossAxisAlignment: CrossAxisAlignment.stretch, children: [column]),
               )
             : column,
@@ -120,7 +135,7 @@ class Chrome extends StatelessWidget {
     final pad = MediaQuery.paddingOf(context);
     final m = AppModel.maybeOf(context);
     final nav = Navigator.maybeOf(context);
-    final pushed = nav != null && nav.canPop();
+    final pushed = nav != null && (ModalRoute.of(context)?.canPop ?? false);
     final hide = m?.navOpen ?? false;
     return Positioned(
       top: pad.top + G.margin,
@@ -229,25 +244,35 @@ class _NavItem extends StatelessWidget {
     }
 
     final Widget label = i == 4 ? GlyphIcon(Glyph.gear, color: color) : Lab(name, color: color, trim: true);
-    Widget? dot;
+    Widget item(bool lit, {Color? dot, String? state}) => Act(
+          label: [name, ?state].join(S.dot),
+          selected: on,
+          onTap: go,
+          shape: const RoundedRectangleBorder(),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: G.nav),
+            child: Row(mainAxisSize: MainAxisSize.min, spacing: G.rim, children: [label, if (lit) Dot(dot!)]),
+          ),
+        );
     if (i == 2) {
-      dot = Loaded('/v1/open', builder: (c, o) {
+      return Loaded('/v1/open', builder: (c, o) {
         final n = (o['questions'] as List? ?? const []).length + (o['drafts'] as List? ?? const []).length;
-        return n == 0 ? const SizedBox.shrink() : const Dot(K.vivid, label: S.openTasks);
+        return item(n > 0, dot: K.vivid, state: n > 0 ? S.openTasks : null);
       });
     }
-    if (i == 3 && const {'live', 'syncing'}.contains(m.omiState?['state'])) dot = Dot(K.live, label: '${S.omi} ${S.live}');
-    return Act(
-      label: name,
-      selected: on,
-      onTap: go,
-      shape: const RoundedRectangleBorder(),
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(minHeight: G.nav),
-        child: Row(mainAxisSize: MainAxisSize.min, spacing: G.rim, children: [label, ?dot]),
-      ),
-    );
+    final live = i == 3 && const {'live', 'syncing'}.contains(m.omiState?['state']);
+    return item(live, dot: K.live, state: live ? S.live : null);
   }
+}
+
+/// Push a page; the nav closes while it is up and comes back as it was.
+Future<R?> push<R>(BuildContext context, Widget w) {
+  final m = AppModel.maybeOf(context);
+  final was = m?.navOpen ?? false;
+  if (was) m!.toggleNav();
+  return Navigator.of(context).push<R>(page(w)).whenComplete(() {
+    if (was && !m!.navOpen) m.toggleNav();
+  });
 }
 
 /// Discuss an item: chat opens with it quoted in its own colour.
@@ -292,7 +317,7 @@ class EventItem extends StatelessWidget {
           _ => (Kind.yellow, true, S.pending),
         };
         final who = '${S.draft}${S.dot}$step';
-        void discuss() => quoteAndGo(context, 'draft', e['draft_id'] as String, shown, who: who, when: at, tone: kind);
+        void discuss() => quoteAndGo(context, 'draft', '${e['draft_id']}', shown, who: who, when: at, tone: kind);
         return StatusItem(
           kind: kind,
           open: open,
@@ -300,16 +325,18 @@ class EventItem extends StatelessWidget {
           tag: who,
           status: word,
           text: shown,
-          meta: '${rec['as_drafted'] ?? 0} ${S.asDrafted}${S.dot}${rec['changed'] ?? 0} ${S.changed}${S.dot}'
-              '${rec['turned_down'] ?? 0} ${S.turnedDown}',
+          meta: [
+            for (final (k, w) in const [('as_drafted', S.asDrafted), ('changed', S.changed), ('turned_down', S.turnedDown)])
+              if ((rec[k] ?? 0) != 0) '${rec[k]} $w',
+          ].join(S.dot),
           onTap: discuss,
           onLongPress: tap,
-          actions: [Disc(Glyph.reply, label: '${S.discuss}: $step', onTap: discuss)],
+          actions: [Disc(Glyph.reply, label: '${S.discuss}: ${shown.split('\n').first}', onTap: discuss)],
         );
       case 'question':
         final text = e['text'] as String? ?? '';
         final open = e['state'] != 'closed';
-        void answer() => quoteAndGo(context, 'question', e['question_id'] as String, text, who: S.question, when: at, tone: open ? Kind.yellow : Kind.clear);
+        void answer() => quoteAndGo(context, 'question', '${e['question_id']}', text, who: S.question, when: at, tone: open ? Kind.yellow : Kind.clear);
         return StatusItem(
           kind: open ? Kind.yellow : Kind.clear,
           open: open,
@@ -329,7 +356,8 @@ class EventItem extends StatelessWidget {
           open: false,
           width: G.agent,
           tag: tool,
-          status: '${e['state'] ?? ''}',
+          // A step is a record; only a held or failed one says so.
+          status: switch (e['state']) { 'held' => S.pending, 'failed' || 'interrupted' => S.failed, _ => null },
           text: summary,
           onTap: () => quoteAndGo(context, 'line', id, '$tool${S.dot}$summary', who: tool, when: at),
           onLongPress: tap,
@@ -364,8 +392,11 @@ class Claim extends StatelessWidget {
 /// A heard line: blue, a bubble while the row is open and a square once
 /// settled; who and when, then the words. Tap quotes it; long-press taps.
 class HeardLine extends StatelessWidget {
-  const HeardLine({super.key, required this.row, required this.line, this.marked = false});
+  const HeardLine({super.key, required this.row, required this.line, this.marked = false, this.nested = true});
   final Json row, line;
+
+  /// Inside a bubble's rim (a tap) the text sits 12 in; on a page, 18.
+  final bool nested;
 
   /// The line nearest a tap carries the tap's mark.
   final bool marked;
@@ -384,7 +415,7 @@ class HeardLine extends StatelessWidget {
       child: Glass(
         kind: Kind.blue,
         open: !settled,
-        padding: EdgeInsets.symmetric(horizontal: settled ? G.squareH : G.inner, vertical: G.squareV),
+        padding: EdgeInsets.symmetric(horizontal: settled ? G.squareH : (nested ? G.inner : G.inset), vertical: G.squareV),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Wrap(spacing: G.rim, crossAxisAlignment: WrapCrossAlignment.center, children: [if (marked) const Mark(), Lab(who), Stamp(at)]),
           Body(text),
@@ -395,7 +426,7 @@ class HeardLine extends StatelessWidget {
 }
 
 /// Every line of a heard row, nearest the tap marked.
-List<Widget> heardLines(Json row, {DateTime? tapAt}) {
+List<Widget> heardLines(Json row, {DateTime? tapAt, bool nested = true}) {
   final lines = (row['lines'] as List? ?? const []).cast<Json>();
   var here = -1;
   if (tapAt != null && lines.isNotEmpty) {
@@ -405,7 +436,7 @@ List<Widget> heardLines(Json row, {DateTime? tapAt}) {
       if (d < best) (best, here) = (d, i);
     }
   }
-  return [for (final (i, l) in lines.indexed) HeardLine(row: row, line: l, marked: i == here)];
+  return [for (final (i, l) in lines.indexed) HeardLine(key: ValueKey('${row['id']}:$i'), row: row, line: l, marked: i == here, nested: nested)];
 }
 
 /// A row that opens a day: the day's name, a mark per tap and the date on one
@@ -424,7 +455,7 @@ class DayRow extends StatelessWidget {
     final md = live ? '${monthDay(date)}${S.dot}${S.live}' : monthDay(date);
     return Act(
       label: [weekday(date), monthDay(date), if (taps > 0) '$taps ${S.tapsCount}'].join(S.dot),
-      onTap: () => Navigator.of(context).push(page(DayPage(date))),
+      onTap: () => push(context, DayPage(date)),
       shape: const Cushion(square),
       child: Glass(
         kind: Kind.clear,
@@ -438,8 +469,8 @@ class DayRow extends StatelessWidget {
             ]),
           ]),
           if (ribbon != null) Padding(padding: const EdgeInsets.only(top: G.rim), child: Ribbon(ribbon: ribbon, cut: cut)),
-          if (line != null && line!.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 3), child: Body(line!))
-          else if (counts.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 3), child: Lab(counts, color: K.half)),
+          if (line != null && line!.isNotEmpty) Padding(padding: const EdgeInsets.only(top: G.line), child: Body(line!))
+          else if (counts.isNotEmpty) Padding(padding: const EdgeInsets.only(top: G.line), child: Lab(counts, color: K.half)),
         ]),
       ),
     );
