@@ -57,9 +57,13 @@ fixtures: `tests/tools/` (sandbox escapes, secret in stdout and stderr, an unann
   kill_test: tests/tools/library_test.go TestAddServerOnlyFromDraft
   negative_check: seen red (2026-12-01) — library_test.go:175: a server joined outside an approved draft: added own with 3 tools
   status: killed
+- D7: the MCP client speaks only 2026-07-28 and refuses a server that negotiates 2025-11-25 (L0006), so the browser's Playwright MCP and an owner's handshake-era server never connect
+  kill_test: tests/tools/mcp_versions_test.go TestMCPProtocolVersions (and tests/browser/band_test.go TestMainBandExcludesBrowserDefs)
+  negative_check: seen red (2026-12-01, go test ./tests/tools and ./tests/browser locally, ConnectMCP closing a session negotiated below 2026-07-28) — mcp_versions_test.go:70: a server speaking 2025-11-25: its tool is not in the band; band_test.go:65: main requests 2, sub-agent requests 0; the converse (the client pinned to 2025-11-25) — mcp_versions_test.go:70: a server speaking 2026-07-28: its tool is not in the band
+  status: killed
 
 ## clauses
-- [BINDING] origin: derived — the MCP client accepts servers that negotiate 2025-11-25 (Playwright MCP 0.0.86 does) as well as 2026-07-28 (ledger: L0006) (kill_test: tests/tools/test_mcp_protocol_versions)
+- [BINDING] origin: derived — the MCP client accepts servers that negotiate 2025-11-25 (Playwright MCP 0.0.86 does) as well as 2026-07-28 (ledger: L0006); one client (tools.ConnectMCP) serves the owner's servers and the browser, asking for 2026-07-28 and falling back to the initialize handshake as 2026-07-28's backward compatibility directs (kill_test: tests/tools/mcp_versions_test.go TestMCPProtocolVersions; tests/browser/band_test.go TestMainBandExcludesBrowserDefs for Playwright MCP 0.0.86 over stdio)
 - [BINDING] origin: derived — browser tool definitions (25 tools, 21.8 KB from Playwright MCP) live only in the browser sub-agent's context (ledger: L0003) (kill_test: tests/tools/test_main_band_excludes_browser_defs)
 - [BINDING] origin: derived — the library is the workspace's library/ (skills/<name>/SKILL.md, scripts/<name>), read by the runner; owner-added MCP servers speak streamable HTTP; the library's lines are reread only as an exchange opens (kill_test: tests/tools/library_test.go TestSkillsAndScriptsInBand, TestUseDescribeStable)
 

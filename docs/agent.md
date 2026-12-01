@@ -60,6 +60,7 @@ Each tool is one line in the tool band (TP-04): a name and what it does. Each st
   - The library is the workspace's `library/`: `skills/<name>/SKILL.md` (its frontmatter's `name` and `description` make its line) and `scripts/<name>` (executable; its first `# ` comment is its line). The runner reads it, as the tools user.
   - `use` takes `{"name", "input"}` (a skill loads its `SKILL.md` and file list; a script runs in the sandbox with `input.args`, networked only when the call asks; an MCP tool is called with `input` as its arguments), `{"describe": name}`, or `{"add_server": {"name", "url", "secret"}}`.
   - Owner-added servers speak streamable HTTP; a server's `secret` names the secret sent as its bearer token. Their tools are named `<server>.<tool>`.
+  - One MCP client serves the owner's servers and the browser's Playwright MCP. It asks for 2026-07-28 and, by that revision's backward compatibility, falls back to the `initialize` handshake for a server of the handshake era (2025-11-25, which Playwright MCP 0.0.86 speaks).
   - Adding a server is an outside change that runs only as a draft the owner approved, never on standing.
   - The library's lines are reread as an exchange opens, so the band never changes inside one.
 - **Self-equipping:** the agent can write new skills and scripts into the library (a local change). A capability that reaches past the machine starts with no standing.
