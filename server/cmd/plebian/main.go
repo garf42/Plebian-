@@ -457,12 +457,15 @@ func serve(args []string) error {
 		A: &assemble.Assembler{S: s, G: gr, R: rc, P: core.Defaults, Counter: counter},
 		R: rc,
 		// The sleep pass: the grammar rebuilds its labels, then recall resamples the
-		// covering zero point on them.
+		// covering zero point on them and keeps the store's median word.
 		Sleep: func(ctx context.Context) error {
 			if err := gr.Sleep(ctx); err != nil {
 				return err
 			}
-			return rc.ResampleCover(ctx)
+			if err := rc.ResampleCover(ctx); err != nil {
+				return err
+			}
+			return rc.KeepMedianWord(ctx)
 		},
 		OwnClock: map[string]bool{ops.ProposeTool: true},
 		Budget:   &budget.Controller{S: s, P: core.Defaults}}

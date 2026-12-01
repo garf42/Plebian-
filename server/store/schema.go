@@ -184,6 +184,9 @@ CREATE TRIGGER fragments_counted_delete AFTER DELETE ON fragments WHEN OLD.turn 
   BEGIN UPDATE counts SET n=n-1 WHERE key='thread_fragments'; END;
 CREATE TRIGGER fragments_counted_update AFTER UPDATE OF turn ON fragments
   BEGIN UPDATE counts SET n=n+(NEW.turn IS NOT NULL)-(OLD.turn IS NOT NULL) WHERE key='thread_fragments'; END;`,
+	// 11: the signature check finds the redline a call failed with off an index (TP-07),
+	// so bringing back a failed call costs no scan of every loop ever opened (TP-T16).
+	`CREATE INDEX loops_call ON loops(call_turn, call_id);`,
 }
 
 func (s *Store) migrate() error {

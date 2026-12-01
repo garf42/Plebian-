@@ -1,0 +1,148 @@
+package recall
+
+import (
+	"context"
+	"database/sql"
+	"sort"
+	"strconv"
+	"strings"
+
+	"plebian/server/core"
+	"plebian/server/grammar"
+)
+
+// MedianWordKey is the setting the sleep pass keeps the store's median word in.
+const MedianWordKey = "median_word"
+
+// KeepMedianWord is recall's part of the sleep pass for the signature check (TP-07): the
+// store's median word by token — the word at which the thread's words, most used first,
+// reach half of all their uses — kept as its information in bits, so "rarer than the
+// median word" is more information than this. A thread use carries its turn (a heard
+// one its tick), so the counts come off the (symbol, turn) index. It reads and writes no
+// use, cover or outcome. Until the first pass it is 0, as the covering zero point is, so
+// every word counts as rarer.
+func (r *R) KeepMedianWord(ctx context.Context) error {
+	rows, err := r.S.DB.QueryContext(ctx, `SELECT symbol, COUNT(turn) FROM uses GROUP BY symbol`)
+	if err != nil {
+		return err
+	}
+	type wc struct {
+		sym int64
+		n   int
+	}
+	var ws []wc
+	total := 0
+	for rows.Next() {
+		var w wc
+		if rows.Scan(&w.sym, &w.n) != nil || w.n == 0 {
+			continue
+		}
+		if _, _, word := r.G.Node(w.sym); word {
+			ws = append(ws, w)
+			total += w.n
+		}
+	}
+	rows.Close()
+	if total == 0 {
+		return nil
+	}
+	sort.Slice(ws, func(i, j int) bool {
+		if ws[i].n != ws[j].n {
+			return ws[i].n > ws[j].n
+		}
+		return ws[i].sym < ws[j].sym
+	})
+	cum := 0
+	for _, w := range ws {
+		if cum += w.n; 2*cum >= total {
+			return r.S.SetSetting(ctx, MedianWordKey, strconv.FormatFloat(r.Info(ctx, w.sym, grammar.Thread), 'g', -1, 64))
+		}
+	}
+	return nil
+}
+
+// medianWord is the store's median word's information, as the last sleep pass kept it.
+func (r *R) medianWord(ctx context.Context) float64 {
+	v, err := strconv.ParseFloat(r.S.Setting(ctx, MedianWordKey), 64)
+	if err != nil || v < 0 {
+		return 0
+	}
+	return v
+}
+
+// Recalled is a failed call the signature check brings back, with its redline.
+type Recalled struct {
+	Fragment, Turn int64 // the call's fragment and the turn that holds it
+	Tool           string
+	Call           []byte // the call as sealed
+	Redline        string // the redline, as an open one is shown
+	Opened, Closed int64
+}
+
+// Signatures is the signature check (TP-02 step 9, TP-07 strikes): each word of new
+// writing whose record (read as τ reads it, from the innermost symbol around the word
+// that has one) is under the strike line, and that is rarer than the store's median
+// word, brings back the newest call that failed with it, next to its redline. An open
+// redline already rides the spotlight as an open loop, and a call in exclude is in view;
+// neither comes back. A word's calls are found among its newest Reach holders.
+func (r *R) Signatures(ctx context.Context, writing []byte, exclude map[int64]bool) []Recalled {
+	median := r.medianWord(ctx)
+	var struck []int64
+	seen := map[int64]bool{}
+	for _, p := range r.paths(ctx, writing) {
+		for _, id := range p.syms { // innermost first
+			var a, b float64
+			r.S.DB.QueryRowContext(ctx, `SELECT rec_a, rec_b FROM symbols WHERE id=?`, id).Scan(&a, &b)
+			if a+b == 0 {
+				continue
+			}
+			if !seen[id] && (1+a)/(2+a+b) < r.P.StrikeLine && r.Info(ctx, id, grammar.Thread) > median {
+				struck = append(struck, id)
+			}
+			seen[id] = true
+			break
+		}
+	}
+	var out []Recalled
+	back := map[int64]bool{}
+	for _, s := range struck {
+		rows, err := r.S.DB.QueryContext(ctx, `SELECT fs.fragment, fr.turn, fr.part, fr.kind FROM fragment_symbols fs JOIN fragments fr ON fr.id=fs.fragment
+			WHERE fs.symbol=? AND fr.turn IS NOT NULL ORDER BY fs.fragment DESC LIMIT ?`, s, Reach)
+		if err != nil {
+			continue
+		}
+		type held struct {
+			fragment, turn int64
+			part           int
+		}
+		var calls []held
+		for rows.Next() {
+			var h held
+			var kind string
+			if rows.Scan(&h.fragment, &h.turn, &h.part, &kind) == nil && kind == core.PartCall && !exclude[h.fragment] && !back[h.fragment] {
+				calls = append(calls, h)
+			}
+		}
+		rows.Close()
+		for _, h := range calls {
+			sh, err := r.S.Turn(ctx, h.turn)
+			if err != nil || h.part >= len(sh.Parts) || sh.Parts[h.part].Kind != core.PartCall {
+				continue
+			}
+			c := sh.Parts[h.part]
+			id, tool, _ := strings.Cut(c.Meta, " ")
+			rc := Recalled{Fragment: h.fragment, Turn: h.turn, Tool: tool, Call: c.Text}
+			var closed sql.NullInt64
+			if r.S.DB.QueryRowContext(ctx, `SELECT text, opened_turn, closed_turn FROM loops WHERE call_turn=? AND call_id=? AND kind='redline' ORDER BY id DESC LIMIT 1`, h.turn, id).Scan(&rc.Redline, &rc.Opened, &closed) != nil {
+				continue // it never failed
+			}
+			if closed.Valid {
+				rc.Closed = closed.Int64
+				back[h.fragment] = true
+				out = append(out, rc)
+			}
+			break // the newest call that failed with this wording
+		}
+	}
+	return out
+}

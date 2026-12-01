@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"plebian/server/core"
 	"plebian/server/grammar"
 )
 
@@ -16,11 +17,13 @@ import (
 type Heard func(ctx context.Context, cue []byte) []byte
 
 // Cue is what lights a spotlight: the inbound and the agent's last words (the lamp's two
-// beams), and for what followed, the owner's words that opened the exchange, its first
-// turn, the steps it has already run and the wall time (for the season).
+// beams), and for what followed, the owner's words that opened the exchange (or, for a
+// clock turn, the turns of its window's past runs), its first turn, the steps it has
+// already run and the wall time (for the season).
 type Cue struct {
 	Inbound, LastWords []byte
 	Owner              []byte
+	Runs               []int64
 	From               int64
 	Done               map[string]bool
 	At                 time.Time
@@ -81,13 +84,36 @@ func (a *Assembler) Spotlight(ctx context.Context, model string, B int, cue Cue,
 			}
 		}
 	}
-	// What followed: the steps that came next when the owner said this before (TP-04).
-	for _, f := range a.R.Followed(ctx, cue.Owner, lastWords, cue.From, cue.At, cue.Done) {
+	// Signature check: new writing (the owner's words that opened this exchange, the
+	// newest sheet's words and calls) that reuses struck wording rarer than the store's
+	// median word brings back the call that failed with it, next to its redline (TP-02
+	// step 9, TP-07).
+	for _, rc := range a.R.Signatures(ctx, a.writing(ctx, cue.Owner), inView) {
+		if !struck[rc.Fragment] && put(fmt.Sprintf("<struck turn=\"%d\" who=\"agent\" tool=\"%s\">%s</struck>\n<redline turn=\"%d\" closed=\"%d\">%s</redline>\n", rc.Turn, rc.Tool, rc.Call, rc.Opened, rc.Closed, rc.Redline)) {
+			struck[rc.Fragment] = true
+			shown = append(shown, rc.Fragment)
+		}
+	}
+	// What followed: the steps that came next when the owner said this before (TP-04),
+	// with the owner's last two replies to a step that waited for one, a draft's tally and
+	// what a struck call was redone as.
+	for _, f := range a.R.Followed(ctx, cue.Owner, lastWords, cue.Runs, cue.From, cue.At, cue.Done) {
 		season := 0
 		if f.Season {
 			season = 1
 		}
-		if !put(fmt.Sprintf("<followed tool=\"%s\" n=\"%d\" worked=\"%d\" of=\"%d\" season=\"%d\" turn=\"%d\">%s</followed>\n", f.Tool, f.N, f.Worked, f.Of, season, f.Turn, f.Wording)) {
+		tally := ""
+		if t := f.Tally; t != nil {
+			tally = fmt.Sprintf(" drafts=\"%d\" as_drafted=\"%d\" changed=\"%d\" turned_down=\"%d\"", t.Drafts, t.AsDrafted, t.Changed, t.TurnedDown)
+		}
+		line := fmt.Sprintf("<followed tool=\"%s\" n=\"%d\" worked=\"%d\" of=\"%d\" season=\"%d\" turn=\"%d\"%s>%s</followed>\n", f.Tool, f.N, f.Worked, f.Of, season, f.Turn, tally, f.Wording)
+		for _, rp := range f.Replies {
+			line += fmt.Sprintf("<reply turn=\"%d\">%s</reply>\n", rp.Turn, rp.Text)
+		}
+		if rd := f.Redone; rd != nil {
+			line += fmt.Sprintf("<redone turn=\"%d\">%s</redone>\n", rd.Turn, rd.Text)
+		}
+		if !put(line) {
 			break
 		}
 	}
@@ -160,4 +186,21 @@ func (a *Assembler) Spotlight(ctx context.Context, model string, B int, cue Cue,
 		return nil, shown
 	}
 	return append(append([]byte("<spotlight>\n"), b.Bytes()...), []byte("</spotlight>")...), shown
+}
+
+// writing is the new writing the signature check reads (TP-07): the owner's words that
+// opened this exchange and the newest sealed sheet's words and calls, which no request
+// carried before this one.
+func (a *Assembler) writing(ctx context.Context, owner []byte) []byte {
+	w := append([]byte(nil), owner...)
+	var n int64
+	a.S.DB.QueryRowContext(ctx, `SELECT COALESCE(MAX(id), 0) FROM turns`).Scan(&n)
+	if sh, err := a.S.Turn(ctx, n); err == nil {
+		for _, p := range sh.Parts {
+			if p.Kind == core.PartAgent || p.Kind == core.PartCall {
+				w = append(append(w, ' '), p.Text...)
+			}
+		}
+	}
+	return w
 }
