@@ -73,11 +73,17 @@ func init() {
 				h.Do("POST", "/v1/messages", map[string]any{"client_msg_id": "q-" + id, "text": "yes, Wednesday is right", "sent_at": time.Now().UTC().Format(time.RFC3339Nano),
 					"quote": map[string]any{"kind": "line", "id": id}}, nil, true)
 				h.Advance(2 * time.Minute)
+				// A fresh read each time: decoding into p again would rewrite the maps
+				// st.entries still holds (encoding/json reuses a slice's elements and the
+				// maps in them). Released only on a read that shows it.
+				var q struct{ Entry []map[string]any }
+				released := func() bool { return len(q.Entry) > 0 && q.Entry[0]["held"] == false }
 				Until(60*time.Second, func() bool {
-					h.Do("GET", "/v1/days/"+PageDate(night3), nil, &p, true)
-					return len(p.Entry) > 0 && p.Entry[0]["held"] == false
+					q.Entry = nil
+					h.Do("GET", "/v1/days/"+PageDate(night3), nil, &q, true)
+					return released()
 				})
-				st.heldAfter = len(p.Entry) > 0 && p.Entry[0]["held"] == true
+				st.heldAfter = !released()
 			}
 			st.clockAfter = clockRequests(h)
 			// Past midnight, before 4 am: the message stays with its day.
