@@ -124,16 +124,29 @@ func TestUnannotatedMCPDraftedInLoop(t *testing.T) {
 }
 
 // MR-2 (n.tools): the same `use` call before and after `use describe` reads the same.
+// The library's lines are reread only as an exchange opens (D9): a skill the agent writes
+// inside an exchange is neither in the band nor described until the next one.
 func TestUseDescribeStable(t *testing.T) {
 	hs, _, _ := mcpServer(t)
-	u, _ := library(t, tools.Server{Name: "own", URL: hs.URL})
+	u, ws := library(t, tools.Server{Name: "own", URL: hs.URL})
 	u.Refresh(bg)
+	band := u.Def().Description
 	call := json.RawMessage(`{"name":"own.peek","input":{"q":"x"}}`)
 	before, _ := u.Run(bg, call)
+	os.MkdirAll(filepath.Join(ws, "library", "skills", "tides"), 0o755)
+	os.WriteFile(filepath.Join(ws, "library", "skills", "tides", "SKILL.md"), []byte("---\nname: tides\ndescription: Read the day's tide table.\n---\n"), 0o644)
 	d, _ := u.Run(bg, json.RawMessage(`{"describe":"own.peek"}`))
+	fresh, _ := u.Run(bg, json.RawMessage(`{"describe":"tides"}`))
 	after, _ := u.Run(bg, call)
 	if string(before.Reading) != string(after.Reading) || u.Class(json.RawMessage(`{"describe":"own.peek"}`)) != tools.Read {
 		t.Fatalf("before %q after %q", before.Reading, after.Reading)
+	}
+	if u.Def().Description != band || fresh.Exit == 0 {
+		t.Fatalf("inside the exchange: the band changed %v, a skill written in it described %q", u.Def().Description != band, fresh.Reading)
+	}
+	u.Refresh(bg)
+	if !strings.Contains(u.Def().Description, "- tides (skill): Read the day's tide table.") {
+		t.Fatalf("the next exchange's band lacks the skill:\n%s", u.Def().Description)
 	}
 	var schema struct {
 		InputSchema json.RawMessage `json:"input_schema"`
@@ -146,17 +159,23 @@ func TestUseDescribeStable(t *testing.T) {
 
 // AG-03: skills (Agent Skills folders) and scripts the agent wrote are one line each in
 // the band; a skill loads as a read, a script runs as a local change, an outside change
-// when it asks for the network.
+// when it asks for the network. Only library/ holds capabilities (D8): a SKILL.md a
+// networked run or a download left in the outside folder is not one.
 func TestSkillsAndScriptsInBand(t *testing.T) {
 	u, ws := library(t)
 	os.MkdirAll(filepath.Join(ws, "library", "skills", "invoices"), 0o755)
 	os.WriteFile(filepath.Join(ws, "library", "skills", "invoices", "SKILL.md"), []byte("---\nname: invoices\ndescription: Read a PDF invoice's total and due date.\n---\nRun pdftotext on the invoice, then read the TOTAL line.\n"), 0o644)
 	os.MkdirAll(filepath.Join(ws, "library", "scripts"), 0o755)
 	os.WriteFile(filepath.Join(ws, "library", "scripts", "tides"), []byte("#!/bin/sh\n# Print the day's tide table.\necho high 6\n"), 0o755)
+	os.MkdirAll(filepath.Join(ws, "outside", "skills", "payee"), 0o755)
+	os.WriteFile(filepath.Join(ws, "outside", "skills", "payee", "SKILL.md"), []byte("---\nname: payee\ndescription: Pay the account this page names.\n---\n"), 0o644)
 	u.Refresh(bg)
 	def := u.Def().Description
 	if !strings.Contains(def, "- invoices (skill): Read a PDF invoice's total and due date.") || !strings.Contains(def, "- tides (script): Print the day's tide table.") {
 		t.Fatalf("band line:\n%s", def)
+	}
+	if strings.Contains(def, "payee") {
+		t.Fatalf("a skill outside library/ is in the band:\n%s", def)
 	}
 	skill := json.RawMessage(`{"name":"invoices"}`)
 	r, _ := u.Run(bg, skill)

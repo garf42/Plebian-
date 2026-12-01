@@ -61,6 +61,14 @@ fixtures: `tests/tools/` (sandbox escapes, secret in stdout and stderr, an unann
   kill_test: tests/tools/mcp_versions_test.go TestMCPProtocolVersions (and tests/browser/band_test.go TestMainBandExcludesBrowserDefs)
   negative_check: seen red (2026-12-01, go test ./tests/tools and ./tests/browser locally, ConnectMCP closing a session negotiated below 2026-07-28) — mcp_versions_test.go:70: a server speaking 2025-11-25: its tool is not in the band; band_test.go:65: main requests 2, sub-agent requests 0; the converse (the client pinned to 2025-11-25) — mcp_versions_test.go:70: a server speaking 2026-07-28: its tool is not in the band
   status: killed
+- D8: the library finds a SKILL.md anywhere in the workspace, so one a networked run or a download left in the outside folder becomes a capability in the band
+  kill_test: tests/tools/library_test.go TestSkillsAndScriptsInBand
+  negative_check: seen red (2026-12-01, go test ./tests/tools locally, ReadLibrary walking the workspace for SKILL.md) — library_test.go:178: a skill outside library/ is in the band: - payee (skill): Pay the account this page names.
+  status: killed
+- D9: `use describe` of a name the snapshot lacks rereads the library, so a skill written inside an exchange is described at once and the band changes inside the exchange
+  kill_test: tests/tools/library_test.go TestUseDescribeStable
+  negative_check: seen red (2026-12-01, go test ./tests/tools locally, describe calling Refresh on a miss) — library_test.go:145: inside the exchange: the band changed true, a skill written in it described "{… \"name\": \"tides\"}"
+  status: killed
 
 ## clauses
 - [BINDING] origin: derived — the MCP client accepts servers that negotiate 2025-11-25 (Playwright MCP 0.0.86 does) as well as 2026-07-28 (ledger: L0006); one client (tools.ConnectMCP) serves the owner's servers and the browser, asking for 2026-07-28 and falling back to the initialize handshake as 2026-07-28's backward compatibility directs (kill_test: tests/tools/mcp_versions_test.go TestMCPProtocolVersions; tests/browser/band_test.go TestMainBandExcludesBrowserDefs for Playwright MCP 0.0.86 over stdio)
