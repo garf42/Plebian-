@@ -340,7 +340,6 @@ func Install(o InstallOptions) (err error) {
 	if err := EnsureHost(o.Out, browserFrom); err != nil {
 		fmt.Fprintln(o.Out, "the box's system packages:", err)
 	}
-	swapped := false
 	if browserFrom != "" {
 		// The browser directory is the server account's: Chromium keeps its profile there.
 		if err := os.MkdirAll(r.P("browser", "profile"), 0o700); err != nil {
@@ -354,7 +353,6 @@ func Install(o InstallOptions) (err error) {
 		if err := swapBrowser(r, browserFrom, fetched, suid, sgid); err != nil {
 			return fmt.Errorf("browser: %w", err)
 		}
-		swapped = true
 	}
 	cb, _ := json.MarshalIndent(o.Config, "", " ")
 	if err := writeFile(r.Config(), cb, 0o644, 0, 0); err != nil {
@@ -412,9 +410,13 @@ func Install(o InstallOptions) (err error) {
 	if err := userCtl(ServerUser, "enable", "--now", "plebian.service"); err != nil {
 		return err
 	}
-	if swapped && !fresh {
-		// A running server holds the browser paths it found at start; it takes the new ones.
+	if !fresh {
+		// A running service is the program it started as, with the libraries and browser it
+		// found then: an install over a root restarts both, so the same command updates (PL-08).
 		os.Remove(r.APIFile())
+		if err := userCtl(ToolsUser, "restart", "plebian-runner.service"); err != nil {
+			return err
+		}
 		if err := userCtl(ServerUser, "restart", "plebian.service"); err != nil {
 			return err
 		}

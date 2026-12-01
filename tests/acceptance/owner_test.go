@@ -23,7 +23,8 @@ const usualGap = time.Minute
 // names: install with its defaults (root /opt/plebian, the host's clock, the speech models
 // and the browser), both services active, the version endpoint, pairing from the link
 // install prints as the app's Pair page does, the model on the fixture provider as
-// Settings → Model does, a message and its reply, the rebuild check, uninstall. The
+// Settings → Model does, a message and its reply, the rebuild check, install again over
+// the root (the same command updates), uninstall. The
 // tailnet is off: a box in CI has no owner to open its sign-in link. Not a scenario.
 func TestOwnerPath(t *testing.T) {
 	if _, err := os.Stat(ownerRoot); err == nil {
@@ -100,6 +101,30 @@ func TestOwnerPath(t *testing.T) {
 	rep := h.Replay()
 	if turns, _ := rep["turns"].(float64); turns < 1 || rep["ok"] != true {
 		t.Errorf("replay --verify: %v", rep)
+	}
+
+	// The same command updates (PL-08): install over the root restarts both services on the
+	// program it laid down and keeps the store, the pairing and the key. Without a browser
+	// to swap in, so nothing but the update itself restarts the server.
+	mainPID := func() string {
+		b, _ := sudo("systemctl", "--user", "-M", "plebian@", "show", "-p", "MainPID", "--value", "plebian.service").Output()
+		return strings.TrimSpace(string(b))
+	}
+	before := mainPID()
+	again := []string{bin, "install", "--no-tailnet", "--browser-from", "none"}
+	if d := os.Getenv("PLEBIAN_SPEECH_FROM"); d != "" {
+		again = append(again, "--speech-from", d)
+	}
+	out = runOut(t, sudo(again...))
+	if m = regexp.MustCompile(`plebian://pair\?addr=(\S+)&code=(\S+)`).FindStringSubmatch(out); m == nil {
+		t.Fatalf("the second install printed no pairing link:\n%s", out)
+	}
+	h.Addr = m[1] // a restarted server picks a new free local port (PL-07)
+	if after := mainPID(); after == before || after == "" || after == "0" {
+		t.Errorf("install over the root left the server as it was (MainPID %s, then %s)", before, after)
+	}
+	if got := AgentMessages(h.Today()); len(got) != 1 || got[0] != reply {
+		t.Errorf("after the second install, Today read with the first pairing shows %q", got)
 	}
 
 	runOut(t, sudo(installed, "uninstall"))

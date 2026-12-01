@@ -52,6 +52,14 @@ fixtures: scenarios A01, A17, A18, A20; probe `tests/probes/backup`
   kill_test: tests/ops/pair_test.go TestPairLinkReachesThePhone
   negative_check: seen red (2026-12-01) — pair_test.go:26: tailnet on, not joined: pairing named "127.0.0.1:40401"
   status: killed
+- D6: an install over a running root leaves both services running the program they started as, so the same command does not update
+  kill_test: tests/acceptance/owner_test.go TestOwnerPath (install again over the root: the server's MainPID changes and Today keeps the reply under the first pairing)
+  negative_check: seen red (2026-12-01, artifact of b12895f in the plebian-sysd:22.04 container) — owner_test.go:124: install over the root left the server as it was (MainPID 2121, then 2121)
+  status: killed
+- D7: install needs the box's tzdata for `--tz`, so a box without it installs in no named zone
+  kill_test: acceptance A01–A03 on a box without tzdata (the plebian-sysd:22.04 systemd container, Ubuntu 22.04 minimal)
+  negative_check: seen red (2026-12-01, artifact of b12895f in that container) — harness.go:169: plebian: --tz: unknown time zone America/Chicago
+  status: killed
 
 ## clauses
 - [ADVISORY] origin: derived — probe: restic 0.20.0 restored 280 MiB (store + audio) byte-identical on two runs; repository 154 MB for random data (prefab: restic 0.20.0)

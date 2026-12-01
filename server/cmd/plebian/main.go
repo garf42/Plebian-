@@ -23,6 +23,9 @@ import (
 	"sync"
 	"syscall"
 	"time"
+	// The zone database travels in the program: --tz and the owner's day cut work on a
+	// box without the system's tzdata (minimal images; the 4 am cut, src.owner).
+	_ "time/tzdata"
 
 	"github.com/skip2/go-qrcode"
 

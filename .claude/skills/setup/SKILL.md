@@ -11,7 +11,7 @@ The owner cloned this repository on the box and asked for Plebian. This is not t
 
 - You run commands on the box; the owner does everything on the phone. Tell the owner what to tap by the labels the app shows (they are the app's own strings, `app/lib/strings.dart`); quote them exactly.
 - The model's API key is typed on the phone in Settings → Model and stored on the box in `/opt/plebian/secrets/secrets.json` (the server account's alone). Never ask for it, never accept it pasted here, never read, print or copy that file. If the owner pastes a key here, tell them to revoke it at their provider and make a new one for the phone.
-- Root commands go through `sudo`. Check `sudo -n true` first; if it asks for a password, give the owner each root command to type with a leading `!` (it runs in their own shell, where they can answer sudo), and read results back with commands that need no root.
+- Root commands go through `sudo`. Check `sudo -n true` first; if it asks for a password, give the owner each root command to type with a leading `!` (it runs in their own shell, where they can answer sudo) or in a second terminal on the box, and read results back with commands that need no root.
 - Every step can be re-run. Re-running `install` over an installed root keeps the store, the pairing and the key.
 - Report each step's result to the owner in a line: what ran, what it showed.
 
@@ -26,7 +26,7 @@ Run these and stop at the first hard failure, saying what the box lacks.
 - Disk: `df -h /opt` and `findmnt -no SOURCE /`. Install puts about 1.3 GB under `/opt/plebian` (speech models and the browser; measured on v0.0.1) plus Chromium's libraries through apt; audio then grows about 170 MB a day (PL-07). A root on `/dev/mmcblk*` is the SD card: say an SSD is the spec'd home for the data.
 - Time zone: `timedatectl show -p Timezone --value`. Days cut at 4 am in the owner's time zone, and install takes the box's zone unless given `--tz`. Ask the owner where they live if the zone looks like a default (`Etc/UTC`, or `Europe/London` on a fresh Raspberry Pi OS) and pass `--tz <Area/City>`.
 - Network: `curl -sS -o /dev/null -w '%{http_code}\n' https://api.github.com` (the release, speech models, browser) and `curl -sS -o /dev/null -w '%{http_code}\n' https://controlplane.tailscale.com/key?v=1` (the tailnet) each print a status. A failure here is the box's network: fix that first.
-- An earlier install: `ls /opt/plebian/bin/plebian` and `/opt/plebian/bin/plebian version`. If present, go to step 6 (verify) unless the owner asked to reinstall or update.
+- An earlier install: `/opt/plebian/bin/plebian version` prints its tag and commit. If present, go to step 6 (verify) unless the owner asked to reinstall or update (then step 2 over it).
 
 ## 2. Install from the newest release
 
@@ -54,7 +54,7 @@ Run these and stop at the first hard failure, saying what the box lacks.
 - On the phone, the owner:
   - installs the Tailscale app from the Play Store and signs in with the same account they open the sign-in link with; the box appears there as `plebian`;
   - opens the sign-in link (on the phone or any browser signed in to that account) and connects the device;
-  - opens `https://github.com/<repo>/releases/tag/<tag>` in the phone's browser, taps `plebian.apk` under Assets, allows installs from the browser when Android asks, and installs it.
+  - opens the APK's link in the phone's browser, allows installs from the browser when Android asks, and installs it. Give the link with the repository and tag filled in: `https://github.com/$repo/releases/download/$tag/plebian.apk`. A release whose APK build failed carries none; then give the newest release that has one: `curl -fsSL "https://api.github.com/repos/$repo/releases" | python3 -c 'import json,sys; print(next(a["browser_download_url"] for r in json.load(sys.stdin) for a in r["assets"] if a["name"]=="plebian.apk"))'`.
 
 ## 4. Pair the phone
 
@@ -67,7 +67,7 @@ Run these and stop at the first hard failure, saying what the box lacks.
 
 - Model (the owner, on the phone): **Menu** → **Settings** → **Model**. Leave **Endpoint** empty for Anthropic (another provider: its endpoint URL), paste the API key into **Key**, tap **Connect model**. The provider's model list appears with the roles **Main**, **Sub**, **Stand-in**, **Fallback**; tap **Change main model** until the model they want shows beside **Main**. **Main** is the one the agent needs; **Fallback** (a second provider, connected the same way) is optional.
   - `refused 502` under the fields means the provider did not answer the listing with that key: a wrong or revoked key, or no network from the box (`curl -sS -o /dev/null -w '%{http_code}\n' https://api.anthropic.com/v1/models` prints `401` without a key, which proves the route).
-- Omi (the owner, on the phone): Bluetooth on, and the Omi not connected to Omi's own app (it holds one phone connection at a time; forget it there first). **Menu** → **Omi** → open **Pendants**; the app scans and lists the Omi; tap **Pair: Omi** and allow Nearby devices when Android asks. The page head then shows **live**, **Battery** and **Firmware**.
+- Omi (the owner, on the phone): Bluetooth on, and the Omi not connected to Omi's own app (it holds one phone connection at a time; forget it there first). **Menu** → **Omi** → open **Pendants**; allow Nearby devices when Android asks; the app scans and lists the Omi by its name; tap **Pair: <that name>**. The page head then shows **live**, **Battery** and **Firmware**.
   - Voices, the owner's included, are learned when the agent asks who a voice is (in **Tasks**); the owner answers in their own words.
 - Optional, each a section of Settings, any time (PL-08 steps 6–8): **Feeds** (Mail, Calendar, Texts), **System** (Storage, Backups and the backup key, Updates).
 
@@ -76,7 +76,7 @@ Run these and stop at the first hard failure, saying what the box lacks.
 - Version: `addr=$(python3 -c 'import json; print(json.load(open("/opt/plebian/run/api.json"))["addr"])'); curl -s "http://$addr/v1/version"` prints the release's `version` (the tag) and `commit`.
 - Services: both `active` (step 3).
 - Health, read by the owner in the app: **Settings** → **System**: **Server** shows the tag and commit, **Storage** free space and days left, **Model** `answered` with a time once a reply has come; **Settings** → **Model** shows the main model.
-- A test message: the owner types anything in **Message** on **Chat** and taps **Send**. The reply comes after the owner's usual pause, one minute until the box has learned the owner's own (core parameters, cold start). Then on the box: `sudo runuser -u plebian -- /opt/plebian/bin/plebian replay --verify` prints `{"turns":N,…,"ok":true}` with N at least 1: the exchange is sealed and rebuilds byte-exact.
+- A test message: the owner types anything in **Message** on **Chat** and taps **Send**. The reply comes after the owner's usual pause between messages, one minute until the box has learned the owner's own (the cold-start value, D19). Then on the box: `sudo runuser -u plebian -- /opt/plebian/bin/plebian replay --verify` prints `{"turns":N,…,"ok":true}` with N at least 1: the exchange is sealed and rebuilds byte-exact.
 - A tool: the owner asks something that needs the web, in their own words; the reply cites the pages it read (AG-03, A11).
 - Errors, if any: `sudo journalctl _UID=$(id -u plebian) --since -15min --no-pager -o cat` (the server) and `_UID=$(id -u plebian-tools)` (the tools runner).
 - The real Omi, first run: `tests/probes/omi/first_run_checklist.md`.
@@ -85,5 +85,5 @@ Run these and stop at the first hard failure, saying what the box lacks.
 
 - Restart the server: `sudo systemctl --user -M plebian@ restart plebian.service`.
 - A new pairing code: `! sudo /opt/plebian/bin/plebian pair` (step 4).
-- Updates arrive in the app: **Settings** → **Proposals**, deployed with **Deploy** (PL-06); the replay gates them and a failed start rolls back.
+- Update to a newer release: steps 1 (the earlier-install line) and 2 again with the newer tag. Install over the root keeps the store, the pairings and the key, and restarts both services on the new program; check the version (step 6) shows the new tag. The app's own path, **Settings** → **Proposals** → **Deploy** (PL-06, replayed first, rolled back on a failed start), deploys a candidate once a proposal names one (`build/gaps.md` G045: nothing proposes releases yet).
 - Uninstall: `sudo /opt/plebian/bin/plebian uninstall` removes `/opt/plebian` and the two accounts, and leaves the system packages install added (other software may use them). The owner removes the box from the Tailscale admin page and the app from the phone.
