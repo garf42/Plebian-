@@ -70,10 +70,23 @@ func (r *R) words(ctx context.Context, text []byte, body string) []word {
 // Ink is S for a fragment's text: the information-weighted average over its words of
 // the ink of the smallest label around each. Reading it adds no ink (TP-T5).
 func (r *R) Ink(ctx context.Context, text []byte, body string, now float64) float64 {
-	ws := r.words(ctx, text, body)
+	return r.inkOf(ctx, r.words(ctx, text, body), body, now, nil)
+}
+
+// inkOf is S over segmented words. Within one lookup the clock stands still and nothing
+// writes a use, so each label's ink is computed once and shared by every fragment that
+// holds it (memo, when given): the reach costs its distinct labels, not their repeats.
+func (r *R) inkOf(ctx context.Context, ws []word, body string, now float64, memo map[int64]float64) float64 {
 	var num, den float64
 	for _, w := range ws {
-		num += w.info * r.G.Ink(ctx, w.around, body, now)
+		s, ok := memo[w.around]
+		if !ok {
+			s = r.G.Ink(ctx, w.around, body, now)
+			if memo != nil {
+				memo[w.around] = s
+			}
+		}
+		num += w.info * s
 		den += w.info
 	}
 	if den == 0 {
@@ -290,11 +303,12 @@ func (r *R) Lamp(ctx context.Context, cue []byte, now float64, exclude map[int64
 		keys[w.sym] = true
 	}
 	var N int
-	r.S.DB.QueryRowContext(ctx, `SELECT COUNT(*) FROM fragments WHERE turn IS NOT NULL`).Scan(&N)
+	r.S.DB.QueryRowContext(ctx, `SELECT n FROM counts WHERE key='thread_fragments'`).Scan(&N) // kept by the store on every insert (TP-T16)
 	if N < 2 || len(keys) == 0 {
 		return nil
 	}
 	medLine := float64(r.P.MedianLineWords) * r.meanInfo(ctx, cueWords)
+	memo := map[int64]float64{}
 	cands := map[int64]bool{}
 	for k := range keys {
 		rows, err := r.S.DB.QueryContext(ctx, `SELECT fs.fragment FROM fragment_symbols fs JOIN fragments fr ON fr.id=fs.fragment WHERE fs.symbol=? AND fr.turn IS NOT NULL ORDER BY fs.fragment DESC LIMIT 64`, k)
@@ -338,7 +352,7 @@ func (r *R) Lamp(ctx context.Context, cue []byte, now float64, exclude map[int64
 		}
 		lr := found / den
 		lam := math.Pow(float64(N), lr)
-		v := r.Ink(ctx, text, grammar.Thread, now) * light
+		v := r.inkOf(ctx, ws, grammar.Thread, now, memo) * light
 		out = append(out, Lit{Fragment: id, Turn: tn, Text: string(text), Lambda: lam, V: v})
 	}
 	sort.Slice(out, func(i, j int) bool {
@@ -381,6 +395,10 @@ func (r *R) Counts(ctx context.Context, w string) Counts {
 	}
 	c.Thread = r.G.Uses(ctx, id, grammar.Thread)
 	c.Heard = r.G.Uses(ctx, id, grammar.Heard)
-	r.S.DB.QueryRowContext(ctx, `SELECT COALESCE(MIN(turn),0), COALESCE(MAX(turn),0) FROM uses WHERE symbol=? AND body='thread'`, id).Scan(&c.FirstTurn, &c.LastTurn)
+	// Each end read off the (symbol, turn) index: a thread use always carries its turn, so
+	// neither end walks the word's other uses (TP-T16).
+	r.S.DB.QueryRowContext(ctx, `SELECT
+		COALESCE((SELECT turn FROM uses WHERE symbol=?1 AND turn IS NOT NULL AND body='thread' ORDER BY turn LIMIT 1), 0),
+		COALESCE((SELECT turn FROM uses WHERE symbol=?1 AND turn IS NOT NULL AND body='thread' ORDER BY turn DESC LIMIT 1), 0)`, id).Scan(&c.FirstTurn, &c.LastTurn)
 	return c
 }

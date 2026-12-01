@@ -154,6 +154,23 @@ ALTER TABLE owner_messages ADD COLUMN event INTEGER;`,
 	`CREATE TABLE step_runs(id INTEGER PRIMARY KEY, step TEXT NOT NULL, tool TEXT NOT NULL, at TEXT NOT NULL, opener TEXT NOT NULL, turn INTEGER NOT NULL);
 CREATE INDEX step_runs_step ON step_runs(step, at);
 CREATE TABLE clock_opened(step TEXT NOT NULL, day TEXT NOT NULL, at TEXT NOT NULL, PRIMARY KEY(step, day));`,
+	// 8: reads before each reply stay flat as the store grows (TP-08, TP-T16): the newest
+	// fragments holding a symbol come off an index in order (no sort over every fragment
+	// that ever held it), a label's pair off an index (no scan of every symbol when one
+	// forms), open loops off a partial index, and the thread's fragment count (N in
+	// λ = N^r) is a counter the store keeps on every insert and delete.
+	`CREATE INDEX fragment_symbols_symbol_fragment ON fragment_symbols(symbol, fragment);
+DROP INDEX fragment_symbols_symbol;
+CREATE INDEX symbols_pair ON symbols(left_sym, right_sym);
+CREATE INDEX loops_open ON loops(id) WHERE closed_turn IS NULL;
+CREATE TABLE counts(key TEXT PRIMARY KEY, n INTEGER NOT NULL);
+INSERT INTO counts(key, n) SELECT 'thread_fragments', COUNT(*) FROM fragments WHERE turn IS NOT NULL;
+CREATE TRIGGER fragments_counted_insert AFTER INSERT ON fragments WHEN NEW.turn IS NOT NULL
+  BEGIN UPDATE counts SET n=n+1 WHERE key='thread_fragments'; END;
+CREATE TRIGGER fragments_counted_delete AFTER DELETE ON fragments WHEN OLD.turn IS NOT NULL
+  BEGIN UPDATE counts SET n=n-1 WHERE key='thread_fragments'; END;
+CREATE TRIGGER fragments_counted_update AFTER UPDATE OF turn ON fragments
+  BEGIN UPDATE counts SET n=n+(NEW.turn IS NOT NULL)-(OLD.turn IS NOT NULL) WHERE key='thread_fragments'; END;`,
 }
 
 func (s *Store) migrate() error {

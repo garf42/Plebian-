@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net/http"
 	"net/http/httptest"
 	"path/filepath"
 	"sync"
@@ -82,7 +83,13 @@ type Kit struct {
 
 // New builds a store and a loop whose one route is the fixture model in the given format.
 func New(t testing.TB, format string, script model.Script, extra ...tools.Tool) *Kit {
-	dir := t.TempDir()
+	return NewIn(t, t.TempDir(), format, script, nil, extra...)
+}
+
+// NewIn is New on the store in dir (opened as it stands, or created), with the fixture
+// model's handler wrapped when wrap is set (a stand-in that scripts each reply from the
+// request it reads).
+func NewIn(t testing.TB, dir, format string, script model.Script, wrap func(http.Handler) http.Handler, extra ...tools.Tool) *Kit {
 	s, err := store.Open(filepath.Join(dir, "store.db"), store.DirBlobs{Dir: filepath.Join(dir, "blobs")})
 	if err != nil {
 		t.Fatal(err)
@@ -98,7 +105,11 @@ func New(t testing.TB, format string, script model.Script, extra ...tools.Tool) 
 	if err := k.Model.SetScript(script); err != nil {
 		t.Fatal(err)
 	}
-	k.server = httptest.NewServer(k.Model.Handler())
+	h := k.Model.Handler()
+	if wrap != nil {
+		h = wrap(h)
+	}
+	k.server = httptest.NewServer(h)
 	t.Cleanup(k.server.Close)
 	p, ms, err := models.Detect(ctx, k.server.URL+"/"+format, "kit-key", nil)
 	if err != nil {
@@ -165,7 +176,7 @@ func (k *Kit) Run() {
 
 func (k *Kit) Turns() int {
 	var n int
-	k.S.DB.QueryRow(`SELECT COUNT(*) FROM turns`).Scan(&n)
+	k.S.DB.QueryRow(`SELECT COALESCE(MAX(id), 0) FROM turns`).Scan(&n) // ids run 1..n; nothing is deleted
 	return n
 }
 
