@@ -121,11 +121,16 @@ abstract final class LinkService {
   /// dialog), as Omi's app does when its pendant's background link starts.
   static Future<void> unrestricted() => _call('unrestricted');
 
-  static Future<void> _call(String method) async {
+  /// Opens an https link in the phone's browser (a change's hands-on link, PL-06).
+  static Future<void> view(String url) => url.startsWith('https://') ? _call('view', url) : Future.value();
+
+  static Future<void> _call(String method, [Object? args]) async {
     try {
-      await _ch.invokeMethod<void>(method);
+      await _ch.invokeMethod<void>(method, args);
     } on MissingPluginException {
       // Tests and hosts without the Android service.
+    } on PlatformException {
+      // No app on the phone opens the link.
     }
   }
 }

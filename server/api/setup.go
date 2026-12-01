@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"sort"
@@ -11,6 +12,7 @@ import (
 
 	"plebian/server/config"
 	"plebian/server/models"
+	"plebian/server/store"
 )
 
 // ModelSetup handles the Model card: an endpoint answers a listing, the owner picks.
@@ -75,45 +77,12 @@ func (m *ModelSetup) Handle(w http.ResponseWriter, r *http.Request) bool {
 			http.Error(w, "", http.StatusBadRequest)
 			return true
 		}
-		pe, ok := m.providers(ctx)[req.ProviderID]
-		if !ok {
-			http.Error(w, "unknown provider", http.StatusBadRequest)
+		rt, err := ModelRoute(ctx, m.A.S, nil, req.ProviderID, req.Model)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
 			return true
 		}
-		var mi *models.ModelInfo
-		for i := range pe.Models {
-			if pe.Models[i].ID == req.Model {
-				mi = &pe.Models[i]
-			}
-		}
-		if mi == nil {
-			http.Error(w, "model not in the provider's listing", http.StatusBadRequest)
-			return true
-		}
-		rt := models.Route{Provider: pe.Provider, Model: *mi}
-		rs := m.routes(ctx)
-		switch req.Role {
-		case "", "main":
-			if len(rs) == 0 {
-				rs = []models.Route{rt}
-			} else {
-				rs[0] = rt
-			}
-		case "fallback":
-			// One provider to fall back on (PL-08): choosing again replaces it.
-			if len(rs) < 2 {
-				rs = append(rs, rt)
-			} else {
-				rs[1] = rt
-			}
-		default:
-			b, _ := json.Marshal(rt)
-			m.A.S.SetSetting(ctx, "route:"+req.Role, string(b))
-			writeJSON(w, map[string]bool{"ok": true})
-			return true
-		}
-		b, _ := json.Marshal(rs)
-		m.A.S.SetSetting(ctx, "routes", string(b))
+		SetRole(ctx, m.A.S, rt, req.Role)
 		if m.A.Hooks.Wake != nil {
 			m.A.Hooks.Wake()
 		}
@@ -137,6 +106,55 @@ func (m *ModelSetup) Handle(w http.ResponseWriter, r *http.Request) bool {
 		return false
 	}
 	return true
+}
+
+// ModelRoute is the route to a model the owner's connected provider lists; with secrets,
+// carrying the provider's key.
+func ModelRoute(ctx context.Context, s *store.Store, secrets *config.Secrets, provider, model string) (models.Route, error) {
+	ps := map[string]providerEntry{}
+	json.Unmarshal([]byte(s.Setting(ctx, "providers")), &ps)
+	pe, ok := ps[provider]
+	if !ok {
+		return models.Route{}, errors.New("unknown provider")
+	}
+	for _, mi := range pe.Models {
+		if mi.ID == model {
+			rt := models.Route{Provider: pe.Provider, Model: mi}
+			if secrets != nil {
+				rt.Provider.Key = secrets.Get("provider:" + provider)
+			}
+			return rt, nil
+		}
+	}
+	return models.Route{}, errors.New("model not in the provider's listing")
+}
+
+// SetRole puts a route in a role: main (the first route), fallback (the second; choosing
+// again replaces it, PL-08: one provider to fall back on), or another role's own setting.
+// The key stays in the secrets (Provider.Key is never marshalled).
+func SetRole(ctx context.Context, s *store.Store, rt models.Route, role string) {
+	var rs []models.Route
+	json.Unmarshal([]byte(s.Setting(ctx, "routes")), &rs)
+	switch role {
+	case "", "main":
+		if len(rs) == 0 {
+			rs = []models.Route{rt}
+		} else {
+			rs[0] = rt
+		}
+	case "fallback":
+		if len(rs) < 2 {
+			rs = append(rs, rt)
+		} else {
+			rs[1] = rt
+		}
+	default:
+		b, _ := json.Marshal(rt)
+		s.SetSetting(ctx, "route:"+role, string(b))
+		return
+	}
+	b, _ := json.Marshal(rs)
+	s.SetSetting(ctx, "routes", string(b))
 }
 
 // Cards are the statuses of the cards this server keeps (feeds add their own).

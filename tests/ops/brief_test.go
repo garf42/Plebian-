@@ -556,3 +556,76 @@ func fakeRunnerOut(t *testing.T, exit int, stdout, stderr string) (tools.Client,
 	}()
 	return tools.Client{Socket: sock}, &jobs
 }
+
+// D24, D25 (n.ops), AG-08: a switch of the main model goes through the brief as a program
+// update does: the owner's exchanges since the last deploy are replayed on the model, the
+// item is ready only when each took the step lived (else the difference waits on the
+// owner's approval), and deploying it makes the model the main one. A model named
+// directly, with no replay behind it, does not deploy.
+func TestModelSwitchReplayedFirst(t *testing.T) {
+	k := newBrief(t)
+	k.b.Models = func(context.Context) []string { return []string{"p1 m1", "p1 m2"} }
+	type call struct{ provider, model string }
+	var replayed, switched []call
+	var mu sync.Mutex
+	differ := []string(nil)
+	k.b.ReplayModel = func(_ context.Context, since time.Time, provider, model string) (int, []string, error) {
+		mu.Lock()
+		defer mu.Unlock()
+		replayed = append(replayed, call{provider, model})
+		return 4 - len(differ), differ, nil
+	}
+	k.b.SwitchModel = func(_ context.Context, provider, model string) error {
+		switched = append(switched, call{provider, model})
+		return nil
+	}
+	program := func(dir, commit string, same int) error {
+		t.Fatalf("a model switch deployed a program %s", commit)
+		return nil
+	}
+	p := k.b.Propose()
+	if r, _ := p.Run(bctx, json.RawMessage(`{"lane":"ideas","text":"m3 is out","model":"p1 m3"}`)); r.Exit == 0 {
+		t.Fatal("propose took a model the owner's providers do not list")
+	}
+	if r, _ := p.Run(bctx, json.RawMessage(`{"lane":"ideas","text":"m2 answers in half the time","model":"p1 m2"}`)); r.Exit != 0 {
+		t.Fatalf("propose: %s", r.Reading)
+	}
+	k.decide("c1", "approved")
+	k.b.Step(bctx)
+	if !until(func() bool { return k.week()["u1"].State == "ready" }) {
+		t.Fatalf("after the replay: %+v", k.week())
+	}
+	if w := k.week()["u1"]; len(replayed) != 1 || replayed[0] != (call{"p1", "m2"}) || w.Replay != "replayed 4 exchanges, each the step lived" || !strings.HasPrefix(w.Text, "Switch main to m2: ") {
+		t.Fatalf("replayed %v; u1 %+v", replayed, w)
+	}
+	if len(k.issues) != 0 || len(k.toldAbout("u1")) != 1 {
+		t.Fatalf("issues %v; told %q", k.issues, k.told)
+	}
+	if err := k.b.Deploy(bctx, "", "model:p1 m2", program); err == nil || len(switched) != 0 {
+		t.Fatalf("a model named directly deployed: %v, switched %v", err, switched)
+	}
+	if err := k.b.Deploy(bctx, "u1", "", program); err != nil || len(switched) != 1 || switched[0] != (call{"p1", "m2"}) || k.week()["u1"].State != "deployed" {
+		t.Fatalf("deploying u1: %v, switched %v, %+v", err, switched, k.week()["u1"])
+	}
+	// A model whose steps differ waits on the owner's approval of exactly that.
+	mu.Lock()
+	differ = []string{"turn 5: lived reply, the candidate search culvert"}
+	mu.Unlock()
+	p.Run(bctx, json.RawMessage(`{"lane":"ideas","text":"back to m1","model":"p1 m1"}`))
+	k.decide("c2", "approved")
+	k.b.Step(bctx)
+	if !until(func() bool { return k.week()["d1"].State == "proposed" }) {
+		t.Fatalf("after a replay that differs: %+v", k.week())
+	}
+	if err := k.b.Deploy(bctx, "d1", "", program); err == nil || len(switched) != 1 {
+		t.Fatalf("the difference itself deployed: %v", err)
+	}
+	k.decide("d1", "approved")
+	k.b.Step(bctx)
+	if w := k.week()["u2"]; w.State != "ready" || !strings.Contains(w.Replay, "turn 5: lived reply, the candidate search culvert") {
+		t.Fatalf("after approving the difference: %+v", w)
+	}
+	if err := k.b.Deploy(bctx, "u2", "", program); err != nil || len(switched) != 2 || switched[1] != (call{"p1", "m1"}) {
+		t.Fatalf("deploying u2: %v, switched %v", err, switched)
+	}
+}

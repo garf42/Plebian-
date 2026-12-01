@@ -44,6 +44,21 @@ object Engine {
                     }
                     result.success(null)
                 }
+                // A change's hands-on link (its issue, or its mechanic's remote session),
+                // opened in the phone's browser; only https.
+                "view" -> {
+                    val url = call.arguments as? String
+                    if (url == null || !url.startsWith("https://")) {
+                        result.error("link", "not an https link", null)
+                    } else {
+                        try {
+                            app.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                            result.success(null)
+                        } catch (e: android.content.ActivityNotFoundException) {
+                            result.error("link", "no app opens the link", null)
+                        }
+                    }
+                }
                 else -> result.notImplemented()
             }
         }

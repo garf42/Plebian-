@@ -466,6 +466,27 @@ func serve(args []string) error {
 		Usual:     usual,
 		BrowserUp: box.Up,
 		Ask:       func(ctx context.Context, t string) error { return ask(ctx, t) },
+		ReplayModel: func(ctx context.Context, since time.Time, provider, model string) (int, []string, error) {
+			rt, err := api.ModelRoute(ctx, s, secrets, provider, model)
+			if err != nil {
+				return 0, nil, err
+			}
+			same, differ, err := lp.ReplayModel(ctx, since, rt)
+			var out []string
+			for _, d := range differ {
+				out = append(out, d.String())
+			}
+			return same, out, err
+		},
+		SwitchModel: func(ctx context.Context, provider, model string) error {
+			rt, err := api.ModelRoute(ctx, s, nil, provider, model)
+			if err != nil {
+				return err
+			}
+			api.SetRole(ctx, s, rt, "main")
+			lp.Wake()
+			return nil
+		},
 		Models: func(ctx context.Context) []string {
 			var ps map[string]struct {
 				Models []models.ModelInfo `json:"models"`
