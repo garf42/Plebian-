@@ -88,6 +88,9 @@ class OmiControl {
     }
     final r = await q.close();
     final text = await r.transform(utf8.decoder).join();
+    // The simulator answers a refused control (talk without espeak-ng, a bad
+    // body) with an error status and {"error"}; a scenario stops on it there.
+    if (r.statusCode != HttpStatus.ok) throw StateError('omi $method $path: ${r.statusCode} $text');
     return text.isEmpty ? null : jsonDecode(text);
   }
 
