@@ -110,8 +110,13 @@ fixtures: scripted fixture provider (`tests/fixtures/model`) and the acceptance 
   kill_test: tests/loop/jobs_test.go TestWaitingInboundIsNoArrival
   negative_check: seen red (2026-12-01, arrivals counted from the exchange's opening, as merged) — jobs_test.go:308: jobs 2 (job 1 "running"): only the call running when the owner's message arrived is a job
   status: killed
+- D19: the loop reads one B for every model (tests/demons/n.loop-D19.patch: the smallest B any model holds)
+  kill_test: tests/acceptance A15 budget_per_model
+  negative_check: seen red (2026-12-01, local plebian-sysd:22.04 box, release artifact built with the patch on 0270c01) — budget_per_model: the failing model sent under B [32000 ×29] then [24000]; the other model under [24000]
+  status: killed
 
 ## clauses
+- [BINDING] origin: derived — each request's B is read from its model's own budget row (the start when the model has none), capped at the model's context limit; the controller runs only as an exchange opens, before the fold, so every request of an exchange is sent under the B it opened with; an owner-opened exchange reads its first sheet's re-tells against the request the owner answered, with the model that read it (kill_test: tests/acceptance A15 budget_per_model; tests/assemble/budget_test.go TestRetellInViewIsMissed)
 - [BINDING] origin: derived — a sub-agent's reading part is at most half of what B leaves after the request it joins (the strata fill's "half of the rest"); a dropped reading takes every thinking block with it, since the provider binds thinking to an unchanged history (kill_test: tests/loop/sub_test.go TestSubAgentDropsOldest)
 - [BINDING] origin: derived — rows a lookup returns that run longer than half of what B leaves after the request are read by a sub-agent with the open loops and kept orders; its notes are the reading, still heard (kill_test: tests/loop/sub_test.go TestLongLookupReadBySubAgent)
 - [BINDING] origin: derived — "another inbound" is an owner message or queued inbound, not yet taken, newer than the newest of each when the exchange opened; the call that became a job is answered in its own exchange by a reading naming the job, and only the job's result settles it, in the turn its id opens, sealed with the opener of the exchange that started it and carrying its reading's exit code and marks (kill_test: tests/loop/jobs_test.go TestJobKeepsMarks, TestJobSettledByItsResult)
