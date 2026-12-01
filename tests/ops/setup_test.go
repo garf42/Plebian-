@@ -142,3 +142,41 @@ func TestSetupRecordsEachOutcome(t *testing.T) {
 		t.Logf("outcomes go to %s (git-ignored, outside Claude Code's guarded directories)", path)
 	}
 }
+
+// D38 (n.ops): what the setup skill says of the Omi itself comes from the release's omi skill,
+// the file Plebian's agent answers from (n.firmware D9 holds that file to the pinned release):
+// the setup skill names it, cites no Omi source of its own, takes every line about Omi's own
+// app from it, and names only sections it has.
+func TestSetupTakesOmiFactsFromTheOmiSkill(t *testing.T) {
+	skill := readSkill(t)
+	const omiSkill = "server/tools/skills/omi/SKILL.md"
+	b, err := os.ReadFile(filepath.Join(top, omiSkill))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(skill, "`"+omiSkill+"`") {
+		t.Errorf("the setup skill does not name the release's omi skill, %s", omiSkill)
+	}
+	if m := regexp.MustCompile(`omi@[0-9a-f]+|firmware/omi\.pin`).FindString(skill); m != "" {
+		t.Errorf("the setup skill cites Omi's source itself (%s); its Omi facts come from the omi skill", m)
+	}
+	omiApp := regexp.MustCompile(`(?i)\bOmi's (own )?app\b`)
+	for _, line := range strings.Split(skill, "\n") {
+		if omiApp.MatchString(line) && !strings.Contains(strings.ToLower(line), "omi skill") {
+			t.Errorf("a line about Omi's own app does not take it from the omi skill: %.100q", line)
+		}
+	}
+	have := map[string]bool{}
+	for _, h := range regexp.MustCompile(`(?m)^## (.+)$`).FindAllStringSubmatch(string(b), -1) {
+		have[h[1]] = true
+	}
+	refs := regexp.MustCompile(`omi skill's \*\*([^*]+)\*\*`).FindAllStringSubmatch(skill, -1)
+	if refs == nil {
+		t.Error("the setup skill names no section of the omi skill")
+	}
+	for _, r := range refs {
+		if !have[r[1]] {
+			t.Errorf("the setup skill names the omi skill's **%s**, which it does not have", r[1])
+		}
+	}
+}
