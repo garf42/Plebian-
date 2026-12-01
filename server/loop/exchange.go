@@ -616,6 +616,15 @@ func (l *Loop) spotlight(ctx context.Context, rt models.Route, parts []core.Part
 		}
 	}
 	c := assemble.Cue{Inbound: cue, LastWords: last, Owner: l.exOwner, From: l.exFrom, Done: done, At: l.Clock.Now().In(l.loc(ctx))}
+	// A clock turn is read through its window's past runs (TP-04); a later round finds the
+	// clock's inbound in the exchange's first sheet.
+	if len(l.exOwner) == 0 {
+		first := parts
+		if sh, err := l.S.Turn(ctx, l.exFrom); err == nil {
+			first = sh.Parts
+		}
+		c.Runs = l.clockRuns(ctx, first)
+	}
 	spot, shown := l.A.Spotlight(ctx, rt.Model.ID, l.budget(ctx, rt), c, inView, l.Heard, float64(l.tailFrom+int64(len(l.tail))))
 	return append(landed, spot...), shown
 }

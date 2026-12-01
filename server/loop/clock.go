@@ -130,6 +130,12 @@ func Window(runs []time.Time, now time.Time, loc *time.Location) (at time.Time, 
 }
 
 func windowOf(runs []time.Time, now time.Time, loc *time.Location, p core.Params) clockWindow {
+	return windowOfRuns(runs, nil, now, loc, p)
+}
+
+// windowOfRuns is windowOf over runs with the turn each ran in (turns may be nil): the
+// window found carries the turns of its past runs.
+func windowOfRuns(runs []time.Time, turns []int64, now time.Time, loc *time.Location, p core.Params) clockWindow {
 	if len(runs) == 0 {
 		return clockWindow{}
 	}
@@ -138,6 +144,9 @@ func windowOf(runs []time.Time, now time.Time, loc *time.Location, p core.Params
 	for i, t := range runs {
 		rs[i].day, rs[i].off = pageDay(t, loc)
 		rs[i].t = t
+		if i < len(turns) {
+			rs[i].turn = turns[i]
+		}
 	}
 	kind := byTimeOfDay
 	if dayStart(today, loc).Sub(dayStart(rs[0].day, loc)) >= 14*24*time.Hour {
@@ -151,9 +160,10 @@ func windowOf(runs []time.Time, now time.Time, loc *time.Location, p core.Params
 }
 
 type clockRun struct {
-	day string
-	off time.Duration
-	t   time.Time
+	day  string
+	off  time.Duration
+	t    time.Time
+	turn int64
 }
 
 type windowKind int
@@ -165,11 +175,12 @@ const (
 )
 
 type clockWindow struct {
-	at   time.Time
-	k, n int
-	ok   bool
-	best float64 // the highest (k+1)/(n+2) among the kind's windows the rule holds for
-	per  string
+	at    time.Time
+	k, n  int
+	ok    bool
+	best  float64 // the highest (k+1)/(n+2) among the kind's windows the rule holds for
+	per   string
+	turns []int64 // the turns of the window's past runs (what followed reads them, TP-04)
 }
 
 // windows applies the rule of succession to each past run's window of one kind.
@@ -187,6 +198,7 @@ func windows(rs []clockRun, now time.Time, loc *time.Location, kind windowKind, 
 		var n int
 		var w time.Time // this period's window, at the candidate's time
 		var width time.Duration
+		var in []int64 // the turns of the past runs in this window
 		ranNow := false
 		switch kind {
 		case byTimeOfDay, byWeekday:
@@ -206,6 +218,7 @@ func windows(rs []clockRun, now time.Time, loc *time.Location, kind windowKind, 
 						ranNow = true
 					} else {
 						periods[r.day] = true
+						in = append(in, r.turn)
 					}
 				}
 			}
@@ -242,6 +255,7 @@ func windows(rs []clockRun, now time.Time, loc *time.Location, kind windowKind, 
 							ranNow = true
 						} else if ce.Before(todayStart) && !ce.Before(first) {
 							periods[ce.Format("2006-01")] = true
+							in = append(in, r.turn)
 						}
 					}
 				}
@@ -261,7 +275,7 @@ func windows(rs []clockRun, now time.Time, loc *time.Location, kind windowKind, 
 			continue // no window today, it ran in this one, or this one has passed
 		}
 		if !out.ok || w.Before(out.at) {
-			out.at, out.k, out.n, out.ok = w, kk, n, true
+			out.at, out.k, out.n, out.ok, out.turns = w, kk, n, true, in
 			out.per = map[windowKind]string{byTimeOfDay: "days", byWeekday: cStart.Weekday().String() + "s", byDate: "months"}[kind]
 		}
 	}
@@ -313,6 +327,49 @@ func (l *Loop) orderTick(ctx context.Context) time.Time {
 	return next
 }
 
+// clockAsked begins a clock turn's inbound, naming its step; clockRuns reads the step back
+// from it, so the two cannot drift apart.
+const clockAsked = "the owner asked for %q"
+
+// clockRuns are the turns of the past runs in the window a clock turn opened for, which
+// what followed reads it through (TP-04): the step its inbound names, its runs the clock
+// counts before that inbound arrived, in the window the clock found then. Nil for any
+// other turn.
+func (l *Loop) clockRuns(ctx context.Context, parts []core.Part) []int64 {
+	for _, p := range parts {
+		var st string
+		if p.Kind != core.PartClock || !strings.HasPrefix(string(p.Text), strings.TrimSuffix(clockAsked, "%q")) {
+			continue
+		}
+		if _, err := fmt.Sscanf(string(p.Text), clockAsked, &st); err != nil {
+			continue
+		}
+		at, err := time.Parse(time.RFC3339Nano, p.At)
+		if err != nil {
+			continue
+		}
+		rows, err := l.S.DB.QueryContext(ctx, `SELECT sr.at, sr.turn FROM step_runs sr WHERE sr.step=? AND `+AnsweredRuns+` ORDER BY sr.at`, st)
+		if err != nil {
+			return nil
+		}
+		var runs []time.Time
+		var turns []int64
+		for rows.Next() {
+			var s string
+			var turn int64
+			if rows.Scan(&s, &turn) != nil {
+				continue
+			}
+			if t, err := time.Parse(time.RFC3339Nano, s); err == nil && t.Before(at) {
+				runs, turns = append(runs, t), append(turns, turn)
+			}
+		}
+		rows.Close()
+		return windowOfRuns(runs, turns, at, l.loc(ctx), l.P).turns
+	}
+	return nil
+}
+
 // clockTick opens the clock's turn when its window has come, and kept orders' turns as
 // they come due; it returns when to look again.
 func (l *Loop) clockTick(ctx context.Context) time.Time {
@@ -347,7 +404,7 @@ func (l *Loop) stepTick(ctx context.Context) time.Time {
 		return time.Time{}
 	}
 	if n, _ := res.RowsAffected(); n == 1 {
-		l.Enqueue(ctx, "clock", fmt.Sprintf("the owner asked for %q in this window (around %s) on %d of the %d %s since it began; it has not run today",
+		l.Enqueue(ctx, "clock", fmt.Sprintf(clockAsked+" in this window (around %s) on %d of the %d %s since it began; it has not run today",
 			d.step, d.at.In(l.loc(ctx)).Format("15:04"), d.k, d.n, d.per))
 	}
 	return time.Time{}

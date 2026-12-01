@@ -124,6 +124,22 @@ fixtures: `tests/assemble/` (TP-04 drawing at turn 48: 6K / 4.4K / 6.7K / 4.8K /
   kill_test: tests/assemble/followed_test.go TestWhatFollowed
   negative_check: seen red (2026-12-01, local amd64, wf/recall2) — followed_test.go:62: what followed the owner's words: the spotlight holds no <followed> line
   status: killed
+- D32: the signature check's recall renders the redline without its struck call
+  kill_test: tests/assemble/signature_test.go TestSignatureCheck
+  negative_check: seen red (2026-12-01, local amd64, wf/recall, the <struck> line dropped) — signature_test.go:91: writing port 8080 again did not bring back the failed call struck beside its redline
+  status: killed
+- D33: a drafted step's followed line carries no tally
+  kill_test: tests/assemble/readthrough_test.go TestFollowedDraftTally
+  negative_check: seen red (2026-12-01, local amd64, wf/recall, the tally attributes dropped) — readthrough_test.go:170: the draft's followed line does not carry its step's tally
+  status: killed
+- D34: the owner's replies are kept across followed lines, so a step that never waited shows another step's replies
+  kill_test: tests/assemble/readthrough_test.go TestFollowedWaitedShowsReplies
+  negative_check: seen red (2026-12-01, local amd64, wf/recall, the replies not reset per line) — readthrough_test.go:148: a step that never waited shows replies
+  status: killed
+- D35: what a struck call was redone as is kept across followed lines, so a step whose wording is not struck shows a redo
+  kill_test: tests/assemble/readthrough_test.go TestFollowedRedoneAs
+  negative_check: seen red (2026-12-01, local amd64, wf/recall, the redo not reset per line) — readthrough_test.go:200: a step whose wording is not struck shows a redo
+  status: killed
 
 - D24: the strata fill ignores the deadband: at a rebuild a line the band showed gives its place to one whose v is within the deadband of its own
   kill_test: tests/assemble/deadband_test.go TestDeadbandHoldsTheLine
@@ -174,6 +190,7 @@ fixtures: `tests/assemble/` (TP-04 drawing at turn 48: 6K / 4.4K / 6.7K / 4.8K /
 - [ADVISORY] origin: derived — TP-T16 as run (2026-12-01, local amd64, four cores shared with other builds): on wf/assemble c619281 (load average 2–4), deep past 999,000 turns in 26m24s, 2,000,016 fragments; medians 1M / 1K (1K largest) over 20 task events: assemble, with the controller's opening read, 45.8 / 38.8 ms (67.3), index 12.4 / 16.2 (111.7), cover 33.2 / 16.4 (34.7), event 187.9 / 221.9 (581.5); on 02e2403 (load average 2–4), assemble 40.8 / 36.0 (50.1), index 12.8 / 15.3 (60.1), cover 28.6 / 17.5 (35.2), event 189.0 / 206.6 (431.5); against the run n.recall records (made before strikes and what followed rode the spotlight and before the controller existed), assemble is 4.4–5.4× on both stores and the other stages 1.5–3×; cover's million-turn median sits within 5% of the young store's largest (n.recall's, L0162)
 - [ADVISORY] origin: derived — TP-T17 as run with promotions as compactions, the deadband and one record per band (2026-12-01, local amd64, wf/assemble c619281, four cores shared, load average 4–9): the synthetic year (19,825 owner messages, 116 probes, 84 tellings; both lives at B = 32K): tracer paper 9 re-tells and 10 repeats of a struck step in 194 calls, the plain window 68 and 70 in 255, 47 min for both lives; n.recall's run before (wf/recall2 b8dd4de) drew 8 and 10 in 194
 - [ADVISORY] origin: derived — the open-loop and kept-order reads go through a partial index on open loops; the synthetic year opens too few loops (a redline per step's first run) for TP-T16 to see a scan of every loop ever opened, so no demon is claimed for it
+- [BINDING] origin: derived — TP-02 step 9, TP-04, TP-07 in the spotlight: after the frozen bands' strikes, each signature-check recall rides once, as <struck turn who="agent" tool>the call's bytes</struck> then <redline turn closed>the reading the call failed with, byte for byte from the turn named (its first fragment and a gap marker when the whole does not fit)</redline>, its call fragment in the turn's shown list; each <followed> line carries its own step's annotations and no other's: as_drafted, changed and turned_down attributes on a drafted step, a <reply turn> line per owner's reply (its bytes) under a step that waited, a <redone turn> line (the call's bytes) under a struck step; the system rules name each tag (kill_test: tests/assemble/signature_test.go TestSignatureCheck, tests/assemble/readthrough_test.go TestFollowedDraftTally, TestFollowedWaitedShowsReplies, TestFollowedRedoneAs)
 
 ## open gaps
 - G001 — default parameters are conventions awaiting refit
