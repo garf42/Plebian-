@@ -43,39 +43,46 @@ class SimTransport implements DeviceTransport {
   WebSocketChannel? _ws;
   final _state = StreamController<bool>.broadcast();
   final _notify = StreamController<(String, List<int>)>.broadcast();
-  Completer<void>? _up;
+  bool _linked = false;
 
   @override
   Stream<bool> get connection => _state.stream;
 
+  /// Resolves once the device is linked: at once while it is, else when it
+  /// next comes into range (a radio's connect request waits the same way).
   @override
   Future<void> connect() async {
-    if (_ws != null) return _up!.future;
-    final up = _up = Completer<void>();
-    final ws = _ws = WebSocketChannel.connect(base.replace(scheme: base.scheme == 'https' ? 'wss' : 'ws', path: '/phone/events'));
-    await ws.ready;
-    ws.stream.listen((raw) {
-      final m = jsonDecode(raw as String) as Map<String, dynamic>;
-      switch (m['op']) {
-        case 'connected':
-          if (!up.isCompleted) up.complete();
-          _state.add(true);
-        case 'disconnected':
-          _state.add(false);
-        case 'notify':
-          _notify.add(((m['char'] as String).toLowerCase(), base64Decode(m['value'] as String)));
-      }
-    }, onDone: () {
-      _ws = null;
-      _state.add(false);
-    });
-    return up.future;
+    if (_linked) return;
+    final up = _state.stream.firstWhere((u) => u);
+    if (_ws == null) {
+      final ws = _ws = WebSocketChannel.connect(base.replace(scheme: base.scheme == 'https' ? 'wss' : 'ws', path: '/phone/events'));
+      await ws.ready;
+      ws.stream.listen((raw) {
+        final m = jsonDecode(raw as String) as Map<String, dynamic>;
+        switch (m['op']) {
+          case 'connected':
+            _linked = true;
+            _state.add(true);
+          case 'disconnected':
+            _linked = false;
+            _state.add(false);
+          case 'notify':
+            _notify.add(((m['char'] as String).toLowerCase(), base64Decode(m['value'] as String)));
+        }
+      }, onDone: () {
+        _ws = null;
+        _linked = false;
+        _state.add(false);
+      });
+    }
+    await up;
   }
 
   @override
   Future<void> disconnect() async {
     await _ws?.sink.close();
     _ws = null;
+    _linked = false;
   }
 
   Future<Map<String, dynamic>> _post(String path, Map<String, Object> body) async {
@@ -105,35 +112,119 @@ class SimTransport implements DeviceTransport {
   Future<void> requestMtu(int mtu) => _post('/phone/mtu', {'mtu': mtu});
 }
 
-/// The Omi over Bluetooth LE on the phone.
+/// The Omi over Bluetooth LE on the phone. Like Omi's own link owner
+/// (app/android/.../ble/OmiBleForegroundService.kt, connectToDevice), the first
+/// ask is a direct connect, made while the pendant is at hand being paired, and
+/// every later ask an autoConnect that Android keeps open, linking again each
+/// time the Omi comes back in range. Only one ask is ever open: universal_ble
+/// replaces a device's GATT client on a second connect without closing the
+/// first. A link is up once its services are discovered and its connection
+/// priority raised (Omi's onServicesDiscovered); a link whose discovery fails
+/// carries nothing and is retired (Omi's DiscoveryFailureRetire.kt).
 class BleTransport implements DeviceTransport {
-  BleTransport(this.deviceId);
+  BleTransport(this.deviceId) {
+    _subs = [
+      UniversalBle.connectionStream(deviceId).listen(_changed),
+      UniversalBle.availabilityStream.listen(_adapter),
+    ];
+  }
   final String deviceId;
+  late final List<StreamSubscription> _subs;
+  final _state = StreamController<bool>.broadcast();
+  bool _up = false; // linked, services discovered
+  bool _open = false; // an ask is with Android
+  bool _auto = false; // the last ask was an autoConnect: its client may still be open
+  bool _asked = false;
+  Completer<void>? _next; // the next link-up, or the open ask failing
 
-  /// Omi pendants advertising the audio service.
-  static Stream<BleDevice> scan() {
-    UniversalBle.requestPermissions();
-    UniversalBle.startScan(scanFilter: ScanFilter(withServices: [omiService]));
-    return UniversalBle.scanStream;
+  /// Omi pendants advertising the audio service, once the scan and connect
+  /// permissions are granted (Android 12+: nearby devices; 11 and below:
+  /// location, as Omi's onboarding asks them).
+  static Stream<BleDevice> scan() async* {
+    await UniversalBle.requestPermissions();
+    await UniversalBle.startScan(scanFilter: ScanFilter(withServices: [omiService]));
+    yield* UniversalBle.scanStream;
   }
 
   static Future<void> stopScan() => UniversalBle.stopScan();
 
   @override
-  Stream<bool> get connection => UniversalBle.connectionStream(deviceId);
+  Stream<bool> get connection => _state.stream;
 
-  bool _known = false;
-
-  /// After the first link, Android's autoConnect waits for the Omi to come back in range.
   @override
-  Future<void> connect() async {
-    await UniversalBle.connect(deviceId, autoConnect: _known);
-    _known = true;
-    await UniversalBle.discoverServices(deviceId);
+  Future<void> connect() {
+    if (_up) return Future.value();
+    final next = _next ??= Completer<void>();
+    if (!_open) _ask();
+    return next.future;
+  }
+
+  void _ask() {
+    final auto = _asked, stale = _auto;
+    _open = _asked = true;
+    _auto = auto;
+    () async {
+      // A failed autoConnect ask can leave its client open; close it first.
+      if (stale) await UniversalBle.disconnect(deviceId);
+      await UniversalBle.connect(deviceId, autoConnect: auto);
+    }()
+        .catchError((Object e) {
+      // The call times out; an autoConnect ask stays with Android past it.
+      if (!(auto && e is TimeoutException)) _fail(e);
+    });
+  }
+
+  void _fail(Object e) {
+    _open = false;
+    final n = _next;
+    _next = null;
+    if (n != null && !n.isCompleted) n.completeError(e);
+  }
+
+  Future<void> _changed(bool linked) async {
+    if (!linked) {
+      if (!_auto) _open = false; // a direct ask ends with its link; an autoConnect client stays for Android to re-link
+      if (_up) {
+        _up = false;
+        _state.add(false);
+      }
+      return;
+    }
+    try {
+      await UniversalBle.discoverServices(deviceId);
+    } catch (e) {
+      _auto = false;
+      _fail(e);
+      await UniversalBle.disconnect(deviceId);
+      return;
+    }
+    await UniversalBle.requestConnectionPriority(deviceId, BleConnectionPriority.highPerformance).catchError((_) {});
+    _up = true;
+    _state.add(true);
+    final n = _next;
+    _next = null;
+    if (n != null && !n.isCompleted) n.complete();
+  }
+
+  /// Switching Bluetooth off drops every client, the open ask with it; once it
+  /// is back on, a waiting connect asks again (Omi's bluetoothReceiver).
+  void _adapter(AvailabilityState s) {
+    if (s != AvailabilityState.poweredOn) {
+      if (_open) _fail(StateError('Bluetooth is $s'));
+    } else if (_next != null && !_open) {
+      _ask();
+    }
   }
 
   @override
-  Future<void> disconnect() => UniversalBle.disconnect(deviceId);
+  Future<void> disconnect() async {
+    for (final s in _subs) {
+      await s.cancel();
+    }
+    _fail(StateError('disconnected'));
+    _up = false;
+    await UniversalBle.disconnect(deviceId);
+  }
 
   @override
   Future<void> subscribe(String service, String characteristic) =>

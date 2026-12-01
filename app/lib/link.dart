@@ -223,6 +223,7 @@ class Link {
   Future<void> close() async {
     _closed = true;
     await _sock?.close();
+    await _detachOmi();
   }
 
   void _setLast(String id) {
@@ -263,55 +264,100 @@ class Link {
 
   // --- The Omi -------------------------------------------------------------
 
-  /// Connects the Omi through [t] and keeps it streaming to the server.
+  final _omiSubs = <StreamSubscription>[];
+  Future<void>? _linking;
+  OmiDevice? _asking;
+
+  /// Holds the Omi through [t] and keeps it streaming to the server: every
+  /// link, the first and each after a drop, is set up the same way, and while
+  /// there is none the transport is asked again until the Omi is back in
+  /// range, an Omi out of range when the app starts included. A new Omi
+  /// replaces the one held before.
   Future<OmiDevice> attachOmi(DeviceTransport t) async {
-    final d = omi = OmiDevice(t);
-    var lost = false;
-    t.connection.listen((up) async {
-      omiConnected = up;
-      if (!up && !lost) {
-        lost = true;
-        unawaited(postOmiState());
-        unawaited(_reconnect(t));
-      } else if (up && lost) {
-        // A new link: MTU, subscriptions and the clock again, then what was recorded meanwhile.
-        lost = false;
-        await d.link();
-        uplink
-          ..offsetMs = d.clockOffsetMs
-          ..restart();
-        await postOmiState();
-        unawaited(syncStorage(d));
-      }
-    });
-    await d.start();
+    await _detachOmi();
+    final d = omi = OmiDevice(t)..listen();
+    _omiSubs
+      ..add(t.connection.listen((up) {
+        if (up) {
+          unawaited(_linked(d));
+        } else {
+          _lost(d);
+        }
+      }))
+      ..add(d.frames.listen(uplink.add))
+      ..add(d.buttons.listen((code) async {
+        if (code != buttonDouble || !omiConnected) return;
+        await outbox.add('POST', '/v1/taps', {'at': DateTime.now().toUtc().toIso8601String(), 'how': 'omi', 'line': null});
+        await d.haptic(hapticShort);
+      }))
+      ..add(d.batteryLevels.listen((_) => postOmiState()));
+    try {
+      await t.connect();
+      await _linked(d);
+    } catch (_) {}
+    if (!omiConnected) {
+      await postOmiState();
+      unawaited(_ask(d));
+    }
+    return d;
+  }
+
+  Future<void> _detachOmi() async {
+    final d = omi;
+    omi = null;
+    omiConnected = false;
+    _linking = null;
+    for (final s in _omiSubs) {
+      await s.cancel();
+    }
+    _omiSubs.clear();
+    await d?.stop().catchError((_) {});
+  }
+
+  /// One link up: MTU, subscriptions and the clock, then live audio on a new
+  /// socket and what was recorded meanwhile. Called by the transport's link
+  /// event and by a connect that returns; both share one setup.
+  Future<void> _linked(OmiDevice d) => _linking ??= _link(d).whenComplete(() => _linking = null);
+
+  Future<void> _link(OmiDevice d) async {
+    if (!identical(omi, d) || omiConnected) return;
+    try {
+      await d.link();
+    } catch (_) {
+      return; // the link dropped while being set up, or carries no audio: asked again
+    }
+    if (!identical(omi, d)) return;
     omiConnected = true;
     uplink
       ..codec = d.codec
       ..offsetMs = d.clockOffsetMs
       ..restart();
-    d.frames.listen(uplink.add);
-    d.buttons.listen((code) async {
-      if (code != buttonDouble || !omiConnected) return;
-      await outbox.add('POST', '/v1/taps', {'at': DateTime.now().toUtc().toIso8601String(), 'how': 'omi', 'line': null});
-      await d.haptic(hapticShort);
-    });
-    d.batteryLevels.listen((_) => postOmiState());
     await postOmiState();
     unawaited(syncStorage(d));
-    return d;
   }
 
-  /// Asks the transport for the link again until the Omi is back in range.
-  Future<void> _reconnect(DeviceTransport t) async {
+  void _lost(OmiDevice d) {
+    if (!identical(omi, d) || !omiConnected) return;
+    omiConnected = false;
+    unawaited(postOmiState());
+    unawaited(_ask(d));
+  }
+
+  /// Asks the transport for the link until one is up.
+  Future<void> _ask(OmiDevice d) async {
+    if (identical(_asking, d)) return;
+    _asking = d;
     final backoff = Backoff();
-    while (!omiConnected && !_closed) {
-      try {
-        await t.connect();
-        return;
-      } catch (_) {
-        await Future<void>.delayed(backoff.next());
+    try {
+      while (identical(omi, d) && !omiConnected && !_closed) {
+        try {
+          await d.t.connect();
+          await _linked(d);
+        } catch (_) {}
+        if (!omiConnected) await Future<void>.delayed(backoff.next());
       }
+    } finally {
+      if (identical(_asking, d)) _asking = null;
     }
   }
 

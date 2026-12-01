@@ -24,10 +24,28 @@ class MemTransport implements DeviceTransport {
   @override
   Stream<bool> get connection => _state.stream;
 
-  void setConnected(bool up) => _state.add(up);
+  /// In range: a connect links at once. Out of range it waits, as a radio's
+  /// connect request does, until [setConnected] brings the Omi back.
+  bool inRange = true;
+  int connects = 0;
+
+  /// Connects that fail outright first, as a direct connect to an Omi out of range does.
+  int refuse = 0;
+
+  void setConnected(bool up) {
+    inRange = up;
+    _state.add(up);
+  }
 
   @override
-  Future<void> connect() async {}
+  Future<void> connect() async {
+    connects++;
+    if (refuse > 0) {
+      refuse--;
+      throw StateError('no link');
+    }
+    if (!inRange) await _state.stream.firstWhere((up) => up);
+  }
 
   @override
   Future<void> disconnect() async => _state.add(false);

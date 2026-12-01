@@ -52,6 +52,9 @@ Future<void> a06OutOfRange(FakeServer server, OmiControl omi, AppModel m) async 
   await omi.range(false);
   expect(await _poll(() async => !m.link.omiConnected), isTrue);
   expect(await omi.doubleTap(), {'heard': false});
+  // Out of range the Omi's clock runs 37 minutes ahead of the phone's (A06's server half takes the same skew).
+  await omi.clock(DateTime.now().add(const Duration(minutes: 37)).millisecondsSinceEpoch);
+  final heard = DateTime.now().millisecondsSinceEpoch;
   final talk = await omi.talk([
     {'speaker': 'a', 'text': 'the twenty foot culvert pipe is three forty', 'pause_ms': 0},
   ]) as Map;
@@ -63,6 +66,9 @@ Future<void> a06OutOfRange(FakeServer server, OmiControl omi, AppModel m) async 
       reason: 'back in range, the stored audio syncs');
   final f = server.sent('/v1/audio/files').first;
   expect(int.parse(f.headers['x-omi-file-timestamp']!), greaterThan(0));
+  final wall = int.parse(f.headers['x-omi-file-timestamp']!) + int.parse(f.headers['x-omi-clock-offset-ms']!);
+  expect((wall - heard).abs(), lessThanOrEqualTo(2000),
+      reason: 'stored audio lands at the wall time it was heard: device time plus the offset its clock had (two whole-second readings)');
   expect(await _poll(() async {
     final s = await omi.storage();
     return s['read_seq'] == s['write_seq'];

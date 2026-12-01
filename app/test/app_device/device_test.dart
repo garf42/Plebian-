@@ -69,12 +69,12 @@ void main() {
     expect(t.writesTo(hapticWrite), isEmpty);
   });
 
-  test('time sync at connect writes UTC seconds; the device clock offset is read back', () async {
+  test('time sync at connect writes UTC seconds; a clock never set gives no offset', () async {
     final t = MemTransport();
     final d = OmiDevice(t, nowMs: () => 1763220000123);
     await d.start();
     expect(t.writesTo(timeWrite).single, u32le(1763220000));
-    expect(d.clockOffsetMs, 123);
+    expect(d.clockOffsetMs, 0);
   });
 
   test('live frames go out as u16 packet, i64 arrival ms, payload', () {

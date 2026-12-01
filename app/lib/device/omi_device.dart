@@ -10,8 +10,10 @@
 //   app/lib/services/wals/sdcard_wal_sync.dart   (legacy read/clear)
 //   app/lib/services/wals/storage_sync.dart      (multi-file read/delete)
 //   app/lib/services/wals/ring_storage_sync.dart (ring read/advance)
-// Change: a stored read is deleted only with the server's sha256 of exactly
-// those bytes (Plebian's rule); there is no upload to Omi's servers.
+// Changes: a stored read is deleted only with the server's sha256 of exactly
+// those bytes (Plebian's rule); there is no upload to Omi's servers; the time
+// sync reads the device clock before writing the phone's (Omi only writes), so
+// stored audio lands at device time plus the offset the clock had.
 import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
@@ -92,13 +94,16 @@ class OmiDevice {
   late Stream<List<int>> _storage;
   final _subs = <StreamSubscription>[];
 
+  /// Listens, connects and sets up the first link.
   Future<void> start() async {
+    listen();
     await t.connect();
-    firmware = utf8.decode(await _tryRead(infoService, firmwareRevision), allowMalformed: true).replaceAll('\u0000', '').trim();
-    final c = await _tryRead(omiService, audioCodec);
-    if (c.isNotEmpty) codec = c[0];
-    final b = await _tryRead(batteryService, batteryLevel);
-    if (b.isNotEmpty) battery = b[0];
+    await link();
+  }
+
+  /// The notification streams, read whether or not a link is up.
+  void listen() {
+    if (_subs.isNotEmpty) return;
     final assembler = FrameAssembler(_frames.add);
     _subs
       ..add(t.notifications(audioData).listen((v) => assembler.add(v, nowMs())))
@@ -108,17 +113,25 @@ class OmiDevice {
       }));
     _storage = t.notifications(storageData).asBroadcastStream();
     _subs.add(_storage.listen((_) {}));
-    await link();
   }
 
-  /// What every new link needs: the MTU exchange, the CCC writes (a link
-  /// forgets both) and the time sync.
+  /// What every new link needs: the device's own facts (a firmware update
+  /// between links changes them, and with them the storage layout), the MTU
+  /// exchange, the CCC writes (a link forgets both) and the time sync. A link
+  /// whose audio notifications cannot be turned on carries nothing: it throws.
   Future<void> link() async {
+    firmware = utf8.decode(await _tryRead(infoService, firmwareRevision), allowMalformed: true).replaceAll('\u0000', '').trim();
+    _layout = null;
+    final c = await _tryRead(omiService, audioCodec);
+    if (c.isNotEmpty) codec = c[0];
+    final b = await _tryRead(batteryService, batteryLevel);
+    if (b.isNotEmpty) battery = b[0];
     await t.requestMtu(maxMtu);
-    for (final (s, c) in const [(omiService, audioData), (buttonService, buttonTrigger), (batteryService, batteryLevel), (storageService, storageData)]) {
+    await t.subscribe(omiService, audioData);
+    for (final (s, c) in const [(buttonService, buttonTrigger), (batteryService, batteryLevel), (storageService, storageData)]) {
       try {
         await t.subscribe(s, c);
-      } catch (_) {}
+      } catch (_) {} // a firmware without this service still streams
     }
     await syncTime();
   }
@@ -139,15 +152,21 @@ class OmiDevice {
     }
   }
 
-  /// Time sync at connect: write UTC seconds, read the device clock back.
+  /// Time sync at connect. Stored audio is stamped by the device clock as it
+  /// ran while recording, and after a power cycle the firmware restarts that
+  /// clock from the last synced epoch (rtc.c init_rtc), so the clock is read
+  /// before the phone's time is written: wall = device + [clockOffsetMs]. A
+  /// clock never set reads 0 (get_utc_time), and its records carry uptime.
   Future<void> syncTime() async {
     try {
-      await t.write(timeService, timeWrite, u32le(nowMs() ~/ 1000));
-      final dev = await t.read(timeService, timeRead);
-      if (dev.length >= 4) clockOffsetMs = nowMs() - readU32le(dev) * 1000;
+      final dev = readU32le(await t.read(timeService, timeRead));
+      clockOffsetMs = dev == 0 ? 0 : nowMs() - dev * 1000;
     } catch (_) {
       clockOffsetMs = 0;
     }
+    try {
+      await t.write(timeService, timeWrite, u32le(nowMs() ~/ 1000));
+    } catch (_) {}
   }
 
   Future<void> haptic(int level) => t.write(hapticService, hapticWrite, [level & 0xFF]);
@@ -261,7 +280,8 @@ class OmiDevice {
       });
       final next = await done.future;
       final frames = blocks.fold<int>(0, (a, b) => a + b.$2.length);
-      final start = f.timestamp != 0 ? f.timestamp : nowMs() ~/ 1000 - frames ~/ framesPerSecond(codec);
+      // With no stamp, the run ends now on the device clock (wall - offset).
+      final start = f.timestamp != 0 ? f.timestamp : (nowMs() - clockOffsetMs) ~/ 1000 - frames ~/ framesPerSecond(codec);
       return StoredRead(f, lay, packRuns(blocks, fallbackS: start, codec: codec), next);
     } catch (e) {
       await t.write(storageService, storageData, [cmdStop]);
