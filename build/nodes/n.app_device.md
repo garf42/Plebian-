@@ -40,9 +40,28 @@ fixtures: the Omi simulator (`tests/fixtures/omi`) replaying synthetic speech as
   kill_test: app/test/app_device/test_simulator_drives_parser_test.dart
   negative_check: seen red (2026-11-27, flutter test, reported by the app agent) — Which: at location [0][1] is <0> instead of <1>
   status: killed
+- D4: takes the clock offset after the time sync has set the device clock, so audio stored on a skewed Omi lands at the skewed time
+  kill_test: app/test/app_device/test_clock_offset_before_sync_test.dart; app/test/support/seam_scenario.dart a06OutOfRange against `fixture omi` (clock 37 minutes ahead while recording)
+  negative_check: seen red (2026-12-01, flutter test, write before read) — Expected: <-2220000> Actual: <0>; against the simulator — Expected: a value less than or equal to <2000> Actual: <2220711>
+  status: killed
+- D5: asks Android for a second connection while one is open (universal_ble registers the new GATT client without closing the old)
+  kill_test: app/test/app_device/test_ble_one_ask_test.dart (first test)
+  negative_check: seen red (2026-12-01, flutter test, every connect asks) — Expected: [false, true] Actual: [false, true, true, true]
+  status: killed
+- D6: announces a link before its services are discovered, so the CCC writes after it fail and the link carries no audio
+  kill_test: app/test/app_device/test_ble_one_ask_test.dart (second test)
+  negative_check: seen red (2026-12-01, flutter test, link-up before discovery) — Expected: [true] Actual: [false, true, true]
+  status: killed
+- D7: the link does not come back by itself (no new ask after a failed first connect; a re-link without the MTU, CCC writes and time sync; a second pendant paired beside the first)
+  kill_test: app/test/app_device/test_relink_test.dart
+  negative_check: seen red (2026-12-01, flutter test, three demons) — no ask after a failed first connect: Expected: true Actual: <false>; re-link without setup: Expected: contains all of [audio data, button] Actual: [] ; attach without detach: Expected: length of <1> Which: has length of <2>
+  status: killed
 
 ## clauses
-(none yet)
+- [BINDING] origin: derived — C1: wall time of stored audio = X-Omi-File-Timestamp + X-Omi-Clock-Offset-Ms, the offset read from the device clock before the time sync writes the phone's (D4) kill_test: app/test/app_device/test_clock_offset_before_sync_test.dart
+- [BINDING] origin: derived — C2: the phone's transport keeps at most one connection ask open per Omi: the first direct, later ones a single autoConnect Android holds through drops (D5) kill_test: app/test/app_device/test_ble_one_ask_test.dart
+- [BINDING] origin: derived — C3: a link is announced only after service discovery; a link whose discovery fails is retired, and one whose audio notifications cannot be turned on is not counted as connected (D6) kill_test: app/test/app_device/test_ble_one_ask_test.dart
+- [BINDING] origin: derived — C4: every link, the first included, gets the same setup (firmware revision and storage layout, codec, battery, MTU, CCC writes, time sync), and the link is asked for again until it is up (D7) kill_test: app/test/app_device/test_relink_test.dart
 
 ## open gaps
 - G003 — Omi offline storage protocol by firmware version
