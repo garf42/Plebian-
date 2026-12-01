@@ -24,6 +24,7 @@ import (
 	"strings"
 	"syscall"
 	"time"
+	"unicode/utf8"
 
 	"plebian/server/clock"
 	"plebian/server/store"
@@ -456,10 +457,43 @@ func (a *Server) admin(w http.ResponseWriter, r *http.Request, dev string) {
 	writeJSON(w, map[string]bool{"ok": true})
 }
 
+// omiReport is POST /v1/omi/state's body as API.md names it, every field required: what the
+// Omi said of itself at the link, which the agent reads back as the Omi's live state. The
+// model and firmware are the Omi's Device Information strings, GATT attribute values of at
+// most 512 octets (Bluetooth Core Vol 3 Part F 3.2.9), so at most 512 characters however the
+// app decoded them; the battery is the Battery Service's level, 0 to 100 percent (Zephyr's
+// bt_bas_set_battery_level refuses more), or -1 before the app has read one.
+type omiReport struct {
+	Connected     *bool   `json:"connected"`
+	Battery       *int    `json:"battery"`
+	Model         *string `json:"model"`
+	Firmware      *string `json:"firmware"`
+	ClockOffsetMs *int64  `json:"clock_offset_ms"`
+	WaitingFiles  *int    `json:"waiting_files"`
+}
+
+const gattMaxValue = 512
+
+func readOmiReport(b []byte) error {
+	var o omiReport
+	if err := strictJSON(bytes.NewReader(b), &o); err != nil {
+		return err
+	}
+	switch {
+	case o.Connected == nil || o.Battery == nil || o.Model == nil || o.Firmware == nil || o.ClockOffsetMs == nil || o.WaitingFiles == nil:
+		return errors.New("a field is missing")
+	case *o.Battery < -1 || *o.Battery > 100 || *o.WaitingFiles < 0:
+		return errors.New("a count out of range")
+	case utf8.RuneCountInString(*o.Model) > gattMaxValue || utf8.RuneCountInString(*o.Firmware) > gattMaxValue:
+		return errors.New("a Device Information string longer than a GATT value")
+	}
+	return nil
+}
+
 func (a *Server) omiState(w http.ResponseWriter, r *http.Request, dev string) {
 	b, err := store.ReadAllLimit(r.Body, maxBody)
 	if err == nil {
-		err = fieldsOnly(b, "connected", "battery", "model", "firmware", "clock_offset_ms", "waiting_files")
+		err = readOmiReport(b)
 	}
 	if err != nil {
 		http.Error(w, "", http.StatusBadRequest)

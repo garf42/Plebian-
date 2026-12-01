@@ -418,7 +418,10 @@ func serve(args []string) error {
 				logger.Printf("wheel: %v", err)
 			}
 		}}
-	use := &tools.Use{Runner: runner, Secrets: secrets, HTTP: hc,
+	// The API server holds what the app reports (the Omi's live state the omi skill reads
+	// with its body), so `use` is built with it.
+	srv := &api.Server{S: s, Clock: clk, Log: logger, DataDir: r.P("data"), FirmwareDir: r.Firmware()}
+	use := &tools.Use{Runner: runner, Secrets: secrets, HTTP: hc, Live: map[string]func(context.Context) []byte{"omi": srv.Omi},
 		Servers: func(ctx context.Context) []tools.Server {
 			var ss []tools.Server
 			json.Unmarshal([]byte(s.Setting(ctx, "mcp_servers")), &ss)
@@ -535,9 +538,6 @@ func serve(args []string) error {
 		}}
 	reg.Add(brief.Propose())
 	go brief.Run(ctx)
-	srv := &api.Server{S: s, Clock: clk, Log: logger, DataDir: r.P("data"), FirmwareDir: r.Firmware()}
-	// The omi skill reads the Omi's live state with its body (set before the loop runs).
-	use.Live = map[string]func(context.Context) []byte{"omi": srv.Omi}
 	srv.Hooks.Week = brief.Week
 	srv.Hooks.Decided = brief.Wake
 	ms := &api.ModelSetup{A: srv, Secrets: secrets}
