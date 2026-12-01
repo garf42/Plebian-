@@ -128,9 +128,12 @@ END:VTIMEZONE
 `
 
 // D14: a TZID that is not a tz database name is the zone its VTIMEZONE defines (3.2.19,
-// 3.6.5): times in it land at their instants in winter, in summer and across the change;
-// a local time the forward shift skips is read in the offset before the gap (3.3.5).
-func TestCalendarDefinedZone(t *testing.T) {
+// 3.6.5): times in it land at their instants in winter, in summer and across the change.
+// A local time a change skips or repeats is read in the offset before the change (3.3.5:
+// a skipped time an hour later, a repeated time at its first occurrence), in a defined
+// zone and in tz database zones on both sides of UTC (the instants Python's zoneinfo
+// gives at fold=0, PEP 495).
+func TestCalendarZones(t *testing.T) {
 	got := due(t, westEurope+`BEGIN:VEVENT
 UID:winter@fixture
 DTSTAMP:20261120T090000Z
@@ -160,11 +163,35 @@ DTSTART;TZID=W. Europe Standard Time:20270615T100000
 DTEND;TZID=W. Europe Standard Time:20270615T110000
 SUMMARY:Supplier call
 END:VEVENT
-`, utc("2026-12-06T00:00:00Z"), utc("2027-06-30T00:00:00Z"))
+BEGIN:VEVENT
+UID:repeated@fixture
+DTSTAMP:20261120T090000Z
+DTSTART;TZID=W. Europe Standard Time:20271031T023000
+DTEND;TZID=W. Europe Standard Time:20271031T033000
+SUMMARY:Night pour
+END:VEVENT
+BEGIN:VEVENT
+UID:skipped-chicago@fixture
+DTSTAMP:20261120T090000Z
+DTSTART;TZID=America/Chicago:20270314T023000
+DTEND;TZID=America/Chicago:20270314T033000
+SUMMARY:Night pour
+END:VEVENT
+BEGIN:VEVENT
+UID:repeated-berlin@fixture
+DTSTAMP:20261120T090000Z
+DTSTART;TZID=Europe/Berlin:20271031T023000
+DTEND;TZID=Europe/Berlin:20271031T033000
+SUMMARY:Night pour
+END:VEVENT
+`, utc("2026-12-06T00:00:00Z"), utc("2027-11-30T00:00:00Z"))
 	wantDue(t, got, "winter@fixture", "2026-12-07T09:00:00Z")
 	wantDue(t, got, "weekly@fixture", "2027-03-21T09:00:00Z", "2027-03-28T08:00:00Z")
 	wantDue(t, got, "gap@fixture", "2027-03-28T01:30:00Z")
 	wantDue(t, got, "summer@fixture", "2027-06-15T08:00:00Z")
+	wantDue(t, got, "repeated@fixture", "2027-10-31T00:30:00Z")
+	wantDue(t, got, "skipped-chicago@fixture", "2027-03-14T08:30:00Z")
+	wantDue(t, got, "repeated-berlin@fixture", "2027-10-31T00:30:00Z")
 }
 
 // D17: RDATEs add instances to the set (3.8.5.2), with or without an RRULE, each property

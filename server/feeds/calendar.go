@@ -215,19 +215,19 @@ func (c *Calendar) entries(ctx context.Context, body []byte) ([]entry, error) {
 		if rid := ev.Props.Get(ical.PropRecurrenceID); rid != nil {
 			key += "/" + rid.Value
 			if w, z, err := zs.when(rid, rid.Value); err == nil {
-				replaced[uid.Value] = append(replaced[uid.Value], z(w))
+				replaced[uid.Value] = append(replaced[uid.Value], z.at(w))
 			}
 		}
 		wall, z, err := zs.when(ds, ds.Value)
 		if err != nil {
 			continue
 		}
-		start := z(wall)
+		start := z.at(wall)
 		allDay := ds.ValueType() == ical.ValueDate || len(ds.Value) == len("20060102")
 		end := start // a DATE-TIME start with neither DTEND nor DURATION ends as it starts (3.6.1)
 		if p := ev.Props.Get(ical.PropDateTimeEnd); p != nil {
 			if w, z, err := zs.when(p, p.Value); err == nil {
-				end = z(w)
+				end = z.at(w)
 			}
 		} else if p := ev.Props.Get(ical.PropDuration); p != nil {
 			if d, err := p.Duration(); err == nil {
@@ -271,7 +271,7 @@ func (e entry) starts(a, b time.Time) []time.Time {
 		// A wall time lies within a day of its instant: a UTC offset is under 24 hours
 		// (RFC 5545 3.3.14), so this window of wall times holds every instance in [a, b].
 		for _, w := range e.rule.Between(a.UTC().Add(-24*time.Hour), b.UTC().Add(24*time.Hour), true) {
-			if t := e.zone(w); e.until.IsZero() || !t.After(e.until) {
+			if t := e.zone.at(w); e.until.IsZero() || !t.After(e.until) {
 				all = append(all, t)
 			}
 		}
@@ -310,13 +310,27 @@ func recurrence(p *ical.Prop, start time.Time) (*rrule.RRule, time.Time, error) 
 	return r, until, err
 }
 
-// zone maps a wall time (its fields read as UTC) to the instant it names.
-type zone func(wall time.Time) time.Time
+// zone gives a zone's UTC offset at an instant.
+type zone func(t time.Time) time.Duration
 
 func inLoc(l *time.Location) zone {
-	return func(w time.Time) time.Time {
-		return time.Date(w.Year(), w.Month(), w.Day(), w.Hour(), w.Minute(), w.Second(), w.Nanosecond(), l)
+	return func(t time.Time) time.Duration {
+		_, off := t.In(l).Zone()
+		return time.Duration(off) * time.Second
 	}
+}
+
+// at reads wall time w (its fields read as UTC) in z. Its instant lies within a day of w
+// (a UTC offset is under 24 hours, 3.3.14): w is read in the offset a day before, unless
+// that reading falls past a change and the offset a day after reads it; a local time a
+// change skips or repeats is read in the offset before the change (3.3.5), which Go's
+// time.Date does only for zones on one side of UTC.
+func (z zone) at(w time.Time) time.Time {
+	before, after := z(w.Add(-24*time.Hour)), z(w.Add(24*time.Hour))
+	if t := w.Add(-before); z(t) == before || z(w.Add(-after)) != after {
+		return t
+	}
+	return w.Add(-after)
 }
 
 // zones resolves a feed's TZIDs (RFC 5545 3.2.19): a tz database name through the tz
@@ -335,7 +349,7 @@ func (zs zones) zone(tzid string) (zone, error) {
 		return inLoc(l), nil
 	}
 	if z, ok := zs.defined[tzid]; ok {
-		return z.at, nil
+		return z.offset, nil
 	}
 	return nil, fmt.Errorf("TZID %q is neither a tz database name nor defined by a VTIMEZONE", tzid)
 }
@@ -370,7 +384,7 @@ func (zs zones) instants(ps []ical.Prop) ([]time.Time, error) {
 			if err != nil {
 				return out, err
 			}
-			out = append(out, z(w))
+			out = append(out, z.at(w))
 		}
 	}
 	return out, nil
@@ -479,14 +493,14 @@ func (o *observance) latest(w time.Time) (time.Time, bool) {
 	return o.onsets[i-1], true
 }
 
-// at is the instant wall time w names here: in the offset the latest onset at or before it
-// starts; in the gap a forward shift leaves, in the offset before the gap (3.3.5); before
-// every onset, in the offset the first onset ends.
-func (z vzone) at(w time.Time) time.Time {
+// offset is the UTC offset at instant u: the one the latest onset at or before u starts
+// (an onset is a wall time in the offset it ends), or before every onset the one the
+// first ends.
+func (z vzone) offset(u time.Time) time.Duration {
 	var cur, first *observance
 	var on time.Time // cur's onset, as an instant
 	for _, o := range z {
-		if t, ok := o.latest(w); ok && (cur == nil || t.Add(-o.from).After(on)) {
+		if t, ok := o.latest(u.Add(o.from)); ok && (cur == nil || t.Add(-o.from).After(on)) {
 			cur, on = o, t.Add(-o.from)
 		}
 		if len(o.onsets) > 0 && (first == nil || o.onsets[0].Add(-o.from).Before(first.onsets[0].Add(-first.from))) {
@@ -494,14 +508,12 @@ func (z vzone) at(w time.Time) time.Time {
 		}
 	}
 	switch {
-	case cur == nil && first == nil:
-		return w // no onset at all: nothing says otherwise
-	case cur == nil:
-		return w.Add(-first.from)
-	case w.Before(on.Add(cur.to)): // on.Add(cur.from) is the onset's wall time; the gap runs to + (to − from)
-		return w.Add(-cur.from)
+	case cur != nil:
+		return cur.to
+	case first != nil:
+		return first.from
 	}
-	return w.Add(-cur.to)
+	return 0
 }
 
 func text(ev ical.Event, name string) string {
