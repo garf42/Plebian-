@@ -251,7 +251,7 @@ jobs:
         run: |
           docker exec -e PLEBIAN_ARTIFACT=/dist/plebian-linux-arm64.tar.gz -e PLEBIAN_COMMIT="$GITHUB_SHA" -e FIXTURE_BIN=/dist/fixture \
             -e PLEBIAN_SPEECH_FROM=/speech -e PLEBIAN_BROWSER_FROM=/browser -w / pi \
-            /acceptance.test -test.run '^(TestOwnerPath|TestA01|TestA02|TestA03)$' -test.v -test.timeout 50m 2>&1 | tee pi.log; exit ${PIPESTATUS[0]}
+            /acceptance.test -test.run '^(TestOwnerPath|TestTailnetPath|TestA01|TestA02|TestA03)$' -test.v -test.timeout 50m 2>&1 | tee pi.log; exit ${PIPESTATUS[0]}
       - name: The box's journal
         if: always()
         run: docker exec pi journalctl --no-pager -o short-iso > pi-journal.log 2>&1 || true

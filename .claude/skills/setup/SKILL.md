@@ -46,7 +46,7 @@ Run these and stop at the first hard failure, saying what the box lacks.
   - `Plebian is installed in /opt/plebian`, then `Sign this box into your tailnet: https://login.tailscale.com/…`: give the owner that link (step 3 says where to open it).
   - `On your tailnet as 100.x.y.z:80`, then a QR code, `Pairing code:` and a `plebian://pair?…` link: the box is reachable from the phone.
   - No sign-in link after a minute: `sudo journalctl _UID=$(id -u plebian) --no-pager -o cat | grep tailnet | tail -5`. Nothing past `NeedsLogin` means the box does not reach Tailscale's control server (step 1, network).
-  - Owners with a Tailscale auth key: `--auth-key-file <file>` instead of the link; with Headscale: `--control-url <url>`.
+  - Owners with a Tailscale auth key: `--auth-key-file <file>` instead of the link (install keeps a copy in the root; the owner's file can then go); with Headscale: `--control-url <url>`, and the sign-in link is the Headscale's.
 
 ## 3. Start, and the phone
 

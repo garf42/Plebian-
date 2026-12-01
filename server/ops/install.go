@@ -354,6 +354,19 @@ func Install(o InstallOptions) (err error) {
 			return fmt.Errorf("browser: %w", err)
 		}
 	}
+	if o.Config.AuthKeyFile != "" {
+		// Read here, as root: the owner's file may be where only they can read. The server's
+		// account reads its copy, kept beside the tailnet state, at each start.
+		b, err := os.ReadFile(o.Config.AuthKeyFile)
+		if err != nil {
+			return fmt.Errorf("--auth-key-file: %w", err)
+		}
+		key := filepath.Join(r.Tailnet(), "authkey")
+		if err := writeFile(key, bytes.TrimSpace(b), 0o600, suid, sgid); err != nil {
+			return err
+		}
+		o.Config.AuthKeyFile = key
+	}
 	cb, _ := json.MarshalIndent(o.Config, "", " ")
 	if err := writeFile(r.Config(), cb, 0o644, 0, 0); err != nil {
 		return err

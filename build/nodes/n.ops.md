@@ -14,7 +14,7 @@ spec: AG-02 (spend), AG-06 (watchdog, backups, health), AG-08, AG-09; PL-06 (pro
 - out: release artifacts for linux/arm64 and linux/amd64 with pinned checksums (bubblewrap built among them); one program with install, update, uninstall, serve, pair, backup, restore and replay; a user-level service per account (the server; the tools user's runner) with a watchdog; the Proposals pipeline (sweep task → brief items → owner approvals → mechanic run or repository issue → candidate → replay → deploy)
 - install writes nothing outside its root except its two system accounts, their linger flags and the system packages the box lacks for what Plebian runs (Chromium's libraries through Playwright's list, the host programs the tools use), installed through the system's package manager; uninstall removes everything else install created; a pre-existing service, directory and port on the host are untouched (L0051)
 - install takes the browser bundle released with its program, by the sum stamped into it and the .sha256 beside it, and swaps it in whole
-- the server joins the owner's tailnet as its own device through Tailscale's embedded library (state under the root; install prints the sign-in link); a pairing link names the tailnet address, and none is made before the box has joined; the API listens only there and on localhost; every port bound on the host is one found free, and the tailnet port is HTTP's 80 on tsnet's own stack (L0036)
+- the server joins the owner's tailnet as its own device through Tailscale's embedded library (state under the root; install prints the sign-in link, Tailscale's or a Headscale's, or takes an auth key from a file wherever root reads it); a pairing link names the tailnet address, and none is made before the box has joined; the API listens only there and on localhost; every port bound on the host is one found free, and the tailnet port is HTTP's 80 on tsnet's own stack (L0036)
 - with a bucket configured, audio and originals live in the bucket and nothing else changes
 - nightly backups (restic) go to a second disk and an offsite destination, encrypted with the owner's key; a restore into a fresh root replays a page byte-identical
 - an update replays every page and request since the last deploy; any difference blocks the deploy until the owner approves it in Settings → Proposals; a failed start after deploy rolls back to the previous version
@@ -59,6 +59,14 @@ fixtures: scenarios A01, A17, A18, A20; probe `tests/probes/backup`
 - D7: install needs the box's tzdata for `--tz`, so a box without it installs in no named zone
   kill_test: acceptance A01–A03 on a box without tzdata (the plebian-sysd:22.04 systemd container, Ubuntu 22.04 minimal)
   negative_check: seen red (2026-12-01, artifact of b12895f in that container) — harness.go:169: plebian: --tz: unknown time zone America/Chicago
+  status: killed
+- D8: shows only https sign-in links, so a Headscale served over http leaves install waiting with nothing to open
+  kill_test: tests/acceptance/tailnet_test.go TestTailnetPath/sign-in_link (tailscale.com's test control server, http on loopback)
+  negative_check: seen red (2026-12-01, artifact of aced775 in the plebian-sysd:22.04 container) — tailnet_test.go:77: no "^Sign this box into your tailnet: (\\S+)$" within 2m0s (the server's journal held "go to: http://127.0.0.1:45929/auth/…")
+  status: killed
+- D9: leaves `--auth-key-file` where the owner put it, so the server's account cannot read a key only root (or the owner) can, and the box never joins
+  kill_test: tests/acceptance/tailnet_test.go TestTailnetPath/auth_key (the key file in a 0700 root directory)
+  negative_check: seen red (2026-12-01, artifact of aced775 in the plebian-sysd:22.04 container) — tailnet_test.go:77: no "^On your tailnet as (\\S+)$" within 2m0s (the server's journal: tsnet.Up: backend: invalid authkey)
   status: killed
 
 ## clauses

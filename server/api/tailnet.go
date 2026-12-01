@@ -28,7 +28,9 @@ type Tailnet struct {
 	srv        *tsnet.Server
 }
 
-var loginURL = regexp.MustCompile(`https://\S+`)
+// loginURL finds the sign-in link in tsnet's message; a Headscale served without TLS gives
+// an http one.
+var loginURL = regexp.MustCompile(`https?://\S+`)
 
 func (t *Tailnet) Serve(ctx context.Context, port int, h http.Handler) error {
 	t.srv = &tsnet.Server{Dir: t.Dir, Hostname: t.Hostname, AuthKey: t.AuthKey, ControlURL: t.ControlURL, Port: 0,
