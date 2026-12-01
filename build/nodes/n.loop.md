@@ -112,7 +112,7 @@ fixtures: scripted fixture provider (`tests/fixtures/model`) and the acceptance 
   status: killed
 - D19: the loop reads one B for every model (tests/demons/n.loop-D19.patch: the smallest B any model holds)
   kill_test: tests/acceptance A15 budget_per_model
-  negative_check: seen red (2026-12-01, local plebian-sysd:22.04 box, release artifact built with the patch on 0270c01) — budget_per_model: the failing model sent under B [32000 ×29] then [24000]; the other model under [24000]
+  negative_check: seen red (2026-12-01, local plebian-sysd:22.04 box, release artifact built with the patch on 0270c01) — budget_per_model: the failing model sent under B [32000 ×29] then [24000]; the other model under [24000]; again in CI demons run 46679433102 (job 142756364293, 9cae14b): the same line, "red, as it must be (exit 1)"
   status: killed
 - D20: a lookup's rows longer than half of what B leaves are quoted whole in the next request
   kill_test: tests/loop/sub_test.go TestLongLookupReadBySubAgent
