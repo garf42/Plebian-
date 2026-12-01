@@ -229,26 +229,37 @@ func (r *R) Cover(ctx context.Context, frs []grammar.Fragment, turn int64) error
 			}
 			rows.Close()
 		}
+		// The earlier fragment it retraces most (a whole repeat retraces all of it) becomes
+		// its parent (TP-02 step 5); ties go to the newest.
+		var parent int64
+		best := 0.0
 		for id, c := range cands {
 			b, err := r.S.TurnBytes(ctx, c.turn)
 			if err != nil || c.stop > len(b) {
 				continue
 			}
 			old := b[c.start:c.stop]
+			share := 1.0
 			if string(old) == string(f.Text) {
 				if f.Writer == core.Tool && c.kind == core.PartReading {
 					r.S.DB.ExecContext(ctx, `UPDATE fragments SET light=0 WHERE id=?`, id) // the newer reading covers the older
 				} else {
 					r.S.DB.ExecContext(ctx, `UPDATE fragments SET light=1 WHERE id=?`, id) // a whole repeat: only later sheets count
 				}
-				continue
+			} else {
+				share = r.retraced(ctx, old, info)
+				if share <= median {
+					continue
+				}
+				c := (share - median) / (1 - median)
+				r.S.DB.ExecContext(ctx, `UPDATE fragments SET light=light*? WHERE id=?`, 1-c, id)
 			}
-			c := r.retraced(ctx, old, info)
-			if c <= median {
-				continue
+			if share > best || (share == best && id > parent) {
+				parent, best = id, share
 			}
-			c = (c - median) / (1 - median)
-			r.S.DB.ExecContext(ctx, `UPDATE fragments SET light=light*? WHERE id=?`, 1-c, id)
+		}
+		if parent != 0 {
+			r.S.DB.ExecContext(ctx, `UPDATE fragments SET parent=? WHERE id=?`, parent, f.ID)
 		}
 	}
 	return nil

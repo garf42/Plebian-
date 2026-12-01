@@ -34,6 +34,7 @@ import (
 	"plebian/server/assemble"
 	"plebian/server/audio"
 	"plebian/server/browser"
+	"plebian/server/budget"
 	"plebian/server/clock"
 	"plebian/server/config"
 	"plebian/server/core"
@@ -463,7 +464,8 @@ func serve(args []string) error {
 			}
 			return rc.ResampleCover(ctx)
 		},
-		OwnClock: map[string]bool{ops.ProposeTool: true}}
+		OwnClock: map[string]bool{ops.ProposeTool: true},
+		Budget:   &budget.Controller{S: s, P: core.Defaults}}
 	if err := lp.Init(ctx); err != nil {
 		return err
 	}
