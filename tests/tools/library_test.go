@@ -58,8 +58,17 @@ func library(t *testing.T, servers ...tools.Server) (*tools.Use, string) {
 	go (&tools.Runner{Workspace: ws, Outside: filepath.Join(ws, "outside"), Bwrap: "bwrap"}).Serve(ctx, ln)
 	var mu sync.Mutex
 	u := &tools.Use{Runner: tools.Client{Socket: sock}, Secrets: secrets{}, HTTP: http.DefaultClient,
-		Servers: func(context.Context) []tools.Server { mu.Lock(); defer mu.Unlock(); return append([]tools.Server(nil), servers...) },
-		Add:     func(_ context.Context, s tools.Server) error { mu.Lock(); defer mu.Unlock(); servers = append(servers, s); return nil }}
+		Servers: func(context.Context) []tools.Server {
+			mu.Lock()
+			defer mu.Unlock()
+			return append([]tools.Server(nil), servers...)
+		},
+		Add: func(_ context.Context, s tools.Server) error {
+			mu.Lock()
+			defer mu.Unlock()
+			servers = append(servers, s)
+			return nil
+		}}
 	return u, ws
 }
 

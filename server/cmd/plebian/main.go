@@ -19,6 +19,7 @@ import (
 	"os/user"
 	"path/filepath"
 	"runtime"
+	"sort"
 	"strings"
 	"sync"
 	"syscall"
@@ -384,7 +385,30 @@ func serve(args []string) error {
 	fs := &feeds.Setup{Mail: mailFeed, Cal: calFeed, Texts: textsFeed}
 	bk := &ops.Backup{S: s, Root: r, Secrets: secrets, Clock: clk, Log: logger, Loc: func(ctx context.Context) *time.Location { return api.Location(ctx, s) }}
 	go bk.Run(ctx)
+	brief := &ops.Brief{S: s, Root: r, Clock: clk, Secrets: secrets, Runner: runner, HTTP: &http.Client{Timeout: 5 * time.Minute}, Repo: api.Source, Log: logger,
+		Enqueue:   func(ctx context.Context, kind, body string) error { return lp.Enqueue(ctx, kind, body) },
+		Trust:     func(ctx context.Context, step string) float64 { return rc.Trust(ctx, []byte(step)) },
+		Usual:     usual,
+		BrowserUp: box.Up,
+		Models: func(ctx context.Context) []string {
+			var ps map[string]struct {
+				Models []models.ModelInfo `json:"models"`
+			}
+			json.Unmarshal([]byte(s.Setting(ctx, "providers")), &ps)
+			var out []string
+			for id, p := range ps {
+				for _, m := range p.Models {
+					out = append(out, id+" "+m.ID)
+				}
+			}
+			sort.Strings(out)
+			return out
+		}}
+	reg.Add(brief.Propose())
+	go brief.Run(ctx)
 	srv := &api.Server{S: s, Clock: clk, Log: logger, DataDir: r.P("data")}
+	srv.Hooks.Week = brief.Week
+	srv.Hooks.Decided = brief.Wake
 	ms := &api.ModelSetup{A: srv, Secrets: secrets}
 	srv.Hooks.Wake = lp.Wake
 	srv.Hooks.Admin = func(ctx context.Context, dev, action string, body []byte) error {
@@ -392,6 +416,7 @@ func serve(args []string) error {
 			Step      string `json:"step"`
 			Nonce     string `json:"nonce"`
 			Candidate string `json:"candidate"`
+			Item      string `json:"item"`
 		}
 		if err := json.Unmarshal(body, &a); err != nil {
 			return err
@@ -400,22 +425,15 @@ func serve(args []string) error {
 		case "grant":
 			return lp.Grant(ctx, a.Step, dev+":"+a.Nonce)
 		case "deploy":
+			if a.Item == "" && a.Candidate == "" {
+				return fmt.Errorf("a deploy names a ready item or a candidate")
+			}
 			go func() {
+				// Replayed again on the store as it is now; a difference the owner has not
+				// approved blocks it and waits in the brief (PL-06).
 				dctx := context.WithoutCancel(ctx)
-				since := ops.LastDeployed(r)
-				if since.IsZero() {
-					var first string
-					s.DB.QueryRowContext(dctx, `SELECT COALESCE(MIN(at),'') FROM events`).Scan(&first)
-					since, _ = time.Parse(time.RFC3339Nano, first)
-				}
-				day := api.DayOf(since, api.Location(dctx, s))
-				dir, commit, n, err := ops.Prepare(dctx, r, s, a.Candidate, day)
-				if err != nil {
-					ops.WriteDeploy(r, ops.DeployState{State: "blocked", Version: commit, Detail: err.Error()})
-					return
-				}
-				if err := ops.Deploy(r, dir, commit, n); err != nil {
-					ops.WriteDeploy(r, ops.DeployState{State: "blocked", Version: commit, Detail: err.Error()})
+				if err := brief.Deploy(dctx, a.Item, a.Candidate, func(dir, commit string, n int) error { return ops.Deploy(r, dir, commit, n) }); err != nil {
+					ops.WriteDeploy(r, ops.DeployState{State: "blocked", Detail: err.Error()})
 				}
 			}()
 			return nil
@@ -477,6 +495,42 @@ func serve(args []string) error {
 			}
 			w.Header().Set("Content-Type", "application/json")
 			json.NewEncoder(w).Encode(map[string]string{"key": key}) // shown once; the owner keeps it
+			return
+		}
+		if card == "updates" {
+			var b struct {
+				GitHubToken string `json:"github_token"`
+				Mechanic    string `json:"mechanic"`
+			}
+			if err := json.NewDecoder(http.MaxBytesReader(w, req.Body, 1<<20)).Decode(&b); err != nil {
+				http.Error(w, "", http.StatusBadRequest)
+				return
+			}
+			if b.GitHubToken != "" {
+				prev := secrets.Get(ops.GitHubTokenSecret)
+				if err := secrets.Set(ops.GitHubTokenSecret, strings.TrimSpace(b.GitHubToken)); err != nil {
+					http.Error(w, "", http.StatusInternalServerError)
+					return
+				}
+				// The token is checked against the repository before it is kept.
+				if err := brief.CheckUpdates(req.Context()); err != nil {
+					secrets.Set(ops.GitHubTokenSecret, prev)
+					http.Error(w, "the repository did not answer with that token: "+err.Error(), http.StatusBadGateway)
+					return
+				}
+			}
+			s.SetSetting(req.Context(), "mechanic", strings.TrimSpace(b.Mechanic))
+			status := "not set"
+			if secrets.Get(ops.GitHubTokenSecret) != "" {
+				status = "issues on " + api.Source
+				if b.Mechanic != "" {
+					status = "mechanic on " + api.Source
+				}
+			}
+			s.SetSetting(req.Context(), "updates_status", status)
+			brief.Wake()
+			w.Header().Set("Content-Type", "application/json")
+			json.NewEncoder(w).Encode(map[string]any{"ok": true, "status": status})
 			return
 		}
 		if !ms.Handle(w, req) && !fs.Handle(w, req) {

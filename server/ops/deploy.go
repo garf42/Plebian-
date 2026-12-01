@@ -154,24 +154,24 @@ func pages(bin, lib, storeFile, since string) (string, error) {
 
 // Prepare fetches and unpacks a candidate, then replays every page since the last deploy
 // with the running program and with the candidate on one snapshot of the store. It
-// returns the candidate's directory, its commit and how many pages matched; any page
-// that differs blocks the deploy.
-func Prepare(ctx context.Context, r Root, s *store.Store, candidate, since string) (string, string, int, error) {
+// returns the candidate's directory, its commit, how many pages matched and the days
+// whose pages differ; a difference blocks the deploy until the owner approves it (Brief).
+func Prepare(ctx context.Context, r Root, s *store.Store, candidate, since string) (string, string, int, []string, error) {
 	tgz, err := fetchCandidate(ctx, candidate)
 	if err != nil {
-		return "", "", 0, err
+		return "", "", 0, nil, err
 	}
 	dir := r.P("run", "candidate")
 	os.RemoveAll(dir)
 	if err := unpack(tgz, dir); err != nil {
-		return "", "", 0, err
+		return "", "", 0, nil, err
 	}
 	cbin, clib := filepath.Join(dir, "plebian", "bin", "plebian"), filepath.Join(dir, "plebian", "lib")
 	vc := exec.Command(cbin, "version")
 	vc.Env = append(os.Environ(), "LD_LIBRARY_PATH="+clib)
 	vo, err := vc.Output()
 	if err != nil {
-		return "", "", 0, fmt.Errorf("the candidate's version: %w", err)
+		return "", "", 0, nil, fmt.Errorf("the candidate's version: %w", err)
 	}
 	commit := ""
 	if f := strings.Fields(string(vo)); len(f) > 1 {
@@ -179,16 +179,16 @@ func Prepare(ctx context.Context, r Root, s *store.Store, candidate, since strin
 	}
 	snap := filepath.Join(dir, "store.db")
 	if _, err := s.DB.ExecContext(ctx, `VACUUM INTO ?`, snap); err != nil {
-		return "", "", 0, err
+		return "", "", 0, nil, err
 	}
 	defer os.Remove(snap)
 	now, err := pages(r.Bin(), r.P("lib"), snap, since)
 	if err != nil {
-		return "", "", 0, err
+		return "", "", 0, nil, err
 	}
 	next, err := pages(cbin, clib, snap, since)
 	if err != nil {
-		return "", "", 0, err
+		return "", "", 0, nil, err
 	}
 	a, b := strings.Split(strings.TrimSpace(now), "\n"), strings.Split(strings.TrimSpace(next), "\n")
 	var differ []string
@@ -197,10 +197,10 @@ func Prepare(ctx context.Context, r Root, s *store.Store, candidate, since strin
 			differ = append(differ, strings.Fields(a[i])[0])
 		}
 	}
-	if len(b) != len(a) || len(differ) > 0 {
-		return dir, commit, 0, fmt.Errorf("pages differ under the candidate: %s", strings.Join(differ, " "))
+	for i := len(a); i < len(b); i++ {
+		differ = append(differ, strings.Fields(b[i])[0])
 	}
-	return dir, commit, len(a), nil
+	return dir, commit, len(a) - len(differ), differ, nil
 }
 
 // Deploy hands the swap to a transient unit of the server's own user manager, so the

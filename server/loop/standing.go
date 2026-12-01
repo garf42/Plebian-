@@ -94,4 +94,3 @@ func (l *Loop) HeldDraft(ctx context.Context, shown string) (int64, error) {
 	l.S.DB.ExecContext(ctx, `UPDATE drafts SET event=? WHERE id=?`, ev, id)
 	return id, nil
 }
-
