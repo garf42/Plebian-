@@ -73,7 +73,7 @@ func (a *Assembler) Spotlight(ctx context.Context, model string, B int, cue Cue,
 	for _, band := range []struct {
 		lines []int64
 		after int64
-	}{{st.DeepLines, st.DeepLoop}, {st.RecentLines, st.RecentLoop}} {
+	}{{st.Shown.Deep.unstruck(), st.Shown.Deep.Loop}, {st.Shown.Recent.unstruck(), st.Shown.Recent.Loop}} {
 		for _, l := range a.R.StruckLines(ctx, band.lines, band.after) {
 			if !struck[l.Fragment] && put(fmt.Sprintf("<struck turn=\"%d\" who=\"%s\">%s</struck>\n", l.Turn, l.Writer, l.Text)) {
 				struck[l.Fragment] = true

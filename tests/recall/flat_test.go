@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"plebian/server/assemble"
+	"plebian/server/budget"
 	"plebian/server/core"
 	"plebian/server/grammar"
 	"plebian/server/ink"
@@ -27,8 +28,9 @@ import (
 // 999,000-odd turns of the synthetic year beneath it, written at the grammar and
 // use-table level (G036). Then the same events are lived on both, one store after the
 // other, and each stage of each turn's memory work is timed: the round trip and index
-// (n.grammar), the cover of earlier lines (n.recall), the opening request's spotlight,
-// bands, build and count (n.assemble), and the whole event through the loop.
+// (n.grammar), the cover of earlier lines (n.recall), the budget controller's read of the
+// outcomes settled since the last opening and the opening request's spotlight, bands,
+// build and count (n.assemble), and the whole event through the loop.
 //
 // Within noise: the median on the million-turn store is no more than the largest time
 // the thousand-turn store took for the same events, so the bound is the small store's
@@ -68,6 +70,18 @@ func TestTP16FlatPerTurn(t *testing.T) {
 
 	stages := []string{"assemble", "index", "cover", "event"}
 	samples := map[*life]map[string][]time.Duration{s1: {}, s2: {}}
+	// Neither life's loop runs the budget controller (newLife); each store's controller runs
+	// here as the loop's does as an exchange opens, on the outcomes both stores share, so
+	// any move of B is the same on both. It has read every outcome settled before the first
+	// timed opening, as it would have at each opening before (the deep past's are settled
+	// where it ends).
+	ctl := map[*life]*budget.Controller{}
+	for _, l := range []*life{s1, s2} {
+		ctl[l] = &budget.Controller{S: l.k.S, P: core.Defaults}
+		if err := ctl[l].Open(context.Background(), nil); err != nil {
+			t.Fatal(err)
+		}
+	}
 	for _, l := range []*life{s1, s2} {
 		l := l
 		k := l.k
@@ -94,7 +108,7 @@ func TestTP16FlatPerTurn(t *testing.T) {
 		for _, l := range []*life{s1, s2} {
 			runtime.GC()
 			l.cur = map[string]time.Duration{}
-			a, err := assembleOpening(l.k, e.Text)
+			a, err := assembleOpening(l.k, ctl[l], e.Text)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -158,10 +172,12 @@ func maxOf(d []time.Duration) time.Duration {
 }
 
 // assembleOpening times what the loop does to assemble the request that opens an
-// exchange for an owner message (TP-02 step 7): the spotlight beside the inbound with the
-// ids in view, the frozen bands, the request in cache order, and its count. The loop
-// holds its tail in memory, so the tail is read before the clock starts.
-func assembleOpening(k *kit.Kit, text string) (time.Duration, error) {
+// exchange for an owner message (TP-02 step 7): the budget controller's read of the
+// outcomes settled since the last opening and the B it leaves (TP-06), the spotlight
+// beside the inbound with the ids in view, the frozen bands, the request in cache order,
+// and its count. The loop holds its tail in memory, so the tail is read before the clock
+// starts.
+func assembleOpening(k *kit.Kit, c *budget.Controller, text string) (time.Duration, error) {
 	ctx := context.Background()
 	var from, last int64
 	fmt.Sscan(k.S.Setting(ctx, "tail_from"), &from)
@@ -184,10 +200,13 @@ func assembleOpening(k *kit.Kit, text string) (time.Duration, error) {
 		}
 	}
 	rt := k.Route
-	var B int
-	k.S.DB.QueryRow(`SELECT b FROM budget WHERE model=?`, rt.Model.ID).Scan(&B)
 	inbound := []core.Part{{Kind: core.PartOwner, Writer: core.Owner, At: k.Clock.Now().UTC().Format(time.RFC3339Nano), Meta: "x", Text: []byte(text)}}
 	t0 := time.Now()
+	if err := c.Open(ctx, func(string) int { return k.L.Counter.ContextLimit(rt.Model) }); err != nil {
+		return 0, err
+	}
+	var B int
+	k.S.DB.QueryRow(`SELECT b FROM budget WHERE model=?`, rt.Model.ID).Scan(&B)
 	inView := map[int64]bool{}
 	rows, err := k.S.DB.QueryContext(ctx, `SELECT id FROM fragments WHERE turn >= ?`, from)
 	if err != nil {
@@ -451,8 +470,10 @@ func deepPast(t *testing.T, dir string, n int) {
 	for x, c := range rec {
 		must(s.DB.Exec(`UPDATE symbols SET rec_a=rec_a+?, rec_b=rec_b+? WHERE id=?`, c[0], c[1], x))
 	}
-	// The deep past is folded: the loop's tail starts after it.
+	// The deep past is folded: the loop's tail starts after it. Its outcomes are settled:
+	// the budget controller read them as each exchange opened.
 	must(s.DB.Exec(`INSERT INTO settings(key, value) VALUES('tail_from', ?)`, fmt.Sprint(turn+1)))
+	must(s.DB.Exec(`INSERT INTO settings(key, value) SELECT 'budget_outcomes', COALESCE(MAX(id), 0) FROM outcomes`))
 	must(s.DB.Exec(`COMMIT`))
 	must(s.DB.Exec(`PRAGMA synchronous=NORMAL`))
 	if turn != int64(n) {
