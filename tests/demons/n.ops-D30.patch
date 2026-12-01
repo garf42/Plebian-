@@ -1,0 +1,14 @@
+diff --git a/server/ops/install.go b/server/ops/install.go
+index 95e0f39..30970cf 100644
+--- a/server/ops/install.go
++++ b/server/ops/install.go
+@@ -509,6 +509,9 @@ func removeAccount(name string) error {
+ 		return fmt.Errorf("the account %s (home %s) is not one Plebian made; it is left as it is", name, u.HomeDir)
+ 	}
+ 	uid, _ := strconv.Atoi(u.Uid)
++	if true { // DEMON n.ops D30: the account is deleted while its linger flag, user manager and processes stay
++		return run("userdel", "--force", name)
++	}
+ 	var errs []string
+ 	if err := run("loginctl", "disable-linger", name); err != nil {
+ 		errs = append(errs, err.Error())

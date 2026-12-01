@@ -188,9 +188,11 @@ type a01 struct {
 	commit                                         string
 	// Uninstall, then install, on one box.
 	reinstalled     bool     // a second install serves after the first's uninstall
+	reinstallFailed string   // what the second install said when it failed
 	inUseUninstall  string   // uninstall's error with a process userdel counts and kill -u misses
 	inUseLeft       []string // accounts that uninstall left
 	afterUnfinished bool     // an install serves over what an unfinished uninstall left
+	unfinishedSaid  string   // what that install said when it failed
 	oldLeft         []string // the unfinished install's processes still running after it
 }
 
@@ -263,11 +265,11 @@ func init() {
 			} else {
 				c.Check("uninstall_restores", false, "not uninstalled")
 			}
-			c.Check("reinstall_serves", st.reinstalled, "an install after the uninstall did not serve")
+			c.Check("reinstall_serves", st.reinstalled, "an install after the uninstall did not serve: %s", st.reinstallFailed)
 			c.Check("uninstall_ends_every_process", st.reinstalled && st.inUseUninstall == "" && len(st.inUseLeft) == 0,
 				"with a process run as the server's account (real uid) uninstall said %q and left %v", st.inUseUninstall, st.inUseLeft)
 			c.Check("install_after_unfinished_uninstall", st.afterUnfinished && len(st.oldLeft) == 0,
-				"over what an unfinished uninstall left: served %v, its processes still running %v", st.afterUnfinished, st.oldLeft)
+				"over what an unfinished uninstall left: served %v (%s), its processes still running %v", st.afterUnfinished, st.unfinishedSaid, st.oldLeft)
 		},
 	})
 }
@@ -279,7 +281,11 @@ func init() {
 // did not finish leaves (the accounts and their running manager, the root gone).
 func reinstall(h *H, st *a01) {
 	t := h.T
-	again := Install(t)
+	var again *H
+	if st.reinstallFailed = Attempt(t, func(t testing.TB) { again = Install(t) }); st.reinstallFailed != "" {
+		return
+	}
+	again.T = t
 	st.reinstalled = again.Do("GET", "/v1/version", nil, nil, false) == 200
 	u, err := user.Lookup("plebian")
 	if err != nil {
@@ -307,10 +313,16 @@ func reinstall(h *H, st *a01) {
 	sudo("pkill", "-KILL", "-U", u.Uid).Run()
 	// What an uninstall whose userdel failed leaves: the root removed, the accounts and their
 	// services still there.
-	left := Install(t)
+	// An install refused over accounts the uninstall above left is that uninstall's failure.
+	var left, next *H
+	if st.unfinishedSaid = Attempt(t, func(t testing.TB) { left = Install(t) }); st.unfinishedSaid != "" {
+		return
+	}
 	runOut(t, sudo("rm", "-rf", left.Root))
-	next := Install(t)
-	st.afterUnfinished = next.Do("GET", "/v1/version", nil, nil, false) == 200
+	if st.unfinishedSaid = Attempt(t, func(t testing.TB) { next = Install(t) }); st.unfinishedSaid == "" {
+		next.T = t
+		st.afterUnfinished = next.Do("GET", "/v1/version", nil, nil, false) == 200
+	}
 	out, _ := exec.Command("ps", "-eo", "args").Output()
 	for _, ln := range strings.Split(string(out), "\n") {
 		if strings.Contains(ln, left.Root+"/") {

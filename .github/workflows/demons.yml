@@ -2,8 +2,9 @@ name: demons
 
 # Each acceptance-level demon is a patch in tests/demons/<node>-<D>.patch. The job builds
 # the release artifact with the demon installed and runs the scenario that is its kill
-# test; the job passes only when that scenario fails, and prints the assertions that
-# went red (the line recorded in the node's negative_check).
+# test (in tests/acceptance, or the module dir a row names); the job passes only when that
+# test fails, and prints the assertions that went red (the line recorded in the node's
+# negative_check, and a first_red for tests/acceptance/first_red.py).
 
 on:
   push:
@@ -28,11 +29,18 @@ jobs:
           - {demon: n.ops-D3, scenario: TestA20}
           - {demon: n.ops-D28, scenario: TestA01}
           - {demon: n.ops-D29, scenario: TestA01}
+          - {demon: n.ops-D30, scenario: TestA01}
+          - {demon: n.ops-D31, scenario: TestA01}
+          - {demon: n.ops-D32, scenario: TestA01}
           - {demon: n.audio-D1, scenario: TestA06}
           - {demon: n.audio-D2, scenario: TestA07}
           - {demon: n.audio-D3, scenario: TestA05}
           - {demon: n.proof-D2, scenario: TestNonVacuity/A10}
           - {demon: n.proof-D1, scenario: TestVersionIsCommitUnderTest}
+          - {demon: n.proof-D5, scenario: TestSpeechFixtureDeterministic, dir: tests/fixtures/speech}
+          - {demon: n.proof-D6, scenario: TestA14}
+          - {demon: n.proof-D7, scenario: TestA02}
+          - {demon: n.proof-D8, scenario: TestA06}
     runs-on: ubuntu-22.04
     timeout-minutes: 40
     steps:
@@ -89,11 +97,12 @@ jobs:
           PLEBIAN_SPEECH_FROM: ${{ runner.temp }}/speech
         run: |
           set +e
-          cd tests/acceptance && go test -count=1 -v -timeout 35m -run '^${{ matrix.scenario }}$' ./... > ../../run.log 2>&1
+          cd "${{ matrix.dir || 'tests/acceptance' }}" || exit 1
+          go test -count=1 -v -timeout 35m -run '^${{ matrix.scenario }}$' ./... > "$GITHUB_WORKSPACE/run.log" 2>&1
           code=$?
-          cd ../..
+          cd "$GITHUB_WORKSPACE"
           echo "## ${{ matrix.demon }} → ${{ matrix.scenario }}" >> "$GITHUB_STEP_SUMMARY"
           grep '"pass":false' run.log | tee -a "$GITHUB_STEP_SUMMARY"
-          grep -E '^\s+[a-z_]+: ' run.log | head -20
+          grep -E '^\s+([a-z_]+|\w+_test\.go:[0-9]+): ' run.log | head -20
           if [ $code -eq 0 ]; then echo "the kill test passed with the demon installed"; exit 1; fi
           echo "red, as it must be (exit $code)"
