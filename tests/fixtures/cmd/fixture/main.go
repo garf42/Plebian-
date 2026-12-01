@@ -33,7 +33,7 @@ func main() {
 	fs := flag.NewFlagSet(kind, flag.ExitOnError)
 	addr := fs.String("addr", "127.0.0.1:0", "listen address")
 	key := fs.String("key", "", "credential the fixture accepts (random when empty)")
-	user := fs.String("user", "owner", "account name (mail, web)")
+	user := fs.String("user", "owner", "account name (mail, web, texts)")
 	imapAddr := fs.String("imap", "127.0.0.1:0", "IMAP listen address (mail)")
 	smtpAddr := fs.String("smtp", "127.0.0.1:0", "SMTP listen address (mail)")
 	useTLS := fs.Bool("tls", false, "implicit TLS on the mail listeners")
@@ -58,7 +58,7 @@ func main() {
 	case "ical":
 		serve(ical.New().Handler())
 	case "texts":
-		serve(texts.New().Handler())
+		serve(texts.New(*user, *key).Handler())
 	case "web":
 		serve(web.New(*user, *key).Handler())
 	case "s3":
@@ -115,7 +115,7 @@ func main() {
 	if _, ok := srv.Info["key"]; !ok {
 		srv.Info["key"] = *key
 	}
-	if kind == "s3" || kind == "web" {
+	if kind == "s3" || kind == "web" || kind == "texts" {
 		srv.Info["user"] = *user
 	}
 	b, _ := json.Marshal(srv.Info)

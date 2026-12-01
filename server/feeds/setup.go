@@ -98,19 +98,16 @@ func (s *Setup) Handle(w http.ResponseWriter, r *http.Request) bool {
 		}
 		writeJSON(w, map[string]bool{"ok": true})
 	case "texts":
+		// The Google session's cookies, from a sign-in elsewhere when Google refuses the
+		// one in Plebian's browser (G015); the live view's sign-in hands them over itself.
 		var x struct {
-			Bridge  string            `json:"bridge"`
 			Cookies map[string]string `json:"cookies"`
 		}
-		if err := dec.Decode(&x); err != nil {
-			fail(err)
+		if err := dec.Decode(&x); err != nil || len(x.Cookies) == 0 {
+			fail(errors.New("the Google cookies are required"))
 			return true
 		}
-		if len(x.Cookies) == 0 {
-			fail(errors.New("the Google cookies are required (signed in from the live view)"))
-			return true
-		}
-		emoji, err := s.Texts.Connect(ctx, x.Bridge, x.Cookies)
+		emoji, err := s.Texts.Connect(ctx, x.Cookies)
 		if err != nil {
 			fail(err)
 			return true
@@ -131,7 +128,6 @@ func (s *Setup) Cards(ctx context.Context) []map[string]any {
 	}{
 		{"mail", "mail", s.Mail.Secrets.Get(mailSecret) != ""},
 		{"calendar", "calendar", s.Cal.Secrets.Get(calendarSecret) != ""},
-		{"texts", "text", s.Texts.Secrets.Get(textsSecret) != ""},
 	} {
 		status := "not connected"
 		if c.set {
@@ -144,5 +140,5 @@ func (s *Setup) Cards(ctx context.Context) []map[string]any {
 		}
 		out = append(out, map[string]any{"id": c.id, "status": status, "required": false})
 	}
-	return out
+	return append(out, map[string]any{"id": "texts", "status": s.Texts.Status(ctx), "required": false})
 }

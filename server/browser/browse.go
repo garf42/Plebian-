@@ -24,6 +24,7 @@ import (
 type Box struct {
 	Chrome, Node, MCPCli, Profile string // paths under Plebian's root
 	Draft                         func(ctx context.Context, group int64, reqs []Request) (int64, error)
+	SignIns                       map[string]SignIn // sign-ins the owner can open in the live view, by name
 
 	mu      sync.Mutex
 	chrome  *Chrome
@@ -113,8 +114,18 @@ func (b *Box) StopIfIdle() {
 // Guard is the running guard, or nil before the browser starts.
 func (b *Box) Guard() *Guard { b.mu.Lock(); defer b.mu.Unlock(); return b.guard }
 
-// Live serves the live view, starting the browser if it isn't running.
+// Live serves the live view, starting the browser if it isn't running: the agent's
+// page, or with ?sign_in=<name> that sign-in's throwaway page.
 func (b *Box) Live(w http.ResponseWriter, r *http.Request) {
+	if name := r.URL.Query().Get("sign_in"); name != "" {
+		si, ok := b.SignIns[name]
+		if !ok {
+			http.Error(w, "no sign-in "+name, http.StatusNotFound)
+			return
+		}
+		b.signIn(w, r, si)
+		return
+	}
 	g, _, err := b.Start(r.Context())
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusServiceUnavailable)

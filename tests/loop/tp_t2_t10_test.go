@@ -63,7 +63,7 @@ func TestNoMemoryTools(t *testing.T) {
 	box := &browser.Box{Chrome: "/nonexistent", Node: "/nonexistent", MCPCli: "/nonexistent", Profile: sec}
 	all := append(loop.CoreTools(k.S, nil, nil),
 		tools.Fetch{HTTP: page.Client()}, tools.Search{HTTP: page.Client(), URL: func() string { return page.URL + "/?q=" }},
-		feeds.SendTool{M: mail, Clock: k.Clock}, feeds.TextTool{T: &feeds.Texts{L: mail.L, Secrets: secrets}},
+		feeds.SendTool{M: mail, Clock: k.Clock}, feeds.TextTool{T: &feeds.Texts{L: mail.L, Link: &feeds.Messages{Secrets: secrets}}},
 		browser.Browse{B: box}, browser.Send{B: box})
 	inputs := map[string]string{
 		"ask": `{"question":"When does the gravel come?"}`, "keep": `{"words":"the gravel comes Wednesday"}`,

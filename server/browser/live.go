@@ -65,14 +65,20 @@ type input struct {
 
 var keys = map[string]int{"Tab": 9, "Enter": 13, "Backspace": 8, "Escape": 27}
 
-// Handler serves GET /v1/browser/live.
+// Handler serves GET /v1/browser/live: the agent's newest page.
 func (l *Live) Handler(w http.ResponseWriter, r *http.Request) {
-	l.init()
 	session := l.G.Page()
 	if session == "" {
 		http.Error(w, "no page is open", http.StatusConflict)
 		return
 	}
+	l.serve(w, r, session, nil)
+}
+
+// serve streams one page and relays the owner's input to it until the viewer leaves
+// or done closes (then the view closes normally).
+func (l *Live) serve(w http.ResponseWriter, r *http.Request, session string, done <-chan struct{}) {
+	l.init()
 	c, err := websocket.Accept(w, r, &websocket.AcceptOptions{InsecureSkipVerify: true})
 	if err != nil {
 		return
@@ -80,6 +86,13 @@ func (l *Live) Handler(w http.ResponseWriter, r *http.Request) {
 	defer c.CloseNow()
 	ctx, cancel := context.WithCancel(r.Context())
 	defer cancel()
+	go func() {
+		select {
+		case <-done:
+			c.Close(websocket.StatusNormalClosure, "")
+		case <-ctx.Done():
+		}
+	}()
 	frames := make(chan []byte, 4)
 	l.mu.Lock()
 	l.subs[session] = frames

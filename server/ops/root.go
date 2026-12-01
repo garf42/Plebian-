@@ -41,8 +41,8 @@ const (
 )
 
 // Config is what install fixes for the server: the owner's time zone and the sources it
-// reads time and texts from (a fixture endpoint in tests, the host clock otherwise; texts go
-// through the link the Texts card sets, gap G027).
+// reads time and texts from (a fixture endpoint in tests; otherwise the host clock, and
+// Google's own hosts for the texts link).
 type Config struct {
 	TZ          string `json:"tz"`
 	ClockSource string `json:"clock_source,omitempty"`

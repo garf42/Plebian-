@@ -152,7 +152,7 @@ func install(cmd string, args []string) error {
 	root := fs.String("root", "/opt/plebian", "Plebian's root directory")
 	tz := fs.String("tz", hostTZ(), "the owner's time zone (IANA name)")
 	clk := fs.String("clock-source", "", "time endpoint answering {\"unix_ms\"} (tests); empty = host clock")
-	texts := fs.String("texts-source", "", "texts endpoint (tests); empty = Google Messages")
+	texts := fs.String("texts-source", "", "one server standing in for Google's hosts for the texts link (tests); empty = Google")
 	noTailnet := fs.Bool("no-tailnet", false, "serve on localhost only (CI)")
 	authKey := fs.String("auth-key-file", "", "a Tailscale auth key file, instead of the sign-in link")
 	control := fs.String("control-url", "", "a Headscale server's URL (empty = Tailscale)")
@@ -327,13 +327,19 @@ func serve(args []string) error {
 	mailFeed := &feeds.Mail{L: lander, Watch: feedWatch("mail"), Secrets: secrets, Usual: usual, Log: logger}
 	calFeed := &feeds.Calendar{L: lander, Watch: feedWatch("calendar"), Secrets: secrets, HTTP: hc, Usual: usual, Log: logger,
 		Loc: func(ctx context.Context) *time.Location { return api.Location(ctx, s) }}
-	textsFeed := &feeds.Texts{L: lander, Watch: feedWatch("texts"), Secrets: secrets, HTTP: hc, Usual: usual, Log: logger}
+	gm := &feeds.Messages{Secrets: secrets, Source: cfg.TextsSource, Life: ctx, Log: logger}
+	textsFeed := &feeds.Texts{L: lander, Watch: feedWatch("texts"), Link: gm, Usual: usual, Log: logger}
+	gm.Changed = textsFeed.Kick
+	signIn, signInCookies, signInRequired := gm.SignIn()
 	chrome := r.P("browser", "chromium", "chrome")
 	if m, _ := filepath.Glob(r.P("browser", "chromium", "*", "chrome")); len(m) > 0 {
 		chrome = m[0]
 	}
 	box := &browser.Box{Chrome: chrome, Node: r.P("browser", "node", "bin", "node"), Profile: r.P("browser", "profile"),
 		MCPCli: r.P("browser", "mcp", "node_modules", "@playwright", "mcp", "cli.js"),
+		// The texts link's Google sign-in, by the owner in the live view (AG-04).
+		SignIns: map[string]browser.SignIn{"texts": {URL: signIn, Cookies: signInCookies, Required: signInRequired, Open: gm.SigningIn,
+			Hand: func(ctx context.Context, c map[string]string) error { _, err := textsFeed.Connect(ctx, c); return err }}},
 		Draft: func(ctx context.Context, _ int64, reqs []browser.Request) (int64, error) {
 			var shown []string
 			for _, q := range reqs {
