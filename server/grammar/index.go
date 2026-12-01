@@ -58,6 +58,19 @@ func (g *G) inkState(ctx context.Context, sym int64, body string) ink.State {
 	if g.S.DB.QueryRowContext(ctx, `SELECT state FROM inks WHERE symbol=? AND body=?`, sym, body).Scan(&b) == nil {
 		json.Unmarshal([]byte(b), &s)
 	}
+	if s.Stale() {
+		// Kept in another form: replay its uses, each with the d fixed when it was made.
+		s = ink.State{}
+		if rows, err := g.S.DB.QueryContext(ctx, `SELECT COALESCE(turn, tick), d FROM uses WHERE symbol=? AND body=? ORDER BY rowid`, sym, body); err == nil {
+			for rows.Next() {
+				var at, d float64
+				if rows.Scan(&at, &d) == nil {
+					s.Add(at, d, core.Defaults.DecayAlpha)
+				}
+			}
+			rows.Close()
+		}
+	}
 	g.mu.Lock()
 	g.inks[k] = s
 	g.mu.Unlock()
@@ -78,6 +91,7 @@ func (g *G) use(ctx context.Context, sym int64, body string, now float64, p core
 	g.totals[body]++
 	if fresh {
 		g.vocabN[body]++
+		g.know(sym, body)
 	}
 	g.mu.Unlock()
 	var turn, tick any
@@ -265,24 +279,27 @@ func (g *G) frames(ctx context.Context, text []byte) {
 	}
 }
 
-// vocabulary is the words a body's writers have used, by matching key.
+// vocabulary is the words a body's writers have used, by matching key: kept as each word
+// is first used, so the round trip reads the words, never every label the body holds.
 func (g *G) vocabulary(ctx context.Context, body string) map[string]int64 {
-	out := map[string]int64{}
-	rows, err := g.S.DB.QueryContext(ctx, `SELECT symbol FROM inks WHERE body=?`, body)
-	if err != nil {
-		return out
-	}
-	defer rows.Close()
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	for rows.Next() {
-		var id int64
-		rows.Scan(&id)
-		if sy, ok := g.syms[id]; ok && sy.left == 0 && IsWord(sy.exp) {
-			out[sy.key] = id
-		}
+	out := make(map[string]int64, len(g.words[body]))
+	for k, id := range g.words[body] {
+		out[k] = id
 	}
 	return out
+}
+
+// know adds a symbol first used in a body to the body's words, when it is a word; a later
+// word with the same matching key stands for it. Called with g.mu held.
+func (g *G) know(sym int64, body string) {
+	if sy, ok := g.syms[sym]; ok && sy.left == 0 && IsWord(sy.exp) {
+		if g.words[body] == nil {
+			g.words[body] = map[string]int64{}
+		}
+		g.words[body][sy.key] = sym
+	}
 }
 
 func (g *G) totalUses(ctx context.Context, body string) int {

@@ -168,27 +168,76 @@ func TestInkRankMatchesReference(t *testing.T) {
 }
 
 // Recall's per-lookup work does not grow with a label's uses (a sum over every use would
-// be twenty times slower at 200K than at 10K).
+// be twenty times slower at 200K than at 10K), however regular or irregular the uses.
 func TestFlatPerTurn(t *testing.T) {
-	var small, big ink.State
-	for i := 1; i <= 10000; i++ {
-		small.Use(float64(i), core.Defaults.DecayK, core.Defaults.DecayAlpha)
-	}
-	for i := 1; i <= 200000; i++ {
-		big.Use(float64(i), core.Defaults.DecayK, core.Defaults.DecayAlpha)
-	}
-	r1 := testing.Benchmark(func(b *testing.B) {
-		for i := 0; i < b.N; i++ {
-			small.Ink(10001)
+	for _, p := range []float64{1, 0.7, 0.3, 0.05} {
+		rnd := rand.New(rand.NewSource(7))
+		build := func(uses int) (ink.State, float64) {
+			var st ink.State
+			turn := 0.0
+			for n := 0; n < uses; {
+				turn++
+				if rnd.Float64() < p {
+					st.Use(turn, core.Defaults.DecayK, core.Defaults.DecayAlpha)
+					n++
+				}
+			}
+			return st, turn + 1
 		}
-	})
-	r2 := testing.Benchmark(func(b *testing.B) {
-		for i := 0; i < b.N; i++ {
-			big.Ink(200001)
+		small, ns := build(10000)
+		big, nb := build(200000)
+		r1 := testing.Benchmark(func(b *testing.B) {
+			for i := 0; i < b.N; i++ {
+				small.Ink(ns)
+			}
+		})
+		r2 := testing.Benchmark(func(b *testing.B) {
+			for i := 0; i < b.N; i++ {
+				big.Ink(nb)
+			}
+		})
+		t.Logf("ink, a use in %.0f%% of turns: %d ns at 10K uses, %d ns at 200K", 100*p, r1.NsPerOp(), r2.NsPerOp())
+		if r2.NsPerOp() > 2*r1.NsPerOp() {
+			t.Fatalf("ink with a use in %.0f%% of turns: %d ns at 200K uses vs %d ns at 10K", 100*p, r2.NsPerOp(), r1.NsPerOp())
 		}
-	})
-	t.Logf("ink: %d buckets at 10K uses (%d ns), %d at 200K (%d ns)", len(small.B), r1.NsPerOp(), len(big.B), r2.NsPerOp())
-	if r2.NsPerOp() > 2*r1.NsPerOp() {
-		t.Fatalf("ink at 200K uses %d ns vs %d ns at 10K", r2.NsPerOp(), r1.NsPerOp())
+	}
+}
+
+// Ledger L0001: the kernel each use leaves is age^−d to within half the deadband, at every
+// age the clock can count and every d that still matters after its turn, so two labels
+// whose exact inks differ by more than the deadband keep their order; and each coarser
+// grid (twice the step, one e-fold less tail, one less on top) breaks that.
+func TestInkKernel(t *testing.T) {
+	worst := func(step, tail, top float64) (float64, float64, float64) {
+		var w, wd, wa float64
+		for d := core.Defaults.DecayAlpha; d <= ink.DCap(core.Defaults.DecayAlpha); d *= 1.05 {
+			for la := 0.0; la <= math.Log(ink.Horizon); la += 0.1 {
+				a := math.Exp(la)
+				if e := math.Abs(ink.Approx(d, a, step, tail, top)/math.Pow(a, -d) - 1); e > w {
+					w, wd, wa = e, d, a
+				}
+			}
+		}
+		return w, wd, wa
+	}
+	if w, d, a := worst(ink.Step, ink.Tail, ink.Top); w > ink.Deadband/2 {
+		t.Fatalf("the kernel is off by %.2f%% at d=%.2f, age %.3g", 100*w, d, a)
+	}
+	for _, g := range [][3]float64{{2 * ink.Step, ink.Tail, ink.Top}, {ink.Step, ink.Tail - 1, ink.Top}, {ink.Step, ink.Tail, ink.Top - 1}} {
+		if w, _, _ := worst(g[0], g[1], g[2]); w <= ink.Deadband/2 {
+			t.Fatalf("a coarser grid %v holds the kernel too (%.2f%%): the package's is not the coarsest", g, 100*w)
+		}
+	}
+	// The state itself: a burst, a gap, a burst; every lookup within half the deadband.
+	var st ink.State
+	var times, ds []float64
+	for _, turn := range []float64{1, 1, 1, 2, 3, 50, 50, 51, 4000, 4001, 4001, 4001} {
+		d := st.Use(turn, core.Defaults.DecayK, core.Defaults.DecayAlpha)
+		times, ds = append(times, turn), append(ds, d)
+		for _, now := range []float64{turn, turn + 1, turn + 7, turn + 1e6} {
+			if e := math.Abs(st.Ink(now)/ink.Exact(now, times, ds) - 1); e > ink.Deadband/2 {
+				t.Fatalf("after the use at %.0f, ink at %.0f is off by %.2f%%", turn, now, 100*e)
+			}
+		}
 	}
 }

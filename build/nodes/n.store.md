@@ -1,6 +1,6 @@
 # node: n.store
 
-spec: TP-03 (tables), TP-08, TP-T2, TP-T14; AG-05 (OS users), AG-06 (write-ahead); PL-07 (storage, cloud option)
+spec: TP-03 (tables), TP-08, TP-T2, TP-T14, TP-T16 (what the reads before a reply go through); AG-05 (OS users), AG-06 (write-ahead); PL-07 (storage, cloud option)
 
 ## assume
 [BINDING] origin: specified
@@ -42,6 +42,7 @@ fixtures: `tests/store/` (synthetic sheets with known bytes); probe `tests/probe
   status: killed
 
 ## clauses
+- [BINDING] origin: derived — no read before a reply scans the history: the newest fragments holding a symbol come off the (symbol, fragment) index, a label's pair off (left, right), an earlier reading of the same size off (kind, tokens, size, turn), open loops off a partial index, and the thread's fragment count off a counter the store's triggers keep (migration 8) (kill_test: tests/recall/flat_test.go TestTP16FlatPerTurn)
 - [ADVISORY] origin: derived — pure-Go SQLite (modernc v1.63.0) wrote 1M turns + 4M uses in 26–28 s and snapshotted 232 MB with VACUUM INTO in 1.2 s on two x86 cores; rerun the probe on arm64 CI before relying on these on a Pi (prefab: modernc.org/sqlite v1.63.0)
 
 ## open gaps

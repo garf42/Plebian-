@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"sort"
@@ -34,8 +35,9 @@ import (
 // Within noise: the median on the million-turn store is no more than the largest time
 // the thousand-turn store took for the same events, so the bound is the small store's
 // own spread on that machine at that hour, and nothing is picked. The sample is the
-// spec's own count of samples before a fit (cold start: 20) of task events (each has an
-// owner message, a call, a reading and a reply), with the chat between them lived too.
+// spec's own count of samples before a fit (cold start: 20) of task events, alike in
+// kind (each an owner message, a call, a reading and a reply), the year's next tasks
+// lived back to back, so the small store stays about a thousand turns.
 func TestTP16FlatPerTurn(t *testing.T) {
 	long(t)
 	big, small := 1_000_000, 1_000
@@ -54,7 +56,23 @@ func TestTP16FlatPerTurn(t *testing.T) {
 
 	bigDir := t.TempDir()
 	t0 := time.Now()
-	deepPast(t, bigDir, big-recent)
+	if from := os.Getenv("SCRATCH_DEEP_FROM"); from != "" { // SCRATCH
+		if out, err := exec.Command("cp", from, filepath.Join(bigDir, "store.db")).CombinedOutput(); err != nil {
+			t.Fatal(string(out))
+		}
+		if q := os.Getenv("SCRATCH_SQL"); q != "" {
+			db, _ := sql.Open("sqlite", filepath.Join(bigDir, "store.db"))
+			if _, err := db.Exec(q); err != nil {
+				t.Fatal(err)
+			}
+			db.Close()
+		}
+	} else {
+		deepPast(t, bigDir, big-recent)
+		if to := os.Getenv("SCRATCH_DEEP_SAVE"); to != "" {
+			exec.Command("cp", filepath.Join(bigDir, "store.db"), to).Run()
+		}
+	} // SCRATCH
 	t.Logf("deep past: %d turns written in %v", big-recent, time.Since(t0).Round(time.Second))
 	s2 := newLife(t, bigDir, false, false)
 	t0 = time.Now()
@@ -90,9 +108,10 @@ func TestTP16FlatPerTurn(t *testing.T) {
 	tasks := 0
 	for i := r; tasks < core.Defaults.ColdStart && i < len(events); i++ {
 		e := events[i]
-		if e.Kind == year.Task {
-			tasks++
+		if e.Kind != year.Task {
+			continue
 		}
+		tasks++
 		for _, l := range []*life{s1, s2} {
 			runtime.GC()
 			l.cur = map[string]time.Duration{}
@@ -113,7 +132,7 @@ func TestTP16FlatPerTurn(t *testing.T) {
 	for _, s := range stages {
 		a, b := samples[s1][s], samples[s2][s]
 		mb, xa := median(b), maxOf(a)
-		t.Logf("%-8s per event over %d events: 1K median %v max %v · 1M median %v max %v", s, len(a), median(a), xa, mb, maxOf(b))
+		t.Logf("%-8s per task over %d tasks: 1K median %v max %v · 1M median %v max %v", s, len(a), median(a), xa, mb, maxOf(b))
 		if mb > xa {
 			fails = append(fails, fmt.Sprintf("%s: median %v on the million-turn store past the thousand-turn store's largest %v", s, mb, xa))
 		}

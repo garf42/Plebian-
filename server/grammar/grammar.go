@@ -53,6 +53,7 @@ type G struct {
 	inks   map[inkKey]ink.State
 	totals map[string]int
 	vocabN map[string]int
+	words  map[string]map[string]int64 // each body's words by matching key
 }
 
 type inkKey struct {
@@ -62,7 +63,7 @@ type inkKey struct {
 
 // Open loads the grammar's symbols from the store.
 func Open(ctx context.Context, s *store.Store) (*G, error) {
-	g := &G{S: s, syms: map[int64]*symbol{}, term: map[string]int64{}, label: map[[2]int64]int64{}, formed: map[string][]Formed{}, inks: map[inkKey]ink.State{}, totals: map[string]int{}, vocabN: map[string]int{}}
+	g := &G{S: s, syms: map[int64]*symbol{}, term: map[string]int64{}, label: map[[2]int64]int64{}, formed: map[string][]Formed{}, inks: map[inkKey]ink.State{}, totals: map[string]int{}, vocabN: map[string]int{}, words: map[string]map[string]int64{}}
 	if err := g.loadFreq(); err != nil {
 		return nil, err
 	}
@@ -92,7 +93,24 @@ func Open(ctx context.Context, s *store.Store) (*G, error) {
 			g.label[[2]int64{l, r}] = id
 		}
 	}
-	return g, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	rows.Close() // one connection serves the store
+	used, err := s.DB.QueryContext(ctx, `SELECT symbol, body FROM inks ORDER BY rowid`)
+	if err != nil {
+		return nil, err
+	}
+	defer used.Close()
+	for used.Next() {
+		var id int64
+		var body string
+		if err := used.Scan(&id, &body); err != nil {
+			return nil, err
+		}
+		g.know(id, body)
+	}
+	return g, used.Err()
 }
 
 func (g *G) loadFreq() error {
