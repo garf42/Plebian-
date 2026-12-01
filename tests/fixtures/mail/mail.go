@@ -45,6 +45,7 @@ type Mail struct {
 	box      *imapmemserver.User
 	sent     []Sent
 	conns    []*Conn
+	appended chan struct{} // closed and replaced on each Append; idling sessions poll on it
 }
 
 // New returns a mail fixture whose one account is user/password with an INBOX.
@@ -54,7 +55,7 @@ func New(user, password string) *Mail {
 	if err := box.Create("INBOX", nil); err != nil {
 		panic(err)
 	}
-	return &Mail{user: user, password: password, box: box}
+	return &Mail{user: user, password: password, box: box, appended: make(chan struct{})}
 }
 
 func (m *Mail) check(user, password string) bool {
@@ -65,7 +66,18 @@ func (m *Mail) check(user, password string) bool {
 
 // Append stores raw in mailbox with the given INTERNALDATE; IDLE clients see it at once.
 func (m *Mail) Append(mailbox string, raw []byte, internal time.Time) (*imap.AppendData, error) {
-	return m.box.Append(mailbox, literal{bytes.NewReader(raw), int64(len(raw))}, &imap.AppendOptions{Time: internal})
+	d, err := m.box.Append(mailbox, literal{bytes.NewReader(raw), int64(len(raw))}, &imap.AppendOptions{Time: internal})
+	m.mu.Lock()
+	close(m.appended)
+	m.appended = make(chan struct{})
+	m.mu.Unlock()
+	return d, err
+}
+
+func (m *Mail) appends() <-chan struct{} {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.appended
 }
 
 // SentMessages returns every accepted message, oldest first.
@@ -93,6 +105,26 @@ func (s *session) Login(user, password string) error {
 	}
 	s.UserSession = imapmemserver.NewUserSession(s.m.box)
 	return nil
+}
+
+// Idle also polls on every Append: go-imap's server answers "+ idling" before the
+// session's tracker listens for updates (imapserver handleIdle, SessionTracker.Idle, at
+// v2.0.0-beta.9 and upstream), so an append landing in between would wait for the
+// client's next command and the push would be lost.
+func (s *session) Idle(w *imapserver.UpdateWriter, stop <-chan struct{}) error {
+	done := make(chan error, 1)
+	go func() { done <- s.UserSession.Idle(w, stop) }()
+	for {
+		appended := s.m.appends() // taken before the poll, so no append falls between
+		if err := s.UserSession.Poll(w, true); err != nil {
+			return err
+		}
+		select {
+		case <-appended:
+		case err := <-done:
+			return err
+		}
+	}
 }
 
 func (s *session) Close() error {
