@@ -73,7 +73,9 @@ func (l *Loop) exchange(ctx context.Context, opener core.Opener, parts []core.Pa
 	if l.foldOnOpen(ctx, routes[0], parts, open) {
 		open, openShown = l.spotlight(ctx, routes[0], parts)
 	}
-	l.fit(ctx, routes[0], len(l.tail), [][]byte{open}, nil, parts, l.budget(ctx, routes[0]))
+	if n, err := l.Counter.Count(ctx, &routes[0].Provider, l.build(ctx, routes[0], len(l.tail), [][]byte{open}, nil, parts)); err == nil && n > l.budget(ctx, routes[0]) {
+		l.fit(ctx, routes[0], len(l.tail), [][]byte{open}, nil, parts)
+	}
 	start := len(l.tail)
 	thinking := map[int][]models.Block{}
 	var spots [][]byte
@@ -332,11 +334,7 @@ func (l *Loop) fold(ctx context.Context, rt models.Route, k, up int, stayed bool
 	}
 	if l.A != nil {
 		B := l.budget(ctx, rt)
-		fixed := l.Counter.CountText(rt.Model.ID, []byte(assemble.System)) + int(float64(B)*l.P.SpotlightShare)
-		for _, t := range l.Tools.Band() {
-			fixed += l.Counter.CountText(rt.Model.ID, append([]byte(t.Name+t.Description), t.Schema...))
-		}
-		k = l.A.Merge(ctx, rt.Model.ID, B, up, fixed, stayed, turns, float64(l.tailFrom+int64(len(l.tail))))
+		k = l.A.Merge(ctx, rt.Model.ID, B, up, l.fixed(rt, B), stayed, turns, float64(l.tailFrom+int64(len(l.tail))))
 	}
 	l.tail = l.tail[k:]
 	l.tailFrom += int64(k)
@@ -344,9 +342,19 @@ func (l *Loop) fold(ctx context.Context, rt models.Route, k, up int, stayed bool
 	return k
 }
 
+// fixed is what the tool list, the system prompt and the spotlight cap take of B.
+func (l *Loop) fixed(rt models.Route, B int) int {
+	fixed := l.Counter.CountText(rt.Model.ID, []byte(assemble.System)) + int(float64(B)*l.P.SpotlightShare)
+	for _, t := range l.Tools.Band() {
+		fixed += l.Counter.CountText(rt.Model.ID, append([]byte(t.Name+t.Description), t.Schema...))
+	}
+	return fixed
+}
+
 // ceiling holds a request within an exchange under the ceiling (TP-T4): an exchange that
-// reaches it folds what came before it, and then its readings fill to the line. Returns
-// where the exchange now starts in the tail, and its thinking re-keyed to match.
+// reaches it folds what came before it; if the exchange alone still passes it, its
+// readings fill to the line as at an opening (TP-08). Returns where the exchange now
+// starts in the tail, and its thinking re-keyed to match.
 func (l *Loop) ceiling(ctx context.Context, rt models.Route, start int, spots [][]byte, thinking map[int][]models.Block, parts []core.Part) (int, map[int][]models.Block) {
 	ceiling := l.P.BudgetCeiling
 	if lim := l.Counter.ContextLimit(rt.Model); lim > 0 && lim < ceiling {
@@ -366,22 +374,23 @@ func (l *Loop) ceiling(ctx context.Context, rt models.Route, start int, spots []
 		}
 		start, thinking = start-k, th
 	}
-	l.fit(ctx, rt, start, spots, thinking, parts, ceiling)
+	if n, err = l.Counter.Count(ctx, &rt.Provider, l.build(ctx, rt, start, spots, thinking, parts)); err == nil && n > ceiling {
+		l.fit(ctx, rt, start, spots, thinking, parts)
+	}
 	return start, thinking
 }
 
-// fit holds a request to the line by filling its readings to it (TP-08): the tool output
-// in the tail and in the inbound, cut into fragments as it was written, fills what the
-// rest of the request leaves, for the rest of the exchange. Nothing else is cut: the
-// owner's and the agent's words stay whole.
-func (l *Loop) fit(ctx context.Context, rt models.Route, start int, spots [][]byte, thinking map[int][]models.Block, parts []core.Part, line int) {
+// fit fills the request's readings to the line (TP-08): the tool output in the tail and
+// in the inbound, cut into fragments as it was written, fills the tail's share of B (the
+// half of what B leaves after the tool list, system prompt and spotlight cap that the
+// strata leave it, TP-05) less what the tail's and the inbound's other parts take, and
+// never more than keeps the request within B. It holds for the rest of the exchange.
+// Nothing else is cut: the owner's and the agent's words stay whole.
+func (l *Loop) fit(ctx context.Context, rt models.Route, start int, spots [][]byte, thinking map[int][]models.Block, parts []core.Part) {
 	if l.A == nil {
 		return
 	}
-	n, err := l.Counter.Count(ctx, &rt.Provider, l.build(ctx, rt, start, spots, thinking, parts))
-	if err != nil || n <= line {
-		return
-	}
+	B := l.budget(ctx, rt)
 	type at struct {
 		turn int64
 		part int
@@ -389,20 +398,20 @@ func (l *Loop) fit(ctx context.Context, rt models.Route, start int, spots [][]by
 	var where []at
 	var texts [][]byte
 	sheets := append(append([]core.Sheet{}, l.tail...), core.Sheet{Parts: parts})
-	whole := 0
+	room := max(0, (B-l.fixed(rt, B))/2)
 	for i, sh := range sheets {
 		for pi, p := range sh.Parts {
 			if p.Kind == core.PartReading || p.Kind == core.PartJob || p.Kind == core.PartWheel {
 				where = append(where, at{l.tailFrom + int64(i), pi})
 				texts = append(texts, p.Text)
-				whole += l.Counter.CountText(rt.Model.ID, p.Text)
+			} else {
+				room -= l.Counter.CountText(rt.Model.ID, p.Text)
 			}
 		}
 	}
 	if len(texts) == 0 {
 		return
 	}
-	room := line - (n - whole)
 	now := float64(l.tailFrom + int64(len(l.tail)))
 	for {
 		cut := l.A.FillReadings(ctx, rt.Model.ID, texts, max(0, room), now)
@@ -417,11 +426,11 @@ func (l *Loop) fit(ctx context.Context, rt models.Route, start int, spots [][]by
 			}
 			ps[w.part].Text = cut[i]
 		}
-		n, err = l.Counter.Count(ctx, &rt.Provider, l.build(ctx, rt, start, spots, thinking, parts))
-		if err != nil || n <= line || room <= 0 {
+		n, err := l.Counter.Count(ctx, &rt.Provider, l.build(ctx, rt, start, spots, thinking, parts))
+		if err != nil || n <= B || room <= 0 {
 			return
 		}
-		room -= n - line
+		room -= n - B
 	}
 }
 

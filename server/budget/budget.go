@@ -191,10 +191,7 @@ func (c *Controller) Retold(ctx context.Context, model string, missed, up int) e
 // samples, and a sample of that rate while B is at the start.
 func (c *Controller) observe(r *row, bad bool, limit int) {
 	floor, start, _ := c.caps(limit)
-	b := r.b
-	if limit > 0 {
-		b = min(b, limit)
-	}
+	b := c.capped(r, limit)
 	atStart := b == start
 	if r.st.N0 >= c.P.ColdStart {
 		p0 := float64(r.st.K0+1) / float64(r.st.N0+2) // the rule of succession
@@ -220,16 +217,22 @@ func (c *Controller) observe(r *row, bad bool, limit int) {
 	r.dirty = true
 }
 
+// capped holds a model's B within its context limit, once the limit is known.
+func (c *Controller) capped(r *row, limit int) int {
+	if limit > 0 && r.b > limit {
+		r.b = limit
+		r.dirty = true
+	}
+	return r.b
+}
+
 // grow is a re-tell one step up would have shown: B grows a step, at most once per
 // BudgetGrowEvery outcomes, never past the ceiling.
 func (c *Controller) grow(r *row, limit int) {
 	_, _, ceiling := c.caps(limit)
+	b := c.capped(r, limit)
 	if r.st.Grown && r.st.Since < c.P.BudgetGrowEvery {
 		return
-	}
-	b := r.b
-	if limit > 0 {
-		b = min(b, limit)
 	}
 	if b >= ceiling {
 		return
