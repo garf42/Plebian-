@@ -37,6 +37,12 @@ type state struct {
 	Bands  struct {
 		Deep, Recent string
 	} `json:"bands"`
+	// Lines each band shows unstruck, and the newest loop id when it was built: a strike
+	// the frozen band can't show rides in the spotlight until its next rebuild (TP-07).
+	DeepLines   []int64 `json:"deep_lines"`
+	RecentLines []int64 `json:"recent_lines"`
+	DeepLoop    int64   `json:"deep_loop"`
+	RecentLoop  int64   `json:"recent_loop"`
 }
 
 func (a *Assembler) load(ctx context.Context) state {
@@ -64,6 +70,7 @@ type ranked struct {
 	v      float64
 	tokens int
 	order  bool
+	struck bool // τ under the strike line when the band was built
 }
 
 // rank scores fragments of the given turns by v = S × L × τ, readings excluded, lines
@@ -111,11 +118,12 @@ func (a *Assembler) rank(ctx context.Context, model string, turns []int64, fragm
 		if f.writer == string(core.Owner) {
 			tau = 1 // the owner's own words are the record of what was said
 		}
+		struck := tau < a.P.StrikeLine
 		v := s * f.light * tau
 		if words := len(strings.Fields(string(text))); words < a.P.MedianLineWords {
 			v *= float64(words) / float64(a.P.MedianLineWords)
 		}
-		out = append(out, ranked{id: f.id, turn: f.tn, text: text, writer: f.writer, v: v, tokens: a.Counter.CountText(model, text)})
+		out = append(out, ranked{id: f.id, turn: f.tn, text: text, writer: f.writer, v: v, tokens: a.Counter.CountText(model, text), struck: struck})
 	}
 	sort.SliceStable(out, func(i, j int) bool {
 		if out[i].v != out[j].v {
@@ -127,14 +135,37 @@ func (a *Assembler) rank(ctx context.Context, model string, turns []int64, fragm
 }
 
 // render quotes fragments in turn order: each line a byte-exact span of a sealed turn,
-// its marker the harness's own.
+// its marker the harness's own; a line under the strike line renders struck, never
+// hidden (TP-07).
 func render(rs []ranked) []byte {
 	sort.SliceStable(rs, func(i, j int) bool { return rs[i].id < rs[j].id })
 	var b bytes.Buffer
 	for _, r := range rs {
-		fmt.Fprintf(&b, "<line turn=\"%d\" who=\"%s\">%s</line>\n", r.turn, r.writer, r.text)
+		struck := ""
+		if r.struck {
+			struck = ` struck="1"`
+		}
+		fmt.Fprintf(&b, "<line turn=\"%d\" who=\"%s\"%s>%s</line>\n", r.turn, r.writer, struck, r.text)
 	}
 	return b.Bytes()
+}
+
+// unstruck are the ids of the band's lines it shows unstruck.
+func unstruck(rs []ranked) []int64 {
+	var out []int64
+	for _, r := range rs {
+		if !r.order && !r.struck {
+			out = append(out, r.id)
+		}
+	}
+	return out
+}
+
+// newestLoop is the newest loop id.
+func (a *Assembler) newestLoop(ctx context.Context) int64 {
+	var id int64
+	a.S.DB.QueryRowContext(ctx, `SELECT COALESCE(MAX(id), 0) FROM loops`).Scan(&id)
+	return id
 }
 
 // fill takes ranked fragments until the band's tokens are spent.
@@ -200,10 +231,13 @@ func (a *Assembler) Merge(ctx context.Context, model string, B, fixed int, tail 
 		}
 		deep := append(orders, fill(a.rank(ctx, model, nil, st.Deep, now), int(math.Max(0, float64(deepBudget-used))))...)
 		st.Bands.Deep = string(renderOrdersFirst(deep))
+		st.DeepLines, st.DeepLoop = unstruck(deep), a.newestLoop(ctx)
 		st.Recent = nil
 		st.Recent = append(st.Recent, folded...)
 	}
-	st.Bands.Recent = string(render(fill(a.rank(ctx, model, st.Recent, nil, now), recentBudget)))
+	recent := fill(a.rank(ctx, model, st.Recent, nil, now), recentBudget)
+	st.Bands.Recent = string(render(recent))
+	st.RecentLines, st.RecentLoop = unstruck(recent), a.newestLoop(ctx)
 	a.save(ctx, st)
 	for _, layer := range []string{"deep", "recent"} {
 		b := []byte(st.Bands.Deep)

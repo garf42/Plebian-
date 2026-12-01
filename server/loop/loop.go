@@ -64,6 +64,8 @@ type Loop struct {
 	arrMu    sync.Mutex
 	arr      chan struct{} // closed at the next Wake (jobs.go)
 	openedBy core.Opener   // the current exchange's opener, which its jobs keep
+	exFrom   int64         // the current exchange's first turn
+	exOwner  []byte        // the owner's words that opened it, if an owner message did
 }
 
 func (l *Loop) Init(ctx context.Context) error {

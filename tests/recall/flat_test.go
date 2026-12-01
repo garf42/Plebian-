@@ -199,7 +199,8 @@ func assembleOpening(k *kit.Kit, text string) (time.Duration, error) {
 		inView[id] = true
 	}
 	rows.Close()
-	spot, _ := k.L.A.Spotlight(ctx, rt.Model.ID, B, []byte(text+" "), words, inView, nil, float64(from+int64(len(tail))))
+	cue := assemble.Cue{Inbound: []byte(text + " "), LastWords: words, Owner: []byte(text + " "), From: from + int64(len(tail)), At: k.Clock.Now()}
+	spot, _ := k.L.A.Spotlight(ctx, rt.Model.ID, B, cue, inView, nil, float64(from+int64(len(tail))))
 	deep, rec := k.L.A.Bands(ctx)
 	req := assemble.Build(assemble.Input{Model: rt.Model.ID, Tools: k.L.Tools.Band(), Deep: deep, Recent: rec, Tail: tail, Exchange: len(tail), Spots: [][]byte{spot}, Inbound: inbound}, core.Defaults)
 	if _, err := k.L.Counter.Count(ctx, &rt.Provider, req); err != nil {
