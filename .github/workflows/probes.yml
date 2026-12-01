@@ -2,7 +2,8 @@ name: probes
 
 on:
   push:
-    paths: ['tests/probes/**', '.github/workflows/probes.yml']
+    # and the code the in-use probes call the dependencies through, and the pins in go.mod
+    paths: ['tests/probes/**', '.github/workflows/probes.yml', 'go.mod', 'server/speech/**', 'server/tools/sandbox.go', 'server/feeds/mail.go', 'server/feeds/calendar.go', 'server/api/tailnet.go']
   workflow_dispatch:
 
 permissions:
@@ -81,3 +82,86 @@ jobs:
           for f in sqlite restic speech browser mcp firmware; do echo "== $f"; tail -n 6 "$RUNNER_TEMP/out-$f.txt" 2>/dev/null; done
           echo "outcomes: sqlite=${{ steps.sqlite.outcome }} restic=${{ steps.restic.outcome }} speech=${{ steps.speech.outcome }} browser=${{ steps.browser.outcome }} mcp=${{ steps.mcp.outcome }} firmware=${{ steps.firmware.outcome }}"
           for o in ${{ steps.sqlite.outcome }} ${{ steps.restic.outcome }} ${{ steps.speech.outcome }} ${{ steps.browser.outcome }} ${{ steps.mcp.outcome }} ${{ steps.firmware.outcome }}; do [ "$o" = success ] || exit 1; done
+
+  # The dependencies as Plebian ships and calls them, each probed through Plebian's own code
+  # at the boundary, on the runners the release is built on (Ubuntu 22.04: the bubblewrap
+  # copied into the release, the libopus.a linked into it, its poppler), each probe twice
+  # in separate processes.
+  in-use:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-22.04, ubuntu-22.04-arm]
+    runs-on: ${{ matrix.runner }}
+    # The IMAP probe lands a year of mail twice (about 25 minutes on two x86 cores).
+    timeout-minutes: 120
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: |
+            go.sum
+            tests/fixtures/go.sum
+            tests/probes/tailnet/go.sum
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+      - name: Host packages (as the release build installs them), Dovecot, a Chromium to print a PDF
+        run: |
+          sudo apt-get update -qq && sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq libopus-dev espeak-ng bubblewrap pkg-config poppler-utils dovecot-imapd
+          sudo systemctl stop dovecot || true
+          if [ "$(uname -m)" = x86_64 ]; then echo "CHROME=$(command -v google-chrome)" >> "$GITHUB_ENV"; else
+            npx -y playwright install --with-deps chromium && echo "CHROME=$(ls -d ~/.cache/ms-playwright/chromium-*/chrome-linux*/chrome | head -1)" >> "$GITHUB_ENV"; fi
+      - name: Speech models (pinned in server/ops/speech.go)
+        id: models
+        uses: actions/cache@v6
+        with:
+          path: ${{ runner.temp }}/speech
+          key: speech-${{ hashFiles('server/ops/speech.go') }}
+      - name: Fetch speech models
+        if: steps.models.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p "$RUNNER_TEMP/speech" && cd "$RUNNER_TEMP/speech"
+          grep -o 'sherpaReleases + "[^"]*"' "$GITHUB_WORKSPACE/server/ops/speech.go" | sed 's/sherpaReleases + "//; s/"$//' | while read -r p; do
+            curl -sSfL -o "$(basename "$p")" "https://github.com/k2-fsa/sherpa-onnx/releases/download/$p"
+          done
+          for f in *.tar.bz2; do tar -xjf "$f"; done
+      - name: Speech through the Go binding, Silero VAD and static libopus (twice)
+        id: speech
+        continue-on-error: true
+        run: |
+          go build -o "$RUNNER_TEMP/speech-probe" ./tests/probes/speech/binding
+          for i in 1 2; do "$RUNNER_TEMP/speech-probe" "$RUNNER_TEMP/speech"; done 2>&1 | tee "$RUNNER_TEMP/out-speech.txt"
+      - name: bubblewrap as shipped, pdftotext through it (twice)
+        id: sandbox
+        continue-on-error: true
+        run: |
+          go build -o "$RUNNER_TEMP/sandbox-probe" ./tests/probes/sandbox
+          for i in 1 2; do "$RUNNER_TEMP/sandbox-probe" -bwrap /usr/bin/bwrap -chrome "$CHROME"; done 2>&1 | tee "$RUNNER_TEMP/out-sandbox.txt"
+      - name: go-imap against Dovecot, a year of mail and IDLE (twice)
+        id: imap
+        continue-on-error: true
+        run: |
+          go build -o "$RUNNER_TEMP/imap-probe" ./tests/probes/imap
+          for i in 1 2; do "$RUNNER_TEMP/imap-probe" -dovecot "sudo -n /usr/sbin/dovecot"; done 2>&1 | tee "$RUNNER_TEMP/out-imap.txt"
+      - name: go-ical on RFC 5545's forms (twice)
+        id: ical
+        continue-on-error: true
+        run: |
+          go build -o "$RUNNER_TEMP/ical-probe" ./tests/probes/ical
+          for i in 1 2; do "$RUNNER_TEMP/ical-probe"; done 2>&1 | tee "$RUNNER_TEMP/out-ical.txt"
+      - name: tsnet against Tailscale's test control server (twice)
+        id: tailnet
+        continue-on-error: true
+        run: cd tests/probes/tailnet && for i in 1 2; do go test -count=1 -v . | grep -E '^(PROBE|--- |ok|FAIL|PASS)'; done 2>&1 | tee "$RUNNER_TEMP/out-tailnet.txt"
+      - name: Results (the job fails if any probe did)
+        if: always()
+        run: |
+          set +e
+          for f in speech sandbox imap ical tailnet; do echo "== $f"; cut -c1-3000 "$RUNNER_TEMP/out-$f.txt" 2>/dev/null; done
+          echo "outcomes: speech=${{ steps.speech.outcome }} sandbox=${{ steps.sandbox.outcome }} imap=${{ steps.imap.outcome }} ical=${{ steps.ical.outcome }} tailnet=${{ steps.tailnet.outcome }}"
+          for o in ${{ steps.speech.outcome }} ${{ steps.sandbox.outcome }} ${{ steps.imap.outcome }} ${{ steps.ical.outcome }} ${{ steps.tailnet.outcome }}; do [ "$o" = success ] || exit 1; done
