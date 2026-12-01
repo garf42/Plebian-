@@ -189,9 +189,11 @@ jobs:
 
   # The owner's path on the owner's OS: current Raspberry Pi OS is built on Debian 13 "trixie"
   # (raspberrypi.com, "Trixie — the new version of Raspberry Pi OS", October 2025). A systemd
-  # container of that base on an arm64 runner takes the build job's artifact through
-  # .claude/skills/setup's steps (TestOwnerPath: install with its defaults, start, pair, a
-  # message on the fixture model, uninstall), then A01–A03, each once. Not part of the gate.
+  # container of that base on an arm64 runner, with only what --no-install-recommends brings
+  # (no user D-Bus), takes the build job's artifact through .claude/skills/setup's steps
+  # (TestOwnerPath: install with the owner's zone, start, pair, the model, a message whose
+  # turn runs a sandboxed step, update, uninstall; TestTailnetPath: the sign-in link, the
+  # auth key, pairing over the tailnet), then A01–A03, each once. Not part of the gate.
   pi:
     needs: build
     runs-on: ubuntu-24.04-arm
@@ -231,6 +233,10 @@ jobs:
         run: cd tests/acceptance && CGO_ENABLED=0 go test -c -o "$RUNNER_TEMP/acceptance.test" .
       - name: A systemd box on Debian 13 trixie, arm64
         run: |
+          # The runner's Ubuntu 24.04 confines unprivileged user namespaces through AppArmor
+          # (kernel.apparmor_restrict_unprivileged_userns, an Ubuntu switch a Debian box does
+          # not have); the tools sandbox, bubblewrap as the tools account, needs them.
+          if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0; fi
           # poppler-utils is there as on the runners: A01 removes it and checks install's apt path
           # puts it back; Chromium's libraries are not, so TestOwnerPath runs Playwright's list.
           docker build -t pi-box - <<'EOF'

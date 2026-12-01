@@ -60,16 +60,29 @@ fixtures: scenarios A01, A17, A18, A20; probe `tests/probes/backup`
   kill_test: acceptance A01–A03 on a box without tzdata (the plebian-sysd:22.04 systemd container, Ubuntu 22.04 minimal)
   negative_check: seen red (2026-12-01, artifact of b12895f in that container) — harness.go:169: plebian: --tz: unknown time zone America/Chicago
   status: killed
-- D8: shows only https sign-in links, so a Headscale served over http leaves install waiting with nothing to open
+- D8: takes the sign-in link from tsnet's log text, where only Tailscale's own URL carries "login" (or only https ones), so a Headscale's link, or any other control server's, is never shown and install waits with nothing to open
   kill_test: tests/acceptance/tailnet_test.go TestTailnetPath/sign-in_link (tailscale.com's test control server, http on loopback)
-  negative_check: seen red (2026-12-01, artifact of aced775 in the plebian-sysd:22.04 container) — tailnet_test.go:77: no "^Sign this box into your tailnet: (\\S+)$" within 2m0s (the server's journal held "go to: http://127.0.0.1:45929/auth/…")
+  negative_check: seen red (2026-12-01, artifact of aced775 in the plebian-sysd:22.04 container) — tailnet_test.go:77: no "^Sign this box into your tailnet: (\\S+)$" within 2m0s (the server's journal held "go to: http://127.0.0.1:45929/auth/…"); seen red again (2026-12-01, artifact of 3295c34, whose matcher also required "login") — tailnet_test.go:77, the same line missing, the journal holding "go to: http://127.0.0.1:40597/auth/dab38390afca1be88662"; green with the link read from the IPN bus (6a4a8ff)
   status: killed
 - D9: leaves `--auth-key-file` where the owner put it, so the server's account cannot read a key only root (or the owner) can, and the box never joins
   kill_test: tests/acceptance/tailnet_test.go TestTailnetPath/auth_key (the key file in a 0700 root directory)
   negative_check: seen red (2026-12-01, artifact of aced775 in the plebian-sysd:22.04 container) — tailnet_test.go:77: no "^On your tailnet as (\\S+)$" within 2m0s (the server's journal: tsnet.Up: backend: invalid authkey)
   status: killed
+- D10: the owner's path ends as set up while install printed that it could not put a part on the box (`the box's system packages:`, `browser not installed:`, `speech models not installed:`), so the agent's browser or PDF reading is missing on a box that reads as working
+  kill_test: tests/acceptance/owner_test.go TestOwnerPath (install's output and update's name nothing they could not do)
+  negative_check: seen red (2026-12-01, the tree of 3295c34 in the plebian-sysd:22.04 container, its apt pointed at a dead proxy) — owner_test.go:45: install: the box's system packages: apt-get install -y -qq --no-install-recommends poppler-utils: exit status 100
+  status: killed
+- D11: update, or install over a root, resets the settings the first install was given to install's defaults (the box's zone for the owner's, the tailnet back on, Tailscale for the owner's Headscale)
+  kill_test: tests/acceptance/owner_test.go TestOwnerPath (installed with --tz America/Chicago and the tailnet off; `update` with no settings flags; the root's config after it)
+  negative_check: seen red (2026-12-01, the tree of 3295c34 with update dropping the stored zone, plebian-sysd:22.04 container) — owner_test.go:196: after the update the root's settings are zone "UTC", tailnet false; installed with America/Chicago, tailnet off
+  status: killed
+- D12: install leaves the release's bubblewrap out of the root, so on a box without the host's (Debian and Raspberry Pi OS do not install it) the tools runner cannot open a sandbox and every shell step fails
+  kill_test: tests/acceptance/owner_test.go TestOwnerPath (the turn's read step prints a marker with the box's machine name, and a request to the model carries it)
+  negative_check: seen red (2026-12-01, the tree of 3295c34 with install copying restic only, plebian-sysd:22.04 container without bubblewrap) — owner_test.go:164: no request to the model carried the sandboxed command's output "sandbox-x86_64"
+  status: killed
 
 ## clauses
+- [ADVISORY] origin: derived — install and update reach each account's user manager through `systemctl start user@<uid>.service` (systemd returns once it is ready) and the manager's own socket; measured: on a box without dbus-user-session, the wait for a user bus that never came made install 140 s longer and `systemctl --user -M <account>@` fails there ("Transport endpoint is not connected")
 - [ADVISORY] origin: derived — probe: restic 0.20.0 restored 280 MiB (store + audio) byte-identical on two runs; repository 154 MB for random data (prefab: restic 0.20.0)
 
 ## open gaps

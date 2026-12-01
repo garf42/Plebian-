@@ -177,9 +177,10 @@ From nothing to working, in the order the owner meets it. Each step is a section
 - **With Claude Code on the box:** the owner clones the repository there and asks for Plebian to be set up; the repository's `setup` skill (`.claude/skills/setup/SKILL.md`) checks the box, installs the newest release, and names each phone step by the labels the app shows. The model key is typed only on the phone.
 
 1. **Server** — on the Pi (or cloud machine), from the release's tarball (its `.sha256` beside it): `sudo plebian install` installs Plebian under its own root (`/opt/plebian`), creates its users and services, downloads its speech models and browser, adds through apt the system packages the box lacks, joins the owner's Tailscale network (it prints a sign-in link to open on the phone) and, once the box is on the tailnet, prints a pairing code.
-   - Run again over the root, the same command updates: the store, the pairings and the key stay, and both services restart on the program it laid down.
+   - `sudo plebian update` from a newer release's tarball (or `install` run again over the root) updates: the store, the pairings, the key and the settings install was given (time zone, tailnet) stay, and both services restart on the program it laid down. `update` refuses a box without Plebian.
    - `plebian uninstall` removes the root and the two accounts; the system packages stay.
 2. **App** — on the phone, install the Tailscale app (same account) and the APK from the repository's Releases.
+   - The phone: Android 10 or newer, with a fingerprint set up; the device key is made behind it.
 3. **Pair** — scan the pairing code; the app reaches the server over the tailnet, at home or away, and registers its device key (fingerprint).
    - `sudo plebian pair` prints a fresh code; each works once. A code names the box's tailnet address, and none is made before the box is on the tailnet (the command prints the sign-in link instead).
 4. **Model** — paste an API key, with the provider's endpoint URL unless it is Anthropic's (a local runtime needs only its URL); the wire format is whichever model listing the endpoint answers; pick the model from that list. Optional: a second provider to fall back on, a cheaper model for sub-agents.

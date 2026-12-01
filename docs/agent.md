@@ -89,7 +89,9 @@ Each tool is one line in the tool band (TP-04): a name and what it does. Each st
 ## AG-09 · Install
 
 - One program per platform (Linux arm64 and amd64): `install`, `update`, `uninstall`, `serve`, `pair`, `backup`, `restore`, `replay`.
+  - `update` is `install` over an installed root, and refuses a box without one. Over a root, a setting not given on the command line (time zone, tailnet, control server, auth key) keeps the root's value.
 - Installs under one root with two system users (server, tools), each running the one program as its own user-level service (the server; the tools runner).
+  - Each account's services are driven through its own systemd user manager on that manager's socket (`/run/user/<uid>`), so a box without a user D-Bus (`dbus-user-session`) needs nothing more.
 - Writes nothing elsewhere except those accounts, their linger flags, and the system packages the box lacks for what Plebian runs.
   - Those packages are Chromium's libraries (Playwright's list for the distribution, with fonts and Xvfb) and the host programs the tools sandbox uses (poppler-utils for pdftotext).
   - They come through the system's package manager, only when missing, and stay on uninstall.
@@ -98,7 +100,7 @@ Each tool is one line in the tool band (TP-04): a name and what it does. Each st
 - Downloads at install:
   - The speech models, by pinned checksums.
   - The release's browser bundle: Node.js, Playwright MCP and the Chromium it pins, built by CI from `server/browser/bundle`. It is checked by the sum stamped into the program and the `.sha256` beside it.
-- Hosts: 64-bit Debian-family Linux with systemd and glibc 2.35 or newer (the release is built on Ubuntu 22.04): Raspberry Pi OS (64-bit) on Debian 12 or 13, Debian 12 or 13, Ubuntu 22.04 or newer. CI installs each build's arm64 artifact in a Debian 13 systemd container, as on the Pi.
+- Hosts: 64-bit Debian-family Linux with systemd and glibc 2.35 or newer (the release is built on Ubuntu 22.04): Raspberry Pi OS (64-bit) on Debian 12 or 13, Debian 12 or 13, Ubuntu 22.04 or newer. CI installs each build's arm64 artifact in a Debian 13 systemd container, as on the Pi, and drives the owner's path there: install, pairing, the model, a message whose turn runs a sandboxed step, update, uninstall, and the tailnet sign-in.
 - Cloud: the same command on any such machine; audio and originals optionally in the owner's S3-compatible bucket.
 - The app: an APK on the repository's Releases, signed with the project's release key; CI builds it from the tagged commit.
 

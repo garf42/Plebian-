@@ -1,6 +1,6 @@
 # Building Plebian
 
-**Asked to install, set up, check or uninstall Plebian on this box? Use the `setup` skill (`.claude/skills/setup/SKILL.md`, `/setup`) instead of this file: it installs the newest release and guides the owner; nothing below applies.**
+**Asked to install, set up, check, update or uninstall Plebian on this box? Use the `setup` skill (`.claude/skills/setup/SKILL.md`, `/setup`) instead of this file: it installs the newest release and guides the owner; nothing below applies.**
 
 Instructions for the coding agent building this repository. The owner is not watching; do not ask them anything (see the escalation rule).
 
