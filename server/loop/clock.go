@@ -327,6 +327,10 @@ func (l *Loop) orderTick(ctx context.Context) time.Time {
 	return next
 }
 
+// clockAsked begins a clock turn's inbound, naming its step; clockRuns reads the step back
+// from it, so the two cannot drift apart.
+const clockAsked = "the owner asked for %q"
+
 // clockRuns are the turns of the past runs in the window a clock turn opened for, which
 // what followed reads it through (TP-04): the step its inbound names, its runs the clock
 // counts before that inbound arrived, in the window the clock found then. Nil for any
@@ -334,10 +338,10 @@ func (l *Loop) orderTick(ctx context.Context) time.Time {
 func (l *Loop) clockRuns(ctx context.Context, parts []core.Part) []int64 {
 	for _, p := range parts {
 		var st string
-		if p.Kind != core.PartClock || !strings.HasPrefix(string(p.Text), "the owner asked for ") {
+		if p.Kind != core.PartClock || !strings.HasPrefix(string(p.Text), strings.TrimSuffix(clockAsked, "%q")) {
 			continue
 		}
-		if _, err := fmt.Sscanf(string(p.Text), "the owner asked for %q", &st); err != nil {
+		if _, err := fmt.Sscanf(string(p.Text), clockAsked, &st); err != nil {
 			continue
 		}
 		at, err := time.Parse(time.RFC3339Nano, p.At)
@@ -400,7 +404,7 @@ func (l *Loop) stepTick(ctx context.Context) time.Time {
 		return time.Time{}
 	}
 	if n, _ := res.RowsAffected(); n == 1 {
-		l.Enqueue(ctx, "clock", fmt.Sprintf("the owner asked for %q in this window (around %s) on %d of the %d %s since it began; it has not run today",
+		l.Enqueue(ctx, "clock", fmt.Sprintf(clockAsked+" in this window (around %s) on %d of the %d %s since it began; it has not run today",
 			d.step, d.at.In(l.loc(ctx)).Format("15:04"), d.k, d.n, d.per))
 	}
 	return time.Time{}
