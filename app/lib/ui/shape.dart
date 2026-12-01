@@ -172,13 +172,25 @@ class PageLayer {
   bool get shown => shownBy.values.any((v) => v);
 
   /// Still drawn after leaving view, while its boxes are blown off.
-  final live = ValueNotifier(false);
+  final live = PageLive();
 
   /// Its route is still on the navigator (false once popped).
   bool Function() onNavigator = () => true;
 
   static const ranks = {'chat': 1.0, 'cart': 1.5, 'days': 2.0, 'taps': 2.2, 'day': 2.4, 'tasks': 3.0, 'omi': 3.5, 'settings': 4.0, 'archive': 4.5};
   double? get rank => ranks[name];
+}
+
+/// Whether a page out of view is still drawn: [value] while its boxes are
+/// blown off, [hold] from the frame it leaves view until the stage has looked.
+class PageLive extends ChangeNotifier {
+  bool value = false, hold = false;
+  void set(bool v) {
+    final changed = v != value || hold;
+    value = v;
+    hold = false;
+    if (changed) notifyListeners();
+  }
 }
 
 /// The scene: every glass box and slab built, the pages they are on, and
@@ -392,6 +404,15 @@ class GlassState extends State<Glass> with TickerProviderStateMixin implements G
 
   double? _drawnH;
 
+  /// The height drawn for a laid-out [size]: a grow bubble whose new height
+  /// the stage has not yet seen stays at the height it was drawn.
+  double? drawnHeight(Size size) {
+    if (!moves || !body.alive) return null;
+    if (body.sz) return 2 * body.hh;
+    if (grow && (size.height - 2 * body.lhh).abs() > .5) return 2 * body.hh;
+    return null;
+  }
+
   /// The stage moved it: repaint where it now stands, at its drawn height.
   void moved() {
     final h = body.sz ? 2 * body.hh : null;
@@ -467,9 +488,9 @@ class GlassState extends State<Glass> with TickerProviderStateMixin implements G
           builder: (_, child) {
             final r = radius;
             return CustomPaint(
-              painter: GlassPainter(widget.kind.color, _sweep.isAnimating ? _old : null, M.sweep.transform(_sweep.value), r, lit: lit, height: _drawnH),
+              painter: GlassPainter(widget.kind.color, _sweep.isAnimating ? _old : null, M.sweep.transform(_sweep.value), r, lit: lit, height: _drawnH, heightOf: drawnHeight),
               child: ClipPath(
-                clipper: _GlassClip(r, _drawnH),
+                clipper: _GlassClip(r, _drawnH, drawnHeight),
                 child: Padding(padding: widget.padding, child: child),
               ),
             );
@@ -482,11 +503,12 @@ class GlassState extends State<Glass> with TickerProviderStateMixin implements G
 /// The cushion a box is clipped to: its laid-out size, or its drawn height
 /// while that animates.
 class _GlassClip extends CustomClipper<Path> {
-  const _GlassClip(this.r, this.h);
+  const _GlassClip(this.r, this.h, this.heightOf);
   final double r;
   final double? h;
+  final double? Function(Size) heightOf;
   @override
-  Path getClip(Size size) => CushionGeometry.of(Size(size.width, h ?? size.height), r).path;
+  Path getClip(Size size) => CushionGeometry.of(Size(size.width, heightOf(size) ?? h ?? size.height), r).path;
   @override
   bool shouldReclip(_GlassClip o) => o.r != r || o.h != h;
 }
@@ -530,7 +552,7 @@ class _RenderBody extends RenderProxyBox {
 /// Paints a box: its colour in the cushion outline (at its drawn height),
 /// the light through its walls over it, and the old colour being swept away.
 class GlassPainter extends CustomPainter {
-  GlassPainter(this.color, this.old, this.e, this.r, {this.lit, this.height}) : super(repaint: lit);
+  GlassPainter(this.color, this.old, this.e, this.r, {this.lit, this.height, this.heightOf}) : super(repaint: lit);
   final Color color;
   final Color? old;
   final double e, r;
@@ -538,11 +560,12 @@ class GlassPainter extends CustomPainter {
   /// The light on its face (repaints as it changes).
   final ValueListenable<List<Glow>>? lit;
   final double? height;
+  final double? Function(Size)? heightOf;
   List<Glow> get glow => lit?.value ?? const [];
 
   @override
   void paint(Canvas canvas, Size size) {
-    final s = Size(size.width, height ?? size.height);
+    final s = Size(size.width, heightOf?.call(size) ?? height ?? size.height);
     final path = CushionGeometry.of(s, r).path;
     canvas.drawPath(path, Paint()..color = color);
     if (glow.isNotEmpty || (old != null && e < 1)) {

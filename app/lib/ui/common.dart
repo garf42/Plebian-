@@ -3,6 +3,7 @@
 // pages draw: thread events, claims, heard lines and day rows.
 import 'dart:math';
 
+import 'package:flutter/physics.dart' show Simulation;
 import 'package:material_ui/material_ui.dart';
 
 import '../api.dart';
@@ -644,12 +645,54 @@ String pageLine(Json p) {
 
 /// A pushed page: its boxes arrive as curling stones while the page under it
 /// is blown off (the stage moves them; the route itself does not slide). The
-/// page under stays drawn while its boxes leave; with reduced motion the page
-/// fades in.
-Route<R> page<R>(Widget child) => PageRouteBuilder<R>(
-      opaque: false,
-      transitionDuration: look.t,
-      reverseTransitionDuration: look.t,
-      pageBuilder: (_, _, _) => child,
-      transitionsBuilder: (context, a, _, c) => M.reduced(context) ? FadeTransition(opacity: a, child: c) : c,
-    );
+/// page under stays drawn while its boxes leave; a popped page stays until its
+/// boxes have left the screen. With reduced motion the page fades.
+Route<R> page<R>(Widget child) => _StageRoute<R>(child);
+
+class _StageRoute<R> extends PageRouteBuilder<R> {
+  _StageRoute(Widget child)
+      : super(
+          opaque: false,
+          transitionDuration: look.t,
+          reverseTransitionDuration: look.t,
+          pageBuilder: (_, _, _) => child,
+          transitionsBuilder: (context, a, _, c) => M.reduced(context) ? FadeTransition(opacity: a, child: c) : c,
+        );
+
+  @override
+  AnimationController createAnimationController() =>
+      _HeldBack(duration: transitionDuration, reverseDuration: reverseTransitionDuration, debugLabel: debugLabel, vsync: navigator!, gone: _gone);
+
+  /// Popped, it is done once none of its pages is still drawn.
+  bool _gone() {
+    final nav = navigator;
+    final scene = nav == null ? null : SceneScope.of(nav.context);
+    return (scene?.layers ?? const <PageLayer>[]).every((l) => l.route != this || (!l.live.value && !l.live.hold));
+  }
+}
+
+/// Reverses over its duration, then holds at the end until [gone] says so
+/// (the route is removed when its animation is dismissed).
+class _HeldBack extends AnimationController {
+  _HeldBack({super.duration, super.reverseDuration, super.debugLabel, required super.vsync, required this.gone});
+  final bool Function() gone;
+
+  @override
+  TickerFuture reverse({double? from}) {
+    if (from != null) value = from;
+    final s = (reverseDuration ?? duration!).inMicroseconds / 1e6;
+    return animateBackWith(_Leaving(value, s, gone));
+  }
+}
+
+class _Leaving extends Simulation {
+  _Leaving(this.from, this.seconds, this.gone);
+  final double from, seconds;
+  final bool Function() gone;
+  @override
+  double x(double t) => max(0, from * (1 - t / seconds));
+  @override
+  double dx(double t) => t < seconds ? -from / seconds : 0;
+  @override
+  bool isDone(double t) => t >= seconds && gone();
+}

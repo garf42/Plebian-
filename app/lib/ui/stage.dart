@@ -445,8 +445,7 @@ class StageState extends State<Stage> with SingleTickerProviderStateMixin {
   void _live(List<GlassState> glass, PageLayer? cur) {
     final live = <PageLayer>{for (final g in glass) if (g.body.alive && g.layer != null && g.layer != cur) g.layer!};
     for (final l in scene.layers) {
-      final v = l != cur && live.contains(l);
-      if (l.live.value != v) l.live.value = v;
+      l.live.set(l != cur && live.contains(l));
     }
   }
 
@@ -733,6 +732,8 @@ class _SceneLayerState extends State<SceneLayer> {
     }
     final l = _layer;
     if (l != null && l.shownBy[this] != _on) {
+      // Leaving view, it stays drawn until the stage has looked at its boxes.
+      if (l.shownBy[this] == true && !_on) l.live.hold = true;
       l.shownBy[this] = _on;
       _scene?.changed();
     }
@@ -772,7 +773,7 @@ class _SceneLayerState extends State<SceneLayer> {
   @override
   Widget build(BuildContext context) {
     final on = _on, l = _layer;
-    final drawn = on || (l?.live.value ?? false);
+    final drawn = on || (l?.live.value ?? false) || (l?.live.hold ?? false);
     Widget child = widget.child;
     if (l != null) child = LayerScope(layer: l, float: widget.float, child: child);
     if (M.reduced(context)) child = AnimatedOpacity(opacity: on ? 1 : 0, duration: M.fade, child: child);
