@@ -6,10 +6,10 @@ import (
 	"log"
 	"net"
 	"net/http"
-	"regexp"
 	"strings"
 	"time"
 
+	"tailscale.com/ipn"
 	"tailscale.com/tsnet"
 )
 
@@ -28,23 +28,38 @@ type Tailnet struct {
 	srv        *tsnet.Server
 }
 
-// loginURL finds the sign-in link in tsnet's message; a Headscale served without TLS gives
-// an http one.
-var loginURL = regexp.MustCompile(`https?://\S+`)
-
 func (t *Tailnet) Serve(ctx context.Context, port int, h http.Handler) error {
 	t.srv = &tsnet.Server{Dir: t.Dir, Hostname: t.Hostname, AuthKey: t.AuthKey, ControlURL: t.ControlURL, Port: 0,
 		Logf: func(string, ...any) {}, // tsnet's own chatter stays out of the journal
 		UserLogf: func(format string, args ...any) {
-			msg := fmt.Sprintf(format, args...)
 			if t.Log != nil {
-				t.Log.Print("tailnet: " + msg)
-			}
-			if u := loginURL.FindString(msg); u != "" && t.OnLogin != nil && strings.Contains(msg, "login") {
-				t.OnLogin(u)
+				t.Log.Print("tailnet: " + fmt.Sprintf(format, args...))
 			}
 		}}
 	defer t.srv.Close()
+	// The sign-in link is the backend's own BrowseToURL (the bus's first message carries it
+	// when it came before the watch): Tailscale's, or a Headscale's in whatever form it has.
+	lc, err := t.srv.LocalClient()
+	if err != nil {
+		return err
+	}
+	if w, err := lc.WatchIPNBus(ctx, ipn.NotifyInitialState); err == nil {
+		go func() {
+			defer w.Close()
+			for {
+				n, err := w.Next()
+				if err != nil {
+					return
+				}
+				if n.BrowseToURL != nil && *n.BrowseToURL != "" && t.OnLogin != nil {
+					t.OnLogin(*n.BrowseToURL)
+				}
+				if n.State != nil && *n.State == ipn.Running {
+					return
+				}
+			}
+		}()
+	}
 	for {
 		uctx, cancel := context.WithTimeout(ctx, 24*time.Hour) // Up waits for the owner to open the sign-in link
 		st, err := t.srv.Up(uctx)
