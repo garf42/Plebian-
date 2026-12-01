@@ -59,6 +59,11 @@ The app's only surface on the server. JSON over HTTP; one WebSocket for events, 
 - `POST /v1/audio/files` — one stored offline file, as the Opus frames the app's port of Omi's storage sync read out of it, in order: body = repeated `u16 LE length` + frame. Headers `X-Omi-File-Index`, `X-Omi-File-Timestamp` (device unix milliseconds of the first frame), `X-Omi-Clock-Offset-Ms` (wall = device + offset), `X-Omi-Codec`. → `{"sha256": "<sha256 of the body>"}` only once the body is durable in the blob store; the app deletes the file from the Omi only when this answer equals the sha256 it computed over the body it sent.
 - `POST /v1/omi/state` — `{"connected": bool, "battery": n, "firmware": "...", "clock_offset_ms": n, "waiting_files": n}`.
 
+## Omi firmware
+
+- `GET /v1/firmware` — the Omi firmware package the release carries (n.firmware): `{"tag": "Omi_CV1_v<ver>", "model": "<DIS model number>", "firmware": "<DIS firmware revision>", "images": [{"image": n, "version", "hash": "<hex SHA-256 TLV>", "size"}]}`. `model` and `firmware` are the device the package is for; `hash` is what the Omi's SMP image list reports for a slot holding that image. 404 when the release carries none (CI could not build it, or the build is not a release).
+- `GET /v1/firmware/images/{n}` — image `n`'s bytes (MCUboot-signed, as Omi's OTA zip holds them).
+
 ## This week and Setup
 
 - `GET /v1/week` — `{"brief": [{"id", "lane": "breakage|security|ideas|standing", "text", "replay": "...", "state"}], "health": {...}, "spend": [{"model", "day", "in", "out", "cached"}]}`. `state`: `proposed`, `offered` (standing) or `ready` (to deploy) while it waits on the owner; `approved`, `skipped`, `granted` or `deployed` once decided. Each item reads the owner's last decision on it; decided items stay in the brief. Ids: `c<n>` a change the sweep proposed (approve sends it to the mechanic or an issue; its `replay` follows it: issue, branch, CI), `d<n>` a candidate whose pages differ (approve accepts that difference), `u<n>` a candidate ready to deploy, a standing step by its own name (grant `{"step": id}`).

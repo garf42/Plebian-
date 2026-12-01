@@ -57,30 +57,33 @@ func writeDeploy(r Root, d DeployState) {
 	os.WriteFile(r.deployFile(), b, 0o600)
 }
 
+// readSource reads a release asset from an absolute path or an https URL.
+func readSource(ctx context.Context, p string) ([]byte, error) {
+	if strings.HasPrefix(p, "https://") {
+		req, err := http.NewRequestWithContext(ctx, "GET", p, nil)
+		if err != nil {
+			return nil, err
+		}
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			return nil, err
+		}
+		defer resp.Body.Close()
+		if resp.StatusCode != 200 {
+			return nil, fmt.Errorf("%s answered %d", p, resp.StatusCode)
+		}
+		return store.ReadAllLimit(resp.Body, 1<<30)
+	}
+	if !filepath.IsAbs(p) {
+		return nil, errors.New("a candidate is an absolute path or an https URL")
+	}
+	return os.ReadFile(p)
+}
+
 // fetchCandidate reads a release tarball from a path or an https URL and checks it
 // against the sha256 published beside it (<candidate>.sha256).
 func fetchCandidate(ctx context.Context, src string) ([]byte, error) {
-	read := func(p string) ([]byte, error) {
-		if strings.HasPrefix(p, "https://") {
-			req, err := http.NewRequestWithContext(ctx, "GET", p, nil)
-			if err != nil {
-				return nil, err
-			}
-			resp, err := http.DefaultClient.Do(req)
-			if err != nil {
-				return nil, err
-			}
-			defer resp.Body.Close()
-			if resp.StatusCode != 200 {
-				return nil, fmt.Errorf("%s answered %d", p, resp.StatusCode)
-			}
-			return store.ReadAllLimit(resp.Body, 1<<30)
-		}
-		if !filepath.IsAbs(p) {
-			return nil, errors.New("a candidate is an absolute path or an https URL")
-		}
-		return os.ReadFile(p)
-	}
+	read := func(p string) ([]byte, error) { return readSource(ctx, p) }
 	tgz, err := read(src)
 	if err != nil {
 		return nil, err

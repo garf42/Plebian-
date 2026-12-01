@@ -38,6 +38,7 @@ import (
 	"plebian/server/config"
 	"plebian/server/core"
 	"plebian/server/feeds"
+	"plebian/server/firmware"
 	"plebian/server/grammar"
 	"plebian/server/loop"
 	"plebian/server/models"
@@ -144,6 +145,15 @@ func browserURL() string {
 	return api.Source + "/releases/download/" + api.Version + "/" + ops.BrowserAsset(runtime.GOARCH)
 }
 
+// firmwareURL is this release's Omi firmware package (n.firmware), the asset name without its
+// extension; empty for a build that is not a release.
+func firmwareURL() string {
+	if api.Source == "" || !strings.HasPrefix(api.Version, "v") {
+		return ""
+	}
+	return api.Source + "/releases/download/" + api.Version + "/" + firmware.Asset
+}
+
 // install lays a root down or, over an installed one, updates it (cmd "update" refuses a
 // box without one). Over an installed root, a setting not given on the command line keeps
 // the root's value: the same command updates without resetting the owner's zone or tailnet.
@@ -183,7 +193,7 @@ func install(cmd string, args []string) error {
 	if _, err := time.LoadLocation(cfg.TZ); err != nil {
 		return fmt.Errorf("--tz: %v", err)
 	}
-	if err := ops.Install(ops.InstallOptions{Root: r, Config: cfg, Out: os.Stdout, SpeechFrom: *speechFrom, BrowserFrom: *browserFrom, BrowserURL: browserURL()}); err != nil {
+	if err := ops.Install(ops.InstallOptions{Root: r, Config: cfg, Out: os.Stdout, SpeechFrom: *speechFrom, BrowserFrom: *browserFrom, BrowserURL: browserURL(), FirmwareURL: firmwareURL()}); err != nil {
 		return err
 	}
 	fmt.Println("Plebian is installed in", r)
@@ -426,7 +436,7 @@ func serve(args []string) error {
 		}}
 	reg.Add(brief.Propose())
 	go brief.Run(ctx)
-	srv := &api.Server{S: s, Clock: clk, Log: logger, DataDir: r.P("data")}
+	srv := &api.Server{S: s, Clock: clk, Log: logger, DataDir: r.P("data"), FirmwareDir: r.Firmware()}
 	srv.Hooks.Week = brief.Week
 	srv.Hooks.Decided = brief.Wake
 	ms := &api.ModelSetup{A: srv, Secrets: secrets}
