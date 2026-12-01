@@ -60,7 +60,7 @@ func TestOmiSkillMatchesPin(t *testing.T) {
 	stated("shorter than "+tap+" ms", "within "+double+" ms", "hold of "+long+" ms", "TAP_THRESHOLD "+tap, "DOUBLE_TAP_WINDOW "+double, "LONG_PRESS_TIME "+long)
 	stated("Off: hold the button "+long+" ms", "LONG_PRESS_TIME "+long)
 
-	stated("CONFIG_BT_MAX_CONN="+value(conf, `(?m)^CONFIG_BT_MAX_CONN=(\d+)`))
+	stated("CONFIG_BT_MAX_CONN=" + value(conf, `(?m)^CONFIG_BT_MAX_CONN=(\d+)`))
 	vad := value(conf, `(?m)^CONFIG_OMI_VAD_HOLD_MS=(\d+)`)
 	stated(ms(vad)+" of quiet", "CONFIG_OMI_VAD_HOLD_MS "+vad)
 	stated(value(conf, `(?m)^CONFIG_BT_DIS_MODEL=("[^"]+")`), "`"+value(conf, `(?m)^CONFIG_BT_DIS_FW_REV_STR="([^"]+)"`)+"`", "CONFIG_BT_DIS_MODEL", "CONFIG_BT_DIS_FW_REV_STR")
@@ -77,7 +77,7 @@ func TestOmiSkillMatchesPin(t *testing.T) {
 	for _, m := range regexp.MustCompile(`case (\d):\s*play_haptic_milli\((\d+)\);`).FindAllStringSubmatch(haptic, -1) {
 		levels = append(levels, "play_haptic_milli("+m[2]+")")
 		if m[1] == "3" {
-			stated("the long buzz ("+m[2]+" ms)")
+			stated("the long buzz (" + m[2] + " ms)")
 		}
 	}
 	if len(levels) != 3 {
