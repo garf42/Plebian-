@@ -86,8 +86,15 @@ func TestSignatureCheck(t *testing.T) {
 	k.Say("what port does staging use")
 	k.Say("noted")
 	struck := `<struck turn="` + itoa(failed) + `" who="agent" tool="portctl">{"x":"restart port 8080 pump"}</struck>` + "\n" + `<redline turn="`
-	if s := spot(); !strings.Contains(s, struck+itoa(failed)+`" closed="`) || !strings.Contains(s, `portctl {"x":"restart port 8080 pump"} → `) || !strings.Contains(s, "connection refused</redline>") {
+	s := spot()
+	if !strings.Contains(s, struck+itoa(failed+1)+`" closed="`) || !strings.Contains(s, "connection refused</redline>") {
 		t.Fatalf("writing port 8080 again did not bring back the failed call struck beside its redline: %s", s)
+	}
+	// TP-T3: the redline is the reading the call failed with, a byte-exact span of its turn.
+	red := s[strings.Index(s, "<redline "):]
+	red = red[strings.Index(red, ">")+1 : strings.Index(red, "</redline>")]
+	if b, err := k.S.TurnBytes(ctx, failed+1); err != nil || !bytes.Contains(b, []byte(red)) {
+		t.Fatalf("the redline %q is not a span of turn %d", red, failed+1)
 	}
 	k.Say("is the pump still humming")
 	if s := spot(); strings.Contains(s, "<redline ") {

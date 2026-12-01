@@ -87,9 +87,20 @@ func (a *Assembler) Spotlight(ctx context.Context, model string, B int, cue Cue,
 	// Signature check: new writing (the owner's words that opened this exchange, the
 	// newest sheet's words and calls) that reuses struck wording rarer than the store's
 	// median word brings back the call that failed with it, next to its redline (TP-02
-	// step 9, TP-07).
+	// step 9, TP-07): the reading it failed with, whole, or its first fragment and a gap
+	// marker when the whole does not fit.
 	for _, rc := range a.R.Signatures(ctx, a.writing(ctx, cue.Owner), inView) {
-		if !struck[rc.Fragment] && put(fmt.Sprintf("<struck turn=\"%d\" who=\"agent\" tool=\"%s\">%s</struck>\n<redline turn=\"%d\" closed=\"%d\">%s</redline>\n", rc.Turn, rc.Tool, rc.Call, rc.Opened, rc.Closed, rc.Redline)) {
+		if struck[rc.Fragment] {
+			continue
+		}
+		line := func(reading string) string {
+			return fmt.Sprintf("<struck turn=\"%d\" who=\"agent\" tool=\"%s\">%s</struck>\n<redline turn=\"%d\" closed=\"%d\">%s</redline>\n", rc.Turn, rc.Tool, rc.Call, rc.ReadTurn, rc.Closed, reading)
+		}
+		ok := put(line(string(rc.Reading)))
+		if frs := grammar.Fragments(rc.Reading); !ok && len(frs) > 1 {
+			ok = put(line(string(rc.Reading[frs[0][0]:frs[0][1]]) + "\n" + Gap(len(frs)-1)))
+		}
+		if ok {
 			struck[rc.Fragment] = true
 			shown = append(shown, rc.Fragment)
 		}

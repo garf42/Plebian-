@@ -70,13 +70,33 @@ func (r *R) medianWord(ctx context.Context) float64 {
 	return v
 }
 
-// Recalled is a failed call the signature check brings back, with its redline.
+// Recalled is a failed call the signature check brings back, with its redline: the
+// reading it failed with, a byte-exact span of the turn that holds it.
 type Recalled struct {
 	Fragment, Turn int64 // the call's fragment and the turn that holds it
 	Tool           string
 	Call           []byte // the call as sealed
-	Redline        string // the redline, as an open one is shown
-	Opened, Closed int64
+	ReadTurn       int64  // the turn that holds the failure's reading
+	Reading        []byte // the reading as sealed
+	Closed         int64  // the turn that closed the redline
+}
+
+// failedReading is the reading a redline was opened on. The ledger settles a reading as
+// the turn after the newest sealed one is assembled, so it sits in the turn after the
+// redline's opened turn, under its call's id (a job's result under the job's id).
+func (r *R) failedReading(ctx context.Context, opened, callTurn int64, callID string) (int64, []byte) {
+	var job string
+	r.S.DB.QueryRowContext(ctx, `SELECT COALESCE(job, '') FROM calls WHERE turn=? AND call_id=?`, callTurn, callID).Scan(&job)
+	sh, err := r.S.Turn(ctx, opened+1)
+	if err != nil {
+		return 0, nil
+	}
+	for _, p := range sh.Parts {
+		if (p.Kind == core.PartReading && strings.HasPrefix(p.Meta, callID+" ")) || (job != "" && p.Kind == core.PartJob && strings.HasPrefix(p.Meta, job+" ")) {
+			return opened + 1, p.Text
+		}
+	}
+	return 0, nil
 }
 
 // Signatures is the signature check (TP-02 step 9, TP-07 strikes): each word of new
@@ -136,14 +156,17 @@ func (r *R) Signatures(ctx context.Context, writing []byte, exclude map[int64]bo
 			c := sh.Parts[h.part]
 			id, tool, _ := strings.Cut(c.Meta, " ")
 			rc := Recalled{Fragment: h.fragment, Turn: h.turn, Tool: tool, Call: c.Text}
+			var opened int64
 			var closed sql.NullInt64
-			if r.S.DB.QueryRowContext(ctx, `SELECT text, opened_turn, closed_turn FROM loops WHERE call_turn=? AND call_id=? AND kind='redline' ORDER BY id DESC LIMIT 1`, h.turn, id).Scan(&rc.Redline, &rc.Opened, &closed) != nil {
+			if r.S.DB.QueryRowContext(ctx, `SELECT opened_turn, closed_turn FROM loops WHERE call_turn=? AND call_id=? AND kind='redline' ORDER BY id DESC LIMIT 1`, h.turn, id).Scan(&opened, &closed) != nil {
 				continue // it never failed
 			}
 			if closed.Valid {
 				rc.Closed = closed.Int64
-				back[h.fragment] = true
-				out = append(out, rc)
+				if rc.ReadTurn, rc.Reading = r.failedReading(ctx, opened, h.turn, id); rc.Reading != nil {
+					back[h.fragment] = true
+					out = append(out, rc)
+				}
 			}
 			break // the newest call that failed with this wording
 		}
