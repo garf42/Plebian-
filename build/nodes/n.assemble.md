@@ -124,6 +124,22 @@ fixtures: `tests/assemble/` (TP-04 drawing at turn 48: 6K / 4.4K / 6.7K / 4.8K /
   kill_test: tests/assemble/followed_test.go TestWhatFollowed
   negative_check: seen red (2026-12-01, local amd64, wf/recall2) — followed_test.go:62: what followed the owner's words: the spotlight holds no <followed> line
   status: killed
+- D32: the signature check's recall renders the redline without its struck call
+  kill_test: tests/assemble/signature_test.go TestSignatureCheck
+  negative_check: seen red (2026-12-01, local amd64, wf/recall, the <struck> line dropped) — signature_test.go:90: writing port 8080 again did not bring back the failed call struck beside its redline
+  status: killed
+- D33: a drafted step's followed line carries no tally
+  kill_test: tests/assemble/readthrough_test.go TestFollowedDraftTally
+  negative_check: seen red (2026-12-01, local amd64, wf/recall, the tally attributes dropped) — readthrough_test.go:167: the draft's followed line does not carry its step's tally
+  status: killed
+- D34: the owner's replies are kept across followed lines, so a step that never waited shows another step's replies
+  kill_test: tests/assemble/readthrough_test.go TestFollowedWaitedShowsReplies
+  negative_check: seen red (2026-12-01, local amd64, wf/recall, the replies not reset per line) — readthrough_test.go:145: a step that never waited shows replies
+  status: killed
+- D35: what a struck call was redone as is kept across followed lines, so a step whose wording is not struck shows a redo
+  kill_test: tests/assemble/readthrough_test.go TestFollowedRedoneAs
+  negative_check: seen red (2026-12-01, local amd64, wf/recall, the redo not reset per line) — readthrough_test.go:197: a step whose wording is not struck shows a redo
+  status: killed
 
 ## clauses
 - [BINDING] origin: derived — TP-06 as built (server/budget): each model's B and controller state sit in its own budget row; B moves only as an exchange opens, from the outcomes settled since the last opening (in the order settled, each charged to the model that wrote the call it settles) and the re-tells found since; failures, redos and in-view re-tells feed a Bernoulli CUSUM against the model's rate while its B was at the start (rule of succession, counted before each outcome, from the cold start's 20 samples on), tuned so its in-control run length is the least at or past 1,000 outcomes; a crossing shrinks B by a quarter, never below the floor; a re-tell one step up grows B 8K, at most once per 20 outcomes, never past the ceiling; floor, start and ceiling are each capped at the model's context limit (kill_test: tests/assemble/budget_test.go TestBudgetShrinksOnCUSUM, TestBudgetPerModel, TestBudgetFloorAndCeiling, TestBudgetGrowsOncePer20, TestCUSUMTuned)
@@ -136,6 +152,7 @@ fixtures: `tests/assemble/` (TP-04 drawing at turn 48: 6K / 4.4K / 6.7K / 4.8K /
 - [BINDING] origin: derived — MR-3 as built: the opening request's spotlight (with the ids in view), bands, build and count, on a million-turn store living the same recent history as a thousand-turn store, take no longer than the small store's largest time for the same twenty task events (kill_test: tests/recall/flat_test.go TestTP16FlatPerTurn)
 - [BINDING] origin: derived — TP-04, TP-07: a line under the strike line renders struck (struck="1", the line's bytes unchanged) in the band built after its τ fell; each band keeps the lines it shows unstruck and the newest loop id at its build, and a line of either that a later failure strikes rides in the spotlight once, as <struck turn who>its bytes</struck>, after the open loops, until every band showing it unstruck is rebuilt (the deep band only at a promotion); what followed comes next, a <followed> line per step with its tallies and its newest call's bytes, until the spotlight cap (kill_test: tests/assemble/strike_test.go TestStrikeRidesUntilRebuild, tests/assemble/followed_test.go TestWhatFollowed)
 - [ADVISORY] origin: derived — the open-loop and kept-order reads go through a partial index on open loops; the synthetic year opens too few loops (a redline per step's first run) for TP-T16 to see a scan of every loop ever opened, so no demon is claimed for it
+- [BINDING] origin: derived — TP-02 step 9, TP-04, TP-07 in the spotlight: after the frozen bands' strikes, each signature-check recall rides once, as <struck turn who="agent" tool>the call's bytes</struck> then <redline turn closed>the redline as an open one shows</redline>, its call fragment in the turn's shown list; each <followed> line carries its own step's annotations and no other's: as_drafted, changed and turned_down attributes on a drafted step, a <reply turn> line per owner's reply (its bytes) under a step that waited, a <redone turn> line (the call's bytes) under a struck step; the system rules name each tag (kill_test: tests/assemble/signature_test.go TestSignatureCheck, tests/assemble/readthrough_test.go TestFollowedDraftTally, TestFollowedWaitedShowsReplies, TestFollowedRedoneAs)
 
 ## open gaps
 - G001 — default parameters are conventions awaiting refit
