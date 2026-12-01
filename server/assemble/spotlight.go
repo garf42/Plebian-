@@ -104,7 +104,7 @@ func (a *Assembler) Spotlight(ctx context.Context, model string, B int, cue Cue,
 		}
 		tally := ""
 		if t := f.Tally; t != nil {
-			tally = fmt.Sprintf(" drafts=\"%d\" as_drafted=\"%d\" changed=\"%d\" turned_down=\"%d\"", t.Drafts, t.AsDrafted, t.Changed, t.TurnedDown)
+			tally = fmt.Sprintf(" as_drafted=\"%d\" changed=\"%d\" turned_down=\"%d\"", t.AsDrafted, t.Changed, t.TurnedDown)
 		}
 		line := fmt.Sprintf("<followed tool=\"%s\" n=\"%d\" worked=\"%d\" of=\"%d\" season=\"%d\" turn=\"%d\"%s>%s</followed>\n", f.Tool, f.N, f.Worked, f.Of, season, f.Turn, tally, f.Wording)
 		for _, rp := range f.Replies {

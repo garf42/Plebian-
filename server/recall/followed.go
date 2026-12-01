@@ -54,9 +54,9 @@ type Said struct {
 	Text []byte
 }
 
-// Tally is a step's drafts and how the owner settled them (TP-07): run as written,
-// changed, turned down.
-type Tally struct{ Drafts, AsDrafted, Changed, TurnedDown int }
+// Tally is a step's tally of drafts the owner ran as written, changed or turned down
+// (TP-07), as the standing table keeps it.
+type Tally struct{ AsDrafted, Changed, TurnedDown int }
 
 // Followed reads the outcome ledger forward (TP-04): past exchanges where the owner said
 // what owner says, sharing at least FollowedShare of the information of both, bring back
@@ -319,7 +319,7 @@ func (r *R) annotate(ctx context.Context, f *Follow, run stepRun, ms []match, fr
 	}
 	if run.drafted {
 		var t Tally
-		if r.S.DB.QueryRowContext(ctx, `SELECT drafts, as_drafted, changed, turned_down FROM standing WHERE step=?`, f.Step).Scan(&t.Drafts, &t.AsDrafted, &t.Changed, &t.TurnedDown) == nil {
+		if r.S.DB.QueryRowContext(ctx, `SELECT as_drafted, changed, turned_down FROM standing WHERE step=?`, f.Step).Scan(&t.AsDrafted, &t.Changed, &t.TurnedDown) == nil {
 			f.Tally = &t
 		}
 	}
@@ -386,17 +386,19 @@ func (r *R) exchangeSteps(ctx context.Context, start, until int64) map[string]st
 		worked, draft bool
 	}
 	var rs []ran
-	rows, err := r.S.DB.QueryContext(ctx, `SELECT c.turn, c.call_id, c.tool, c.state, COALESCE(j.exit_code, -1) FROM calls c LEFT JOIN jobs j ON j.turn=c.turn AND j.call_id=c.call_id
+	rows, err := r.S.DB.QueryContext(ctx, `SELECT c.turn, c.call_id, c.tool, c.state, COALESCE(j.exit_code, -1), COALESCE(d.state, '') FROM calls c
+		LEFT JOIN jobs j ON j.turn=c.turn AND j.call_id=c.call_id LEFT JOIN drafts d ON d.turn=c.turn AND d.call_id=c.call_id
 		WHERE c.turn >= ? AND c.turn < ? ORDER BY c.turn`, start, end)
 	if err != nil {
 		return nil
 	}
 	for rows.Next() {
 		var c ran
-		var state string
+		var state, draft string
 		var jobExit int
-		if rows.Scan(&c.turn, &c.id, &c.tool, &state, &jobExit) == nil {
-			c.worked = state == "done" || jobExit == 0
+		if rows.Scan(&c.turn, &c.id, &c.tool, &state, &jobExit, &draft) == nil {
+			// A draft run as drafted is a success for its wording and step (TP-07).
+			c.worked = state == "done" || jobExit == 0 || draft == "ran"
 			c.draft = state == "drafted"
 			rs = append(rs, c)
 		}
