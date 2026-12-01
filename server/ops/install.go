@@ -222,7 +222,10 @@ func Install(o InstallOptions) (err error) {
 		if err != nil {
 			continue
 		}
-		at := Root(filepath.Dir(filepath.Dir(u.HomeDir)))
+		at, ours := accountRoot(u)
+		if !ours {
+			return fmt.Errorf("an account named %s (home %s) exists that Plebian did not make; install needs the name", name, u.HomeDir)
+		}
 		if _, err := os.Stat(at.Bin()); err == nil {
 			if at != r {
 				return fmt.Errorf("Plebian is installed at %s: sudo %s update --root %s updates it, sudo %s uninstall --root %s removes it", at, at.Bin(), at, at.Bin(), at)
@@ -475,16 +478,27 @@ func Install(o InstallOptions) (err error) {
 	return waitAPI(r, 60*time.Second)
 }
 
+// accountRoot is the root a Plebian account lives in, read from its home (<root>/home/server
+// or <root>/home/tools); ours is false for an account of that name Plebian did not make.
+func accountRoot(u *user.User) (r Root, ours bool) {
+	r = Root(filepath.Dir(filepath.Dir(u.HomeDir)))
+	return r, u.HomeDir == map[string]string{ServerUser: r.ServerHome(), ToolsUser: r.ToolsHome()}[u.Username]
+}
+
 // removeAccount ends all an account runs and deletes it, with its group. userdel refuses
 // an account any process still runs as, so first its linger flag goes, its user manager is
 // stopped (systemctl returns once systemd has stopped it and every process in it), and any
 // process left under its uid (one root started as it, outside the manager) is killed and
 // waited for, as long as systemd waits on the manager's own stop.
 func removeAccount(name string) error {
-	uid, _, err := uidOf(name)
+	u, err := user.Lookup(name)
 	if err != nil {
 		return nil
 	}
+	if _, ours := accountRoot(u); !ours {
+		return fmt.Errorf("the account %s (home %s) is not one Plebian made; it is left as it is", name, u.HomeDir)
+	}
+	uid, _ := strconv.Atoi(u.Uid)
 	var errs []string
 	if err := run("loginctl", "disable-linger", name); err != nil {
 		errs = append(errs, err.Error())

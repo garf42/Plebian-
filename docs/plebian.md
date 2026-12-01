@@ -194,7 +194,7 @@ From nothing to working, in the order the owner meets it. Each step is a section
    - `sudo plebian update` from a newer release's tarball (or `install` run again over the root) updates: the store, the pairings, the key and the settings install was given (time zone, tailnet) stay, and both services restart on the program it laid down. `update` refuses a box without Plebian. Speech models and the browser still as their pinned sums laid them down are kept, not downloaded again (about 530 MB and 240 MB).
    - `sudo plebian backup` runs the nightly backup now, once Backups is set up (step 7), and prints the backup and its restore drill.
    - `plebian uninstall` removes the root and the two accounts; the system packages stay. Every process either account runs ends first, so the box can take an install again at once; the root stays while an account does.
-   - An install over accounts whose root is gone (an uninstall that did not finish) removes them and installs as on a clean box; accounts whose root still holds Plebian elsewhere stop it, naming that root.
+   - An install over accounts whose root is gone (an uninstall that did not finish) removes them and installs as on a clean box; accounts whose root still holds Plebian elsewhere stop it, naming that root; an account of the same name Plebian did not make is left as it is, and install says so.
 2. **App** — on the phone, install the Tailscale app (same account) and the APK from the repository's Releases.
    - The phone: Android 10 or newer, with a fingerprint set up; the device key is made behind it.
 3. **Pair** — scan the pairing code; the app reaches the server over the tailnet, at home or away, and registers its device key (fingerprint).

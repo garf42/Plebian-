@@ -289,7 +289,11 @@ func reinstall(h *H, st *a01) {
 	if err := holder.Start(); err != nil {
 		t.Fatalf("setpriv: %v", err)
 	}
-	t.Cleanup(func() { sudo("pkill", "-KILL", "-U", u.Uid).Run(); holder.Wait() })
+	// Reaped the moment it ends: a process that has ended but is not reaped keeps its uid in
+	// /proc, and userdel counts it (run as root, this test is the holder's parent).
+	held := make(chan struct{})
+	go func() { holder.Wait(); close(held) }()
+	t.Cleanup(func() { sudo("pkill", "-KILL", "-U", u.Uid).Run(); <-held })
 	Until(10*time.Second, func() bool { return exec.Command("pgrep", "-U", u.Uid, "-x", "sleep").Run() == nil })
 	if out, err := sudo(filepath.Join(again.Root, "bin", "plebian"), "uninstall", "--root", again.Root).CombinedOutput(); err != nil {
 		st.inUseUninstall = strings.TrimSpace(string(out))
