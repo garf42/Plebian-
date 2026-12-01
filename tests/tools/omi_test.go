@@ -131,11 +131,11 @@ func TestOmiQuestionReadsSkillAndLiveState(t *testing.T) {
 	report(40)
 	k.Say(questions[1])
 	reqs, subs := k.Requests(), k.SubRequests()
+	if len(reqs) == 0 || !strings.Contains(useLine(t, reqs[0]), "- omi (skill): The owner's Omi pendant") {
+		t.Fatalf("the Omi question's request has no omi skill in the band")
+	}
 	if len(reqs) != 4 || len(subs) < 2 {
 		t.Fatalf("%d requests, want 4; %d reader requests, want 2 or more", len(reqs), len(subs))
-	}
-	if !strings.Contains(useLine(t, reqs[0]), "- omi (skill): The owner's Omi pendant") {
-		t.Fatalf("the Omi question's request has no omi skill in the band:\n%s", useLine(t, reqs[0]))
 	}
 	if useLine(t, reqs[0]) != useLine(t, reqs[2]) {
 		t.Fatalf("the band changed with the Omi's battery:\n%s\n---\n%s", useLine(t, reqs[0]), useLine(t, reqs[2]))

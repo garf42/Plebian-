@@ -71,18 +71,26 @@ fixtures: `tests/tools/` (sandbox escapes, secret in stdout and stderr, an unann
   status: killed
 - D10: the release's skills never reach the workspace's library (nothing lays them there at install or update), so a fresh box's band has no omi skill and the agent answers Omi questions from model memory
   kill_test: tests/tools/omi_test.go TestReleaseSkillsShipped (and TestOmiQuestionReadsSkillAndLiveState)
-  negative_check: seen red (2026-12-01, go test ./tests/tools locally, Runner.Serve without tools.Ship) — omi_test.go:36: a fresh workspace's band lacks the release's omi skill; omi_test.go:118: the Omi question's request has no omi skill in the band
+  negative_check: seen red (2026-12-01, go test ./tests/tools locally, Use.Refresh never handing the runner the release's skills) — omi_test.go:38: a fresh workspace's band lacks the release's omi skill; omi_test.go:135: the Omi question's request has no omi skill in the band
   status: killed
 - D11: the omi skill's live state is written into its band line, so the band changes as the Omi's battery moves and the cache breaks (TP-T13); or it is read nowhere, so the agent answers without the Omi's state
   kill_test: tests/tools/omi_test.go TestOmiQuestionReadsSkillAndLiveState
-  negative_check: seen red (2026-12-01, go test ./tests/tools locally, Use.Def putting the live state in the skill's line and Use.Run not) — omi_test.go:121: the band changed with the Omi's battery; the other (Use.Run's live block removed) — omi_test.go:134: request 1, after the skill loaded, lacks "battery":41
+  negative_check: seen red (2026-12-01, go test ./tests/tools locally, Use.Def putting the live state in the skill's line and Use.Run not) — omi_test.go:141: the band changed with the Omi's battery; the other (Use.Run's live block removed) — omi_test.go:164: the reader of load 1 lacks "battery":41
+  status: killed
+- D12: the release's skills are laid only as the runner starts, but a deploy restarts the server alone (ops.DeployHelper restarts plebian.service), so after an approved update the library keeps the previous release's skills and the omi skill describes the old pin
+  kill_test: tests/tools/omi_test.go TestReleaseSkillsShipped
+  negative_check: seen red (2026-12-01, go test ./tests/tools locally, Runner.Serve laying the skills and Use.Refresh handing none) — omi_test.go:51: after the server alone started again: the omi skill is the release's false; the agent's own skill stays true
+  status: killed
+- D13: the program builds `use` without the omi skill's live source, so on a real box the skill loads with no live state while every in-process test, which wires its own, stays green
+  kill_test: app/test/seams/test_api_to_app_test.dart and test_app_to_api_test.dart (app/test/support/seam_story.dart: "the omi skill's reading carries the live state the app reported", the real server and its runner from tests/seams/serve.sh)
+  negative_check: seen red (2026-12-01, flutter test test/seams/test_api_to_app_test.dart locally, against a program built with `use` given no Live) — seam_story.dart 241:3 liveTheDay (setUpAll): Expected: true Actual: <false> the omi skill's reading carries the live state the app reported
   status: killed
 
 ## clauses
 - [BINDING] origin: derived — the MCP client accepts servers that negotiate 2025-11-25 (Playwright MCP 0.0.86 does) as well as 2026-07-28 (ledger: L0006); one client (tools.ConnectMCP) serves the owner's servers and the browser, asking for 2026-07-28 and falling back to the initialize handshake as 2026-07-28's backward compatibility directs (kill_test: tests/tools/mcp_versions_test.go TestMCPProtocolVersions; tests/browser/band_test.go TestMainBandExcludesBrowserDefs for Playwright MCP 0.0.86 over stdio)
 - [BINDING] origin: derived — browser tool definitions (25 tools, 21.8 KB from Playwright MCP) live only in the browser sub-agent's context (ledger: L0003) (kill_test: tests/tools/test_main_band_excludes_browser_defs)
 - [BINDING] origin: derived — the library is the workspace's library/ (skills/<name>/SKILL.md, scripts/<name>), read by the runner; owner-added MCP servers speak streamable HTTP; the library's lines are reread only as an exchange opens (kill_test: tests/tools/library_test.go TestSkillsAndScriptsInBand, TestUseDescribeStable)
-- [BINDING] origin: derived — the release's skills are folders embedded in the program (server/tools/skills/<name>), laid into library/skills by the runner as it starts (install and update restart it), each replacing the folder of its name; a skill whose name has a live source (Use.Live: the omi skill, the API's Server.Omi) loads with that source's bytes after its body as `live:`, read at load and never into the band (kill_test: tests/tools/omi_test.go TestReleaseSkillsShipped, TestOmiQuestionReadsSkillAndLiveState)
+- [BINDING] origin: derived — the release's skills are folders embedded in the program (server/tools/skills/<name>); the server hands them to the runner with its first library read (Job.Ship), and the runner lays each into library/skills, replacing the folder of its name and refusing a path that leaves it, so install, update and deploy (each starts the server on the program it laid down) leave that program's skills there; `use`'s input asks for the owner's question when a skill is loaded; a skill whose name has a live source (Use.Live, built with the program's own API server: the omi skill, Server.Omi) loads with that source's bytes after its body as `live:`, read at load and never into the band (kill_test: tests/tools/omi_test.go TestReleaseSkillsShipped, TestOmiQuestionReadsSkillAndLiveState; app/test/support/seam_story.dart on the real server)
 
 ## open gaps
 - G007 — unprivileged sandbox on Raspberry Pi OS
