@@ -1,0 +1,332 @@
+package feeds_test
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"plebian/server/config"
+	"plebian/server/feeds"
+	"plebian/tests/fixtures/model"
+	"plebian/tests/fixtures/texts"
+	"plebian/tests/kit"
+)
+
+// gm is the texts feed on libgm against the fake Google Messages.
+type gm struct {
+	e    *env
+	fake *texts.GM
+	url  string
+	link *feeds.Messages
+	feed *feeds.Texts
+}
+
+func newGM(t *testing.T) *gm {
+	e := newEnv(t)
+	g := &gm{e: e, fake: texts.New("owner@example.com", "pw-google")}
+	srv := httptest.NewServer(g.fake.Handler())
+	t.Cleanup(srv.Close)
+	life, cancel := context.WithCancel(ctx) // ends a pairing still waiting, before the server closes
+	t.Cleanup(cancel)
+	g.url = srv.URL
+	g.link = &feeds.Messages{Secrets: e.sec, Source: srv.URL, Life: life}
+	g.feed = &feeds.Texts{L: e.l, Link: g.link, Usual: hour}
+	g.link.Changed = g.feed.Kick
+	return g
+}
+
+func (g *gm) control(t *testing.T, path string, in, out any) {
+	t.Helper()
+	b, _ := json.Marshal(in)
+	resp, err := http.Post(g.url+path, "application/json", bytes.NewReader(b))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if out != nil {
+		json.NewDecoder(resp.Body).Decode(out)
+	}
+}
+
+func (g *gm) state(t *testing.T) (s struct {
+	Paired    bool
+	Emoji     string
+	Refreshes int
+}) {
+	resp, err := http.Get(g.url + "/control/state")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	json.NewDecoder(resp.Body).Decode(&s)
+	return s
+}
+
+func until(t *testing.T, d time.Duration, what string, ok func() bool) {
+	t.Helper()
+	for end := time.Now().Add(d); time.Now().Before(end); time.Sleep(50 * time.Millisecond) {
+		if ok() {
+			return
+		}
+	}
+	t.Fatalf("waited %s: %s", d, what)
+}
+
+// pair signs in elsewhere (the cookies), starts the pairing and taps on the phone the
+// emoji the phone derived; it returns the emoji the link showed.
+func (g *gm) pair(t *testing.T) string {
+	t.Helper()
+	var cookies map[string]string
+	g.control(t, "/control/cookies", nil, &cookies)
+	emoji, err := g.feed.Connect(ctx, cookies)
+	if err != nil {
+		t.Fatal(err)
+	}
+	until(t, 20*time.Second, "the phone to derive its emoji", func() bool { return g.state(t).Emoji != "" })
+	var tap struct{ Paired bool }
+	g.control(t, "/control/phone_tap", map[string]string{"emoji": g.state(t).Emoji}, &tap)
+	if !tap.Paired {
+		t.Fatal("the phone refused its own emoji")
+	}
+	until(t, 10*time.Second, "the link to save its pairing", func() bool { p, _ := g.link.Paired(ctx); return p })
+	return emoji
+}
+
+func (g *gm) run(t *testing.T) context.CancelFunc {
+	c, cancel := context.WithCancel(ctx)
+	done := make(chan struct{})
+	go func() { g.feed.Run(c); close(done) }()
+	t.Cleanup(func() { cancel(); <-done })
+	return cancel
+}
+
+// D4: the link pairs only on the phone's confirmation of the emoji the handshake
+// derived, and the emoji the card shows is that one.
+func TestTextsPairOnShownEmoji(t *testing.T) {
+	g := newGM(t)
+	var cookies map[string]string
+	g.control(t, "/control/cookies", nil, &cookies)
+	if st := g.feed.Status(ctx); st != "not connected" {
+		t.Fatalf("status before pairing %q", st)
+	}
+	emoji, err := g.feed.Connect(ctx, cookies)
+	if err != nil {
+		t.Fatal(err)
+	}
+	until(t, 20*time.Second, "the phone to derive its emoji", func() bool { return g.state(t).Emoji != "" })
+	if phone := g.state(t).Emoji; emoji != phone {
+		t.Fatalf("the link shows %q; the phone offers %q", emoji, phone)
+	}
+	if st := g.feed.Status(ctx); st != "emoji "+emoji {
+		t.Fatalf("status while waiting for the tap %q", st)
+	}
+	if p, _ := g.link.Paired(ctx); p {
+		t.Fatal("paired before the owner tapped")
+	}
+	var tap struct{ Paired bool }
+	g.control(t, "/control/phone_tap", map[string]string{"emoji": emoji}, &tap)
+	until(t, 10*time.Second, "the pairing to be saved", func() bool { p, _ := g.link.Paired(ctx); return p })
+	if !tap.Paired || g.feed.Status(ctx) != "connected" {
+		t.Fatalf("tapped %v; status %q", tap.Paired, g.feed.Status(ctx))
+	}
+
+	// A wrong tap pairs nothing and says so.
+	h := newGM(t)
+	h.control(t, "/control/cookies", nil, &cookies)
+	if emoji, err = h.feed.Connect(ctx, cookies); err != nil {
+		t.Fatal(err)
+	}
+	until(t, 20*time.Second, "the phone to derive its emoji", func() bool { return h.state(t).Emoji != "" })
+	wrong := "🦄"
+	if wrong == emoji {
+		wrong = "🐼"
+	}
+	h.control(t, "/control/phone_tap", map[string]string{"emoji": wrong}, &tap)
+	until(t, 10*time.Second, "the refusal", func() bool { return h.feed.Status(ctx) == "wrong emoji" })
+	if p, _ := h.link.Paired(ctx); p || tap.Paired {
+		t.Fatal("a wrong emoji paired the link")
+	}
+}
+
+// Texts land as received, at the phone's stamp, under the sender's contact name; a
+// text the phone holds while offline lands when it comes back; the owner's own sends
+// do not land.
+func TestTextsLand(t *testing.T) {
+	g := newGM(t)
+	g.pair(t)
+	g.run(t)
+	at := time.Date(2026, 12, 3, 12, 55, 0, 0, time.UTC)
+	g.fake.Inject(texts.Message{ConversationID: "c-dale", MessageID: "m1", Sender: "+15550104", Name: "Dale", Text: "running late, there by 10", TsMs: at.UnixMilli()})
+	until(t, 30*time.Second, "the text to land", func() bool { return len(rows(t, g.e.s, "text")) == 1 })
+	r := rows(t, g.e.s, "text")[0]
+	if r.ext != "c-dale/m1" || r.at != "2026-12-03T12:55:00Z" || !bytes.Contains(r.b, []byte("running late, there by 10")) || !bytes.Contains(r.b, []byte("Dale")) {
+		t.Fatalf("row %s at %s: %q", r.ext, r.at, r.b)
+	}
+	g.control(t, "/control/phone", map[string]bool{"online": false}, nil)
+	g.fake.Inject(texts.Message{ConversationID: "c-ana", MessageID: "m2", Sender: "+15550199", Text: "jars by Sunday", TsMs: at.Add(time.Minute).UnixMilli()})
+	time.Sleep(2 * time.Second)
+	if n := len(rows(t, g.e.s, "text")); n != 1 {
+		t.Fatalf("%d texts landed while the phone was offline", n)
+	}
+	g.control(t, "/control/phone", map[string]bool{"online": true}, nil)
+	until(t, 30*time.Second, "the held text to land", func() bool { return len(rows(t, g.e.s, "text")) == 2 })
+	if r := rows(t, g.e.s, "text")[1]; !bytes.Contains(r.b, []byte("+15550199")) {
+		t.Fatalf("a sender with no contact name lands under the number: %q", r.b)
+	}
+	res, err := feeds.TextTool{T: g.feed}.Run(ctx, json.RawMessage(`{"conversation_id":"c-dale","text":"no rush"}`))
+	if err != nil || res.Exit != 0 {
+		t.Fatalf("text_send: %v %s", err, res.Reading)
+	}
+	time.Sleep(2 * time.Second)
+	if n := len(rows(t, g.e.s, "text")); n != 2 {
+		t.Fatalf("the owner's own text landed as heard (%d rows)", n)
+	}
+}
+
+// D5: a refreshed session token is kept, so the link connects again after a restart.
+func TestTextsRefreshKept(t *testing.T) {
+	g := newGM(t)
+	g.control(t, "/control/token_ttl", map[string]int64{"seconds": 1800}, nil) // inside libgm's one-hour refresh margin
+	g.pair(t)
+	stop := g.run(t)
+	until(t, 30*time.Second, "a token refresh", func() bool { return g.state(t).Refreshes > 0 })
+	g.fake.Inject(texts.Message{ConversationID: "c1", MessageID: "a", Sender: "+15550100", Text: "first"})
+	until(t, 30*time.Second, "the first text", func() bool { return len(rows(t, g.e.s, "text")) == 1 })
+	stop()
+	time.Sleep(time.Second)
+	// The server restarts: a new link on the same secrets.
+	g.link = &feeds.Messages{Secrets: &config.Secrets{Path: g.e.sec.Path}, Source: g.url, Life: ctx}
+	g.feed = &feeds.Texts{L: g.e.l, Link: g.link, Usual: hour}
+	g.link.Changed = g.feed.Kick
+	g.run(t)
+	g.fake.Inject(texts.Message{ConversationID: "c1", MessageID: "b", Sender: "+15550100", Text: "second"})
+	until(t, 30*time.Second, "the text after the restart", func() bool { return len(rows(t, g.e.s, "text")) == 2 })
+	if st := g.feed.Status(ctx); !strings.HasPrefix(st, "last landing") {
+		t.Fatalf("status after the restart %q", st)
+	}
+}
+
+// D6: texts that reach the long poll together all land (libgm parses one payload per
+// read; the link re-frames the stream so a burst never merges into one).
+func TestTextsBurst(t *testing.T) {
+	g := newGM(t)
+	g.pair(t)
+	g.run(t)
+	g.fake.Inject(texts.Message{ConversationID: "c0", MessageID: "warm", Sender: "+15550100", Text: "first"})
+	until(t, 30*time.Second, "the first text", func() bool { return len(rows(t, g.e.s, "text")) == 1 })
+	const n = 300
+	for i := 0; i < n; i++ {
+		g.fake.Inject(texts.Message{ConversationID: fmt.Sprintf("c%d", i%7), MessageID: fmt.Sprintf("m%d", i), Sender: fmt.Sprintf("+1555010%d", i%10), Text: fmt.Sprintf("line %d", i)})
+	}
+	until(t, 90*time.Second, fmt.Sprintf("%d texts to land", n+1), func() bool { return len(rows(t, g.e.s, "text")) == n+1 })
+}
+
+// A link Google signs out stops, unpairs and says so. D8: Google answering the long
+// poll 401 is a sign-out too, as the bridge reads it (GMLoggedOut401).
+func TestTextsSignedOut(t *testing.T) {
+	for _, out := range []struct {
+		path string
+		in   any
+	}{{"/control/sign_out", nil}, {"/control/poll", map[string]int{"status": 401}}} {
+		g := newGM(t)
+		g.pair(t)
+		g.run(t)
+		g.fake.Inject(texts.Message{ConversationID: "c1", MessageID: "a", Sender: "+15550100", Text: "first"})
+		until(t, 30*time.Second, "the first text", func() bool { return len(rows(t, g.e.s, "text")) == 1 })
+		g.control(t, out.path, out.in, nil)
+		until(t, 30*time.Second, out.path+": the link to unpair", func() bool { p, _ := g.link.Paired(ctx); return !p })
+		if st := g.feed.Status(ctx); st != "signed out" {
+			t.Fatalf("%s: status %q", out.path, st)
+		}
+	}
+}
+
+// D7: a stream Google ends while the link stays paired is tried again at the feed's own
+// pace (half the owner's usual time to answer), never at once and without end: the
+// link's own reconnect does not wake the feed.
+func TestTextsStreamBackoff(t *testing.T) {
+	g := newGM(t)
+	g.pair(t) // the pairing's end wakes the feed once
+	g.run(t)
+	g.fake.Inject(texts.Message{ConversationID: "c1", MessageID: "a", Sender: "+15550100", Text: "first"})
+	until(t, 30*time.Second, "the first text", func() bool { return len(rows(t, g.e.s, "text")) == 1 })
+	connects := func() (n int) { // each connect fetches Messages' config first
+		var reqs []struct{ Method, URL string }
+		resp, err := http.Get(g.url + "/control/requests")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		json.NewDecoder(resp.Body).Decode(&reqs)
+		for _, r := range reqs {
+			if r.Method == "GET" && strings.HasPrefix(r.URL, "/web/config") {
+				n++
+			}
+		}
+		return n
+	}
+	before := connects()
+	g.control(t, "/control/poll", map[string]int{"status": 403}, nil) // not a sign-out: the link stays paired
+	time.Sleep(3 * time.Second)
+	// One reconnect at most, on the wake the pairing's end left; the next waits for half
+	// an hour (Usual is an hour here).
+	if n := connects() - before; n > 1 {
+		t.Fatalf("the feed connected %d times in 3s after Google ended the stream", n)
+	}
+	if p, _ := g.link.Paired(ctx); !p {
+		t.Fatal("a 403 on the long poll unpaired the link")
+	}
+}
+
+// D2 for texts: a text goes out only on an approved draft, once.
+func TestTextOnlyOnApprovedDraft(t *testing.T) {
+	g := newGM(t)
+	g.pair(t)
+	g.run(t)
+	g.fake.Inject(texts.Message{ConversationID: "c-dale", MessageID: "m1", Sender: "+15550104", Name: "Dale", Text: "you around?"})
+	until(t, 30*time.Second, "the text", func() bool { return len(rows(t, g.e.s, "text")) == 1 })
+	call := func() *model.Step { // a step is used once
+		return &model.Step{Reply: &model.Reply{ToolCalls: []model.ToolCall{{Name: "text_send", Input: json.RawMessage(`{"conversation_id":"c-dale","text":"on my way"}`)}}}}
+	}
+	k := kit.New(t, "anthropic", model.Script{Steps: []*model.Step{call(), say("Drafted.")}}, feeds.TextTool{T: g.feed})
+	k.Say("tell Dale I'm on my way")
+	sent := func() (s []texts.Sent) {
+		resp, err := http.Get(g.url + "/control/sent")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		json.NewDecoder(resp.Body).Decode(&s)
+		return s
+	}
+	if n := len(sent()); n != 0 {
+		t.Fatalf("the phone sent %d texts before any approval", n)
+	}
+	k.Model.SetScript(model.Script{Steps: []*model.Step{call(), say("Sent.")}})
+	k.Say("yes, send it")
+	if s := sent(); len(s) != 1 || s[0].Text != "on my way" || s[0].ConversationID != "c-dale" {
+		t.Fatalf("after approval the phone sent %+v", s)
+	}
+}
+
+// Pasted cookies (G015) are read from a JSON object, a Cookie header or a cURL command,
+// keeping only the ones the link signs in with.
+func TestCookieMap(t *testing.T) {
+	for _, in := range []string{
+		`{"SID":"a","HSID":"b","NID":"x"}`,
+		`"{\"SID\":\"a\",\"HSID\":\"b\"}"`,
+		`"SID=a; HSID=b; NID=x"`,
+		`"curl 'https://messages.google.com/web/config?x=1' -H 'cookie: SID=a; HSID=b; NID=x'"`,
+	} {
+		got := feeds.CookieMap(json.RawMessage(in))
+		if len(got) != 2 || got["SID"] != "a" || got["HSID"] != "b" {
+			t.Fatalf("%s → %v", in, got)
+		}
+	}
+}

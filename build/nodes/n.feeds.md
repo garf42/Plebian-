@@ -22,7 +22,7 @@ spec: PL-07 (mail, calendar, texts, silence watch); AG-04 (texts sign-in); AG-06
 ## oracle
 type: relational
 risk: semantic
-fixtures: fixture IMAP/SMTP server, fixture iCal feed with recurrences, time zones, edits and cancellations, fixture at the texts library's interface (`tests/fixtures/feeds`)
+fixtures: fixture IMAP/SMTP server (`tests/fixtures/mail`), fixture iCal feed with recurrences, time zones, edits and cancellations (`tests/fixtures/ical`), a fake Google Messages at libgm's own HTTP boundary — sign-in page, config, SignInGaia, RegisterRefresh, SendMessage, AckMessages, the ReceiveMessages long poll, and the phone's half of the UKEY2 pairing (`tests/fixtures/texts`)
 
 ## metamorphic relations
 [BINDING] origin: specified
@@ -34,17 +34,43 @@ fixtures: fixture IMAP/SMTP server, fixture iCal feed with recurrences, time zon
   kill_test: tests/feeds/feeds_test.go TestCalendarDueLandsAgain
   negative_check: seen red (re-run 2026-11-27) — feeds_test.go:121: written 2, due 0; want 2 and 1
   status: killed
-- D2: SMTP sends without an approved draft
-  kill_test: tests/feeds/d2_test.go TestSMTPOnlyOnApprovedDraft (and A10 in acceptance)
-  negative_check: seen red (re-run 2026-11-27) — d2_test.go:37: SMTP received 1 messages before any approval
+- D2: SMTP or a text sends without an approved draft
+  kill_test: tests/feeds/d2_test.go TestSMTPOnlyOnApprovedDraft, tests/feeds/texts_test.go TestTextOnlyOnApprovedDraft (and A10 in acceptance)
+  negative_check: seen red (re-run 2026-11-27) — d2_test.go:37: SMTP received 1 messages before any approval; text (2026-12-01, text_send classed a read) — texts_test.go:263: the phone sent 1 texts before any approval
   status: killed
 - D3: the silence watch uses a fixed timeout
   kill_test: tests/feeds/feeds_test.go TestSilenceFromHistory
   negative_check: seen red (re-run 2026-11-27) — feeds_test.go:188: history of 5m0s quiets: asked 0 times
   status: killed
+- D4: the link shows an emoji other than the one its pairing handshake derived, or pairs before the owner's tap
+  kill_test: tests/feeds/texts_test.go TestTextsPairOnShownEmoji
+  negative_check: seen red (2026-12-01, a fixed emoji shown) — texts_test.go:124: the link shows "🦊"; the phone offers "📐"
+  status: killed
+- D5: a refreshed session token is not kept, so after a restart the link presents a revoked token and is signed out
+  kill_test: tests/feeds/texts_test.go TestTextsRefreshKept
+  negative_check: seen red (2026-12-01, nothing saved on AuthTokenRefreshed) — texts_test.go:209: waited 30s: the text after the restart
+  status: killed
+- D6: texts that reach the long poll together arrive in one read, which libgm never parses, and the stream stalls
+  kill_test: tests/feeds/texts_test.go TestTextsBurst
+  negative_check: seen red (2026-12-01, the long poll handed to libgm as it arrives) — texts_test.go:227: waited 1m30s: 301 texts to land
+  status: killed
+- D7: the link's own reconnect wakes the feed, so a stream Google ends while the link stays paired is reconnected at once and without end, and each turn tells the app the card moved
+  kill_test: tests/feeds/texts_test.go TestTextsStreamBackoff
+  negative_check: seen red (2026-12-01, Changed called on every state set) — texts_test.go:280: the feed connected 1359 times in 3s after Google ended the stream
+  status: killed
+- D8: Google answering the long poll 401 leaves the link paired, so the card reads connected while no text can land
+  kill_test: tests/feeds/texts_test.go TestTextsSignedOut
+  negative_check: seen red (2026-12-01, a polling 401 not read as a sign-out) — texts_test.go:243: waited 30s: /control/poll: the link to unpair
+  status: killed
 
 ## clauses
-(none yet)
+- [ADVISORY] origin: derived — libgm's long-poll reader (longpoll.go readLongPoll) parses each read, or reads it accumulates, as one JSON value; two payloads in one read never parse and the stream stalls until it times out. The link re-frames the stream one payload per read (server/feeds/messages.go payloads). Kill test: TestTextsBurst
+- [ADVISORY] origin: derived — Google Messages stamps a message in microseconds (gmproto.Message.Timestamp; the bridge reads it with time.UnixMicro); a text lands at that stamp. Kill test: TestTextsLand
+- [ADVISORY] origin: derived — only texts the owner receives land (status 100–199, as the bridge splits incoming from outgoing); the owner's own sends and tombstones do not. Kill test: TestTextsLand
+- [ADVISORY] origin: derived — the link's session (libgm AuthData: request keys, refresh key, Tachyon token, devices, cookies) lives in the secrets file under `texts` and is rewritten on every token refresh. Kill test: TestTextsRefreshKept
+- [ADVISORY] origin: derived — the link reads a sign-out as the bridge does (handlegmessages.go invalidateSessionIfCredentialError): the pairing gone (404), bad credentials, or the long poll answered 401; any other fatal long-poll error keeps the pairing and the feed tries again at half the owner's usual time to answer. Kill tests: TestTextsSignedOut, TestTextsStreamBackoff
+- [ADVISORY] origin: derived — the link calls Changed only when its state changes; the feed is woken by a pairing's end or a sign-out, never by its own reconnect. Kill test: TestTextsStreamBackoff
+- [ADVISORY] origin: derived — probe: libgm v0.2611.0 itself pairs, receives and sends against the fake at its HTTP boundary (tests/fixtures/texts TestLibgmPairReceiveSend); Google and the phone are checked at first run (tests/probes/texts/first_run_checklist.md)
 
 ## open gaps
 - G005 — calendar feed refresh delay

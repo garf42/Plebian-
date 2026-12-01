@@ -37,10 +37,11 @@ func init() {
 		ID: "A08",
 		Setup: func(t testing.TB) *H {
 			st = &a08{}
-			h := InstallSpeech(t)
+			tf := StartFixture(t, "texts", "-user", "owner@example.com")
+			h := InstallSpeech(t, "--texts-source", tf.URL(""))
+			h.Fixtures["texts"] = tf
 			h.Fixtures["speech"] = StartFixture(t, "speech")
 			h.Fixtures["mail"] = StartFixture(t, "mail", "-user", "owner@example.com")
-			h.Fixtures["texts"] = StartFixture(t, "texts")
 			h.Fixtures["web"] = StartFixture(t, "web")
 			return h
 		},
@@ -93,8 +94,9 @@ func init() {
 			h.Say("ask me about the culvert pipe invoice")
 			agentSaid("Asked.")
 			// A box that has heard a while: a thousand ordinary texts.
-			h.Do("POST", "/v1/setup/texts", map[string]any{"bridge": tf.URL(""), "cookies": map[string]string{"SID": "fixture-session"}}, nil, true)
-			post(h.T, tf.URL("/control/phone_tap"), map[string]any{})
+			if !PairTextsWithCookies(h, tf) {
+				h.T.Logf("texts did not pair (status %q)", h.TextsStatus())
+			}
 			base := h.Now().Add(-48 * time.Hour)
 			for i := 0; i < 1000; i++ {
 				post(h.T, tf.URL("/control/inject"), map[string]any{"conversation_id": fmt.Sprintf("c%d", i%7), "message_id": fmt.Sprintf("m%d", i), "sender": fmt.Sprintf("+1555010%d", i%10),

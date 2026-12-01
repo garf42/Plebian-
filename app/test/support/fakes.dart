@@ -37,6 +37,9 @@ class FakeSock implements Sock {
   @override
   void add(Object data) => sent.add(data);
   void push(Object data) => _in.add(data);
+
+  /// The server closes the socket.
+  Future<void> end() => _in.close();
   @override
   Future<void> close() async {}
 }
@@ -46,6 +49,7 @@ class FakeApi implements Api {
   final Map<String, Object?> routes;
   final calls = <Call>[];
   final socks = <String, FakeSock>{};
+  final sockQueries = <String, Map<String, String>?>{};
   bool down = false;
 
   /// Answers `/v1/audio/files` (default: the sha256 of the body, as the server does).
@@ -75,7 +79,10 @@ class FakeApi implements Api {
   Future<Uint8List> bytes(String path) async => Uint8List.fromList(oggFixture);
 
   @override
-  Sock socket(String path, [Map<String, String>? query]) => socks[path] = FakeSock();
+  Sock socket(String path, [Map<String, String>? query]) {
+    sockQueries[path] = query;
+    return socks[path] = FakeSock();
+  }
 
   List<Call> sent(String path) => [for (final c in calls) if (c.path == path) c];
 }

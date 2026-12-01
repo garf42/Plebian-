@@ -1,173 +1,302 @@
-// Package texts stands in for the Google Messages link at the texts
-// library's interface: pairing by emoji and phone tap, a long-lived NDJSON
-// stream of inbound messages (backlog, then live) and sending.
+// Package texts is a fake Google Messages at the boundary libgm speaks: the Google
+// account's sign-in page, Messages for web's config, the Tachyon registration and
+// messaging endpoints (pblite over HTTP, the long poll included) and the phone behind
+// them. Pairing runs UKEY2 as the phone does: the emoji comes from the handshake, and
+// the owner's tap on the phone must pick that same emoji. Every Google host maps onto
+// this one server (the texts link's transport rewrites them in tests), so paths are
+// the real ones.
+//
+// Control endpoints stand in for the owner's phone and the people texting:
+//
+//	POST /control/phone      {"online","pairable"} the phone's state (both true at start)
+//	POST /control/phone_tap  {"emoji"} the owner taps an emoji on the phone -> {"paired"}
+//	POST /control/cookies    a session signed in elsewhere (a private window) -> the cookie map
+//	POST /control/inject     {"conversation_id","message_id","sender","name","text","ts_ms"} a text arrives
+//	POST /control/token_ttl  {"seconds"} the lifetime of tokens issued from now on
+//	POST /control/sign_out   the account signs Messages out on the phone
+//	POST /control/poll       {"status"} Google ends the open long polls and answers new ones with this status (0: as usual)
+//	GET  /control/sent       texts the phone sent for the link
+//	GET  /control/state      {"signed_in","pairing","paired","listeners","refreshes","emoji"}
+//	GET  /control/requests   every request, byte-exact
 package texts
 
 import (
+	"bytes"
+	"crypto/ecdh"
+	"crypto/ecdsa"
+	"crypto/hkdf"
+	"crypto/rand"
+	"crypto/sha1"
 	"crypto/sha256"
-	"encoding/json"
+	"crypto/sha512"
+	"crypto/subtle"
+	"crypto/x509"
+	"encoding/binary"
+	"encoding/hex"
 	"fmt"
+	"html"
+	"io"
 	"net/http"
+	"net/url"
+	"strconv"
+	"strings"
 	"sync"
 	"time"
+
+	"github.com/google/uuid"
+	"go.mau.fi/mautrix-gmessages/pkg/libgm/crypto"
+	"go.mau.fi/mautrix-gmessages/pkg/libgm/gmproto"
+	pbliteLib "go.mau.fi/util/pblite"
+	"google.golang.org/protobuf/proto"
 
 	"plebian/tests/fixtures"
 )
 
-// Message is one inbound text.
+// Cookies is what a Google sign-in leaves, by name, as mautrix-gmessages lists them
+// (pkg/connector/login.go): the ones libgm needs for Messages' Google-account pairing.
+var Cookies = []string{"SID", "HSID", "SSID", "APISID", "SAPISID", "OSID"}
+
+// Message is one text as the control API takes it.
 type Message struct {
 	ConversationID string `json:"conversation_id"`
 	MessageID      string `json:"message_id"`
-	Sender         string `json:"sender"`
+	Sender         string `json:"sender"` // the sender's number
+	Name           string `json:"name"`   // the sender's contact name, if any
 	Text           string `json:"text"`
 	TsMs           int64  `json:"ts_ms"`
 }
 
-// Sent is one text the library sent.
+// Sent is one text the phone sent for the link.
 type Sent struct {
 	ConversationID string    `json:"conversation_id"`
 	Text           string    `json:"text"`
-	MessageID      string    `json:"message_id"`
+	TmpID          string    `json:"tmp_id"`
 	Time           time.Time `json:"time"`
 }
 
-// Texts is the fixture's state.
-type Texts struct {
-	mu      sync.Mutex
-	pending map[string]string // cookies awaiting the phone tap
-	paired  bool
-	inbox   []Message
-	sent    []Sent
-	seq     int
-	changed chan struct{}
-	log     *fixtures.Log
+type phone struct {
+	online, pairable bool
+	regID            uuid.UUID
+	ts               uint64 // the phone's registration stamp, libgm's DestPhoneID
 }
 
-// New returns an unpaired link.
-func New() *Texts { return &Texts{changed: make(chan struct{}), log: fixtures.NewLog()} }
+// pairing is one Gaia pairing attempt the phone is answering.
+type pairing struct {
+	key          *ecdh.PrivateKey
+	commitment   []byte
+	clientInit   []byte // the Ukey2Message bytes of CLIENT_INIT
+	serverInit   []byte // the Ukey2Message bytes of SERVER_INIT
+	emoji        string // derived once CLIENT_FINISH arrives
+	keys         *crypto.AESCTRHelper
+	finishID     string        // the request waiting for the owner's tap
+	tapped       chan string   // the emoji the owner tapped
+	deadline     time.Time     // the request's TTL
+	done         chan struct{} // closed when the attempt ends
+	verification int32
+}
 
-// Inject delivers an inbound message to every stream, now and on later backlogs.
-func (t *Texts) Inject(m Message) Message {
-	t.mu.Lock()
-	t.seq++
-	if m.MessageID == "" {
-		m.MessageID = fmt.Sprintf("in-%d", t.seq)
+type conversation struct {
+	c *gmproto.Conversation
+}
+
+// GM is the fake's state.
+type GM struct {
+	User, Password string
+
+	mu         sync.Mutex
+	cookies    map[string]string // the signed-in session; nil before a sign-in
+	refreshKey *ecdsa.PublicKey  // the browser's key, sent with SignInGaia
+	token      []byte            // the only token accepted
+	ttl        time.Duration
+	refreshes  int
+	browser    *gmproto.Device
+	phone      phone
+	pair       *pairing
+	keys       *crypto.AESCTRHelper // after pairing
+	session    string               // the active session (GET_UPDATES)
+	held       []*gmproto.OutgoingRPCData
+	convs      map[string]*conversation
+	waiting    []*gmproto.Message // texts the phone has not pushed yet
+	sent       []Sent
+	out        [][]byte // long-poll payloads, in order
+	delivered  int      // payloads some listener has taken
+	listeners  int
+	poll       int // the long poll's answer while not 0
+	changed    chan struct{}
+	seq        int
+	log        *fixtures.Log
+}
+
+// New returns a Google account (user, password) with a phone that is online and has
+// account pairing turned on.
+func New(user, password string) *GM {
+	return &GM{User: user, Password: password, ttl: 24 * time.Hour, changed: make(chan struct{}), log: fixtures.NewLog(),
+		phone: phone{online: true, pairable: true, regID: uuid.New(), ts: uint64(time.Now().UnixMicro())},
+		convs: map[string]*conversation{}}
+}
+
+func (g *GM) notify() { close(g.changed); g.changed = make(chan struct{}) }
+
+const contentPBLite = "application/json+protobuf"
+
+func writePB(w http.ResponseWriter, status int, m proto.Message) {
+	b, err := pbliteMarshal(m)
+	if err != nil {
+		http.Error(w, err.Error(), 500)
+		return
 	}
-	if m.TsMs == 0 {
-		m.TsMs = time.Now().UnixMilli()
+	w.Header().Set("Content-Type", contentPBLite)
+	w.WriteHeader(status)
+	w.Write(b)
+}
+
+var pbliteMarshal = func(m proto.Message) ([]byte, error) { return pbliteLib.Marshal(m) }
+
+func readPB(r *http.Request, m proto.Message) error {
+	b, err := io.ReadAll(r.Body)
+	if err != nil {
+		return err
 	}
-	t.inbox = append(t.inbox, m)
-	close(t.changed)
-	t.changed = make(chan struct{})
-	t.mu.Unlock()
-	return m
+	return pbliteLib.Unmarshal(b, m)
 }
 
-// emoji derives the pairing emoji from the cookies, within Unicode's
-// Emoticons block (U+1F600..U+1F64F, 80 code points).
-func emoji(cookies map[string]string) string {
-	b, _ := json.Marshal(cookies) // map keys marshal sorted: same cookies, same emoji
-	h := sha256.Sum256(b)
-	return string(rune(0x1F600 + int(h[0])%80))
+// unauthorized is Google's answer to a stale token or missing cookies (libgm's
+// events.ErrInvalidCredentials).
+func unauthorized(w http.ResponseWriter) {
+	writePB(w, 401, &gmproto.ErrorResponse{Type: 16, Message: "Request had invalid authentication credentials. Expected OAuth 2 access token, login cookie or other valid authentication credential. See https://developers.google.com/identity/sign-in/web/devconsole-project."})
 }
 
-func (t *Texts) isPaired(w http.ResponseWriter) bool {
-	t.mu.Lock()
-	ok := t.paired
-	t.mu.Unlock()
-	if !ok {
-		fixtures.WriteJSON(w, 401, map[string]string{"error": "not paired"})
+// signedIn checks the request carries the signed-in session's cookies, and its
+// SAPISIDHASH when the request carries one.
+func (g *GM) signedIn(r *http.Request) bool {
+	g.mu.Lock()
+	want := g.cookies
+	g.mu.Unlock()
+	if want == nil {
+		return false
 	}
-	return ok
+	for _, name := range Cookies {
+		c, err := r.Cookie(name)
+		if err != nil || subtle.ConstantTimeCompare([]byte(c.Value), []byte(want[name])) != 1 {
+			return false
+		}
+	}
+	if a := r.Header.Get("Authorization"); strings.HasPrefix(a, "SAPISIDHASH ") {
+		ts, sum, ok := strings.Cut(strings.TrimPrefix(a, "SAPISIDHASH "), "_")
+		h := sha1.Sum([]byte(ts + " " + want["SAPISID"] + " https://messages.google.com"))
+		if !ok || sum != hex.EncodeToString(h[:]) {
+			return false
+		}
+	}
+	return true
 }
 
-// Handler serves the library interface and the control API.
-func (t *Texts) Handler() http.Handler {
+func (g *GM) tokenOK(t []byte) bool {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.token != nil && subtle.ConstantTimeCompare(t, g.token) == 1
+}
+
+func (g *GM) newToken() *gmproto.TokenData {
+	g.token = make([]byte, 32)
+	rand.Read(g.token)
+	return &gmproto.TokenData{TachyonAuthToken: g.token, TTL: g.ttl.Microseconds()}
+}
+
+// issue signs the account in: a fresh cookie set.
+func (g *GM) issue() map[string]string {
+	c := map[string]string{}
+	for _, name := range Cookies {
+		c[name] = fixtures.Secret(16)
+	}
+	g.mu.Lock()
+	g.cookies = c
+	g.mu.Unlock()
+	return c
+}
+
+func setCookie(w http.ResponseWriter, name, value string) {
+	http.SetCookie(w, &http.Cookie{Name: name, Value: value, Path: "/", HttpOnly: true, SameSite: http.SameSiteLaxMode})
+}
+
+const signinPage = `<!doctype html><meta charset="utf-8"><title>Sign in</title>
+<form method="post" action="/signin"><input type="hidden" name="continue" value="%s">
+<label>Email <input name="identifier" type="email" autocomplete="username"></label>
+<label>Password <input name="password" type="password" autocomplete="current-password"></label>
+<button type="submit">Next</button></form>`
+
+// Handler serves the Google hosts and the control API.
+func (g *GM) Handler() http.Handler {
 	mux := http.NewServeMux()
-	rec := func(h http.HandlerFunc) http.Handler { return t.log.Recording(h) }
-	mux.Handle("POST /v1/pair", rec(func(w http.ResponseWriter, r *http.Request) {
-		var req struct {
-			Cookies map[string]string `json:"cookies"`
-		}
-		if !fixtures.ReadJSON(w, r, &req) {
+	mux.HandleFunc("GET /AccountChooser", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		fmt.Fprintf(w, signinPage, html.EscapeString(r.URL.Query().Get("continue")))
+	})
+	mux.HandleFunc("POST /signin", func(w http.ResponseWriter, r *http.Request) {
+		r.ParseForm()
+		if subtle.ConstantTimeCompare([]byte(r.PostForm.Get("identifier")), []byte(g.User)) != 1 ||
+			subtle.ConstantTimeCompare([]byte(r.PostForm.Get("password")), []byte(g.Password)) != 1 {
+			w.WriteHeader(401)
+			fmt.Fprintf(w, signinPage, html.EscapeString(r.PostForm.Get("continue")))
 			return
 		}
-		if len(req.Cookies) == 0 {
-			fixtures.WriteJSON(w, 400, map[string]string{"error": "cookies are required"})
-			return
-		}
-		t.mu.Lock()
-		t.pending, t.paired = req.Cookies, false
-		t.mu.Unlock()
-		fixtures.WriteJSON(w, 200, map[string]string{"emoji": emoji(req.Cookies)})
-	}))
-	mux.Handle("GET /v1/status", rec(func(w http.ResponseWriter, r *http.Request) {
-		t.mu.Lock()
-		p := t.paired
-		t.mu.Unlock()
-		fixtures.WriteJSON(w, 200, map[string]bool{"paired": p})
-	}))
-	mux.Handle("GET /v1/stream", rec(func(w http.ResponseWriter, r *http.Request) {
-		if !t.isPaired(w) {
-			return
-		}
-		w.Header().Set("Content-Type", "application/x-ndjson")
-		w.WriteHeader(200)
-		f, _ := w.(http.Flusher)
-		enc := json.NewEncoder(w)
-		next := 0
-		for {
-			t.mu.Lock()
-			batch, wait := append([]Message{}, t.inbox[next:]...), t.changed
-			next = len(t.inbox)
-			t.mu.Unlock()
-			for _, m := range batch {
-				if enc.Encode(m) != nil {
-					return
-				}
-			}
-			if f != nil {
-				f.Flush()
-			}
-			select {
-			case <-wait:
-			case <-r.Context().Done():
-				return
+		c := g.issue()
+		for _, name := range Cookies {
+			if name != "OSID" { // OSID is Messages' own, set when Messages for web opens
+				setCookie(w, name, c[name])
 			}
 		}
-	}))
-	mux.Handle("POST /v1/send", rec(func(w http.ResponseWriter, r *http.Request) {
-		if !t.isPaired(w) {
+		next := r.PostForm.Get("continue")
+		if u, err := url.Parse(next); err != nil || u.Host != r.Host {
+			next = "/web/config"
+		}
+		http.Redirect(w, r, next, http.StatusSeeOther)
+	})
+	mux.HandleFunc("GET /web/config", g.config)
+	mux.HandleFunc("POST /control/phone", func(w http.ResponseWriter, r *http.Request) {
+		var x struct{ Online, Pairable *bool }
+		if !fixtures.ReadJSON(w, r, &x) {
 			return
 		}
-		var req struct {
-			ConversationID string `json:"conversation_id"`
-			Text           string `json:"text"`
+		g.mu.Lock()
+		if x.Pairable != nil {
+			g.phone.pairable = *x.Pairable
 		}
-		if !fixtures.ReadJSON(w, r, &req) {
-			return
+		var held []*gmproto.OutgoingRPCData
+		if x.Online != nil {
+			g.phone.online = *x.Online
+			if g.phone.online {
+				held, g.held = g.held, nil
+			}
 		}
-		if req.ConversationID == "" || req.Text == "" {
-			fixtures.WriteJSON(w, 400, map[string]string{"error": "conversation_id and text are required"})
-			return
+		g.mu.Unlock()
+		for _, d := range held {
+			g.handle(d, 0)
 		}
-		t.mu.Lock()
-		t.seq++
-		s := Sent{req.ConversationID, req.Text, fmt.Sprintf("out-%d", t.seq), time.Now().UTC()}
-		t.sent = append(t.sent, s)
-		t.mu.Unlock()
-		fixtures.WriteJSON(w, 200, map[string]string{"message_id": s.MessageID})
-	}))
+		g.push()
+		fixtures.WriteJSON(w, 200, map[string]bool{"ok": true})
+	})
 	mux.HandleFunc("POST /control/phone_tap", func(w http.ResponseWriter, r *http.Request) {
-		t.mu.Lock()
-		ok := t.pending != nil
-		t.paired = t.paired || ok
-		t.mu.Unlock()
-		if !ok {
+		var x struct{ Emoji string }
+		if !fixtures.ReadJSON(w, r, &x) {
+			return
+		}
+		g.mu.Lock()
+		p := g.pair
+		g.mu.Unlock()
+		if p == nil || p.finishID == "" {
 			fixtures.WriteJSON(w, 409, map[string]string{"error": "no pairing is waiting for a tap"})
 			return
 		}
-		fixtures.WriteJSON(w, 200, map[string]bool{"paired": true})
+		select {
+		case p.tapped <- x.Emoji:
+		case <-p.done:
+		}
+		<-p.done
+		fixtures.WriteJSON(w, 200, map[string]bool{"paired": x.Emoji == p.emoji})
+	})
+	mux.HandleFunc("POST /control/cookies", func(w http.ResponseWriter, r *http.Request) {
+		fixtures.WriteJSON(w, 200, g.issue())
 	})
 	mux.HandleFunc("POST /control/inject", func(w http.ResponseWriter, r *http.Request) {
 		var m Message
@@ -178,16 +307,566 @@ func (t *Texts) Handler() http.Handler {
 			fixtures.WriteJSON(w, 400, map[string]string{"error": "conversation_id, sender and text are required"})
 			return
 		}
-		fixtures.WriteJSON(w, 200, t.Inject(m))
+		fixtures.WriteJSON(w, 200, g.Inject(m))
+	})
+	mux.HandleFunc("POST /control/token_ttl", func(w http.ResponseWriter, r *http.Request) {
+		var x struct{ Seconds int64 }
+		if !fixtures.ReadJSON(w, r, &x) {
+			return
+		}
+		g.mu.Lock()
+		g.ttl = time.Duration(x.Seconds) * time.Second
+		g.mu.Unlock()
+		fixtures.WriteJSON(w, 200, map[string]bool{"ok": true})
+	})
+	mux.HandleFunc("POST /control/sign_out", func(w http.ResponseWriter, r *http.Request) {
+		g.mu.Lock()
+		session := g.session
+		g.token, g.keys, g.session = nil, nil, ""
+		// libgm reads a GET_UPDATES event holding only these bytes as the account signed out.
+		g.emit(&gmproto.RPCMessageData{SessionID: session, Action: gmproto.ActionType_GET_UPDATES, UnencryptedData: []byte{0x72, 0x00}})
+		g.mu.Unlock()
+		fixtures.WriteJSON(w, 200, map[string]bool{"ok": true})
+	})
+	mux.HandleFunc("POST /control/poll", func(w http.ResponseWriter, r *http.Request) {
+		var x struct{ Status int }
+		if !fixtures.ReadJSON(w, r, &x) {
+			return
+		}
+		g.mu.Lock()
+		g.poll = x.Status
+		g.notify()
+		g.mu.Unlock()
+		fixtures.WriteJSON(w, 200, map[string]bool{"ok": true})
 	})
 	mux.HandleFunc("GET /control/sent", func(w http.ResponseWriter, r *http.Request) {
-		t.mu.Lock()
-		out := append([]Sent{}, t.sent...)
-		t.mu.Unlock()
+		g.mu.Lock()
+		out := append([]Sent{}, g.sent...)
+		g.mu.Unlock()
 		fixtures.WriteJSON(w, 200, out)
 	})
-	mux.HandleFunc("GET /control/requests", func(w http.ResponseWriter, r *http.Request) {
-		fixtures.WriteJSON(w, 200, t.log.List())
+	mux.HandleFunc("GET /control/state", func(w http.ResponseWriter, r *http.Request) {
+		g.mu.Lock()
+		defer g.mu.Unlock()
+		emoji := ""
+		if g.pair != nil {
+			emoji = g.pair.emoji
+		}
+		fixtures.WriteJSON(w, 200, map[string]any{"signed_in": g.cookies != nil, "pairing": g.pair != nil, "paired": g.keys != nil,
+			"listeners": g.listeners, "refreshes": g.refreshes, "emoji": emoji})
 	})
-	return mux
+	mux.HandleFunc("GET /control/requests", func(w http.ResponseWriter, r *http.Request) {
+		fixtures.WriteJSON(w, 200, g.log.List())
+	})
+	rpc := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch p := r.URL.Path; {
+		case r.Method != "POST":
+			http.NotFound(w, r)
+		case strings.HasSuffix(p, ".Registration/SignInGaia"):
+			g.signInGaia(w, r)
+		case strings.HasSuffix(p, ".Registration/RegisterRefresh"):
+			g.registerRefresh(w, r)
+		case strings.HasSuffix(p, ".Messaging/ReceiveMessages"):
+			g.receive(w, r)
+		case strings.HasSuffix(p, ".Messaging/SendMessage"):
+			g.sendMessage(w, r)
+		case strings.HasSuffix(p, ".Messaging/AckMessages"):
+			var x gmproto.AckMessageRequest
+			if readPB(r, &x) != nil || !g.tokenOK(x.GetAuthData().GetTachyonAuthToken()) {
+				unauthorized(w)
+				return
+			}
+			writePB(w, 200, &gmproto.OutgoingRPCResponse{})
+		default:
+			http.NotFound(w, r)
+		}
+	})
+	root := http.NewServeMux()
+	root.Handle("/control/", mux)
+	root.Handle("/", g.log.Recording(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, "/$rpc/") {
+			rpc.ServeHTTP(w, r)
+			return
+		}
+		mux.ServeHTTP(w, r)
+	})))
+	return root
+}
+
+// config is Messages for web's config. Opened in a browser after the sign-in it sets
+// Messages' own cookie (OSID), as messages.google.com does.
+func (g *GM) config(w http.ResponseWriter, r *http.Request) {
+	g.mu.Lock()
+	c := g.cookies
+	g.mu.Unlock()
+	if c != nil {
+		if sid, err := r.Cookie("SID"); err == nil && sid.Value == c["SID"] {
+			if _, err := r.Cookie("OSID"); err != nil {
+				setCookie(w, "OSID", c["OSID"])
+			}
+		}
+	}
+	if !g.signedIn(r) && c != nil {
+		if _, err := r.Cookie("OSID"); err != nil {
+			// The browser's first visit after the sign-in: OSID is on its way.
+			writePB(w, 200, &gmproto.Config{ClientVersion: "2026090200"})
+			return
+		}
+	}
+	info := &gmproto.Config_DeviceInfo{}
+	if g.signedIn(r) {
+		info = &gmproto.Config_DeviceInfo{Email: g.User, DeviceID: uuid.NewString()}
+	}
+	writePB(w, 200, &gmproto.Config{ClientVersion: "2026090200", ServerVersion: "fixture", DeviceInfo: info})
+}
+
+func (g *GM) signInGaia(w http.ResponseWriter, r *http.Request) {
+	var x gmproto.SignInGaiaRequest
+	if err := readPB(r, &x); err != nil {
+		http.Error(w, err.Error(), 400)
+		return
+	}
+	if !g.signedIn(r) {
+		unauthorized(w)
+		return
+	}
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	resp := &gmproto.SignInGaiaResponse{Header: &gmproto.SignInGaiaResponse_Header{UnknownInt2: 1, UnknownTimestamp: time.Now().UnixMicro()}}
+	if key := x.GetInner().GetSomeData().GetSomeData(); key != nil {
+		pub, err := x509.ParsePKIXPublicKey(key)
+		ek, ok := pub.(*ecdsa.PublicKey)
+		if err != nil || !ok {
+			http.Error(w, "bad key", 400)
+			return
+		}
+		g.refreshKey = ek
+		resp.TokenData = g.newToken()
+		g.browser = &gmproto.Device{UserID: 1, SourceID: strings.ToUpper(uuid.NewString()), Network: "GDitto"}
+		resp.DeviceData = &gmproto.SignInGaiaResponse_DeviceData{DeviceWrapper: &gmproto.SignInGaiaResponse_DeviceData_DeviceWrapper{Device: g.browser}}
+		if g.phone.pairable {
+			reg := g.phone.regID.String()
+			resp.DeviceData.UnknownItems2 = []*gmproto.RPCGaiaData_UnknownContainer_Item2_Item1{{DestOrSourceUUID: reg, UnknownInt4: 1, LanguageCode: "en", UnknownBigInt7: g.phone.ts}}
+			resp.DeviceData.UnknownItems3 = []*gmproto.RPCGaiaData_UnknownContainer_Item4{{DestOrSourceUUID: reg, UnknownInt3: 1, UnknownInt4: 6,
+				UnknownTimestampMicroseconds: time.Now().UnixMicro(), Item8: &gmproto.RPCGaiaData_UnknownContainer_Item4_Item8{UnknownInt1: 1, UnknownTimestamp: g.phone.ts}}}
+		}
+	}
+	writePB(w, 200, resp)
+}
+
+func (g *GM) registerRefresh(w http.ResponseWriter, r *http.Request) {
+	var x gmproto.RegisterRefreshRequest
+	if err := readPB(r, &x); err != nil {
+		http.Error(w, err.Error(), 400)
+		return
+	}
+	if !g.tokenOK(x.GetMessageAuth().GetTachyonAuthToken()) {
+		unauthorized(w)
+		return
+	}
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	sum := sha256.Sum256([]byte(fmt.Sprintf("%s:%d", x.GetMessageAuth().GetRequestID(), x.GetUnixTimestamp())))
+	if g.refreshKey == nil || !ecdsa.VerifyASN1(g.refreshKey, sum[:], x.GetSignature()) {
+		unauthorized(w)
+		return
+	}
+	g.refreshes++
+	writePB(w, 200, &gmproto.RegisterRefreshResponse{TokenData: g.newToken()})
+}
+
+// receive is the long poll: "[[" at once, then one payload per event (a heartbeat
+// while nothing happens, within libgm's one-minute read timeout), as Google streams it.
+func (g *GM) receive(w http.ResponseWriter, r *http.Request) {
+	var x gmproto.ReceiveMessagesRequest
+	if err := readPB(r, &x); err != nil {
+		http.Error(w, err.Error(), 400)
+		return
+	}
+	if !g.tokenOK(x.GetAuth().GetTachyonAuthToken()) {
+		unauthorized(w)
+		return
+	}
+	g.mu.Lock()
+	status := g.poll
+	g.mu.Unlock()
+	switch status {
+	case 0:
+	case 401:
+		unauthorized(w)
+		return
+	case 403: // libgm's events.ErrCallerNoPermission
+		writePB(w, 403, &gmproto.ErrorResponse{Type: 7, Message: "The caller does not have permission"})
+		return
+	default:
+		http.Error(w, http.StatusText(status), status)
+		return
+	}
+	f, _ := w.(http.Flusher)
+	w.Header().Set("Content-Type", contentPBLite)
+	w.WriteHeader(200)
+	io.WriteString(w, "[[")
+	if f != nil {
+		f.Flush()
+	}
+	g.mu.Lock()
+	g.listeners++
+	next := g.delivered
+	g.mu.Unlock()
+	defer func() {
+		g.mu.Lock()
+		g.listeners--
+		g.mu.Unlock()
+	}()
+	heartbeat := time.NewTicker(30 * time.Second) // half libgm's read timeout (longpoll.go)
+	defer heartbeat.Stop()
+	first := true
+	write := func(b []byte) bool {
+		if !first {
+			b = append([]byte{','}, b...)
+		}
+		first = false
+		if _, err := w.Write(b); err != nil {
+			return false
+		}
+		if f != nil {
+			f.Flush()
+		}
+		return true
+	}
+	for {
+		g.mu.Lock()
+		if g.poll != 0 {
+			g.mu.Unlock()
+			return
+		}
+		batch, wait := g.out[next:], g.changed
+		next = len(g.out)
+		if next > g.delivered {
+			g.delivered = next
+		}
+		g.mu.Unlock()
+		for _, p := range batch {
+			if !write(p) {
+				return
+			}
+		}
+		select {
+		case <-wait:
+		case <-heartbeat.C:
+			b, _ := pbliteMarshal(&gmproto.LongPollingPayload{Heartbeat: &gmproto.EmptyArr{}})
+			if !write(b) {
+				return
+			}
+		case <-r.Context().Done():
+			return
+		}
+	}
+}
+
+// emit queues one data event for the long poll; the caller holds g.mu.
+func (g *GM) emit(d *gmproto.RPCMessageData) {
+	d.Timestamp = time.Now().UnixMicro()
+	data, _ := proto.Marshal(d)
+	mobile := proto.Clone(g.browserOrEmpty()).(*gmproto.Device)
+	mobile.SourceID = strings.ToLower(mobile.SourceID)
+	b, _ := pbliteMarshal(&gmproto.LongPollingPayload{Data: &gmproto.IncomingRPCMessage{
+		ResponseID: uuid.NewString(), BugleRoute: gmproto.BugleRoute_DataEvent, MessageType: gmproto.MessageType_BUGLE_MESSAGE,
+		Mobile: mobile, Browser: g.browserOrEmpty(), MessageData: data}})
+	g.out = append(g.out, b)
+	g.notify()
+}
+
+func (g *GM) browserOrEmpty() *gmproto.Device {
+	if g.browser == nil {
+		return &gmproto.Device{}
+	}
+	return g.browser
+}
+
+// respond answers one request on the long poll, encrypted with the pairing's keys.
+func (g *GM) respond(req *gmproto.OutgoingRPCData, m proto.Message) {
+	b, _ := proto.Marshal(m)
+	enc, err := g.keys.Encrypt(b)
+	if err != nil {
+		return
+	}
+	g.emit(&gmproto.RPCMessageData{SessionID: req.RequestID, Action: req.Action, EncryptedData: enc})
+}
+
+func (g *GM) sendMessage(w http.ResponseWriter, r *http.Request) {
+	var x gmproto.OutgoingRPCMessage
+	if err := readPB(r, &x); err != nil {
+		http.Error(w, err.Error(), 400)
+		return
+	}
+	if !g.tokenOK(x.GetAuth().GetTachyonAuthToken()) {
+		unauthorized(w)
+		return
+	}
+	var d gmproto.OutgoingRPCData
+	if err := proto.Unmarshal(x.GetData().GetMessageData(), &d); err != nil {
+		http.Error(w, err.Error(), 400)
+		return
+	}
+	writePB(w, 200, &gmproto.OutgoingRPCResponse{Timestamp: proto.String(strconv.FormatInt(time.Now().UnixMicro(), 10))})
+	g.mu.Lock()
+	ours := false
+	for _, id := range x.GetDestRegistrationIDs() {
+		ours = ours || id == g.phone.regID.String()
+	}
+	online := g.phone.online
+	if ours && !online {
+		g.held = append(g.held, &d) // the phone gets it when it comes back
+	}
+	g.mu.Unlock()
+	if ours && online {
+		go g.handle(&d, time.Duration(x.GetTTL())*time.Microsecond)
+	}
+}
+
+// handle is the phone answering one request.
+func (g *GM) handle(d *gmproto.OutgoingRPCData, ttl time.Duration) {
+	switch d.Action {
+	case gmproto.ActionType_CREATE_GAIA_PAIRING_CLIENT_INIT:
+		g.clientInit(d)
+	case gmproto.ActionType_CREATE_GAIA_PAIRING_CLIENT_FINISHED:
+		g.clientFinished(d, ttl)
+	case gmproto.ActionType_CANCEL_GAIA_PAIRING:
+		g.mu.Lock()
+		if p := g.pair; p != nil && p.finishID == "" {
+			g.pair = nil
+		}
+		g.mu.Unlock()
+	default:
+		g.mu.Lock()
+		defer g.mu.Unlock()
+		if g.keys == nil {
+			return
+		}
+		var plain []byte
+		if d.EncryptedProtoData != nil {
+			var err error
+			if plain, err = g.keys.Decrypt(d.EncryptedProtoData); err != nil {
+				return
+			}
+		}
+		switch d.Action {
+		case gmproto.ActionType_GET_UPDATES:
+			g.session = d.SessionID
+			g.flushWaiting()
+		case gmproto.ActionType_IS_BUGLE_DEFAULT:
+			g.respond(d, &gmproto.IsBugleDefaultResponse{Success: true})
+		case gmproto.ActionType_NOTIFY_DITTO_ACTIVITY:
+			g.respond(d, &gmproto.NotifyDittoActivityResponse{})
+		case gmproto.ActionType_GET_CONVERSATION:
+			var q gmproto.GetConversationRequest
+			proto.Unmarshal(plain, &q)
+			if c := g.convs[q.ConversationID]; c != nil {
+				g.respond(d, &gmproto.GetConversationResponse{Conversation: c.c})
+			}
+		case gmproto.ActionType_SEND_MESSAGE:
+			var q gmproto.SendMessageRequest
+			if proto.Unmarshal(plain, &q) != nil {
+				return
+			}
+			text := ""
+			for _, i := range q.GetMessagePayload().GetMessageInfo() {
+				text += i.GetMessageContent().GetContent()
+			}
+			c := g.convs[q.ConversationID]
+			if c == nil || text == "" {
+				g.respond(d, &gmproto.SendMessageResponse{Status: gmproto.SendMessageResponse_FAILURE_2})
+				return
+			}
+			g.seq++
+			g.sent = append(g.sent, Sent{ConversationID: q.ConversationID, Text: text, TmpID: q.TmpID, Time: time.Now().UTC()})
+			g.respond(d, &gmproto.SendMessageResponse{Status: gmproto.SendMessageResponse_SUCCESS})
+			// The phone then reports its own outgoing text, as it reports every message.
+			g.waiting = append(g.waiting, &gmproto.Message{MessageID: fmt.Sprintf("out-%d", g.seq), TmpID: q.TmpID,
+				MessageStatus: &gmproto.MessageStatus{Status: gmproto.MessageStatusType_OUTGOING_COMPLETE},
+				Timestamp:     time.Now().UnixMicro(), ConversationID: q.ConversationID, ParticipantID: "1", Type: 1,
+				MessageInfo: []*gmproto.MessageInfo{{Data: &gmproto.MessageInfo_MessageContent{MessageContent: &gmproto.MessageContent{Content: text}}}}})
+			g.flushWaiting()
+		}
+	}
+}
+
+func (g *GM) clientInit(d *gmproto.OutgoingRPCData) {
+	var c gmproto.GaiaPairingRequestContainer
+	var m gmproto.Ukey2Message
+	var ci gmproto.Ukey2ClientInit
+	if proto.Unmarshal(d.UnencryptedProtoData, &c) != nil || proto.Unmarshal(c.Data, &m) != nil ||
+		m.MessageType != gmproto.Ukey2Message_CLIENT_INIT || proto.Unmarshal(m.MessageData, &ci) != nil || len(ci.CipherCommitments) == 0 {
+		return
+	}
+	key, _ := ecdh.P256().GenerateKey(rand.Reader)
+	pub := key.PublicKey().Bytes() // 0x04 || X || Y
+	random := make([]byte, 32)
+	rand.Read(random)
+	si, _ := proto.Marshal(&gmproto.Ukey2ServerInit{Version: 1, Random: random, HandshakeCipher: gmproto.Ukey2HandshakeCipher_P256_SHA512,
+		PublicKey: &gmproto.GenericPublicKey{Type: gmproto.PublicKeyType_EC_P256, PublicKey: &gmproto.GenericPublicKey_EcP256PublicKey{
+			EcP256PublicKey: &gmproto.EcP256PublicKey{X: append([]byte{0}, pub[1:33]...), Y: append([]byte{0}, pub[33:]...)}}}})
+	serverInit, _ := proto.Marshal(&gmproto.Ukey2Message{MessageType: gmproto.Ukey2Message_SERVER_INIT, MessageData: si})
+	resp, _ := proto.Marshal(&gmproto.GaiaPairingResponseContainer{UnknownInt3: 1, SessionUUID: c.PairingAttemptID, Data: serverInit,
+		ConfirmedVerificationCodeVersion: 1, ConfirmedKeyDerivationVersion: 1})
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.pair = &pairing{key: key, commitment: ci.CipherCommitments[0].Commitment, clientInit: c.Data, serverInit: serverInit,
+		tapped: make(chan string), done: make(chan struct{}), verification: 1}
+	g.emit(&gmproto.RPCMessageData{SessionID: d.RequestID, Action: d.Action, UnencryptedData: resp})
+}
+
+func (g *GM) clientFinished(d *gmproto.OutgoingRPCData, ttl time.Duration) {
+	g.mu.Lock()
+	p := g.pair
+	g.mu.Unlock()
+	var c gmproto.GaiaPairingRequestContainer
+	var m gmproto.Ukey2Message
+	var cf gmproto.Ukey2ClientFinished
+	if p == nil || proto.Unmarshal(d.UnencryptedProtoData, &c) != nil || proto.Unmarshal(c.Data, &m) != nil ||
+		m.MessageType != gmproto.Ukey2Message_CLIENT_FINISH || proto.Unmarshal(m.MessageData, &cf) != nil {
+		return
+	}
+	answer := func(code gmproto.GaiaPairingErrorCode) {
+		r := &gmproto.GaiaPairingResponseContainer{}
+		if code != gmproto.GaiaPairingErrorCode_NONE {
+			r.FinishErrorType, r.FinishErrorCode = 1, code
+		}
+		b, _ := proto.Marshal(r)
+		g.mu.Lock()
+		g.emit(&gmproto.RPCMessageData{SessionID: d.RequestID, Action: d.Action, UnencryptedData: b})
+		if code != gmproto.GaiaPairingErrorCode_NONE {
+			g.pair = nil
+		}
+		g.mu.Unlock()
+		close(p.done)
+	}
+	sum := sha512.Sum512(c.Data)
+	k := cf.GetPublicKey().GetEcP256PublicKey()
+	x, y := bytes.TrimLeft(k.GetX(), "\x00"), bytes.TrimLeft(k.GetY(), "\x00")
+	raw := make([]byte, 65)
+	raw[0] = 4
+	copy(raw[33-len(x):33], x)
+	copy(raw[65-len(y):], y)
+	clientPub, err := ecdh.P256().NewPublicKey(raw)
+	if err != nil || !bytes.Equal(sum[:], p.commitment) {
+		answer(gmproto.GaiaPairingErrorCode_UKEY2_HANDSHAKE_ERROR)
+		return
+	}
+	emoji, keys, err := derive(p, clientPub)
+	if err != nil {
+		answer(gmproto.GaiaPairingErrorCode_UKEY2_HANDSHAKE_ERROR)
+		return
+	}
+	g.mu.Lock()
+	p.emoji, p.keys, p.finishID = emoji, keys, d.RequestID
+	g.mu.Unlock()
+	timeout := time.After(ttl)
+	select {
+	case tapped := <-p.tapped:
+		if tapped != emoji {
+			answer(gmproto.GaiaPairingErrorCode_WRONG_VERIFICATION_CODE_SELECTED)
+			return
+		}
+		g.mu.Lock()
+		g.keys = keys
+		g.mu.Unlock()
+		answer(gmproto.GaiaPairingErrorCode_NONE)
+	case <-timeout:
+		answer(gmproto.GaiaPairingErrorCode_VERIFICATION_TIMED_OUT)
+	}
+}
+
+// Inject delivers a text from someone to the owner's phone; the phone pushes it to
+// the linked browser once that browser has an active session.
+func (g *GM) Inject(m Message) Message {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.seq++
+	if m.MessageID == "" {
+		m.MessageID = fmt.Sprintf("in-%d", g.seq)
+	}
+	if m.TsMs == 0 {
+		m.TsMs = time.Now().UnixMilli()
+	}
+	pid := "p-" + m.Sender
+	c := g.convs[m.ConversationID]
+	if c == nil {
+		c = &conversation{c: &gmproto.Conversation{ConversationID: m.ConversationID, Name: m.Name, DefaultOutgoingID: "1", Type: gmproto.ConversationType_SMS,
+			Participants: []*gmproto.Participant{
+				{ID: &gmproto.SmallInfo{Type: gmproto.IdentifierType_PHONE, Number: m.Sender, ParticipantID: pid}, FullName: m.Name, FormattedNumber: m.Sender, IsVisible: true},
+				{ID: &gmproto.SmallInfo{ParticipantID: "1"}, IsMe: true, IsVisible: true}},
+			SimCard: &gmproto.SIMCard{SIMData: &gmproto.SIMData{SIMPayload: &gmproto.SIMPayload{Two: 1, SIMNumber: 1}}}}}
+		if m.Name == "" {
+			c.c.Name = m.Sender
+		}
+		g.convs[m.ConversationID] = c
+	}
+	c.c.LastMessageTimestamp = m.TsMs * 1000
+	c.c.LatestMessageID = m.MessageID
+	g.waiting = append(g.waiting, &gmproto.Message{MessageID: m.MessageID, ConversationID: m.ConversationID, ParticipantID: pid, Type: 1,
+		MessageStatus: &gmproto.MessageStatus{Status: gmproto.MessageStatusType_INCOMING_COMPLETE}, Timestamp: m.TsMs * 1000,
+		MessageInfo: []*gmproto.MessageInfo{{Data: &gmproto.MessageInfo_MessageContent{MessageContent: &gmproto.MessageContent{Content: m.Text}}}}})
+	g.flushWaiting()
+	return m
+}
+
+// push hands what the phone holds to the link, now that it may be able to.
+func (g *GM) push() {
+	g.mu.Lock()
+	g.flushWaiting()
+	g.mu.Unlock()
+}
+
+// flushWaiting pushes the texts the phone holds, one event each, once the phone is
+// online, paired and the link has an active session; the caller holds g.mu.
+func (g *GM) flushWaiting() {
+	if !g.phone.online || g.keys == nil || g.session == "" {
+		return
+	}
+	for _, m := range g.waiting {
+		b, _ := proto.Marshal(&gmproto.UpdateEvents{Event: &gmproto.UpdateEvents_MessageEvent{MessageEvent: &gmproto.MessageEvent{Data: []*gmproto.Message{m}}}})
+		enc, err := g.keys.Encrypt(b)
+		if err != nil {
+			continue
+		}
+		g.emit(&gmproto.RPCMessageData{SessionID: g.session, Action: gmproto.ActionType_GET_UPDATES, EncryptedData: enc})
+	}
+	g.waiting = nil
+}
+
+// derive is the phone's half of UKEY2 v1 as libgm's pair_google.go computes the
+// browser's: the shared secret, the emoji (verification code version 1) and the
+// request keys (key derivation version 1).
+func derive(p *pairing, clientPub *ecdh.PublicKey) (string, *crypto.AESCTRHelper, error) {
+	dh, err := p.key.ECDH(clientPub)
+	if err != nil {
+		return "", nil, err
+	}
+	shared := sha256.Sum256(dh)
+	info := string(append(append([]byte{}, p.clientInit...), p.serverInit...))
+	auth, _ := hkdf.Key(sha256.New, shared[:], []byte("UKEY2 v1 auth"), info, 32)
+	next, _ := hkdf.Key(sha256.New, shared[:], []byte("UKEY2 v1 next"), info, 32)
+	emoji := emojisV1[int(binary.BigEndian.Uint32(auth))%len(emojisV1)]
+	client, _ := hkdf.Key(sha256.New, next, encryptionKeyInfo, "client", 32)
+	server, _ := hkdf.Key(sha256.New, next, encryptionKeyInfo, "server", 32)
+	both := append([]byte{}, encryptionKeyInfo...)
+	if byteHash(client) < byteHash(server) {
+		both = append(append(both, client...), server...)
+	} else {
+		both = append(append(both, server...), client...)
+	}
+	h := sha256.Sum256(both)
+	aes, _ := hkdf.Key(sha256.New, h[:], []byte("Ditto salt 1"), "Ditto info 1", 32)
+	mac, _ := hkdf.Key(sha256.New, h[:], []byte("Ditto salt 2"), "Ditto info 2", 32)
+	return emoji, &crypto.AESCTRHelper{AESKey: aes, HMACKey: mac}, nil
+}
+
+func byteHash(b []byte) (out int32) {
+	out = 1
+	for _, x := range b {
+		out = 31*out + int32(int8(x))
+	}
+	return out
 }

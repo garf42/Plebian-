@@ -130,7 +130,8 @@ abstract final class S {
   static const githubToken = 'GitHub token';
   static const mechanic = 'Mechanic';
   static const backupKey = 'Backup key';
-  static const emoji = 'Emoji';
+  static const google = 'Google';
+  static const cookies = 'Cookies';
   static const roleMain = 'Main';
   static const roleSub = 'Sub';
   static const roleStandIn = 'Stand-in';
@@ -158,7 +159,7 @@ abstract final class S {
     archive, approve, deny, grant, deploy, model, pair, paired, feeds, system, spend, tokensIn, tokensOut, cached, answered,
     server, mail, calendar, texts, storage, backup, backups, restore, updates, gb, daysUnit, thousand, connect, save, change, code, codePh, scanCode,
     endpoint, key, imap, smtp, user, password, url, bucket, secret, region, secondDisk, offsite, githubToken, mechanic,
-    backupKey, emoji, roleMain, roleSub, roleStandIn, roleFallback, wheel, take, give, keys, keysPh, backspace,
+    backupKey, google, cookies, roleMain, roleSub, roleStandIn, roleFallback, wheel, take, give, keys, keysPh, backspace,
     ...weekdays, ...dows, ...months, dot, none,
   ];
 }

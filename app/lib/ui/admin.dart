@@ -126,6 +126,7 @@ const _forms = <String, (String, List<(String, String, bool)>)>{
   'storage': ('/v1/setup/storage', [('endpoint', S.endpoint, false), ('bucket', S.bucket, false), ('key', S.key, false), ('secret', S.secret, true), ('region', S.region, false)]),
   'backups': ('/v1/setup/backups', [('second_disk', S.secondDisk, false), ('offsite', S.offsite, false)]),
   'updates': ('/v1/setup/updates', [('github_token', S.githubToken, true), ('mechanic', S.mechanic, false)]),
+  'texts': ('/v1/setup/texts', [('cookies', S.cookies, true)]),
 };
 
 const _names = {
@@ -189,7 +190,7 @@ class SettingsPane extends StatelessWidget {
                       }()),
                   ]),
                   for (final id in const ['mail', 'calendar']) _SetupForm(id),
-                  const _Texts(),
+                  const _SetupForm('texts', lead: [_GoogleSignIn()]),
                 ]),
             section('system', S.system, () {
               final disk = health['disk'] is Json ? health['disk'] as Json : null;
@@ -548,8 +549,11 @@ class _ModelState extends State<_Model> {
 /// A setup form inside its section: a nested grow bubble of fields; the last
 /// field carries the check that saves.
 class _SetupForm extends StatefulWidget {
-  const _SetupForm(this.id);
+  const _SetupForm(this.id, {this.lead = const []});
   final String id;
+
+  /// What comes before the fields (Texts: the Google sign-in).
+  final List<Widget> lead;
   @override
   State<_SetupForm> createState() => _SetupFormState();
 }
@@ -597,6 +601,7 @@ class _SetupFormState extends State<_SetupForm> {
       open: _open,
       onToggle: () => setState(() => _open = !_open),
       children: () => [
+        ...widget.lead,
         for (final (i, (key, label, secret)) in fields.indexed)
           Field(
             label: label,
@@ -613,31 +618,22 @@ class _SetupFormState extends State<_SetupForm> {
   }
 }
 
-/// Texts: connecting answers with the emoji the phone will see.
-class _Texts extends StatefulWidget {
-  const _Texts();
-  @override
-  State<_Texts> createState() => _TextsState();
-}
-
-class _TextsState extends State<_Texts> {
-  String? _got;
+/// Texts' Google sign-in (PL-07, AG-04): the owner signs in by hand in the live view
+/// of a throwaway page; the server takes Messages' cookies, closes the page and the
+/// view, and the feeds row shows the emoji to tap on the phone.
+class _GoogleSignIn extends StatelessWidget {
+  const _GoogleSignIn();
   @override
   Widget build(BuildContext context) {
     final m = AppModel.of(context);
     return Glass(
-      kind: Kind.green,
+      kind: Kind.clear,
       open: true,
       padding: const EdgeInsets.fromLTRB(G.inner, G.rim, G.rim, G.rim),
       child: Row(spacing: G.inner, children: [
-        Expanded(child: Wrap(spacing: G.rim, crossAxisAlignment: WrapCrossAlignment.center, children: [Lab(S.texts), if (_got != null) Lab(_got!)])),
+        const Expanded(child: Lab(S.google)),
         Disc(Glyph.check, label: '${S.connect} ${S.texts.toLowerCase()}', onTap: () async {
-          try {
-            final r = await m.api.send('POST', '/v1/setup/texts', json: <String, dynamic>{}) as Json?;
-            if (mounted) setState(() => _got = '${S.emoji} ${r?['emoji'] ?? ''}');
-          } catch (_) {
-            if (mounted) setState(() => _got = S.unreachable);
-          }
+          await push(context, const BrowserPage(signIn: 'texts'));
           m.refresh();
         }),
       ]),
@@ -755,7 +751,11 @@ class _ScanPage extends StatelessWidget {
 /// The agent's browser, live: JPEG frames in; taps and keys out while the
 /// owner holds the wheel. Nothing typed is shown or kept.
 class BrowserPage extends StatefulWidget {
-  const BrowserPage({super.key});
+  const BrowserPage({super.key, this.signIn});
+
+  /// A sign-in's throwaway page instead of the agent's (the wheel is the owner's from
+  /// the start); the page closes itself once the server has what the sign-in needs.
+  final String? signIn;
   @override
   State<BrowserPage> createState() => _BrowserPageState();
 }
@@ -764,14 +764,14 @@ class _BrowserPageState extends State<BrowserPage> {
   Sock? _sock;
   Uint8List? _frame;
   Size? _size;
-  bool _held = false;
+  late bool _held = widget.signIn != null;
   final _keys = TextEditingController();
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
     if (_sock != null) return;
-    final s = _sock = AppModel.of(context).api.socket('/v1/browser/live');
+    final s = _sock = AppModel.of(context).api.socket('/v1/browser/live', widget.signIn == null ? null : {'sign_in': widget.signIn!});
     s.messages.listen((f) {
       if (f is List<int> && mounted) {
         final b = Uint8List.fromList(f);
@@ -780,7 +780,9 @@ class _BrowserPageState extends State<BrowserPage> {
           _size = jpegSize(b) ?? _size;
         });
       }
-    }, onError: (_) {});
+    }, onError: (_) {}, onDone: () {
+      if (widget.signIn != null && mounted) Navigator.of(context).maybePop();
+    });
   }
 
   @override

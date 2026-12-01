@@ -66,7 +66,7 @@ The app's only surface on the server. JSON over HTTP; one WebSocket for events, 
 - `POST /v1/setup/model` — `{"base_url": "..."|"", "api_key": "..."|""}` → `{"provider_id", "format": "anthropic|openai", "models": [{"id", "context"}]}`. `POST /v1/setup/model/select` — `{"provider_id", "model", "role": "main|sub|stand_in|fallback"}`; there is one fallback, and choosing it again replaces it.
 - `POST /v1/setup/mail` — `{"imap": "host:port", "smtp": "host:port", "user", "password"}`.
 - `POST /v1/setup/calendar` — `{"url"}`.
-- `POST /v1/setup/texts` — `{}` → `{"emoji": "..."}` once paired cookies are in hand.
+- `POST /v1/setup/texts` — `{"cookies": {"SID": "…", …} | "<a Cookie header or a cURL command>"}`: a Google session signed in elsewhere → `{"emoji": "..."}`, the emoji to tap on the phone. The live view's sign-in (`?sign_in=texts`) hands the cookies over itself. The card's status (`GET /v1/setup`) follows the pairing; each change is a `setup` event `{"id": "texts", "status"}`.
 - `POST /v1/setup/storage` — `{"bucket": {"endpoint", "bucket", "key", "secret", "region"} | null}`.
 - `POST /v1/setup/backups` — `{"second_disk": "/path"|"", "offsite": "<restic repository>"|""}` → `{"key": "..."}` shown once.
 - `POST /v1/setup/updates` — `{"github_token", "mechanic": "<command>"|""}` → `{"ok", "status"}`; a token the repository refuses → `502`, the earlier token kept. The mechanic command reads the item's text from `PLEBIAN_TASK`.
@@ -75,3 +75,4 @@ The app's only surface on the server. JSON over HTTP; one WebSocket for events, 
 ## Browser live view
 
 - `GET /v1/browser/live` — WebSocket. Server → app binary JPEG frames. App → server text frames: `{"type": "take"|"give"}`, `{"type": "mouse", "x", "y", "event": "down|up|move"}`, `{"type": "key", "text"}`. Nothing typed is recorded.
+- `GET /v1/browser/live?sign_in=texts` — the same, on the Google sign-in's throwaway page, the wheel the owner's from the start. The server closes it (normal closure) once it has Messages' cookies; `404` for an unknown sign-in.

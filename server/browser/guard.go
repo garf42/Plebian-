@@ -156,11 +156,14 @@ type Guard struct {
 	owner   bool  // the owner holds the wheel: nothing is held, nothing is recorded
 	action  int64 // the agent's current action
 	groups  map[int64][]held
-	drafted map[int64]int64   // group → draft
-	byDraft map[int64]int64   // draft → group
-	pages   []string          // page sessions, newest last
-	targets map[string]string // target id → session
-	raised  []int64           // drafts raised since the last TakeRaised
+	drafted map[int64]int64          // group → draft
+	byDraft map[int64]int64          // draft → group
+	pages   []string                 // page sessions, newest last
+	targets map[string]string        // target id → session
+	raised  []int64                  // drafts raised since the last TakeRaised
+	owned   map[string]bool          // browser contexts that are the owner's alone: nothing held there
+	navs    map[string]chan struct{} // a sign-in page's session → it navigated or got a response
+	attach  chan struct{}            // closed and replaced on every attach
 }
 
 // TakeRaised returns the drafts raised since it was last called.
@@ -175,29 +178,44 @@ func (g *Guard) TakeRaised() []int64 {
 // Watch attaches to every target the browser opens and starts guarding.
 func (g *Guard) Watch(ctx context.Context) error {
 	g.groups, g.drafted, g.byDraft, g.targets = map[int64][]held{}, map[int64]int64{}, map[int64]int64{}, map[string]string{}
+	g.mu.Lock()
+	if g.owned == nil {
+		g.owned = map[string]bool{}
+	}
+	g.navs, g.attach = map[string]chan struct{}{}, make(chan struct{})
+	g.mu.Unlock()
 	g.C.On("Target.attachedToTarget", func(_ string, p json.RawMessage) {
 		var a struct {
 			SessionID  string `json:"sessionId"`
 			TargetInfo struct {
-				Type     string `json:"type"`
-				TargetID string `json:"targetId"`
-				URL      string `json:"url"`
+				Type      string `json:"type"`
+				TargetID  string `json:"targetId"`
+				URL       string `json:"url"`
+				ContextID string `json:"browserContextId"`
 			} `json:"targetInfo"`
 			Waiting bool `json:"waitingForDebugger"`
 		}
 		json.Unmarshal(p, &a)
 		c := context.Background()
+		g.mu.Lock()
+		owners := g.owned[a.TargetInfo.ContextID]
+		g.mu.Unlock()
 		g.C.Call(c, a.SessionID, "Target.setAutoAttach", map[string]any{"autoAttach": true, "waitForDebuggerOnStart": true, "flatten": true}, nil)
-		if a.TargetInfo.Type == "page" || a.TargetInfo.Type == "iframe" || strings.HasSuffix(a.TargetInfo.Type, "worker") {
+		// The owner's own context (a sign-in) is never guarded: no agent acts there.
+		if !owners && (a.TargetInfo.Type == "page" || a.TargetInfo.Type == "iframe" || strings.HasSuffix(a.TargetInfo.Type, "worker")) {
 			g.C.Call(c, a.SessionID, "Fetch.enable", map[string]any{"patterns": []map[string]any{{"urlPattern": "*", "requestStage": "Request"}}}, nil)
 		}
+		g.C.Call(c, a.SessionID, "Runtime.runIfWaitingForDebugger", nil, nil)
 		if a.TargetInfo.Type == "page" {
 			g.mu.Lock()
 			g.targets[a.TargetInfo.TargetID] = a.SessionID
-			g.pages = append(g.pages, a.SessionID)
+			if !owners {
+				g.pages = append(g.pages, a.SessionID) // the agent's pages, which the live view shows
+			}
+			close(g.attach)
+			g.attach = make(chan struct{})
 			g.mu.Unlock()
 		}
-		g.C.Call(c, a.SessionID, "Runtime.runIfWaitingForDebugger", nil, nil)
 	})
 	g.C.On("Target.detachedFromTarget", func(_ string, p json.RawMessage) {
 		var d struct {
@@ -214,6 +232,21 @@ func (g *Guard) Watch(ctx context.Context) error {
 		g.mu.Unlock()
 	})
 	g.C.On("Fetch.requestPaused", g.paused)
+	// A sign-in page's activity: navigations and responses (a response sets cookies even
+	// when its navigation does not commit), each a cue to look at the context's cookies.
+	for _, ev := range []string{"Page.frameNavigated", "Page.loadEventFired", "Network.responseReceived", "Network.loadingFinished", "Network.loadingFailed"} {
+		g.C.On(ev, func(session string, _ json.RawMessage) {
+			g.mu.Lock()
+			ch := g.navs[session]
+			g.mu.Unlock()
+			if ch != nil {
+				select {
+				case ch <- struct{}{}:
+				default:
+				}
+			}
+		})
+	}
 	// Beacons outlive their page (keepalive) and leave through the browser itself; only
 	// those are caught at the browser, so nothing else is paused twice.
 	if err := g.C.Call(ctx, "", "Fetch.enable", map[string]any{"patterns": []map[string]any{{"urlPattern": "*", "resourceType": "Ping", "requestStage": "Request"}}}, nil); err != nil {
