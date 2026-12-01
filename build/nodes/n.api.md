@@ -49,7 +49,7 @@ fixtures: `tests/api/`; scenarios A02, A03, A14
   status: killed
 
 ## clauses
-(none yet)
+- [ADVISORY] origin: derived — Settings → Model's role choice is api.ModelRoute + api.SetRole, the same calls a deployed model switch from the brief makes (n.ops); GET /v1/week items carry `link`, an approved change's hands-on link, which the archive opens with the open circle (kill_test: tests/ops/brief_test.go TestModelSwitchReplayedFirst; app/test/app/test_hands_on_link_test.dart)
 
 ## open gaps
 - G010 — license choice

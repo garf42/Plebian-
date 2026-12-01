@@ -85,26 +85,36 @@ Each tool is one line in the tool band (TP-04): a name and what it does. Each st
 - **Watchdog:** the service manager restarts the server when its heartbeat stops.
 - **Silence watch:** every feed (Omi, mail, texts, calendar) is watched; a quiet longer than the longest it has ever been opens a question in Tasks.
 - **Health in Settings:** each feed's last landing (Feeds); the model's reachability, disk space and days left at the current rate, last backup and last restore drill (System).
-- **Backups:** nightly, restic, to a second disk and offsite, encrypted with the owner's key; a restore drill replays a page from the restored copy each sweep.
+- **Backups:** nightly, restic, to a second disk and offsite, encrypted with the owner's key.
+  - After each backup a restore drill restores it to scratch space, rebuilds every sealed turn from it and replays its newest page against the snapshot sent; System shows the turns, heard rows and page it proved.
+  - `plebian backup` runs the same backup and drill now, as the server's account; one backup runs at a time on a root.
 
 ## AG-07 · Coming to the owner
 
 - Nothing polls on the model's dime. Code watches feeds; the agent is woken by: a landing that lights an open loop or kept order; the clock (what the owner asked for in the same window twice); a calendar entry or a timed kept order coming due (early by the owner's usual time to answer); a job finishing.
 - Every message the agent starts (not a reply) arrives as a notification over the server link the app's service holds. No push service.
+- The brief comes to the owner the same way, as Claude Duet messages its user when something is done or needs a decision: a candidate ready to deploy, a difference waiting on approval, an approved change that failed (the mechanic, CI or its replay) or became an issue, and the mechanic's remote session are each a statement code raises, which the agent puts to the owner in its own words, once. What the owner just did in Settings is not told back.
 
 ## AG-08 · Keeping current
 
 - Proposals (PL-06): a sweep → brief → the owner approves → the mechanic builds on a branch → CI → replay since the last deploy → one-tap deploy with rollback.
-  - The sweep is a clock turn once a week, the first a week after a model is connected; its inbound names what to cover, the failed steps since the last sweep, the program's own modules and what ships beside it, and the owner's models. The agent writes each finding with `propose` (lane, text).
-  - An approved change: with a mechanic configured, the mechanic command runs once, as the tools user in the sandbox with the network, in a clone under the outside folder, on the branch `plebian/brief-<id>`, the item's text in `PLEBIAN_TASK`; the branch is committed and pushed. A restart while it runs never runs it again. With none configured, the change is filed as an issue.
+  - The sweep is a clock turn, weekly by default, the first a week after a model is connected; its inbound names what to cover, the failed steps since the last sweep, the program's own modules and what ships beside it, and the owner's models. The agent writes each finding with `propose` (lane, text; a switch of the main model also names the model).
+  - The clock can learn another cadence: the sweep's step is `propose`; where it has run (on the owner's word, or in a sweep the owner answered) in a window by the clock's rule (TP-11), the sweep opens in that window instead, once, and the week runs from there. The loop's own clock leaves `propose` to the sweep.
+  - An approved change: with a mechanic configured, the mechanic command runs once, as the tools user in the sandbox with the network, in a clone under the outside folder, on the branch `plebian/brief-<id>`, the item's text in `PLEBIAN_TASK` and the branch in `PLEBIAN_BRANCH`. A mechanic working in the clone leaves commits or changes there, and the branch is committed and pushed; one working in a remote session pushes the branch itself, and nothing is pushed from the box. A restart while it runs never runs it again. With none configured, the change is filed as an issue.
+  - Hands-on work: the first https link the mechanic prints (a remote session's, e.g. `claude --cloud`'s) is the change's link, as an issue's link is; the owner opens it from the change in the archive.
   - A pushed branch is followed through CI (the server workflow); when it passes, its release artifact for the box's architecture is the candidate, replayed against every page since the last deploy.
   - Identical pages: the candidate is ready to deploy. Differing pages: the difference waits in the brief; the owner's approval of exactly that difference makes it ready. The deploy replays again and goes only on identical pages or the approved difference.
-- The replay that gates updates is the same instrument that can gate a model switch: replay the exchanges since the last deploy on the candidate and show where it differs. Built first for updates; available to models as they keep changing.
+- The replay that gates updates gates a model switch: an approved change that names a model (`propose` with `model`, the provider and model id as the owner's models list them) replays every exchange since the last deploy on that model.
+  - Each exchange's opening request is rebuilt from the store (the strata bands in effect at its turn, the tail since the fold before it, its inbound, the tool band as it is now) and sent to the model; the step it takes (its first call's step, or a reply) is set beside the step the owner lived. Nothing it writes is kept or run; its tokens count in Spend.
+  - The spotlight, computed from the store as it stood and not kept per turn, is not in a replayed request (`build/gaps.md`).
+  - Every exchange the step lived: ready to deploy. Otherwise the exchanges that differ wait in the brief for approval of exactly that difference. Deploying makes the model the main one, as Settings → Model does, on the replay approved; a model named in a deploy with no replay behind it is refused.
 
 ## AG-09 · Install
 
 - One program per platform (Linux arm64 and amd64): `install`, `update`, `uninstall`, `serve`, `pair`, `backup`, `restore`, `replay`.
   - `update` is `install` over an installed root, and refuses a box without one. Over a root, a setting not given on the command line (time zone, tailnet, control server, auth key) keeps the root's value.
+  - A speech model or the browser bundle whose files are as its pinned sum laid them down is kept and its download not read: each keeps a `.sha256sums` beside what it laid down (the pinned sum, then every file's). The browser's pin is the sum stamped into the program, else the `.sha256` published beside the bundle. A missing or changed file, or another pin, downloads as at install.
+  - `backup` runs the nightly backup and its restore drill now (AG-06).
 - Installs under one root with two system users (server, tools), each running the one program as its own user-level service (the server; the tools runner).
   - Each account's services are driven through its own systemd user manager on that manager's socket (`/run/user/<uid>`), so a box without a user D-Bus (`dbus-user-session`) needs nothing more.
 - Writes nothing elsewhere except those accounts, their linger flags, and the system packages the box lacks for what Plebian runs.

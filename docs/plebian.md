@@ -145,11 +145,14 @@ Research → brief → the owner approves item by item → a mechanic builds on 
   - The repository is the one the release was built in. The mechanic is a command (for example `claude -p "$PLEBIAN_TASK"`) that reads the item's text from `PLEBIAN_TASK`, run in a clone on the branch `plebian/brief-<item>`, which is then pushed for CI.
   - Brief item ids: `c<n>` a change, `d<n>` a candidate whose pages differ (approve accepts that difference), `u<n>` a candidate ready to deploy, and a standing step by its own name.
 - **Replay gates every update:** the candidate rebuilds every page and request since the last deploy from the store; if any differs from what the owner lived, the update waits with the difference shown.
+- **A model switch is replayed the same way:** a proposal naming a model replays the owner's exchanges since the last deploy on it; where it would have taken another step than the owner lived, the switch waits with those exchanges shown. Deploying it makes it the main model.
+- **The brief comes to the owner:** a proposal ready to deploy, a difference waiting, an approved change that failed or became an issue, and the mechanic's remote session each arrive as the agent's own message (AG-07).
 - **Deploy** is one circle on a proposal that is ready; the previous version is kept and comes back on a failed start.
 - **In the app** (Settings → Proposals): each pending item is a yellow panel, counted on the section's vivid badge. Selected, its circles pop in: discuss, deny and approve (grant for a standing step, deploy for a ready change). Deny is the brief's skip; deny, approve, grant and deploy are each signed by the device key. A decided item sweeps to green (approved) or red (denied), turns square and is consumed into the **Archive** door, whose count goes up; the archive page lists every decided item, each one discussable.
-- Each sweep restores last night's backup to scratch space and replays a page from it, so the backup is proven, not assumed.
+- Each backup is restored to scratch space and its newest page replayed against the snapshot sent, so the backup is proven, not assumed.
 - Omi firmware updates install from Plebian over Bluetooth, the way Omi's app installs them, carrying Plebian's one change.
-- Hands-on work: a link to the owner's coding agent's remote session, where it has one.
+- Hands-on work: a link to the owner's coding agent's remote session, where it has one: the first https link the mechanic prints (an issue's link, when the change became one). In the archive, the change carries an open circle (Open: …) that opens it in the phone's browser.
+- The sweep is weekly until the clock learns another cadence: the owner asking for what the sweep does in the same window on most days opens the sweep in that window (TP-11's clock rule).
 
 ---
 
@@ -188,7 +191,8 @@ From nothing to working, in the order the owner meets it. Each step is a section
 - **With Claude Code on the box:** the owner clones the repository there and asks for Plebian to be set up; the repository's `setup` skill (`.claude/skills/setup/SKILL.md`) checks the box, installs the newest release, and names each phone step by the labels the app shows. The model key is typed only on the phone.
 
 1. **Server** — on the Pi (or cloud machine), from the release's tarball (its `.sha256` beside it): `sudo plebian install` installs Plebian under its own root (`/opt/plebian`), creates its users and services, downloads its speech models and browser, adds through apt the system packages the box lacks, joins the owner's Tailscale network (it prints a sign-in link to open on the phone) and, once the box is on the tailnet, prints a pairing code.
-   - `sudo plebian update` from a newer release's tarball (or `install` run again over the root) updates: the store, the pairings, the key and the settings install was given (time zone, tailnet) stay, and both services restart on the program it laid down. `update` refuses a box without Plebian.
+   - `sudo plebian update` from a newer release's tarball (or `install` run again over the root) updates: the store, the pairings, the key and the settings install was given (time zone, tailnet) stay, and both services restart on the program it laid down. `update` refuses a box without Plebian. Speech models and the browser still as their pinned sums laid them down are kept, not downloaded again (about 530 MB and 240 MB).
+   - `sudo plebian backup` runs the nightly backup now, once Backups is set up (step 7), and prints the backup and its restore drill.
    - `plebian uninstall` removes the root and the two accounts; the system packages stay.
 2. **App** — on the phone, install the Tailscale app (same account) and the APK from the repository's Releases.
    - The phone: Android 10 or newer, with a fingerprint set up; the device key is made behind it.

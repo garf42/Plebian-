@@ -24,7 +24,7 @@ spec: AG-02 (spend), AG-06 (watchdog, backups, health), AG-08, AG-09; PL-06 (pro
 ## oracle
 type: derivable
 risk: reproducibility
-fixtures: scenarios A01, A17, A18, A20; probe `tests/probes/backup`
+fixtures: scenarios A01, A17, A18, A20; probe `tests/probes/backup`; TestOwnerPath; tests/ops (brief, backup, speech, browser); tests/loop clock_own_test.go and replay_model_test.go
 
 ## metamorphic relations
 [BINDING] origin: specified
@@ -93,11 +93,65 @@ fixtures: scenarios A01, A17, A18, A20; probe `tests/probes/backup`
   kill_test: tests/ops/brief_test.go TestMechanicRunsOnceOnBranch
   negative_check: seen red (2026-12-01) — brief_test.go:219: the mechanic ran 2 times
   status: killed
+- D16: the restore drill reports ok without replaying a page from the restored copy, so a backup that restores turns but not what the owner reads passes as proven (AG-06)
+  kill_test: tests/ops/backup_test.go TestRestoreDrillReplaysPage (and A17 backup_command_drilled)
+  negative_check: seen red (2026-12-01, the drill's page comparison skipped) — backup_test.go:134: the drill after a whole backup: "ok 2026-12-01T04:19:48Z: 3 turns: 0 heard"
+  status: killed
+- D17: update keeps a speech model or the browser by its pin alone, though a file it laid down is missing or changed since
+  kill_test: tests/ops/speech_test.go TestSpeechKeptByPins; tests/ops/browser_test.go TestBrowserKeptOnlyAsReleased
+  negative_check: seen red (2026-12-01, the sums check reading the pin line only) — speech_test.go:58: an update over a changed and a missing model file: kept 2, <nil>; browser_test.go:105: a browser missing a file of its bundle was kept
+  status: killed
+- D18: update downloads the speech models again though what is installed matches their pins (G073)
+  kill_test: tests/ops/speech_test.go TestSpeechKeptByPins (the second fetch from an empty directory)
+  negative_check: seen red (2026-12-01, every model fetched whatever its sums) — speech_test.go:52: an update over models as their pins laid them down: kept 0, open …/model.tar.bz2: no such file or directory
+  status: killed
+- D19: update keeps an installed browser by the sums it carries, not the pin of the program being installed, so a new release's bundle is never taken
+  kill_test: tests/ops/browser_test.go TestBrowserKeptOnlyAsReleased
+  negative_check: seen red (2026-12-01, the pin read from the installed sums file) — browser_test.go:95: a browser other than the one released with this program was kept
+  status: killed
+- D20: a candidate becomes ready to deploy, or its difference waits, and the owner is told nothing (G080)
+  kill_test: tests/ops/brief_test.go TestOwnerToldWhatWaits
+  negative_check: seen red (2026-12-01, the ready and waiting statements removed) — brief_test.go:421: a candidate ready to deploy, told: [] (all: [])
+  status: killed
+- D21: an approved change fails in the mechanic or in CI and the owner is told nothing (G080)
+  kill_test: tests/ops/brief_test.go TestOwnerToldWhatFailed
+  negative_check: seen red (2026-12-01, the failure statements removed) — brief_test.go:453: the mechanic failed and the owner was told nothing: []
+  status: killed
+- D22: the sweep keeps its fixed week whatever the owner asks for (G076)
+  kill_test: tests/ops/brief_test.go TestSweepLearnsCadence
+  negative_check: seen red (2026-12-01, the learned window ignored) — brief_test.go:162: on the third morning, four days before the week is up: 0 sweeps
+  status: killed
+- D23: the loop's clock also opens a bare turn for the sweep's step, so a learned cadence sweeps twice, once without the sweep's inbound
+  kill_test: tests/loop/clock_own_test.go TestClockLeavesOwnClockTools
+  negative_check: seen red (2026-12-01, Loop.OwnClock not read) — clock_own_test.go:31: the loop's clock opened 1 turns for a tool whose clock is the sweep's
+  status: killed
+- D24: a switch of the main model is ready to deploy without the owner's exchanges replayed on it (AG-08)
+  kill_test: tests/ops/brief_test.go TestModelSwitchReplayedFirst
+  negative_check: seen red (2026-12-01, the replay skipped) — brief_test.go:596: replayed []; u1 {… Replay:replayed 0 exchanges, each the step lived State:ready …}
+  status: killed
+- D25: a model named directly in a signed deploy, with no replay behind it, deploys
+  kill_test: tests/ops/brief_test.go TestModelSwitchReplayedFirst
+  negative_check: seen red (2026-12-01, the guard on a direct model candidate removed) — brief_test.go:582: a model switch deployed a program abcdef0123456789
+  status: killed
+- D26: a replayed opening request drops the turns before it, so the candidate model answers out of the context the owner's model had
+  kill_test: tests/loop/replay_model_test.go TestReplayModelShowsWhereItDiffers
+  negative_check: seen red (2026-12-01, the tail left out of Loop.Opening) — replay_model_test.go:46: the replayed requests (2) do not carry each opening with the turns before it
+  status: killed
+- D27: an approved change keeps its hands-on link (its issue, or its mechanic's remote session) but the owner has no way to open it (PL-06)
+  kill_test: tests/ops/brief_test.go TestMechanicSessionLink; app/test/app/test_hands_on_link_test.dart
+  negative_check: seen red (2026-12-01, the archive's open circle removed) — test_hands_on_link_test.dart: Expected: exactly one matching candidate; Actual: Found 0 widgets with widget matching predicate
+  status: killed
 
 ## clauses
 - [ADVISORY] origin: derived — install and update reach each account's user manager through `systemctl start user@<uid>.service` (systemd returns once it is ready) and the manager's own socket; measured: on a box without dbus-user-session, the wait for a user bus that never came made install 140 s longer and `systemctl --user -M <account>@` fails there ("Transport endpoint is not connected")
 - [BINDING] origin: derived — the brief's item ids name what the owner decides: c<n> a change (approve), d<n> a differing candidate (approve accepts exactly that difference), u<n> a ready candidate (deploy), a standing step by its name (grant); the mechanic runs once, as the tools user with the network, on plebian/brief-<id>, and CI's server workflow artifact build-<arch> is the candidate (kill_test: tests/ops/brief_test.go TestBranchThroughCIToCandidate)
 - [ADVISORY] origin: derived — probe: restic 0.20.0 restored 280 MiB (store + audio) byte-identical on two runs; repository 154 MB for random data (prefab: restic 0.20.0)
+- [BINDING] origin: derived — `plebian backup` runs Backup.Once as the server's account, one backup at a time on a root (an exclusive lock on run/backup.lock; the stage path stays fixed so restic finds its parent snapshot); after each backup the drill restores it, rebuilds every sealed turn and replays the newest page against the snapshot sent (kill_test: tests/ops/backup_test.go TestRestoreDrillReplaysPage; A17 backup_command_drilled)
+- [BINDING] origin: derived — what install lays down from a pinned download keeps a sha256sum-format sums file beside it (the pin, then each file); update keeps it only when the release's pin (the browser's: the stamped sum, else the published .sha256) is the recorded one and every file hashes as recorded (kill_test: tests/ops/speech_test.go TestSpeechKeptByPins; tests/ops/browser_test.go TestBrowserKeptOnlyAsReleased)
+- [BINDING] origin: derived — the brief comes to the owner through the loop's question inbound (AG-07), at the state moves that need the owner: u ready, d waiting, a change failed (mechanic, CI, replay) or filed as an issue, a mechanic's session link; never on the owner's own approval (kill_test: tests/ops/brief_test.go TestOwnerToldWhatWaits, TestOwnerToldWhatFailed)
+- [BINDING] origin: derived — the sweep's step is `propose`; its cadence is loop.Window over propose's answered runs, else a week since the last sweep; the loop's clock leaves `propose` (Loop.OwnClock) (kill_test: tests/ops/brief_test.go TestSweepLearnsCadence; tests/loop/clock_own_test.go)
+- [BINDING] origin: derived — a change whose candidate is `model:<provider> <model>` is replayed by Loop.ReplayModel on every exchange since the last deploy (opening requests rebuilt from bands, tail and inbound; no spotlight: a proposed gap) and recorded as u/d like a program; deploying it calls SwitchModel (api.SetRole main) without a second replay; a model candidate outside a ready item is refused (kill_test: tests/ops/brief_test.go TestModelSwitchReplayedFirst; tests/loop/replay_model_test.go)
+- [ADVISORY] origin: derived — a mechanic's hands-on link is the first https URL on its stdout (scrubbed of secrets), kept in the item's issue column and served as Item.link; the box pushes the branch only when HEAD moved, so a remote session pushes plebian/brief-<id> itself (kill_test: tests/ops/brief_test.go TestMechanicSessionLink)
 
 ## open gaps
 - G007 — unprivileged sandbox on Raspberry Pi OS
