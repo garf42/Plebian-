@@ -105,13 +105,17 @@ jobs:
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
-      - name: A second Omi simulator, on the host the emulator reaches as 10.0.2.2
+      # One fresh Omi per integration test file: the skeleton's Omi (OMI_SIM) has been
+      # linked, taken out of range and back by the time the device seam would meet it.
+      - name: Omi simulators for the emulator, on the host it reaches as 10.0.2.2
         if: steps.app.outputs.present == 'yes' && hashFiles('app/integration_test/**') != ''
         run: |
-          "$RUNNER_TEMP/fixture" omi -addr 0.0.0.0:0 > "$RUNNER_TEMP/omi.json" &
-          for i in $(seq 1 50); do [ -s "$RUNNER_TEMP/omi.json" ] && break; sleep 0.2; done
-          port=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["addr"].rsplit(":",1)[1])' "$RUNNER_TEMP/omi.json")
-          echo "OMI_SIM=http://10.0.2.2:$port" >> "$GITHUB_ENV"
+          for v in OMI_SIM OMI_SEAM_SIM; do
+            "$RUNNER_TEMP/fixture" omi -addr 0.0.0.0:0 > "$RUNNER_TEMP/$v.json" &
+            for i in $(seq 1 50); do [ -s "$RUNNER_TEMP/$v.json" ] && break; sleep 0.2; done
+            port=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["addr"].rsplit(":",1)[1])' "$RUNNER_TEMP/$v.json")
+            echo "$v=http://10.0.2.2:$port" >> "$GITHUB_ENV"
+          done
       # The emulator reaches the host's loopback as 10.0.2.2, where the server listens.
       - name: The server under test, on the host the emulator reaches as 10.0.2.2 (seam n.app->n.proof)
         if: steps.app.outputs.present == 'yes' && hashFiles('app/integration_test/**') != ''
@@ -140,7 +144,7 @@ jobs:
           api-level: 34
           arch: x86_64
           target: google_apis
-          script: cd app && flutter test integration_test -d emulator-5554 --dart-define=OMI_SIM="$OMI_SIM" --dart-define=SERVER="$SERVER" --dart-define=PAIR_CODE="$PAIR_CODE" --dart-define=MODEL="$MODEL" --dart-define=MODEL_KEY="$MODEL_KEY" --dart-define=PLEBIAN_COMMIT="$GITHUB_SHA" --dart-define=SEAMS=true
+          script: cd app && flutter test integration_test -d emulator-5554 --dart-define=OMI_SIM="$OMI_SIM" --dart-define=OMI_SEAM_SIM="$OMI_SEAM_SIM" --dart-define=SERVER="$SERVER" --dart-define=PAIR_CODE="$PAIR_CODE" --dart-define=MODEL="$MODEL" --dart-define=MODEL_KEY="$MODEL_KEY" --dart-define=PLEBIAN_COMMIT="$GITHUB_SHA" --dart-define=SEAMS=true
       - if: steps.app.outputs.present == 'yes'
         uses: actions/upload-artifact@v7
         with:

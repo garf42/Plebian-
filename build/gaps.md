@@ -17,9 +17,9 @@ Decisions taken by default. Reviewed in batch at phase boundaries, never mid-bui
   Assumed: port both paths as Omi's app has them, choosing by what the device answers. Reversible: yes.
   Blocks: A06 on n.app_device.
 
-- G004 — node: n.firmware — volatility: medium — last_reviewed: phase-0
-  The owner's Omi model and firmware version are unknown to the build.
-  Assumed: the current consumer release tag; the app reads the device's firmware revision and offers the update only when the tag matches. Reversible: yes.
+- G004 — node: n.firmware — volatility: medium — last_reviewed: phase-5
+  The owner's Omi model and firmware revision are unknown to the build. firmware/omi.pin names Omi's newest CV1 tag, Omi_CV1_v3.0.24 at 2fd0a9d (tests/probes/firmware/probe_pin.sh); its rollout share can't be read from here (Omi publishes at 1% and widens by editing the release body). The app offers the package only to an Omi whose DIS model and firmware revision equal the package's, and counts it installed only when the active image's hash equals the package's.
+  Assumed: the newest Omi_CV1 tag is the consumer release; an Omi on another revision is offered nothing. Reversible: yes.
   Blocks: n.firmware.
 
 - G005 — node: n.feeds — volatility: medium — last_reviewed: phase-0
@@ -178,10 +178,11 @@ Decisions taken by default. Reviewed in batch at phase boundaries, never mid-bui
   Assumed: the tests stand in for probes until a probe at real dimensions runs twice per arch (a Dovecot IMAP server with a year of mail and IDLE; the Go speech binding on the probe's audio; tsnet and BLE at first run). Reversible: yes.
   Blocks: nothing yet; a misbehaviour at the owner's dimensions would surface first on the box.
 
-- G036 — node: n.recall — volatility: medium — last_reviewed: phase-4
+- G036 — node: n.recall — volatility: medium — last_reviewed: phase-5
   TP-T16 (flat per-turn work on a million-turn store) and TP-T17 (fewer re-tells and repeated struck steps than a plain recent window over a year-long thread) are not built as tests. TP-T16 needs a synthetic store at the grammar and use-table level (sealing a million turns through the loop is hours per run); TP-T17 needs a year-long replay thread and a fixture model that answers only from what is in view.
   Assumed: the structure L0001 names holds TP-T16 (ink is not a per-lookup sum over every use; the sqlite probe shows the indexed lookup itself grows 8× from 1K to 1M turns on both arches). Reversible: yes (both tests run on the store and the assembler from outside, as the other TP tests do).
   Blocks: the intent predicate's TP-T1…T17 clause.
+  Closed (2026-12-01): built — TP-T16 and TP-T17 are tests (tests/recall/flat_test.go, tests/recall/remembers_test.go) with their demons seen red, run weekly and on memory changes on amd64 and arm64 by .github/workflows/memory.yml.
 
 - G037 — node: n.proof — volatility: medium — last_reviewed: phase-0
   The Omi simulator's offline storage needs values the firmware takes from hardware or from older sources not in the clone: the card size (the ring's capacity), live-persistence custody, and the 3.0.17-3.0.19 and pre-3.0.17 layouts and error bytes.
@@ -469,3 +470,58 @@ Decisions taken by default. Reviewed in batch at phase boundaries, never mid-bui
   The stand-in model has no default: with no stand_in route picked in Settings → Model, stand-in rows wait unwritten and the thread lamp and the heard wake run on the cue's own words. AG-02 names the role (any small model, local if the owner runs one) and no default.
   Assumed: the owner picks a small model for the stand_in role; until then stand-ins are absent, not guessed. Reversible: yes.
   Blocks: stand-ins on a box where the owner has not picked one.
+
+- G091 — node: n.recall — volatility: medium — last_reviewed: phase-5
+  Covering zero point draw. The spec gives 'median retraced share between random pairs' but no count. It uses 20 pairs (the cold start's sample count), seeded by the store's thread-fragment count. Each draw takes the first thread fragment at or after a random id, so a fragment after a run of heard rows is favoured. The value is 0 until the first sleep pass.
+  Assumed: The cold start's 20 samples are enough for this median, as for the other fits. Reversible: yes (one named count and one draw rule; replay shows the effect).
+  Blocks: nothing.
+
+- G092 — node: n.recall — volatility: medium — last_reviewed: phase-5
+  Reach caps: the lamp takes the newest 64 holders per cue word and the cover the newest 32 per label. Both numbers are unsourced (since 9056bdd), and they are why TP-T16's big store does 1.4-2.0x the young store's cover and assemble work. Better approach in one sentence: derive the reach from B (as many lines as the lamp's third of the spotlight can show), and run TP-T16 against a store whose reach is already full, or measure noise on repeated identical work.
+  Assumed: The fixed caps stand and TP-T16's bound absorbs the ramp. Reversible: yes.
+  Blocks: a reliable TP-T16 on quiet runners.
+
+- G093 — node: n.assemble — volatility: medium — last_reviewed: phase-5
+  TP-06's budget controller is not built: B never grows by 8K on a re-tell the next step up would have shown, never shrinks by a quarter on the CUSUM, and BudgetFloor is never applied. Nothing writes the budget table.
+  Assumed: B fixed at 32K per model. TP-T17 compares both lives at that pinned B. Reversible: yes.
+  Blocks: n.assemble guarantee 'moves per TP-06'; the adaptive half of A15's 'each model keeps its own budget'.
+
+- G094 — node: n.proof — volatility: medium — last_reviewed: phase-5
+  TP-T17 replays the year with no sleep pass, because the kit wires none and the grammar's Re-Pair rescans every row each round. The production server runs Re-Pair plus ResampleCover after 10 min idle or 500 turns, so the year test does not cover respelling or the resampled zero point.
+  Assumed: The structure that remembers (strata, spotlight, lamp) is exercised without the sleep pass. Reversible: yes (wire L.Sleep in newLife once Re-Pair has its linear-time form).
+  Blocks: nothing.
+
+- G095 — node: n.recall — volatility: medium — last_reviewed: phase-5
+  Ink state footprint. Each label keeps two arrays of 89 floats as JSON (about 2.1 KB on disk; 2.19 GB at 1M turns), and the grammar's in-memory ink cache keeps every label touched since start (about 1.4 KB each).
+  Assumed: Acceptable at the owner's scale (about 200 MB of store per 20K-turn year). Reversible: yes (binary encoding with a JSON fallback; a cache limited to the turn's reach).
+  Blocks: nothing.
+
+- G096 — node: n.firmware — volatility: medium — last_reviewed: phase-5
+  The update rides the app's one link: Omi's app releases its own link (prepareDFU) and runs Nordic's native library on a second GATT client; Plebian sends the same SMP packets in the same order and sizes on the link it already holds, with storage sync paused and live audio still streaming. The literal reading of 'the same DFU path' is mcumgr_flutter 0.4.2 on a second client.
+  Assumed: CV1 firmware takes SMP image writes cleanly while it streams audio on the same connection. Reversible: yes (add mcumgr_flutter 0.4.2 and release the link first, as Omi's app does).
+  Blocks: nothing until first-run checklist item 12 on the real Omi.
+
+- G097 — node: n.firmware — volatility: medium — last_reviewed: phase-5
+  The install circle shows at 30% battery or more (Omi's app's kFirmwareUpdateMinBattery). Omi's app also allows an update below 30% while the Omi is charging; the link does not read the charging state, so on the charger below 30% the circle stays hidden.
+  Assumed: the owner installs at 30% or more. Reversible: yes.
+  Blocks: nothing.
+
+- G098 — node: n.firmware — volatility: medium — last_reviewed: phase-5
+  The simulator's stock image is synthetic, built from its DIS revision and serial (tests/fixtures/omi/smp.go), and the seam server's package is built the same way (fixture firmware): neither holds Omi's own bytes, which carry randomized RSA signatures no rebuild can equal.
+  Assumed: the image format, the TLV hash and MCUboot's slot rules are what the app's path depends on. Reversible: yes.
+  Blocks: nothing.
+
+- G099 — node: n.firmware — volatility: medium — last_reviewed: phase-5
+  The bootloader-info queries and ResetBeforeUpload of Nordic's library are not ported: they select modes CV1's overwrite-only MCUboot does not use, and the firmware sets ALLOW_ERASE_PENDING (app/lib/device/smp.dart header).
+  Assumed: CV1 stays overwrite-only. Reversible: yes.
+  Blocks: nothing.
+
+- G100 — node: n.firmware — volatility: medium — last_reviewed: phase-5
+  Once Plebian's firmware runs, the Omi page reads the same: the card hides and the head's FIRMWARE row shows the same DIS revision, since the patched build keeps Omi's version. A head value derived from the SMP image list's active hash would show which build runs.
+  Assumed: the card's absence is enough. Reversible: yes.
+  Blocks: nothing.
+
+- G101 — node: n.firmware — volatility: medium — last_reviewed: phase-5
+  The firmware endpoints have no acceptance scenario: CI builds are not releases, so an acceptance install fetches no package (FirmwareDir empty). They are driven by tests/api and by the app's seam drivers against the server under test carrying a simulator-built package (tests/seams/serve.sh).
+  Assumed: the release path (n.firmware->n.proof) and the seam drivers cover it. Reversible: yes.
+  Blocks: nothing.

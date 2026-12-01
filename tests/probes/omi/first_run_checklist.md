@@ -13,3 +13,4 @@ The build tests the Omi through a simulator. These checks prove the real device 
 9. Walk out of Wi-Fi range with Tailscale on: send the agent a message; it answers.
 10. Hold the Omi's button three seconds: it powers off, and the Omi page shows it out of range.
 11. Reboot the box (`sudo reboot`). Once it is back, the app reaches it without pairing again (L0036).
+12. With a release that carries the Omi firmware package and the Omi on its revision (Omi page: **Firmware** shows), battery at 30% or more: install it. The level fills, the Omi restarts and links again without pairing, and **Firmware** goes. Then turn the phone's Bluetooth off and double-tap: one long buzz; turn it back on and double-tap: one short buzz and a tap.

@@ -3,11 +3,18 @@
 import 'dart:async';
 
 import 'package:plebian/device/omi_protocol.dart';
+import 'package:plebian/device/smp.dart';
 import 'package:plebian/device/transport.dart';
 
 class MemTransport implements DeviceTransport {
-  MemTransport({this.firmware = '3.0.20', this.codec = codecOpus, this.battery = 80});
-  String firmware;
+  MemTransport({this.firmware = '3.0.20', this.codec = codecOpus, this.battery = 80, this.model = 'Omi CV 1'});
+  String firmware, model;
+
+  /// The MTU the device side takes (omi.conf CONFIG_BT_L2CAP_TX_MTU).
+  int deviceMtu = 498;
+
+  /// Answers SMP write commands (an Omi's mcumgr server: mem_smp.dart).
+  void Function(List<int> value)? onSmp;
   int codec, battery;
   int deviceClockS = 0;
   final writes = <(String, List<int>)>[];
@@ -64,6 +71,7 @@ class MemTransport implements DeviceTransport {
   @override
   Future<List<int>> read(String service, String c) async => switch (c) {
         firmwareRevision => firmware.codeUnits,
+        modelNumber => model.codeUnits,
         audioCodec => [codec],
         batteryLevel => [battery],
         timeRead => u32le(deviceClockS),
@@ -72,8 +80,13 @@ class MemTransport implements DeviceTransport {
       };
 
   @override
-  Future<void> write(String service, String c, List<int> value) async {
+  Future<void> write(String service, String c, List<int> value, {bool withoutResponse = false}) async {
     writes.add((c, List.of(value)));
+    if (c == smpChar) {
+      if (!withoutResponse) throw StateError('the SMP characteristic takes write commands only');
+      onSmp?.call(value);
+      return;
+    }
     if (c == timeWrite) deviceClockS = readU32le(value);
     if (c == storageData) {
       log.add('device write ${value.first}');
@@ -82,7 +95,7 @@ class MemTransport implements DeviceTransport {
   }
 
   @override
-  Future<void> requestMtu(int mtu) async {}
+  Future<int> requestMtu(int mtu) async => mtu < deviceMtu ? mtu : deviceMtu;
 
   List<List<int>> writesTo(String c) => [for (final w in writes) if (w.$1 == c) w.$2];
 }

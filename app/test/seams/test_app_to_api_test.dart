@@ -71,7 +71,7 @@ typedef Made = (String method, String path, Object? body, Map<String, String> he
 void main() {
   RealServer? s;
   Lived? l;
-  final made = <Made>[], read = <String>{}, frames = <Object>[];
+  final made = <Made>[], read = <String>{}, readBytes = <String>{}, frames = <Object>[];
 
   setUpAll(() async {
     HttpOverrides.global = null; // the real network: this driver's other side is a real server
@@ -111,6 +111,7 @@ void main() {
       made.add((c.method, c.path, c.body, c.headers));
     }
     read.addAll(api.reads);
+    readBytes.addAll(api.bytesRead);
     for (final sk in api.socks.values) {
       frames.addAll(sk.sent);
     }
@@ -218,7 +219,7 @@ void main() {
     for (final p in read) {
       if (p == '/v1/events' || p == '/v1/browser/live') continue; // sockets: below
       try {
-        await (p.startsWith('/v1/blobs/') ? h.bytes(p) : h.get(p));
+        await (readBytes.contains(p) ? h.bytes(p) : h.get(p));
       } on ApiError catch (e) {
         refused.add('GET $p → ${e.status}');
       }

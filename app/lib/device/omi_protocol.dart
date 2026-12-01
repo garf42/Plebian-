@@ -31,6 +31,7 @@ const hapticWrite = 'cab1ab96-2ea5-4f4d-bb56-874b72cfc984';
 const batteryService = '0000180f-0000-1000-8000-00805f9b34fb';
 const batteryLevel = '00002a19-0000-1000-8000-00805f9b34fb';
 const infoService = '0000180a-0000-1000-8000-00805f9b34fb';
+const modelNumber = '00002a24-0000-1000-8000-00805f9b34fb';
 const firmwareRevision = '00002a26-0000-1000-8000-00805f9b34fb';
 
 /// The largest ATT MTU (Bluetooth Core spec; firmware MAX_POSSIBLE_MTU 517).

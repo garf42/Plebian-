@@ -121,6 +121,9 @@ type InstallOptions struct {
 	// node_modules); empty fetches BrowserURL's bundle; none leaves the browser out.
 	BrowserFrom string
 	BrowserURL  string // this release's browser bundle; empty when the build names no release
+	// FirmwareURL is this release's Omi firmware package, the asset name without its
+	// extension (n.firmware); empty when the build names no release.
+	FirmwareURL string
 }
 
 // swapBrowser puts a bundle's chromium/, node/ and mcp/ in place whole: each is laid
@@ -355,6 +358,13 @@ func Install(o InstallOptions) (err error) {
 		} else {
 			browserFrom, fetched = d, true
 		}
+	}
+	// The Omi firmware package, when CI built one for this release; the app offers it on
+	// the Omi page. A build that names no release carries none.
+	if o.FirmwareURL == "" {
+		os.RemoveAll(r.Firmware())
+	} else if err := FetchFirmware(context.Background(), o.FirmwareURL, r.Firmware()); err != nil {
+		fmt.Fprintln(o.Out, "Omi firmware package not installed:", err)
 	}
 	if o.SpeechFrom == "none" {
 		fmt.Fprintln(o.Out, "speech models skipped (--speech-from none)")

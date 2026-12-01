@@ -53,7 +53,13 @@ class FakeApi implements Api {
 
   /// Every path read (GET, blob, socket), in order.
   final reads = <String>[];
+
+  /// The paths read as bytes (blobs, firmware images), not as JSON.
+  final bytesRead = <String>{};
   bool down = false;
+
+  /// Bytes by path (`/v1/firmware/images/0`); any other path answers the Ogg fixture.
+  final blobs = <String, Uint8List>{};
 
   /// Answers `/v1/audio/files` (default: the sha256 of the body, as the server does).
   Object? Function(Uint8List body)? onFile;
@@ -82,7 +88,8 @@ class FakeApi implements Api {
   @override
   Future<Uint8List> bytes(String path) async {
     reads.add(path);
-    return Uint8List.fromList(oggFixture);
+    bytesRead.add(path);
+    return blobs[path] ?? Uint8List.fromList(oggFixture);
   }
 
   @override

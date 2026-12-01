@@ -4,12 +4,14 @@
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:plebian/device/smp.dart';
 import 'package:plebian/main.dart';
 import 'package:plebian/model.dart';
 import 'package:plebian/services.dart';
 
 import 'fake_server.dart';
 import 'fakes.dart';
+import 'mem_smp.dart';
 
 /// A paired app on [server] whose Omi is the simulator at [omi].
 Boot seamBoot(FakeServer server, Uri omi) {
@@ -75,4 +77,33 @@ Future<void> a06OutOfRange(FakeServer server, OmiControl omi, AppModel m) async 
   }), isTrue, reason: 'deleted from the Omi once the server answered its hash');
   expect(server.sent('/v1/taps').length, taps, reason: 'a double-tap out of range writes no tap');
   expect((await omi.writes()).where((w) => '${w['note']}'.startsWith('haptic')).length, haptics);
+}
+
+/// n.firmware at the device seam: the release carries Plebian's build of the simulator's own
+/// revision; the card offers it, and the update runs over the app's link against the
+/// simulator's SMP server and MCUboot until the Omi restarts running it.
+Future<void> firmwareUpdate(FakeServer server, OmiControl omi, AppModel m) async {
+  final st = await omi.state();
+  final version = st['firmware'] as String;
+  // A build of its own each run: the simulator may already run an earlier run's.
+  final (image, hash) = signedImage(version, [...List.generate(20000, (i) => i * 31 & 0xFF), ...'${DateTime.now().microsecondsSinceEpoch}'.codeUnits]);
+  server
+    ..firmware = MemSmp.meta(version, hash, image.length)
+    ..firmwareImages[0] = image;
+  expect(await _poll(() async => m.link.omiConnected), isTrue);
+  await m.link.checkFirmware();
+  expect(m.link.firmware?.version, version, reason: 'offered to the Omi it is built for');
+  await m.link.installFirmware();
+  expect(m.link.firmware, isNull, reason: 'installed: nothing left to offer');
+  expect((await omi.state())['running'], MemSmp.hex(hash), reason: 'the Omi runs the package');
+  final notes = [for (final w in await omi.writes()) if ('${w['char']}' == smpChar) '${w['note']}'];
+  final all = notes.where((n) => n != 'smp fragment').toList();
+  expect(all, contains('smp params'));
+  final asked = all.sublist(all.lastIndexOf('smp params')); // this update's; the card's own checks list images first
+  expect(asked[1], 'smp image list', reason: 'the update validates against the image list');
+  expect(asked.where((n) => n.startsWith('smp upload')), isNotEmpty);
+  expect(asked.skipWhile((n) => !n.startsWith('smp upload')).where((n) => !n.startsWith('smp upload')).take(3).toList(),
+      ['smp storage erase', 'smp image confirm ${MemSmp.hex(hash)}', 'smp os reset'],
+      reason: "the library's order after the upload: erase app settings, confirm, reset");
+  expect((await omi.writes()).where((w) => w['char'] == smpChar && w['error'] != null), isEmpty, reason: 'every SMP write was a command of MTU - 3 or less');
 }

@@ -50,6 +50,10 @@ mkdir -p "$root/bin" "$root/data/blobs" "$root/run" "$root/secrets" "$root/home/
 cp "$PLEBIAN_BIN" "$root/bin/plebian"
 [ -n "${RESTIC_BIN:-}" ] && ln -s "$(realpath "$RESTIC_BIN")" "$root/bin/restic"
 [ -n "${SPEECH_DIR:-}" ] && ln -s "$(realpath "$SPEECH_DIR")" "$root/speech"
+# The release's Omi firmware package, built for the simulator's model and revision (fixture
+# firmware), laid as install's FetchFirmware keeps it: the zip and its JSON in firmware/.
+"$FIXTURE_BIN" firmware -out "$dir/release" >/dev/null
+mkdir -p "$root/firmware" && cp "$dir/release/plebian-omi-firmware".{zip,json} "$root/firmware/"
 printf '{"tz":"%s","clock_source":"http://%s/now","tailnet":false}\n' "${PLEBIAN_TZ:-America/Chicago}" "$clock" >"$root/config.json"
 PLEBIAN_ROOT="$root" "$root/bin/plebian" serve >"$dir/serve.log" 2>&1 &
 pids+=($!)

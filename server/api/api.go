@@ -53,10 +53,12 @@ type Hooks struct {
 
 type Server struct {
 	DataDir string // the data drive's directory, for space and days left
-	S       *store.Store
-	Clock   clock.Clock
-	Hooks   Hooks
-	Log     *log.Logger
+	// FirmwareDir holds the Omi firmware package the release carries, if any (n.firmware).
+	FirmwareDir string
+	S           *store.Store
+	Clock       clock.Clock
+	Hooks       Hooks
+	Log         *log.Logger
 }
 
 const maxBody = 1 << 20
@@ -93,6 +95,8 @@ func (a *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /v1/audio/live", auth(func(w http.ResponseWriter, r *http.Request, d string) { a.hook(a.Hooks.AudioLive, w, r, d) }))
 	mux.HandleFunc("POST /v1/audio/files", auth(func(w http.ResponseWriter, r *http.Request, d string) { a.hook(a.Hooks.AudioFile, w, r, d) }))
 	mux.HandleFunc("POST /v1/omi/state", auth(a.omiState))
+	mux.HandleFunc("GET /v1/firmware", auth(a.firmware))
+	mux.HandleFunc("GET /v1/firmware/images/{n}", auth(a.firmwareImage))
 	mux.HandleFunc("GET /v1/week", auth(a.week))
 	mux.HandleFunc("GET /v1/setup", auth(a.setupCards))
 	mux.HandleFunc("POST /v1/setup/{card...}", auth(func(w http.ResponseWriter, r *http.Request, d string) {

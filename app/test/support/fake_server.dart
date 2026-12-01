@@ -24,6 +24,10 @@ class FakeServer {
   int liveFrames = 0;
   final _changed = StreamController<void>.broadcast();
 
+  /// The release's Omi firmware package (GET /v1/firmware and its images); none: 404.
+  Map<String, Object?>? firmware;
+  final firmwareImages = <int, Uint8List>{};
+
   static Future<FakeServer> start() async {
     final f = FakeServer._(await HttpServer.bind(InternetAddress.loopbackIPv4, 0));
     f._s.listen(f._handle);
@@ -61,6 +65,20 @@ class FakeServer {
     r.headers.forEach((k, v) => headers[k.toLowerCase()] = v.join(','));
     got.add(Got(r.method, path, headers, body));
     _changed.add(null);
+    if (path.startsWith('/v1/firmware')) {
+      final image = path.startsWith('/v1/firmware/images/') ? firmwareImages[int.tryParse(path.split('/').last)] : null;
+      final f = firmware;
+      if (f == null || (path != '/v1/firmware' && image == null)) {
+        r.response.statusCode = HttpStatus.notFound;
+      } else if (image != null) {
+        r.response.add(image);
+      } else {
+        r.response.headers.contentType = ContentType.json;
+        r.response.write(jsonEncode(f));
+      }
+      await r.response.close();
+      return;
+    }
     final Object answer = switch ((r.method, path)) {
       ('POST', '/v1/audio/files') => {'sha256': sha256.convert(body).toString()},
       ('POST', '/v1/messages') => {'id': '${got.length}'},

@@ -26,7 +26,7 @@ import (
 
 func main() {
 	if len(os.Args) < 2 {
-		fmt.Fprintln(os.Stderr, "usage: fixture model|time|mail|ical|texts|web|s3|speech|omi [-addr 127.0.0.1:0]")
+		fmt.Fprintln(os.Stderr, "usage: fixture model|time|mail|ical|texts|web|s3|speech|omi [-addr 127.0.0.1:0] | fixture firmware -out DIR")
 		os.Exit(2)
 	}
 	kind := os.Args[1]
@@ -43,7 +43,20 @@ func main() {
 	fs.StringVar(&dev.Serial, "serial", dev.Serial, "DIS serial number (omi)")
 	fs.IntVar(&dev.Battery, "battery", dev.Battery, "battery percent (omi)")
 	packetStart := fs.Uint("packet-start", 0, "audio packet counter at boot (omi)")
+	out := fs.String("out", "", "where the release's firmware assets are laid (firmware)")
 	fs.Parse(os.Args[2:])
+	// fixture firmware: a release's Omi firmware assets for the simulator's model and
+	// revision (omi.Package); prints {"base"} and exits.
+	if kind == "firmware" {
+		base, err := omi.Package(*out, dev)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		b, _ := json.Marshal(map[string]string{"base": base})
+		fmt.Println(string(b))
+		return
+	}
 	if *key == "" {
 		*key = fixtures.Secret(16)
 	}

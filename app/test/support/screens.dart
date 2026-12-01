@@ -6,6 +6,10 @@ import 'package:plebian/ui/common.dart';
 import 'package:plebian/ui/journal.dart';
 import 'package:plebian/ui/shell.dart';
 
+import 'fakes.dart';
+import 'mem_smp.dart';
+import 'mem_transport.dart';
+
 typedef Screen = (Widget Function(), void Function(AppModel)?);
 
 final omiLive = {
@@ -26,6 +30,20 @@ final Map<String, Screen> screens = {
   'Omi': (() => const Shell(), (m) => m
     ..on(omiLive)
     ..setTab(3)),
+  'Omi, firmware': (() => const Shell(), (m) {
+    // A linked Omi on 2.0.10 (whose storage reads at once), and a release carrying Plebian's build of it.
+    final (image, hash) = signedImage('2.0.10', List.generate(6000, (i) => i & 0xFF));
+    final (_, stock) = signedImage('2.0.10', List.generate(5000, (i) => i * 5 & 0xFF));
+    (m.api as FakeApi)
+      ..routes['GET /v1/firmware'] = MemSmp.meta('2.0.10', hash, image.length)
+      ..blobs['/v1/firmware/images/0'] = image;
+    final t = MemTransport(firmware: '2.0.10');
+    MemSmp(t, running: stock, runningVersion: '2.0.10');
+    m.link.attachOmi(t);
+    m
+      ..on(omiLive)
+      ..setTab(3);
+  }),
   'Settings': (() => const Shell(), (m) => m.setTab(4)),
   'Settings, open': (() => const Shell(), (m) {
     m.setTab(4);

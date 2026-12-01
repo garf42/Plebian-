@@ -25,9 +25,10 @@ func Handler(d *Device) http.Handler {
 		fixtures.WriteJSON(w, http.StatusConflict, map[string]string{"error": err.Error()})
 	}
 	type phoneReq struct {
-		Char  string `json:"char"`
-		Value []byte `json:"value"`
-		MTU   int    `json:"mtu"`
+		Char            string `json:"char"`
+		Value           []byte `json:"value"`
+		MTU             int    `json:"mtu"`
+		WithoutResponse bool   `json:"without_response"` // an ATT write command
 	}
 	phone := func(f func(w http.ResponseWriter, q phoneReq)) http.HandlerFunc {
 		return func(w http.ResponseWriter, r *http.Request) {
@@ -47,7 +48,11 @@ func Handler(d *Device) http.Handler {
 		}
 	}))
 	mux.HandleFunc("POST /phone/write", phone(func(w http.ResponseWriter, q phoneReq) {
-		if err := d.Write(q.Char, q.Value); err != nil {
+		write := d.Write
+		if q.WithoutResponse {
+			write = d.WriteCommand
+		}
+		if err := write(q.Char, q.Value); err != nil {
 			fail(w, err)
 		} else {
 			fixtures.WriteJSON(w, 200, map[string]bool{"ok": true})

@@ -22,6 +22,7 @@ import 'dart:typed_data';
 import 'package:crypto/crypto.dart';
 
 import 'omi_protocol.dart';
+import 'smp.dart';
 import 'transport.dart';
 
 /// Omi's own waits: 5 s for a command's answer (omi_connection.dart), 15 s of
@@ -88,7 +89,8 @@ class OmiDevice {
   Stream<int> get batteryLevels => _battery.stream;
 
   int codec = codecOpus;
-  String firmware = '';
+  String firmware = '', model = '';
+  int mtu = 23; // the Bluetooth Core default until the exchange
   int battery = -1;
   int clockOffsetMs = 0;
   late Stream<List<int>> _storage;
@@ -113,7 +115,14 @@ class OmiDevice {
       }));
     _storage = t.notifications(storageData).asBroadcastStream();
     _subs.add(_storage.listen((_) {}));
+    _smp = t.notifications(smpChar).asBroadcastStream();
+    _subs.add(_smp.listen((_) {}));
   }
+
+  late Stream<List<int>> _smp;
+
+  /// SMP on this link (the firmware update, n.firmware).
+  Smp get smp => Smp(t, _smp, mtu: mtu);
 
   /// What every new link needs: the device's own facts (a firmware update
   /// between links changes them, and with them the storage layout), the MTU
@@ -121,14 +130,15 @@ class OmiDevice {
   /// whose audio notifications cannot be turned on carries nothing: it throws.
   Future<void> link() async {
     firmware = utf8.decode(await _tryRead(infoService, firmwareRevision), allowMalformed: true).replaceAll('\u0000', '').trim();
+    model = utf8.decode(await _tryRead(infoService, modelNumber), allowMalformed: true).replaceAll('\u0000', '').trim();
     _layout = null;
     final c = await _tryRead(omiService, audioCodec);
     if (c.isNotEmpty) codec = c[0];
     final b = await _tryRead(batteryService, batteryLevel);
     if (b.isNotEmpty) battery = b[0];
-    await t.requestMtu(maxMtu);
+    mtu = await t.requestMtu(maxMtu);
     await t.subscribe(omiService, audioData);
-    for (final (s, c) in const [(buttonService, buttonTrigger), (batteryService, batteryLevel), (storageService, storageData)]) {
+    for (final (s, c) in const [(buttonService, buttonTrigger), (batteryService, batteryLevel), (storageService, storageData), (smpService, smpChar)]) {
       try {
         await t.subscribe(s, c);
       } catch (_) {} // a firmware without this service still streams
