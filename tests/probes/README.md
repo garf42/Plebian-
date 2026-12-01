@@ -9,3 +9,4 @@ Each probe exercises one external dependency at Plebian's own dimensions, twice,
 | Browser: held unsafe requests, owner input, cookies | `python3 -I browser/probe_browser.py` (Playwright for Python, Chrome) |
 | MCP client ↔ Playwright MCP over CDP | `cd mcp && npm i @playwright/mcp && go run .` |
 | Backups | `RESTIC=restic backup/probe_restic.sh` |
+| Omi firmware pin: the tag, its commit, Omi's newest CV1 release, its toolchain | `bash firmware/probe_pin.sh` |

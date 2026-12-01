@@ -3,8 +3,8 @@
 //
 // Omi's app (https://github.com/BasedHardware/omi, app/lib/pages/home/firmware_mixin.dart
 // startMCUDfu; MIT License, Copyright (c) 2024 Based Hardware Contributors) hands the OTA
-// zip's images to Nordic's nRF Connect Device Manager (mcumgr_flutter, on Android
-// no.nordicsemi.android.mcumgr; BSD-3-Clause, Copyright (c) Nordic Semiconductor ASA) in
+// zip's images to Nordic's nRF Connect Device Manager (the mcumgr_flutter plugin, BSD-3-Clause;
+// on Android no.nordicsemi.android.mcumgr, Apache-2.0; Nordic Semiconductor ASA) in
 // confirm-only mode, erasing app settings, one request in flight, 4-byte alignment. This is
 // that library's path for those settings (McuMgrBleTransport, ImageUploader and Uploader, and
 // the FirmwareUpgradeManager tasks Validate, Upload, EraseStorage, Confirm and Reset), with

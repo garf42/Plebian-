@@ -29,7 +29,7 @@ The nav is a slab pill at the top left. Collapsed it shows the wordmark (*plebia
 - **Chat** — one ongoing thread with the agent. Today's row tops it: the same row Journal shows for the day (its name, a mark per tap, its date and its line), opening the day's page, where the night's claims wait on the owner's word. The owner's messages show the quote they answered, in its colour. A draft from the browser is a cart: what it would submit, the page it goes to on its stamp row, and a circle to its full view.
 - **Journal** — every day as a row, newest first (its name, a mark per tap, its date, and its line: the first of its entry, else its first tap's), each opening its page; a toggle switches to **Taps**, every moment the owner tapped across all days. **Search** runs as the owner types, over everything said and heard and every tap: square rows coloured by source (the owner's words orange, Plebian's clear, heard blue, a tap clear with its mark), under a header counting each body; a tap's row opens it on Taps, any other row opens its day.
 - **Tasks** — what waits on the owner: the agent's questions, its drafts, and kept orders. Only the owner's own words close one; a draft runs exactly as shown.
-- **Omi** — the pendant's state, battery, firmware and anything waiting to sync; pairing a pendant in range.
+- **Omi** — the pendant's state, battery, firmware and anything waiting to sync; pairing a pendant in range; Plebian's firmware for the pendant, when the release carries a build of its own revision (PL-06).
 - **Settings (⚙)** — Proposals (the weekly brief, PL-06), Model, Pair, Feeds, System (health and storage) and Spend, each a section that opens in place (PL-08).
 - A draft shows exactly what would go out (a message as it would be sent; a site's fields as they would be submitted, decoded for reading, nothing left out) with its step's record: run as drafted, changed, turned down. It runs as shown or not at all.
 - Every message the agent starts arrives as a phone notification; tapping it opens Chat at that message.
@@ -149,6 +149,12 @@ Research → brief → the owner approves item by item → a mechanic builds on 
 - **In the app** (Settings → Proposals): each pending item is a yellow panel, counted on the section's vivid badge. Selected, its circles pop in: discuss, deny and approve (grant for a standing step, deploy for a ready change). Deny is the brief's skip; deny, approve, grant and deploy are each signed by the device key. A decided item sweeps to green (approved) or red (denied), turns square and is consumed into the **Archive** door, whose count goes up; the archive page lists every decided item, each one discussable.
 - Each sweep restores last night's backup to scratch space and replays a page from it, so the backup is proven, not assumed.
 - Omi firmware updates install from Plebian over Bluetooth, the way Omi's app installs them, carrying Plebian's one change.
+  - The change: in the double-tap branch of the firmware's `button.c`, a double-tap with no phone connected plays the Omi's longest buzz (500 ms, `haptic.c` level 3); everything else is Omi's release as it is.
+  - The package: Omi's own release build at the CV1 tag `firmware/omi.pin` names (Omi's workflow `firmware_release.yml`, build-only path: its version stamp, its CV1 simulator gate, its build in the digest-pinned Zephyr CI image with nRF Connect SDK v2.9.0, its packaging), with `firmware/long-buzz.patch` committed on top (`firmware/build.sh`). Each release's CI builds it from the release's commit; a release whose package could not be built carries none, and nothing else waits on it.
+  - Install fetches the release's package into the root (`firmware/`), the zip checked against its `.sha256`; the server serves it to the paired phone (`GET /v1/firmware`).
+  - The Omi page shows **Firmware** only while the linked Omi is the model and firmware revision the package is built from and does not already run it: `PLEBIAN · <revision>`, its install circle while the battery is at 30% or more (Omi's app's threshold), and while it installs, the upload as a level.
+  - Installing runs Omi's app's update: MCUboot over SMP (Nordic's library as Omi's app sets it: confirm-only, the Omi's app settings erased), on the one link the app holds. The Omi restarts on the new image and links again; the update counts only when it comes back running the package.
+  - `firmware/omi.pin` names the tag; moving it to a newer Omi release is an ordinary change (the sweep's item for an Omi firmware release), and the next release carries its package.
 - Hands-on work: a link to the owner's coding agent's remote session, where it has one.
 
 ---
@@ -202,7 +208,7 @@ From nothing to working, in the order the owner meets it. Each step is a section
    - Pairing brings up Android's own request to leave Plebian out of battery optimization, as Omi's app does; allowed, the link holds with the screen off and the app closed.
    - No Bluetooth bond and no code: the Omi links unbonded, as it does with Omi's app.
    - At every link the app sets the Omi's clock from the phone's and turns on its audio, button and battery notifications; out of range the Omi records to its own storage, the app links again by itself once it is back, and what it recorded syncs, deleted from the Omi only once the server holds it.
-   - Omi's own firmware works as it is; the long buzz on a double-tap out of range comes with Plebian's firmware change (PL-06), and without it a double-tap out of range gives no buzz.
+   - Omi's own firmware works as it is; the long buzz on a double-tap out of range comes with Plebian's firmware change (PL-06), installed from the Omi page's **Firmware**, and without it a double-tap out of range gives no buzz.
 6. **Mail · Calendar · Texts** — each a row of Settings → Feeds, with its fields (PL-07).
 7. **Storage · Backups** — data drive, second disk, offsite destination and the backup key (shown once; the owner keeps it).
 8. **Updates** — a GitHub token for the owner's copy of the repository and, if the owner has one, the command that starts their coding agent headless (PL-06). The token is checked against the repository before it is kept.
@@ -226,6 +232,9 @@ Every step can be redone any time from Settings. Nothing is required except Serv
 - Omi app–device protocol (BLE services, codecs, packet header): docs.omi.me/doc/developer/Protocol.
 - Omi firmware `button.c` (tap under 300 ms; second tap within 600 ms is a double; 3 s hold powers off; taps notify only while a phone is connected) and `haptic.c` (1/2/3 → 100/300/500 ms): github.com/BasedHardware/omi.
 - Omi app device code (MIT): `app/lib/services/devices/` — BLE UUIDs, storage list/read/delete commands, time sync, haptic write.
+- Omi app firmware update (MIT): `app/lib/pages/home/firmware_mixin.dart` (mcumgr_flutter, confirm-only, app settings erased, pipeline depth 1), `firmware_install_verification.dart` (installed only when the device comes back on it, within three minutes), `firmware_update_battery.dart` (30%).
+- Omi firmware release (MIT): `.github/workflows/firmware_release.yml`, `omi/firmware/scripts/ci/` (`build-cv1.sh`, `cv1_release.py`), `omi/firmware/omi/BUILD.md` (nRF Connect SDK v2.9.0); tags `Omi_CV1_v<version>`.
+- Nordic nRF Connect Device Manager for Android (BSD-3-Clause): `FirmwareUpgradeManager` tasks, `ImageUploader`, `McuMgrBleTransport`; Zephyr's mcumgr as nRF Connect SDK v2.9.0 carries it (SMP over Bluetooth, image and OS groups, storage erase).
 - Omi hardware: nRF5340, 512 MB on-board storage; offline recording 10–14 h per charge (omi.me).
 - Omi firmware v3.0.17: near-accurate timestamps for offline recordings.
 - Omi docs, custom STT: with your own transcriber, Omi's app still forwards transcripts to Omi's backend.

@@ -70,10 +70,14 @@ jobs:
           cd tests/probes/mcp && npm i -s @playwright/mcp@0.0.86
           if [ "$(uname -m)" = x86_64 ]; then export CHROME=google-chrome; else npx -y playwright install chromium && export CHROME=$(ls -d ~/.cache/ms-playwright/chromium-*/chrome-linux*/chrome | head -1); fi
           for i in 1 2; do go run .; done 2>&1 | tee "$RUNNER_TEMP/out-mcp.txt"
+      - name: Omi firmware pin (twice)
+        id: firmware
+        continue-on-error: true
+        run: for i in 1 2; do bash tests/probes/firmware/probe_pin.sh; done 2>&1 | tee "$RUNNER_TEMP/out-firmware.txt"
       - name: Results (last lines of each probe; the job fails if any probe did)
         if: always()
         run: |
           set +e
-          for f in sqlite restic speech browser mcp; do echo "== $f"; tail -n 6 "$RUNNER_TEMP/out-$f.txt" 2>/dev/null; done
-          echo "outcomes: sqlite=${{ steps.sqlite.outcome }} restic=${{ steps.restic.outcome }} speech=${{ steps.speech.outcome }} browser=${{ steps.browser.outcome }} mcp=${{ steps.mcp.outcome }}"
-          for o in ${{ steps.sqlite.outcome }} ${{ steps.restic.outcome }} ${{ steps.speech.outcome }} ${{ steps.browser.outcome }} ${{ steps.mcp.outcome }}; do [ "$o" = success ] || exit 1; done
+          for f in sqlite restic speech browser mcp firmware; do echo "== $f"; tail -n 6 "$RUNNER_TEMP/out-$f.txt" 2>/dev/null; done
+          echo "outcomes: sqlite=${{ steps.sqlite.outcome }} restic=${{ steps.restic.outcome }} speech=${{ steps.speech.outcome }} browser=${{ steps.browser.outcome }} mcp=${{ steps.mcp.outcome }} firmware=${{ steps.firmware.outcome }}"
+          for o in ${{ steps.sqlite.outcome }} ${{ steps.restic.outcome }} ${{ steps.speech.outcome }} ${{ steps.browser.outcome }} ${{ steps.mcp.outcome }} ${{ steps.firmware.outcome }}; do [ "$o" = success ] || exit 1; done
