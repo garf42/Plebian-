@@ -3,11 +3,14 @@ package tools
 import (
 	"bufio"
 	"context"
+	"embed"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"net/http"
 	"os"
+	"path"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -28,6 +31,37 @@ import (
 // LibraryDir is the library's place in the workspace (the agent writes skills and
 // scripts there with `run`, a local change).
 const LibraryDir = "library"
+
+// shipped holds the skills the release carries (server/tools/skills/<name>/SKILL.md and the
+// files beside it).
+//
+//go:embed skills
+var shipped embed.FS
+
+// Ship lays the release's skills into a workspace's library, each replacing the folder of
+// its name, so after an install or an update the library holds exactly the release's copy
+// of each (the runner does this as it starts: it is the workspace's only writer).
+func Ship(workspace string) error {
+	return fs.WalkDir(shipped, "skills", func(p string, d fs.DirEntry, err error) error {
+		if err != nil || p == "skills" {
+			return err
+		}
+		dst := filepath.Join(workspace, LibraryDir, filepath.FromSlash(p))
+		if d.IsDir() {
+			if path.Dir(p) == "skills" {
+				if err := os.RemoveAll(dst); err != nil {
+					return err
+				}
+			}
+			return os.MkdirAll(dst, 0o755)
+		}
+		b, err := shipped.ReadFile(p)
+		if err != nil {
+			return err
+		}
+		return os.WriteFile(dst, b, 0o644)
+	})
+}
 
 // Skill is one Agent Skills folder: its frontmatter's name and description, and its
 // SKILL.md and the files beside it.
@@ -152,6 +186,10 @@ type Use struct {
 	// Servers lists the MCP servers the owner added; Add records one.
 	Servers func(ctx context.Context) []Server
 	Add     func(ctx context.Context, s Server) error
+	// Live gives, by skill name, what the server holds that the skill reads with its body
+	// (the omi skill: the Omi's live state). It is read as the skill loads, into the
+	// reading, never into the band, which stays the same while the state changes.
+	Live map[string]func(ctx context.Context) []byte
 
 	mu      sync.Mutex
 	catalog Catalog
@@ -375,7 +413,11 @@ func (u *Use) Run(ctx context.Context, in json.RawMessage) (Result, error) {
 	sk, sc, t := u.find(x.Name)
 	switch {
 	case sk != nil:
-		return Result{Reading: []byte(sk.Body + "\nfiles:\n" + strings.Join(sk.Files, "\n"))}, nil
+		out := sk.Body + "\nfiles:\n" + strings.Join(sk.Files, "\n")
+		if live := u.Live[sk.Name]; live != nil {
+			out += "\nlive:\n" + string(live(ctx))
+		}
+		return Result{Reading: []byte(out)}, nil
 	case sc != nil:
 		var a struct {
 			Args []string `json:"args"`
