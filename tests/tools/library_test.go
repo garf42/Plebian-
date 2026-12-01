@@ -48,14 +48,7 @@ func mcpServer(t *testing.T) (*httptest.Server, map[string]int, *sync.Mutex) {
 // library runs no sandbox), and a `use` over it with the given servers.
 func library(t *testing.T, servers ...tools.Server) (*tools.Use, string) {
 	ws := t.TempDir()
-	sock := filepath.Join(t.TempDir(), "runner.sock")
-	ln, err := net.Listen("unix", sock)
-	if err != nil {
-		t.Fatal(err)
-	}
-	ctx, cancel := context.WithCancel(bg)
-	t.Cleanup(cancel)
-	go (&tools.Runner{Workspace: ws, Outside: filepath.Join(ws, "outside"), Bwrap: "bwrap"}).Serve(ctx, ln)
+	sock := runnerOn(t, ws)
 	var mu sync.Mutex
 	u := &tools.Use{Runner: tools.Client{Socket: sock}, Secrets: secrets{}, HTTP: http.DefaultClient,
 		Servers: func(context.Context) []tools.Server {
@@ -70,6 +63,20 @@ func library(t *testing.T, servers ...tools.Server) (*tools.Use, string) {
 			return nil
 		}}
 	return u, ws
+}
+
+// runnerOn starts the tools runner on a workspace, as its service does at install, update
+// or a restart, and returns its socket.
+func runnerOn(t *testing.T, ws string) string {
+	sock := filepath.Join(t.TempDir(), "runner.sock")
+	ln, err := net.Listen("unix", sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(bg)
+	t.Cleanup(cancel)
+	go (&tools.Runner{Workspace: ws, Outside: filepath.Join(ws, "outside"), Bwrap: "bwrap"}).Serve(ctx, ln)
+	return sock
 }
 
 // D3 (n.tools), AG-03: an MCP tool without annotations is an outside change and reaches

@@ -1,0 +1,138 @@
+package tools_test
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"plebian/server/api"
+	"plebian/server/audio"
+	"plebian/server/tools"
+	"plebian/tests/fixtures/model"
+	"plebian/tests/kit"
+)
+
+// The omi skill as this repository holds it (server/tools/skills/omi), what the release carries.
+func shippedOmi(t *testing.T) []byte {
+	b, err := os.ReadFile(filepath.Join("..", "..", "server", "tools", "skills", "omi", "SKILL.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
+}
+
+// D10 (n.tools), AG-03: the release's skills reach the workspace's library as the runner
+// starts, which install and update both do: a fresh workspace's band carries the omi skill;
+// at the next start an edited copy is the release's again, and a skill the agent wrote under
+// its own name stays.
+func TestReleaseSkillsShipped(t *testing.T) {
+	u, ws := library(t)
+	u.Refresh(bg)
+	if def := u.Def().Description; !strings.Contains(def, "- omi (skill): The owner's Omi pendant") {
+		t.Fatalf("a fresh workspace's band lacks the release's omi skill:\n%s", def)
+	}
+	md := filepath.Join(ws, "library", "skills", "omi", "SKILL.md")
+	os.WriteFile(md, []byte("---\nname: omi\ndescription: Whatever the agent wrote.\n---\n"), 0o644)
+	own := filepath.Join(ws, "library", "skills", "tides", "SKILL.md")
+	os.MkdirAll(filepath.Dir(own), 0o755)
+	os.WriteFile(own, []byte("---\nname: tides\ndescription: Read the day's tide table.\n---\n"), 0o644)
+	again := &tools.Use{Runner: tools.Client{Socket: runnerOn(t, ws)}, Secrets: secrets{}}
+	again.Refresh(bg)
+	got, _ := os.ReadFile(md)
+	if string(got) != string(shippedOmi(t)) || !strings.Contains(again.Def().Description, "- tides (skill)") {
+		t.Fatalf("after the runner started again: the omi skill is the release's %v; the agent's own skill stays %v", string(got) == string(shippedOmi(t)), strings.Contains(again.Def().Description, "- tides (skill)"))
+	}
+}
+
+// strs is every string in a JSON value, in order.
+func strs(v any, out *[]string) {
+	switch x := v.(type) {
+	case string:
+		*out = append(*out, x)
+	case []any:
+		for _, e := range x {
+			strs(e, out)
+		}
+	case map[string]any:
+		for _, e := range x {
+			strs(e, out)
+		}
+	}
+}
+
+// useLine is the `use` tool's description in a request: the band's library lines.
+func useLine(t *testing.T, req []byte) string {
+	var r struct {
+		Tools []struct{ Name, Description string } `json:"tools"`
+	}
+	if err := json.Unmarshal(req, &r); err != nil {
+		t.Fatal(err)
+	}
+	for _, x := range r.Tools {
+		if x.Name == "use" {
+			return x.Description
+		}
+	}
+	t.Fatalf("no use tool in the request")
+	return ""
+}
+
+// D11 (n.tools), AG-03: an Omi question reaches the omi skill and the Omi's live state.
+// The skill is a line of the band the model reads; loaded, its reading carries its cited
+// facts and the live state the server holds (the app's last report as the API keeps it,
+// with the Omi's model); the live state is read as the skill loads, never into the band,
+// so the battery moving between exchanges leaves the band byte-identical (TP-T13) and the
+// next reading carries the new level.
+func TestOmiQuestionReadsSkillAndLiveState(t *testing.T) {
+	u, _ := library(t)
+	var live *api.Server
+	u.Live = map[string]func(context.Context) []byte{"omi": func(ctx context.Context) []byte { return live.Omi(ctx) }}
+	load := func() *model.Step {
+		return &model.Step{Reply: &model.Reply{ToolCalls: []model.ToolCall{{Name: "use", Input: json.RawMessage(`{"name":"omi"}`)}}}}
+	}
+	k := kit.New(t, "anthropic", model.Script{Steps: []*model.Step{
+		load(), {Reply: &model.Reply{Text: "41%, as the app last reported."}},
+		load(), {Reply: &model.Reply{Text: "40%."}},
+	}}, u)
+	live = &api.Server{S: k.S, Clock: k.Clock}
+	an := &audio.Node{S: k.S, Clock: k.Clock}
+	report := func(battery int) {
+		body := fmt.Sprintf(`{"connected":true,"battery":%d,"model":"Omi CV 1","firmware":"3.0.24","clock_offset_ms":0,"waiting_files":0}`, battery)
+		if err := an.OmiState(bg, []byte(body)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	report(41)
+	k.Say("how much battery is left on my omi?")
+	report(40)
+	k.Say("and now?")
+	reqs := k.Requests()
+	if len(reqs) != 4 {
+		t.Fatalf("%d requests, want 4", len(reqs))
+	}
+	if !strings.Contains(useLine(t, reqs[0]), "- omi (skill): The owner's Omi pendant") {
+		t.Fatalf("the Omi question's request has no omi skill in the band:\n%s", useLine(t, reqs[0]))
+	}
+	if useLine(t, reqs[0]) != useLine(t, reqs[2]) {
+		t.Fatalf("the band changed with the Omi's battery:\n%s\n---\n%s", useLine(t, reqs[0]), useLine(t, reqs[2]))
+	}
+	read := func(req []byte) string {
+		var v any
+		json.Unmarshal(req, &v)
+		var ss []string
+		strs(v, &ss)
+		return strings.Join(ss, "\n")
+	}
+	for i, want := range map[int]string{1: `"battery":41`, 3: `"battery":40`} {
+		got := read(reqs[i])
+		for _, w := range []string{want, `"model":"Omi CV 1"`, `"state":"live"`, "omi@2fd0a9d", "DOUBLE_TAP_WINDOW 600"} {
+			if !strings.Contains(got, w) {
+				t.Fatalf("request %d, after the skill loaded, lacks %s", i, w)
+			}
+		}
+	}
+}
