@@ -207,3 +207,48 @@ func TestBriefDecisionsAreSigned(t *testing.T) {
 		t.Fatalf("the admin hook ran %v; approve and skip are data, grant is the loop's", granted)
 	}
 }
+
+// The model card names each role's model and lists what the connected endpoints
+// offer; choosing a fallback again replaces the one there is.
+func TestModelCardNamesRolesAndListing(t *testing.T) {
+	k := kit.New(t, "anthropic", model.Script{})
+	ctx := context.Background()
+	k.S.SetSetting(ctx, "providers", `{"p2":{"provider":{"id":"p2","format":"openai"},"models":[{"id":"small","context":8000}]},"p1":{"provider":{"id":"p1","format":"anthropic"},"models":[{"id":"big","context":200000},{"id":"mid","context":100000}]}}`)
+	k.S.SetSetting(ctx, "routes", `[{"provider":{"id":"p1"},"model":{"id":"big"}}]`)
+	k.S.SetSetting(ctx, "route:sub", `{"provider":{"id":"p1"},"model":{"id":"mid"}}`)
+	ms := &api.ModelSetup{A: &api.Server{S: k.S, Clock: k.Clock}}
+	sel := func(model, role string) {
+		r := httptest.NewRequest("POST", "/v1/setup/model/select", strings.NewReader(`{"provider_id":"p2","model":"`+model+`","role":"`+role+`"}`))
+		r.SetPathValue("card", "model/select")
+		w := httptest.NewRecorder()
+		if !ms.Handle(w, r) || w.Code != 200 {
+			t.Fatalf("select %s as %s: %d %s", model, role, w.Code, w.Body)
+		}
+	}
+	sel("small", "fallback")
+	sel("small", "fallback")
+	card := func() map[string]any {
+		for _, c := range ms.Cards(ctx) {
+			if c["id"] == "model" {
+				b, _ := json.Marshal(c)
+				var out map[string]any
+				json.Unmarshal(b, &out)
+				return out
+			}
+		}
+		t.Fatal("no model card")
+		return nil
+	}
+	c := card()
+	roles, _ := json.Marshal(c["roles"])
+	if string(roles) != `{"fallback":"small","main":"big","sub":"mid"}` {
+		t.Fatalf("roles %s", roles)
+	}
+	listing, _ := json.Marshal(c["models"])
+	if string(listing) != `[{"context":200000,"id":"big","provider_id":"p1"},{"context":100000,"id":"mid","provider_id":"p1"},{"context":8000,"id":"small","provider_id":"p2"}]` {
+		t.Fatalf("listing %s", listing)
+	}
+	if c["status"] != "big + 1 fallback" {
+		t.Fatalf("a second fallback choice added a route: %v", c["status"])
+	}
+}

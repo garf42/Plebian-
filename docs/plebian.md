@@ -24,10 +24,10 @@ Each is a property the built system must show.
 
 ## PL-01 · The app in your hand
 
-The nav is a slab pill at the top left. Collapsed it shows the wordmark (*plebian*, lowercase) and a pointing hand; open it holds **Chat · Journal · Tasks · Omi · ⚙** spaced across the width, with a vivid dot after Tasks while a question or a draft waits on the owner and a live dot after Omi while the pendant is connected. Pushed pages (a day, the heard day, the browser) carry a back circle at the top right.
+The nav is a slab pill at the top left. Collapsed it shows the wordmark (*plebian*, lowercase) and a pointing hand; open it holds **Chat · Journal · Tasks · Omi · ⚙** spaced across the width, with a vivid dot after Tasks while a question or a draft waits on the owner and a live dot after Omi while the pendant is connected. Pushed pages (a day, the heard day, a cart, the archive, the browser's live view) carry a back circle at the top right.
 
-- **Chat** — one ongoing thread with the agent. Today's row tops it (the day by the hour and its taps), with the night's claims that wait on the owner's word.
-- **Journal** — every day as a row, newest first, each opening its page; a toggle switches to **Taps**, every moment the owner tapped across all days. **Search** covers everything said and heard.
+- **Chat** — one ongoing thread with the agent. Today's row tops it: the same row Journal shows for the day (its name, a mark per tap, its date and its line), opening the day's page, where the night's claims wait on the owner's word. The owner's messages show the quote they answered, in its colour. A draft from the browser is a cart: what it would submit, the page it goes to on its stamp row, and a circle to its full view.
+- **Journal** — every day as a row, newest first (its name, a mark per tap, its date, and its line: the first of its entry, else its first tap's), each opening its page; a toggle switches to **Taps**, every moment the owner tapped across all days. **Search** runs as the owner types, over everything said and heard and every tap: square rows coloured by source (the owner's words orange, Plebian's clear, heard blue, a tap clear with its mark), under a header counting each body; a tap's row opens it on Taps, any other row opens its day.
 - **Tasks** — what waits on the owner: the agent's questions, its drafts, and kept orders. Only the owner's own words close one; a draft runs exactly as shown.
 - **Omi** — the pendant's state, battery, firmware and anything waiting to sync; pairing a pendant in range.
 - **Settings (⚙)** — Proposals (the weekly brief, PL-06), Model, Pair, Feeds, System (health and storage) and Spend, each a section that opens in place (PL-08).
@@ -35,7 +35,7 @@ The nav is a slab pill at the top left. Collapsed it shows the wordmark (*plebia
 - Every message the agent starts arrives as a phone notification; tapping it opens Chat at that message.
 - The Omi pairs with the phone as it does with Omi's app; Plebian sends what it hears to the server as it comes in.
 - What waits on the owner's word is drawn open and what is settled closed. A held line of the night's page is a claim: a yellow bubble read "heard · speaker". A heard line is blue, a bubble while its row is open and a square once the owner has said something about it. Any reply in the owner's own words settles the line; discussing a line only quotes it into chat.
-- No canned replies anywhere in the conversation: no Yes/No/Send buttons on drafts, questions or heard lines. Discussing an item opens chat with it quoted in its own colour; the owner answers in their own words; the agent interprets. The only circles that decide are the signed admin ones in Settings (approve, grant, deploy).
+- No canned replies anywhere in the conversation: no Yes/No/Send buttons on drafts, questions or heard lines. Discussing an item opens chat with it quoted in its own colour; the owner answers in their own words; the agent interprets. The only circles that decide are the signed admin ones in Settings (approve, grant, deploy, and deny, the brief's skip).
 - No explanatory text anywhere in the app: no hints, captions, instructions or empty-state sentences. Labels, names, times, counts and statuses only; a section that needs explaining is laid out wrong.
 
 | | Plebian | Claude Duet | Omi app |
@@ -71,7 +71,7 @@ The nav is a slab pill at the top left. Collapsed it shows the wordmark (*plebia
 
 - A page is a day, cut at 4 am, so a late night stays with its day.
 - The day page stacks, top to bottom: its header (the day's name and date over the **ribbon**: the day by the hour, talk as hatched bars and each tap a vivid mark at its minute), the **Entry** (the night's settled lines), the **claims** still waiting on the owner's word, the day's **taps** and its talk **With Plebian** in time order, and a door to the **Heard** day.
-- The heard day sits behind its door and opens as a page of its own. It never mixes into the thread.
+- The heard day sits behind its door and opens as a page of its own. It never mixes into the thread; on the day page heard lines appear only inside its taps.
 
 | In the app | In the store | Rule |
 |---|---|---|
@@ -93,7 +93,7 @@ The nav is a slab pill at the top left. Collapsed it shows the wordmark (*plebia
 - The night's read reports every tap; that line becomes the tap's title, so search finds a tap by what was said.
 - Three ways back to a tap: Journal → Taps, newest first; its mark on each day's ribbon; or search.
 - A tap says the moment mattered, not that the words were heard right. Heard words still wait until the owner has said something about them.
-- **A tap** opens in place, a green grow bubble: its mark, time and how it was made (Omi or app), and its line; open, a player for the stretch (a hatched waveform, the played part in full ink) with its play circle, the verbatim talk around the tap (the nearest line carries the mark), the owner's note, and the note field. Discussing the tap quotes it into chat; the owner asks in their own words. A note is typed by the owner and rides on the tap.
+- **A tap** opens in place, a green grow bubble: its mark, time and how it was made (Omi or app), and its line; open, a player for the stretch (a hatched waveform, the played part in full ink) with its play circle, the verbatim talk around the tap (the nearest line carries the mark), the owner's note, and the note field. Tapping its line quotes it into chat; the owner asks in their own words. A note is typed by the owner and rides on the tap, an orange square under the talk; the tap keeps one, and a new note takes its place.
 
 ---
 
@@ -136,6 +136,7 @@ Research → brief → the owner approves item by item → a mechanic builds on 
 - An approved code change goes to the **mechanic**: the coding agent the owner configured (Setup → Updates), working headless on a branch of the owner's copy of the repository; with none configured, the item becomes an issue on the repository for the owner to hand to any agent.
 - **Replay gates every update:** the candidate rebuilds every page and request since the last deploy from the store; if any differs from what the owner lived, the update waits with the difference shown.
 - **Deploy** is one circle on a proposal that is ready; the previous version is kept and comes back on a failed start.
+- **In the app** (Settings → Proposals): each pending item is a yellow panel, counted on the section's vivid badge. Selected, its circles pop in: discuss, deny and approve (grant for a standing step, deploy for a ready change). Deny is the brief's skip; deny, approve, grant and deploy are each signed by the device key. A decided item sweeps to green (approved) or red (denied), turns square and is consumed into the **Archive** door, whose count goes up; the archive page lists every decided item, each one discussable.
 - Each sweep restores last night's backup to scratch space and replays a page from it, so the backup is proven, not assumed.
 - Omi firmware updates install from Plebian over Bluetooth, the way Omi's app installs them, carrying Plebian's one change.
 - Hands-on work: a link to the owner's coding agent's remote session, where it has one.
@@ -193,6 +194,7 @@ Every step can be redone any time from Settings. Nothing is required except Serv
 - **Watch / take the wheel:** from any browser step in chat (its ↗ circle), the owner opens a live view of the agent's page, can tap and type into it, and hands it back. While the owner holds the wheel the agent waits.
 - **Signing in:** when a site needs the owner, the agent asks in the thread; the owner takes the wheel and signs in. What the owner types goes straight to the page and is never recorded or shown to the model.
 - **Acting:** reading, searching, scrolling and filling fields run freely; an action that would send something to a site (a form submit, an order, a post) is held and drafted with exactly what it would send. Approved, that exact request goes out once.
+- **The cart:** in chat a held order is a cart, yellow while it waits: what it would submit, the page it goes to on its stamp row, and a ↗ circle to the cart page, its full view (every request exactly as it would go, nothing left out, with its step's record). The cart page offers only discussion; the owner's own words in chat place or drop it. Placed it turns green, dropped red, and its circle goes.
 
 ---
 

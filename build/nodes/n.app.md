@@ -10,7 +10,7 @@ spec: PL-01 … PL-09 (what the app does); `docs/design/conventions.md` (how it 
 
 ## guarantee
 [BINDING] origin: specified
-- out: screens Chat, Journal (days, taps, search), Tasks, Omi (with pendant pairing), Settings (proposals, model, pair, feeds, system, spend), Day page with its taps, Heard day, Browser live view, Pair (first run) — each rendering only what the API returns; owner messages; taps and notes; signed admin actions; wheel input; the server's offline-file acknowledgements, passed to the device layer
+- out: screens Chat, Journal (days, taps, search), Tasks, Omi (with pendant pairing), Settings (proposals, model, pair, feeds, system, spend), Day page with its taps, Heard day, Cart (a browser draft's full view), Archive (decided proposals), Browser live view, Pair (first run) — each rendering only what the API returns; owner messages; taps and notes; signed admin actions; wheel input; the server's offline-file acknowledgements, passed to the device layer
 - every control on every screen does what its label says against the real API; no screen is a placeholder
 - the app's own strings are labels, names, times, counts and statuses: no hints, captions, instructions or empty-state sentences on any screen
 - nothing in the conversation sends fixed words: drafts, questions, claims, heard lines and taps are answered by the owner typing; discussing quotes the item into the composer in its own colour
@@ -36,15 +36,15 @@ fixtures: Flutter integration tests on an emulator against the server under test
 ## demons
 - D1: a screen whose buttons do nothing (a record button that captures no audio)
   kill_test: app/test/app/test_every_control_has_effect_test.dart
-  negative_check: seen red (2026-12-01, flutter test, the kill test opening every section, tap and form first, with a proposal's approve circle emptied) — Settings: control "Approve: Tailscale has a security patch out." changed nothing
+  negative_check: seen red (2026-12-01, flutter test, the kill test opening every section, tap and form first and typing into every field that has its own circle, with a proposal's deny circle emptied) — Settings, open: control "Deny: The transcriber labels speakers differently." changed nothing
   status: killed
 - D2: a draft card with a Send button that posts fixed words
   kill_test: app/test/app/test_no_canned_replies_test.dart
-  negative_check: seen red (2026-12-01, flutter test, the kill test opening every tap first, with a tap's discuss circle typing for the owner) — Journal: taps: "Discuss: Dale quoted the culvert pipe" put words in the owner's mouth
+  negative_check: seen red (2026-12-01, flutter test, the kill test over chat, the cart page, tasks, taps, search, the day, heard and archive pages, with the cart page's discuss circle sending fixed words) — Cart: "Discuss: lumberyard.example/cart" sent a message the owner did not type
   status: killed
 - D3: what waits on the owner's word drawn like what is settled (a held line or an open heard line as a closed square)
   kill_test: app/test/app/test_heard_styling_test.dart
-  negative_check: seen red (2026-12-01, flutter test, the redesign's kill test with a claim drawn closed) — a held entry line is a claim: Expected: true / Actual: <false>
+  negative_check: seen red (2026-12-01, flutter test, the kill test with an open heard line drawn closed) — a heard line waiting on the owner stays open: Expected: true / Actual: <false>
   status: killed
 - D4: a message the agent starts waits silently in the thread while the app is closed
   kill_test: app/test/app/test_notification_with_app_closed_test.dart
