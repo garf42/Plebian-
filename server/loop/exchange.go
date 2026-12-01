@@ -408,7 +408,7 @@ func (l *Loop) fit(ctx context.Context, rt models.Route, start int, spots [][]by
 	var where []at
 	var texts [][]byte
 	sheets := append(append([]core.Sheet{}, l.tail...), core.Sheet{Parts: parts})
-	room := max(0, (B-l.fixed(rt, B))/2)
+	room := max(0, int(float64(B-l.fixed(rt, B))*(1-l.P.StrataShare))) // the tail grows into the other half
 	for i, sh := range sheets {
 		for pi, p := range sh.Parts {
 			if p.Kind == core.PartReading || p.Kind == core.PartJob || p.Kind == core.PartWheel {

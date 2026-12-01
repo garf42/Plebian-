@@ -254,7 +254,7 @@ func (a *Assembler) Merge(ctx context.Context, model string, B, up, fixed int, s
 // split is the strata fill after a merge: half of what B leaves after fixed, 40% deep and
 // 60% recent.
 func (a *Assembler) split(B, fixed int) (deep, recent int) {
-	strata := max(0, (B-fixed)/2)
+	strata := max(0, int(float64(B-fixed)*a.P.StrataShare))
 	deep = int(float64(strata) * a.P.DeepShare)
 	return deep, strata - deep
 }
