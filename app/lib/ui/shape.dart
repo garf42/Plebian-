@@ -455,18 +455,18 @@ class GlassState extends State<Glass> with TickerProviderStateMixin implements G
   }
 
   @override
-  void didUpdateWidget(Glass old) {
-    super.didUpdateWidget(old);
+  void didUpdateWidget(Glass oldWidget) {
+    super.didUpdateWidget(oldWidget);
     body.key = widget.id;
     final t = M.t(context);
-    if (old.kind != widget.kind) {
-      _old = old.kind.color;
+    if (oldWidget.kind != widget.kind) {
+      _old = oldWidget.kind.color;
       _sweep
         ..duration = t
         ..forward(from: 0);
     }
-    if (old.target != widget.target) {
-      _from = lerpDouble(_from, old.target, Curves.ease.transform(_morph.value))!;
+    if (oldWidget.target != widget.target) {
+      _from = lerpDouble(_from, oldWidget.target, Curves.ease.transform(_morph.value))!;
       _morph
         ..duration = t
         ..forward(from: 0);

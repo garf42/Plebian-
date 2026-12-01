@@ -168,6 +168,19 @@ out.scene = scene;
     }
     out.wind = round(trace);
   }
+  // A box in the wind thrown at one standing: twelve frames of contact.
+  {
+    const c4 = engine();
+    const p = body({ key: 'p', hw: 60, hh: 20, x: 160, y: 110, mode: 1, vx: -600, vy: 0, va: 0.2, wA: 0, ws: -1, wt: 0, wseed: 1 });
+    const q = body({ key: 'q', hw: 80, hh: 25, x: 20, y: 120, mode: 0 });
+    [p, q].forEach((b) => c4._bodies.set(b.key, b));
+    const trace = [];
+    for (let i = 0; i < 12; i++) {
+      c4.step(1 / 60);
+      trace.push([p.x, p.y, p.a, p.vx, p.vy, p.va, q.x, q.y]);
+    }
+    out.collide = round(trace);
+  }
   // A box in the wind against one standing: the contact and what it does.
   {
     const p = body({ key: 'p', hw: 60, hh: 20, x: 100, y: 100, a: 0.2, mode: 1, vx: -300, vy: 10, va: 0.5 });

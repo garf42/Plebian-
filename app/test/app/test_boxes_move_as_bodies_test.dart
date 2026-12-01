@@ -3,7 +3,6 @@
 // page arrived at in from the far side, to rest exactly home; a box on both
 // pages glides from where it stood; a sent message leaves the composer; with
 // reduced motion no box is ever drawn away from its place.
-import 'package:flutter/semantics.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:plebian/ui/kit.dart';

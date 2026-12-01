@@ -242,6 +242,19 @@ void main() {
       }
     });
 
+    test('nothing passes through anything: a box thrown at one standing bounces off it', () {
+      final w = world();
+      final pb = mass(60, 20, x: 160, y: 110, mode: 1, vx: -600, va: .2)
+        ..wA = 0
+        ..ws = -1
+        ..wseed = 1;
+      final qb = mass(80, 25, x: 20, y: 120);
+      for (var i = 0; i < 12; i++) {
+        w.step(1 / 60, [pb, qb]);
+        close([pb.x, pb.y, pb.a, pb.vx, pb.vy, pb.va, qb.x, qb.y], nums((v['collide'] as List)[i]), 1e-5, 'frame $i');
+      }
+    });
+
     test('a box in the wind meets one standing: contact, push and impulse with friction', () {
       final pb = mass(60, 20, x: 100, y: 100, a: .2, mode: 1, vx: -300, vy: 10, va: .5);
       final qb = mass(80, 25, x: 20, y: 120);

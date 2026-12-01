@@ -3,7 +3,6 @@
 // pages draw: thread events, claims, heard lines and day rows.
 import 'dart:math';
 
-import 'package:flutter/physics.dart' show Simulation;
 import 'package:material_ui/material_ui.dart';
 
 import '../api.dart';

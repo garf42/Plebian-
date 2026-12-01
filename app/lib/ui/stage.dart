@@ -160,10 +160,10 @@ class StageState extends State<Stage> with SingleTickerProviderStateMixin {
   }
 
   @override
-  void didUpdateWidget(Stage old) {
-    super.didUpdateWidget(old);
-    if (old.scene != widget.scene) {
-      old.scene.onChange = null;
+  void didUpdateWidget(Stage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.scene != widget.scene) {
+      oldWidget.scene.onChange = null;
       _bind();
     }
   }
