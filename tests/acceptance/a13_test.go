@@ -90,8 +90,9 @@ func init() {
 			loc, _ := time.LoadLocation("America/Chicago")
 			n := night3.In(loc)
 			late := time.Date(n.Year(), n.Month(), n.Day(), 0, 0, 0, 0, loc).Add(26 * time.Hour) // 02:00 the next morning
-			if n.Hour() < 4 {
-				late = late.Add(-24 * time.Hour)
+			if cut := time.Date(n.Year(), n.Month(), n.Day(), 4, 0, 0, 0, loc); n.Before(cut) {
+				// The run is already past midnight: halfway from now to 4 am, still ahead of the clock.
+				late = n.Add(cut.Sub(n) / 2)
 			}
 			h.Advance(late.Sub(h.Now()))
 			st.lateText = fmt.Sprintf("late note %d", late.Unix())
@@ -107,7 +108,8 @@ func init() {
 				}
 				return false
 			}
-			st.lateOnDay = has(day) && day == n.Format("2006-01-02")
+			// Its day is the calendar day before its own date.
+			st.lateOnDay = has(day) && day == late.In(loc).AddDate(0, 0, -1).Format("2006-01-02")
 			st.lateOnNext = has(late.In(loc).Format("2006-01-02"))
 		},
 		Assert: func(h *H, c *C) {
