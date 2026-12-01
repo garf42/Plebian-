@@ -157,6 +157,9 @@ func fieldsOnly(b []byte, fields ...string) error {
 
 // cardFields are the fields each setup card's body names (API.md), checked before the
 // card's own handler reads it. The Texts card reads its own (its sign-in hand-over).
+// shortcut: the names live here and in each card's handler, so a field added to a handler
+// alone is refused (the app's seam driver goes red); upgrade when the handlers move into
+// this package: each decodes its own struct with strictJSON and this table goes.
 var cardFields = map[string][]string{
 	"model":        {"base_url", "api_key"},
 	"model/select": {"provider_id", "model", "role"},
