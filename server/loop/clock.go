@@ -109,7 +109,7 @@ func (l *Loop) clockNext(ctx context.Context) (clockDue, bool) {
 		if opened > 0 {
 			continue
 		}
-		if w := windowOf(runs[st], now, loc); w.ok && (!found || w.at.Before(best.at)) {
+		if w := windowOf(runs[st], now, loc, l.P); w.ok && (!found || w.at.Before(best.at)) {
 			best, found = clockDue{step: st, tool: tools[st], at: w.at, k: w.k, n: w.n, per: w.per}, true
 		}
 	}
@@ -125,11 +125,11 @@ func (l *Loop) clockNext(ctx context.Context) (clockDue, bool) {
 // run a higher chance by the rule of succession than the weekday's (or the time of
 // day's) best window does.
 func Window(runs []time.Time, now time.Time, loc *time.Location) (at time.Time, k, n int, ok bool) {
-	w := windowOf(runs, now, loc)
+	w := windowOf(runs, now, loc, core.Defaults)
 	return w.at, w.k, w.n, w.ok
 }
 
-func windowOf(runs []time.Time, now time.Time, loc *time.Location) clockWindow {
+func windowOf(runs []time.Time, now time.Time, loc *time.Location, p core.Params) clockWindow {
 	if len(runs) == 0 {
 		return clockWindow{}
 	}
@@ -143,8 +143,8 @@ func windowOf(runs []time.Time, now time.Time, loc *time.Location) clockWindow {
 	if dayStart(today, loc).Sub(dayStart(rs[0].day, loc)) >= 14*24*time.Hour {
 		kind = byWeekday // two weekly periods of its own
 	}
-	w := windows(rs, now, loc, kind)
-	if d := windows(rs, now, loc, byDate); d.best > w.best {
+	w := windows(rs, now, loc, kind, p)
+	if d := windows(rs, now, loc, byDate, p); d.best > w.best {
 		w = d
 	}
 	return w
@@ -173,7 +173,7 @@ type clockWindow struct {
 }
 
 // windows applies the rule of succession to each past run's window of one kind.
-func windows(rs []clockRun, now time.Time, loc *time.Location, kind windowKind) clockWindow {
+func windows(rs []clockRun, now time.Time, loc *time.Location, kind windowKind, p core.Params) clockWindow {
 	today, _ := pageDay(now, loc)
 	todayStart := dayStart(today, loc)
 	first := dayStart(rs[0].day, loc)
@@ -190,7 +190,7 @@ func windows(rs []clockRun, now time.Time, loc *time.Location, kind windowKind) 
 		ranNow := false
 		switch kind {
 		case byTimeOfDay, byWeekday:
-			width = core.Defaults.ClockWindow
+			width = p.ClockWindow
 			periods = map[string]bool{}
 			for d := first; d.Before(todayStart); d = d.AddDate(0, 0, 1) {
 				if kind == byTimeOfDay || d.Weekday() == cStart.Weekday() {
@@ -214,7 +214,7 @@ func windows(rs []clockRun, now time.Time, loc *time.Location, kind windowKind) 
 				w = time.Time{} // no window of this one today
 			}
 		case byDate:
-			width = core.Defaults.ClockDateWindow
+			width = p.ClockDateWindow
 			// The window's centre in a month: the candidate's date and time of day there.
 			// shortcut: a date past a month's end falls early in the next month, as
 			// time.Date normalizes it; a 29th–31st habit in a short month opens a day or

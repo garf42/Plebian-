@@ -56,6 +56,10 @@ fixtures: `tests/grammar/` (TP-03A worked examples: A = "copy the prod config", 
   kill_test: tests/grammar/standin_test.go TestStandInWrittenOnce
   negative_check: seen red (2026-12-01, the write unguarded) — standin_test.go:26: the row reads [concrete] written at 2026-12-01T11:00:00Z: a written row changed
   status: killed
+- D7: NewWords keeps only exact words, so a typo or a word with its ending gets a stand-in row the round trip would never read
+  kill_test: tests/grammar/standin_test.go TestNewWords
+  negative_check: seen red (2026-12-01, local amd64, wf/recall2; the near-match test dropped) — standin_test.go:42: new words [restarted confg and aggregate]
+  status: killed
 
 ## clauses
 - [BINDING] origin: derived — a number written in words and the same number in digits are one symbol for matching; what is rendered stays as written (ledger: L0002) (kill_test: tests/grammar/test_number_forms)
