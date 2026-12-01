@@ -114,4 +114,3 @@ func (l *Loop) standInsForLoops(ctx context.Context) {
 		l.writeStandIns(ctx, l.G.PendingStandIns(ctx))
 	}()
 }
-
