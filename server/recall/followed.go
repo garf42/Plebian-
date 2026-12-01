@@ -203,28 +203,50 @@ type stepRun struct {
 }
 
 // exchangeSteps are the steps called in the exchange opened at turn start: that turn and
-// the tool-opened turns after it, before turn until.
+// the tool-opened turns after it, before turn until. The calls table names the turns that
+// hold calls, so only those are rebuilt.
 func (r *R) exchangeSteps(ctx context.Context, start, until int64) map[string]stepRun {
 	end := until
 	var e int64
 	if r.S.DB.QueryRowContext(ctx, `SELECT id FROM turns WHERE id > ? AND opener != 'tool' ORDER BY id LIMIT 1`, start).Scan(&e) == nil && e < end {
 		end = e
 	}
-	out := map[string]stepRun{}
-	for t := start; t < end; t++ {
-		sh, err := r.S.Turn(ctx, t)
-		if err != nil {
-			continue
+	type ran struct {
+		turn   int64
+		id     string
+		worked bool
+	}
+	var rs []ran
+	rows, err := r.S.DB.QueryContext(ctx, `SELECT c.turn, c.call_id, c.state, COALESCE(j.exit_code, -1) FROM calls c LEFT JOIN jobs j ON j.turn=c.turn AND j.call_id=c.call_id
+		WHERE c.turn >= ? AND c.turn < ? ORDER BY c.turn`, start, end)
+	if err != nil {
+		return nil
+	}
+	for rows.Next() {
+		var c ran
+		var state string
+		var jobExit int
+		if rows.Scan(&c.turn, &c.id, &state, &jobExit) == nil {
+			c.worked = state == "done" || jobExit == 0
+			rs = append(rs, c)
 		}
-		for _, p := range sh.Parts {
-			if p.Kind != core.PartCall {
+	}
+	rows.Close()
+	out := map[string]stepRun{}
+	sheets := map[int64]core.Sheet{}
+	for _, c := range rs {
+		sh, ok := sheets[c.turn]
+		if !ok {
+			if sh, err = r.S.Turn(ctx, c.turn); err != nil {
 				continue
 			}
-			id, name, _ := strings.Cut(p.Meta, " ")
-			var state string
-			jobExit := -1
-			r.S.DB.QueryRowContext(ctx, `SELECT c.state, COALESCE(j.exit_code, -1) FROM calls c LEFT JOIN jobs j ON j.turn=c.turn AND j.call_id=c.call_id WHERE c.turn=? AND c.call_id=?`, t, id).Scan(&state, &jobExit)
-			out[core.Step(name, p.Text)] = stepRun{turn: t, tool: name, wording: p.Text, worked: state == "done" || jobExit == 0}
+			sheets[c.turn] = sh
+		}
+		for _, p := range sh.Parts {
+			if p.Kind == core.PartCall && strings.HasPrefix(p.Meta, c.id+" ") {
+				_, name, _ := strings.Cut(p.Meta, " ")
+				out[core.Step(name, p.Text)] = stepRun{turn: c.turn, tool: name, wording: p.Text, worked: c.worked}
+			}
 		}
 	}
 	return out

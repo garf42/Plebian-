@@ -21,6 +21,9 @@ type Line struct {
 // failure is a redline; after is the newest loop id when the band was built. The owner's
 // own lines are the record of what was said and are never struck.
 func (r *R) StruckLines(ctx context.Context, lines []int64, after int64) []Line {
+	if len(lines) == 0 {
+		return nil
+	}
 	words := map[int64]bool{}
 	rows, err := r.S.DB.QueryContext(ctx, `SELECT call_turn, call_id FROM loops WHERE id > ? AND kind='redline' AND call_turn IS NOT NULL`, after)
 	if err != nil {
