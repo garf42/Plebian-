@@ -39,20 +39,25 @@ func TestMainBandExcludesBrowserDefs(t *testing.T) {
 	br := browser.Browse{B: box}
 	k = kit.New(t, "anthropic", model.Script{Steps: []*model.Step{
 		call("browse", `{"task":"say hello from the browser"}`),
-		{Match: "say hello from the browser", Reply: &model.Reply{Text: "Hello from the browser."}},
 		{Match: "Hello from the browser", Reply: &model.Reply{Text: "Done."}},
 	}}, &subBrowse{b: &br, k: &k})
+	// The browse sub-agent runs on the sub-agents' model.
+	k.Sub.SetScript(model.Script{Steps: []*model.Step{
+		{Match: "say hello from the browser", Reply: &model.Reply{Text: "Hello from the browser."}},
+	}})
 	k.Say("browse something")
 	var main, sub int
 	for _, r := range k.Requests() {
 		s := string(r)
-		switch {
-		case strings.Contains(s, `"name":"browse"`):
+		if strings.Contains(s, `"name":"browse"`) {
 			main++
-			if strings.Contains(s, "browser_navigate") {
-				t.Fatal("a main request carries Playwright MCP's tool definitions")
-			}
-		case strings.Contains(s, "browser_navigate"):
+		}
+		if strings.Contains(s, "browser_navigate") {
+			t.Fatal("a main request carries Playwright MCP's tool definitions")
+		}
+	}
+	for _, r := range k.SubRequests() {
+		if strings.Contains(string(r), "browser_navigate") {
 			sub++
 		}
 	}

@@ -45,6 +45,13 @@ func (s *sends) Run(_ context.Context, in json.RawMessage) (tools.Result, error)
 	return tools.Result{Reading: []byte("sent")}, nil
 }
 
+// sent is what was sent so far (a job may send while the test reads).
+func (s *sends) sent() [][]byte {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([][]byte(nil), s.got...)
+}
+
 // echo is a read tool returning fixed bytes (stands in for a tool's output).
 type echo struct {
 	name, out string

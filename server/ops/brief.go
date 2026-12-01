@@ -107,7 +107,7 @@ func (b *Brief) Propose() tools.Tool {
 				"lane": {"string", "breakage, security or ideas"},
 				"text": {"string", "what would change and why, with the sources it came from"},
 			})},
-		C: tools.Read,
+		C: tools.Read, R: true, // its reading is the item it recorded
 		RunFunc: func(ctx context.Context, in json.RawMessage) (tools.Result, error) {
 			var x struct{ Lane, Text string }
 			if json.Unmarshal(in, &x) != nil || !lanes[x.Lane] || strings.TrimSpace(x.Text) == "" {

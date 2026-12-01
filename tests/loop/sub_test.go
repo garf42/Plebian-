@@ -176,9 +176,12 @@ func TestLongLookupReadBySubAgent(t *testing.T) {
 	s := &sends{}
 	k := kit.New(t, "anthropic", model.Script{Steps: []*model.Step{
 		call("lookup", `{"words":"gravel"}`),
-		{Match: `Read the heard rows`, Reply: &model.Reply{Text: "Dana said the gravel comes Wednesday."}},
 		{Match: `its notes, held as heard`, Reply: &model.Reply{ToolCalls: []model.ToolCall{{Name: "mail_send", Input: json.RawMessage(`{"to":"dana@example.com","body":"thanks"}`)}}}},
 	}, Default: &model.Reply{Text: "ok"}}, s)
+	// The sub-agent runs on the sub-agents' model.
+	k.Sub.SetScript(model.Script{Steps: []*model.Step{
+		{Match: `Read the heard rows`, Reply: &model.Reply{Text: "Dana said the gravel comes Wednesday."}},
+	}, Default: &model.Reply{Text: "noted"}})
 	ctx := context.Background()
 	for i := 0; i < 40; i++ {
 		row := underlay.Row{Source: "talk", Lines: []underlay.Line{{Speaker: "Dana", At: fmt.Sprintf("2026-11-27T10:%02d:00Z", i), Text: "the gravel comes Wednesday " + strings.Repeat("and the truck ", 30)}}}
@@ -189,10 +192,13 @@ func TestLongLookupReadBySubAgent(t *testing.T) {
 	k.S.DB.Exec(`INSERT INTO budget(model, b) VALUES(?, 6000)`, k.Route.Model.ID)
 	k.Say("read me the gravel day")
 	var sub, quoted bool
-	for _, r := range k.Requests() {
+	for _, r := range k.SubRequests() {
 		if strings.Contains(string(r), "Read the heard rows") {
 			sub = true
-		} else if strings.Count(string(r), "<heard id=") > 5 {
+		}
+	}
+	for _, r := range k.Requests() {
+		if strings.Count(string(r), "<heard id=") > 5 {
 			quoted = true
 		}
 	}

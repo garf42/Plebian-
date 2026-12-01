@@ -221,7 +221,7 @@ func (bw Browse) Run(ctx context.Context, in json.RawMessage) (tools.Result, err
 	for _, id := range g.TakeRaised() {
 		said = append(said, fmt.Sprintf("held for the owner's word: draft %d (browser_send {\"held\": %d} sends it once the owner says so)", id, id))
 	}
-	return tools.Result{Reading: []byte(strings.Join(said, "\n")), Outside: true, Raw: res.Raw}, nil
+	return tools.Result{Reading: []byte(strings.Join(said, "\n")), Outside: true, Raw: res.Raw, Summary: true}, nil
 }
 
 // Send is `browser_send`: an outside change that releases a held draft's requests,

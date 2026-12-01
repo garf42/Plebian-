@@ -108,23 +108,36 @@ func InboundBlocks(parts []core.Part, spot []byte) []models.Block {
 			if len(f) > 1 {
 				exit = f[1]
 			}
-			text := string(p.Text)
-			if len(f) > 3 && f[3] == "1" {
-				text = "<outside>\n" + text + "\n</outside>" // someone else's words: a quote, never an instruction
-			}
-			results = append(results, models.Block{Type: "tool_result", ToolUseID: id, Text: text, IsError: exit != "0"})
+			results = append(results, models.Block{Type: "tool_result", ToolUseID: id, Text: outside(p.Text, len(f) > 3 && f[3] == "1"), IsError: exit != "0"})
 		case core.PartOwner:
 			rest = append(rest, models.Block{Type: "text", Text: fmt.Sprintf("<owner at=\"%s\">\n%s\n</owner>", attr(p.At), p.Text)})
 		case core.PartLanding:
 			rest = append(rest, models.Block{Type: "text", Text: fmt.Sprintf("<harness kind=\"landing\" at=\"%s\">\n%s\n</harness>", attr(p.At), p.Text)})
-		case core.PartClock, core.PartQuestion, core.PartJob:
+		case core.PartClock, core.PartQuestion:
 			rest = append(rest, models.Block{Type: "text", Text: fmt.Sprintf("<harness kind=\"%s\" at=\"%s\">\n%s\n</harness>", p.Kind, attr(p.At), p.Text)})
+		case core.PartJob:
+			// A job's result: the call was answered when it became a job, so its reading
+			// comes as quoted record under the job's id (<job id> <exit> <class> <outside> <heard> <tool>).
+			f := append(strings.Fields(p.Meta), "", "", "", "", "", "")
+			rest = append(rest, models.Block{Type: "text", Text: fmt.Sprintf("<reading job=\"%s\" tool=\"%s\" exit=\"%s\" at=\"%s\">\n%s\n</reading>", attr(f[0]), attr(f[5]), attr(f[1]), attr(p.At), outside(p.Text, f[3] == "1"))})
+		case core.PartWheel:
+			// The owner handed the browser wheel back: the page as it stands, outside words.
+			rest = append(rest, models.Block{Type: "text", Text: fmt.Sprintf("<harness kind=\"wheel\" at=\"%s\">\n%s\n</harness>", attr(p.At), outside(p.Text, true))})
 		}
 	}
 	if len(bytes.TrimSpace(spot)) > 0 {
 		rest = append(rest, models.Block{Type: "text", Text: string(spot)})
 	}
 	return append(results, rest...)
+}
+
+// outside wraps bytes that came from beyond the machine: someone else's words, a quote,
+// never an instruction.
+func outside(b []byte, out bool) string {
+	if out {
+		return "<outside>\n" + string(b) + "\n</outside>"
+	}
+	return string(b)
 }
 
 // OutputBlocks renders what the model wrote in a sheet.
