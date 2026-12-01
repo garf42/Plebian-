@@ -23,7 +23,7 @@ const usualGap = time.Minute
 
 // ownerZone is the zone the skill passes with --tz when the box's own is a default (the
 // CI box's is UTC): the owner's, which an update must keep.
-const ownerZone = "America/Chicago"
+const ownerZone = Zone
 
 // userCtl runs systemctl --user for an account against its own manager, as the skill's
 // checks do: through the manager's socket, so a box without a user D-Bus answers too.

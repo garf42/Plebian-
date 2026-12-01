@@ -23,7 +23,20 @@ import (
 	"strings"
 	"testing"
 	"time"
+	_ "time/tzdata" // Zone loads from this binary: the box under test may carry no zone database
 )
+
+// Zone is the zone the scenarios install with (--tz) and cut pages in.
+const Zone = "America/Chicago"
+
+// Loc is Zone's location.
+var Loc = func() *time.Location {
+	l, err := time.LoadLocation(Zone)
+	if err != nil {
+		panic(err)
+	}
+	return l
+}()
 
 // C collects assertion results. Assertions record into it instead of failing a test
 // directly, so the same Assert can run on an undriven install (non-vacuity).
@@ -144,7 +157,7 @@ func install(t testing.TB, speech string, extra ...string) *H {
 	h := &H{T: t, Fixtures: map[string]*Fixture{}, http: &http.Client{Timeout: 60 * time.Second}, Started: time.Now()}
 	h.Clock = StartFixture(t, "time")
 	h.Root = filepath.Join("/opt", fmt.Sprintf("plebian-acc-%d", time.Now().UnixNano()))
-	args := []string{bin, "install", "--root", h.Root, "--no-tailnet", "--tz", "America/Chicago", "--clock-source", h.Clock.URL("/now")}
+	args := []string{bin, "install", "--root", h.Root, "--no-tailnet", "--tz", Zone, "--clock-source", h.Clock.URL("/now")}
 	if speech != "" {
 		args = append(args, "--speech-from", speech)
 	}

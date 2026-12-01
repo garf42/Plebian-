@@ -87,7 +87,7 @@ func init() {
 			}
 			st.clockAfter = clockRequests(h)
 			// Past midnight, before 4 am: the message stays with its day.
-			loc, _ := time.LoadLocation("America/Chicago")
+			loc := Loc
 			n := night3.In(loc)
 			late := time.Date(n.Year(), n.Month(), n.Day(), 0, 0, 0, 0, loc).Add(26 * time.Hour) // 02:00 the next morning
 			if n.Hour() < 4 {

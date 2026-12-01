@@ -166,8 +166,7 @@ func (r HeardRow) Speakers() map[string]bool {
 
 // PageDate is the page a wall time falls on: pages cut at 4 am in the server's zone.
 func PageDate(t time.Time) string {
-	loc, _ := time.LoadLocation("America/Chicago")
-	return t.In(loc).Add(-4 * time.Hour).Format("2006-01-02")
+	return t.In(Loc).Add(-4 * time.Hour).Format("2006-01-02")
 }
 
 // PagesBetween are the page dates from the one holding a to the one holding b: rows
