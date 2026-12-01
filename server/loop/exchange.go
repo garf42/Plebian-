@@ -104,7 +104,7 @@ func (l *Loop) exchange(ctx context.Context, opener core.Opener, parts []core.Pa
 		l.tail = append(l.tail, sh)
 		var th []models.Block
 		for _, b := range resp.Content {
-			if b.Type == "thinking" {
+			if b.Type == "thinking" || b.Type == "redacted_thinking" {
 				th = append(th, b) // passed back within this exchange only; never stored
 			}
 		}
