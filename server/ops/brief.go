@@ -14,6 +14,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"runtime/debug"
 	"sort"
@@ -63,7 +64,14 @@ type Brief struct {
 	Usual     func(ctx context.Context) time.Duration
 	BrowserUp func() bool
 	Models    func(ctx context.Context) []string
-	Log       *log.Logger
+	// Ask is how the brief comes to the owner (AG-07): a statement the agent puts to the
+	// owner in its own words, a message it starts, which arrives as a notification. The
+	// brief says when the pipeline reaches what the owner acts on, as Claude Duet messages
+	// its user when something is done or needs a decision: a candidate ready to deploy, a
+	// difference waiting on approval, an approved change that failed or that went to an
+	// issue, and the mechanic's remote session. Not what the owner just did themselves.
+	Ask func(ctx context.Context, text string) error
+	Log *log.Logger
 
 	wake chan struct{}
 }
@@ -75,11 +83,25 @@ type Item struct {
 	Text   string `json:"text"`
 	Replay string `json:"replay"`
 	State  string `json:"state"`
+	// Link is the hands-on link for an approved change (PL-06): its issue, or the remote
+	// session its mechanic printed.
+	Link string `json:"link,omitempty"`
 }
 
 var lanes = map[string]bool{"breakage": true, "security": true, "ideas": true}
 
 func (b *Brief) now() string { return b.Clock.Now().UTC().Format(time.RFC3339Nano) }
+
+// tell comes to the owner with a statement about item id (Ask). At most once each: it is
+// said where the item's state moves, and states only move forward.
+func (b *Brief) tell(ctx context.Context, id, text string) {
+	if b.Ask == nil {
+		return
+	}
+	if err := b.Ask(ctx, "brief item "+id+": "+text); err != nil {
+		b.logf("telling the owner about %s: %v", id, err)
+	}
+}
 
 func (b *Brief) logf(f string, a ...any) {
 	if b.Log != nil {
@@ -148,14 +170,14 @@ func (b *Brief) set(ctx context.Context, id string, kv ...string) {
 // ranked by record. The API reads the owner's decisions over each item's state.
 func (b *Brief) Week(ctx context.Context) (any, error) {
 	items := []Item{}
-	rows, err := b.S.DB.QueryContext(ctx, `SELECT id, kind, lane, text, replay, state FROM brief ORDER BY at DESC, rowid DESC`)
+	rows, err := b.S.DB.QueryContext(ctx, `SELECT id, kind, lane, text, replay, state, issue FROM brief ORDER BY at DESC, rowid DESC`)
 	if err != nil {
 		return nil, err
 	}
 	for rows.Next() {
 		var it Item
 		var kind string
-		rows.Scan(&it.ID, &kind, &it.Lane, &it.Text, &it.Replay, &it.State)
+		rows.Scan(&it.ID, &kind, &it.Lane, &it.Text, &it.Replay, &it.State, &it.Link)
 		// The app sees an item waiting (proposed, ready) or decided; the steps an approved
 		// change goes through after the owner's word show in its replay line.
 		switch {
@@ -515,7 +537,12 @@ func (b *Brief) issue(ctx context.Context, r, id, lane, text string) {
 		return
 	}
 	b.set(ctx, id, "state", "issue", "issue", out.HTMLURL, "replay", fmt.Sprintf("issue #%d", out.Number))
+	b.tell(ctx, id, fmt.Sprintf("the approved change %q is issue #%d on the repository, for the owner to hand to a coding agent (no mechanic is set in Settings → Updates): %s", title, out.Number, out.HTMLURL))
 }
+
+// sessionLink is the first https link a mechanic printed: a coding agent that works in a
+// remote session prints where to follow it (`claude --cloud` prints its session's).
+var sessionLink = regexp.MustCompile(`https://[^\s"'<>]+`)
 
 // Branch is the mechanic's branch for an approved item.
 func Branch(id string) string { return "plebian/brief-" + id }
@@ -531,22 +558,33 @@ func (b *Brief) mechanic(ctx context.Context, r, id, text string) {
 	b.set(ctx, id, "state", "running", "branch", branch, "replay", "the mechanic is working on "+branch)
 	go func() {
 		dir := "outside/mechanic/" + id
+		// A mechanic working here leaves commits or changes in the clone, and the branch is
+		// pushed; one working in a remote session (the session pushes $PLEBIAN_BRANCH
+		// itself) leaves the clone as it was, and nothing is pushed from here.
 		cmd := strings.Join([]string{
 			"set -e",
 			"rm -rf " + dir,
 			"git clone --depth 50 \"https://x-access-token:${" + GitHubTokenSecret + "}@github.com/" + r + ".git\" " + dir,
 			"cd " + dir,
 			"git checkout -b " + branch,
+			"base=$(git rev-parse HEAD)",
 			"(" + b.S.Setting(context.WithoutCancel(ctx), "mechanic") + ")",
 			"git add -A",
-			"git -c user.name=plebian -c user.email=plebian@localhost commit -q -m \"$PLEBIAN_TITLE\" || true",
-			"git push -q origin " + branch,
+			"git diff --cached --quiet || git -c user.name=plebian -c user.email=plebian@localhost commit -q -m \"$PLEBIAN_TITLE\"",
+			"[ \"$(git rev-parse HEAD)\" = \"$base\" ] || git push -q origin " + branch,
 		}, "\n")
 		title := firstLineOf(text)
 		job := tools.Job{Command: cmd, Write: true, Network: true, Timeout: SweepEvery, // a run past the next sweep is stale
 			Env: map[string]string{GitHubTokenSecret: b.Secrets.Get(GitHubTokenSecret), "PLEBIAN_TASK": text, "PLEBIAN_TITLE": title, "PLEBIAN_BRANCH": branch}}
 		d, err := b.Runner.Do(context.WithoutCancel(ctx), job)
 		bctx := context.WithoutCancel(ctx)
+		// shortcut: the session's link is read once the mechanic's command exits (a remote
+		// session's command exits as the session starts); a local session that keeps the
+		// command running shows its link only after. Upgrade: stream the runner's output.
+		link := sessionLink.Find(tools.Scrub(d.Stdout, b.Secrets.Values()))
+		if link != nil {
+			b.set(bctx, id, "issue", string(link))
+		}
 		if err != nil || d.Exit != 0 {
 			why := d.Error
 			if err != nil {
@@ -557,9 +595,13 @@ func (b *Brief) mechanic(ctx context.Context, r, id, text string) {
 				out = out[len(out)-300:]
 			}
 			b.set(bctx, id, "state", "failed", "replay", "the mechanic failed: "+strings.TrimSpace(string(out)))
+			b.tell(bctx, id, fmt.Sprintf("the mechanic failed on the approved change %q: %s", title, strings.TrimSpace(string(out))))
 			return
 		}
-		b.set(bctx, id, "state", "building", "replay", "pushed "+branch+"; waiting for CI")
+		b.set(bctx, id, "state", "building", "replay", "waiting for CI on "+branch)
+		if link != nil {
+			b.tell(bctx, id, fmt.Sprintf("the mechanic is working on the approved change %q in its remote session, where the owner can follow it and work hands-on: %s; its branch %s goes through CI when the session pushes it", title, link, branch))
+		}
 		b.Wake()
 	}()
 }
@@ -591,6 +633,7 @@ func (b *Brief) ci(ctx context.Context, r, id, lane, text, branch string) {
 		}
 		if run.Conclusion != "success" {
 			b.set(ctx, id, "state", "failed", "replay", "CI "+run.Conclusion+": "+run.HTMLURL)
+			b.tell(ctx, id, fmt.Sprintf("CI ended %s on %s, the mechanic's branch for the approved change %q: %s", run.Conclusion, branch, firstLineOf(text), run.HTMLURL))
 			return
 		}
 		cand, err := b.artifact(ctx, r, id, run.ID)
@@ -691,6 +734,7 @@ func (b *Brief) Candidate(ctx context.Context, candidate, lane, what, origin str
 	if err != nil {
 		if origin != "" {
 			b.set(ctx, origin, "replay", "replay failed: "+err.Error())
+			b.tell(ctx, origin, fmt.Sprintf("the candidate built for the approved change %q could not be replayed: %v", what, err))
 		}
 		return "", err
 	}
@@ -703,16 +747,20 @@ func (b *Brief) record(ctx context.Context, candidate, commit string, same int, 
 		lane = "breakage"
 	}
 	if len(differ) == 0 {
-		id, err := b.add(ctx, "u", "update", lane, "Deploy "+short(commit)+": "+what, fmt.Sprintf("replayed %d pages identical", same), "ready", origin, 0, "")
+		text, replay := "Deploy "+short(commit)+": "+what, fmt.Sprintf("replayed %d pages identical", same)
+		id, err := b.add(ctx, "u", "update", lane, text, replay, "ready", origin, 0, "")
 		if err == nil {
 			b.set(ctx, id, "candidate", candidate, "commit_sha", commit)
+			b.tell(ctx, id, fmt.Sprintf("ready to deploy in Settings → Proposals: %s (%s)", text, replay))
 		}
 		return id, err
 	}
 	d := strings.Join(differ, " ")
-	id, err := b.add(ctx, "d", "difference", lane, "Pages differ under "+short(commit)+": "+what, fmt.Sprintf("replayed %d pages identical; these differ: %s", same, d), "proposed", origin, 0, "")
+	text, replay := "Pages differ under "+short(commit)+": "+what, fmt.Sprintf("replayed %d pages identical; these differ: %s", same, d)
+	id, err := b.add(ctx, "d", "difference", lane, text, replay, "proposed", origin, 0, "")
 	if err == nil {
 		b.set(ctx, id, "candidate", candidate, "commit_sha", commit, "differ", d)
+		b.tell(ctx, id, fmt.Sprintf("waits on the owner's approval in Settings → Proposals: %s (%s); approved, exactly that difference is ready to deploy", text, replay))
 	}
 	return id, err
 }

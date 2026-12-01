@@ -464,6 +464,7 @@ func serve(args []string) error {
 		Trust:     func(ctx context.Context, step string) float64 { return rc.Trust(ctx, []byte(step)) },
 		Usual:     usual,
 		BrowserUp: box.Up,
+		Ask:       func(ctx context.Context, t string) error { return ask(ctx, t) },
 		Models: func(ctx context.Context) []string {
 			var ps map[string]struct {
 				Models []models.ModelInfo `json:"models"`
