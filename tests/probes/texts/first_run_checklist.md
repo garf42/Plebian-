@@ -2,8 +2,8 @@
 
 The build drives the texts link (prefab go.mau.fi/mautrix-gmessages/pkg/libgm v0.2611.0, in process) against a fake Google Messages at libgm's own HTTP boundary (`tests/fixtures/texts`): the sign-in page and its cookies, Messages for web's config, SignInGaia, RegisterRefresh, SendMessage, AckMessages and the ReceiveMessages long poll, with the phone's half of the pairing handshake. What only Google and the owner's phone can show is below. Each line is pass/fail and carries an id.
 
-- The owner never reads this file. The setup skill (`.claude/skills/setup/SKILL.md`) asks each item in conversation by its id and records the outcome on the box, in `.claude/first-run.jsonl` of the owner's checkout.
-- A failure recorded there goes to `build/gaps.md` with what was seen.
+- The owner never reads this file. The setup skill (`.claude/skills/setup/SKILL.md`) asks each item in conversation by its id and records the outcome on the box, in `first-run.jsonl` at the top of the owner's checkout (git-ignored).
+- A `fail` reaches the build only as the owner sends it: the skill offers a new-issue link on the repository with the record filled in, which the owner opens signed in to GitHub. A `later` or a `fail` they keep stays on the box until a session in that checkout reads it.
 
 1. `texts.device-pairing` On the phone, Google Messages → profile picture → Device pairing is on for the Google account the owner will sign in with.
 2. `texts.sign-in` App: Settings → Feeds → Texts → the check circle beside **Google** (Connect texts). The live view opens on Google's account chooser in Plebian's browser. Google accepts the sign-in there (G015: Google refuses browsers that provide automation; if it says the browser may not be secure, this line fails and step 9 is the path).

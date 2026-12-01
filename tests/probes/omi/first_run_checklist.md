@@ -2,8 +2,8 @@
 
 The build tests the Omi through a simulator (prefabs "Omi over BLE on the owner's phone" and universal_ble 3.3.0). These checks prove the real device on the owner's phone. Each line is pass/fail and carries an id.
 
-- The owner never reads this file. The setup skill (`.claude/skills/setup/SKILL.md`) asks each item in conversation by its id and records the outcome on the box, in `.claude/first-run.jsonl` of the owner's checkout.
-- A failure recorded there goes to `build/gaps.md` with what was seen.
+- The owner never reads this file. The setup skill (`.claude/skills/setup/SKILL.md`) asks each item in conversation by its id and records the outcome on the box, in `first-run.jsonl` at the top of the owner's checkout (git-ignored).
+- A `fail` reaches the build only as the owner sends it: the skill offers a new-issue link on the repository with the record filled in, which the owner opens signed in to GitHub. A `later` or a `fail` they keep stays on the box until a session in that checkout reads it.
 
 1. `omi.pair` With Omi's own app holding no link to the pendant, open Omi → Pendants: Android asks for Nearby devices (Location on Android 11 and older), the Omi is listed, and its check pairs it; Android asks to leave Plebian out of battery optimization; the Omi page shows the live dot, its firmware revision and battery.
 2. `omi.talk` Talk for a minute with someone nearby. Today's ribbon fills while you talk; within a minute of the conversation ending its lines appear on the day page under two different speaker labels.

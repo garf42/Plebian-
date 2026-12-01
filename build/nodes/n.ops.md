@@ -173,13 +173,17 @@ fixtures: scenarios A01, A17, A18, A20; probe `tests/probes/backup`; TestOwnerPa
   negative_check: seen red (2026-12-01, plebian-sysd:22.04 box, the patch on c929867) — root_removed: the root is still there; accounts_removed: accounts left: [plebian plebian-tools]
   status: killed
 
-- D35: the setup skill leaves a first-run item out, so the owner is never asked it on the box and its outcome is never recorded (the id still in the records example, the step gone)
+- D35: the setup skill leaves a first-run item out, so the owner is never asked it on the box and its outcome is never recorded (the id still mentioned in passing elsewhere, its own step gone)
   kill_test: tests/ops/setup_test.go TestSetupAsksEveryFirstRunItem
-  negative_check: seen red (2026-12-01, go test ./tests/ops on the host, the `omi.tap` step taken out of .claude/skills/setup/SKILL.md, its id left in the records example) — setup_test.go:68: tests/probes/omi/first_run_checklist.md item 4 (omi.tap): no step of the setup skill asks it
+  negative_check: seen red (2026-12-01, go test ./tests/ops on the host, the `omi.tap` step taken out of .claude/skills/setup/SKILL.md, its id left in the records example) — setup_test.go:68: tests/probes/omi/first_run_checklist.md item 4 (omi.tap): no step of the setup skill asks it; and, once an id had to open its own bullet (a mention anywhere in a step had passed this), seen red (2026-12-01, go test ./tests/ops on the host, the `box.pages` bullet of step 7 taken out, step 1's "`box.pages` in step 7 records…" left) — setup_test.go:94: tests/probes/owner/first_run_checklist.md item 1 (box.pages): no step of the setup skill asks it (no bullet opens with its id)
   status: killed
-- D36: the setup skill sends the owner to a checklist file to work through alone instead of asking each item in the conversation (PL-08)
+- D36: the setup skill sends the owner to a file of the repository (a checklist, the docs, the README) to work through alone instead of asking each item in the conversation (PL-08)
   kill_test: tests/ops/setup_test.go TestSetupAsksEveryFirstRunItem
-  negative_check: seen red (2026-12-01, go test ./tests/ops on the host, the skill's earlier line "The real Omi, first run: `tests/probes/omi/first_run_checklist.md`." put back in step 7) — setup_test.go:36: the setup skill sends the owner to a checklist; it asks each item in conversation
+  negative_check: seen red (2026-12-01, go test ./tests/ops on the host, the skill's earlier line "The real Omi, first run: `tests/probes/omi/first_run_checklist.md`." put back in step 7) — setup_test.go:36: the setup skill sends the owner to a checklist; it asks each item in conversation; and, once any file the owner is sent to read counted (checklist paths alone had), seen red (2026-12-01, go test ./tests/ops on the host, "- The rest of the Omi: the owner reads PL-08 step 5 in `docs/plebian.md` and the README and works through it." added before step 8) — setup_test.go:61: the setup skill sends the owner to a file: "the owner reads PL-08 step 5 in `docs/plebian.md`"
+  status: killed
+- D37: the setup skill asks each first-run item but writes its outcome nowhere a later session can read, or where Claude Code holds each write for a prompt (`.claude/`, a protected path), or where git would carry it into a commit
+  kill_test: tests/ops/setup_test.go TestSetupRecordsEachOutcome
+  negative_check: seen red (2026-12-01, go test ./tests/ops on the host, the Records section and every mention of the record file taken out of .claude/skills/setup/SKILL.md) — setup_test.go:116: the setup skill has no Records section: nothing says where an outcome is written; and (the record file named `.claude/first-run.jsonl` again) — setup_test.go:130: the record file .claude/first-run.jsonl is under .claude/, a path Claude Code protects: each write waits on a prompt
   status: killed
 
 ## clauses
@@ -194,7 +198,8 @@ fixtures: scenarios A01, A17, A18, A20; probe `tests/probes/backup`; TestOwnerPa
 - [ADVISORY] origin: derived — a mechanic's hands-on link is the first https URL on its stdout (scrubbed of secrets), kept in the item's issue column and served as Item.link; the box pushes the branch only when HEAD moved, so a remote session pushes plebian/brief-<id> itself (kill_test: tests/ops/brief_test.go TestMechanicSessionLink)
 
 - [BINDING] origin: derived — an account is removed (by uninstall, or by an install that finds it with its root no longer holding the program) only after its linger flag is off, `systemctl stop user@<uid>.service` has returned, and no process whose real, effective or saved uid is its remains, waited for up to that manager's TimeoutStopUSec; the root goes only once both accounts have; an account whose root holds the program elsewhere stops the install, naming that root (kill_test: tests/acceptance A01 reinstall_serves, uninstall_ends_every_process, install_after_unfinished_uninstall; MR-1)
-- [BINDING] origin: derived — what only the owner's box, phone, Omi and accounts can show is a numbered item of a first-run checklist under tests/probes/<part>/ carrying an id; the setup skill asks each in one of its numbered steps by that id, names no checklist, and appends each outcome to its checkout's `.claude/first-run.jsonl` (git-ignored, read back at its next run) (kill_test: tests/ops/setup_test.go TestSetupAsksEveryFirstRunItem)
+- [BINDING] origin: derived — what only the owner's box, phone, Omi and accounts can show is a numbered item of a first-run checklist under tests/probes/<part>/ carrying an id; the setup skill asks each in the one bullet of its numbered steps that opens with that id, and sends the owner to no file of the repository (kill_test: tests/ops/setup_test.go TestSetupAsksEveryFirstRunItem)
+- [BINDING] origin: derived — the setup skill appends each first-run outcome (`pass`, `fail`, `later`, `not run`) to one file of its checkout that git ignores and that is outside Claude Code's guarded directories (`first-run.jsonl` at the top; Claude Code's CHANGELOG names `.claude/`, `.git/`, `.vscode/`, `.husky` as protected paths, a write there waiting on a prompt), and offers a `fail` to the repository as a new-issue link the owner opens (kill_test: tests/ops/setup_test.go TestSetupRecordsEachOutcome)
 
 ## open gaps
 - G007 — unprivileged sandbox on Raspberry Pi OS

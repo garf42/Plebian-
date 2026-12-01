@@ -18,4 +18,4 @@ Each probe exercises one external dependency at Plebian's own dimensions, twice,
 | tsnet as server/api calls it, against Tailscale's test control server | `cd tailnet && go test -count=1 -v .` |
 | The printed pairing QR, decoded by ZXing | `cd qr && go test -count=1 -v .` |
 | Playwright's install-deps on Debian 12 and 13 arm64 | the server workflow's `pi` job (TestOwnerPath on each base, after `install-deps --dry-run`) |
-| First run: what only the owner's box, phone, Omi and accounts show (`omi/`, `texts/`, `owner/first_run_checklist.md`, each item with an id) | asked in conversation by the setup skill (`/setup` on the box), outcomes in that checkout's `.claude/first-run.jsonl`; `go test ./tests/ops -run TestSetupAsksEveryFirstRunItem` checks every item has a step that asks it |
+| First run: what only the owner's box, phone, Omi and accounts show (`omi/`, `texts/`, `owner/first_run_checklist.md`, each item with an id) | asked in conversation by the setup skill (`/setup` on the box), outcomes in that checkout's git-ignored `first-run.jsonl`; `go test ./tests/ops -run TestSetupAsksEveryFirstRunItem` checks every item has a step that asks it |

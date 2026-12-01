@@ -78,7 +78,7 @@ fixtures: the manifest itself; CI history of `first_red`
 
 - D19: a first-run checklist item carries no id, so nothing ties it to a step the owner is asked and its outcome has no name to be recorded under
   kill_test: tests/ops/setup_test.go TestSetupAsksEveryFirstRunItem
-  negative_check: seen red (2026-12-01, go test ./tests/ops on the host, `texts.burst` taken off item 6 of tests/probes/texts/first_run_checklist.md) — setup_test.go:59: tests/probes/texts/first_run_checklist.md item 6 carries no id: "Several texts in a few seconds (a group chat burst): all lan"
+  negative_check: seen red (2026-12-01, go test ./tests/ops on the host, `texts.burst` taken off item 6 of tests/probes/texts/first_run_checklist.md; seen again with the test as it now stands) — setup_test.go:84: tests/probes/texts/first_run_checklist.md item 6 carries no id: "Several texts in a few seconds (a group chat burst): all lan"
   status: killed
 
 ## clauses
