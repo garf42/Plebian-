@@ -42,7 +42,7 @@ fixtures: scenarios A01, A17, A18, A20; probe `tests/probes/backup`; TestOwnerPa
   status: killed
 - D3: deploys without replaying
   kill_test: tests/acceptance A20 (tests/demons/n.ops-D3.patch)
-  negative_check: seen red (2026-11-27, demons run 45982484950) — replayed_before_deploy: updates card "deployed 65e8f60… at 2026-11-27T10:30:19Z: replayed 0 pages identical"
+  negative_check: seen red (2026-11-27, demons run 45982484950) — replayed_before_deploy: updates card "deployed 65e8f60… at 2026-11-27T10:30:19Z: replayed 0 pages identical"; again on the regenerated patch (2026-12-01, demons run 46643141642) — replayed_before_deploy: updates card "deployed ac41416… at 2026-12-01T12:12:00Z: replayed 0 pages identical"
   status: killed
 - D4: takes a browser bundle that does not match its .sha256
   kill_test: tests/ops/browser_test.go TestBrowserBundleChecked
