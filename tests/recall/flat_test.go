@@ -5,8 +5,6 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
-	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 	"sort"
@@ -41,9 +39,6 @@ import (
 func TestTP16FlatPerTurn(t *testing.T) {
 	long(t)
 	big, small := 1_000_000, 1_000
-	if v := os.Getenv("SCRATCH_BIG"); v != "" {
-		fmt.Sscan(v, &big)
-	} // SCRATCH
 	events := year.Year(1)
 
 	smallDir := t.TempDir()
@@ -56,23 +51,7 @@ func TestTP16FlatPerTurn(t *testing.T) {
 
 	bigDir := t.TempDir()
 	t0 := time.Now()
-	if from := os.Getenv("SCRATCH_DEEP_FROM"); from != "" { // SCRATCH
-		if out, err := exec.Command("cp", from, filepath.Join(bigDir, "store.db")).CombinedOutput(); err != nil {
-			t.Fatal(string(out))
-		}
-		if q := os.Getenv("SCRATCH_SQL"); q != "" {
-			db, _ := sql.Open("sqlite", filepath.Join(bigDir, "store.db"))
-			if _, err := db.Exec(q); err != nil {
-				t.Fatal(err)
-			}
-			db.Close()
-		}
-	} else {
-		deepPast(t, bigDir, big-recent)
-		if to := os.Getenv("SCRATCH_DEEP_SAVE"); to != "" {
-			exec.Command("cp", filepath.Join(bigDir, "store.db"), to).Run()
-		}
-	} // SCRATCH
+	deepPast(t, bigDir, big-recent)
 	t.Logf("deep past: %d turns written in %v", big-recent, time.Since(t0).Round(time.Second))
 	s2 := newLife(t, bigDir, false, false)
 	t0 = time.Now()
