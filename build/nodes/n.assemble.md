@@ -96,6 +96,14 @@ fixtures: `tests/assemble/` (TP-04 drawing at turn 48: 6K / 4.4K / 6.7K / 4.8K /
   kill_test: tests/assemble/budget_test.go TestExchangeAtCeilingFolds
   negative_check: seen red (2026-12-01, local go test, the ceiling fold skipped) — kit.go:209: loop: past the ceiling: request of 15611 tokens passes the ceiling 15000
   status: killed
+- D17: a turn records as shown every line the lamp lit, including those the spotlight's cap left out of the request
+  kill_test: tests/assemble/budget_test.go TestShownIsWritten
+  negative_check: seen red (2026-12-01, local go test, lit lines recorded as shown when lit) — budget_test.go:362: turn 61 records line 65 as shown, but its request carries no such lit line
+  status: killed
+- D18: no line gets a parent (TP-02 step 5's "the one it retraces most becomes its parent" unwritten), so no re-tell is ever read
+  kill_test: tests/assemble/budget_test.go TestRetellInViewIsMissed, TestRetellOneStepUpGrows
+  negative_check: seen red (2026-12-01, local go test, recall's Cover writing no parent) — budget_test.go:278: the re-tell of a line in the tail was not read as a miss; budget_test.go:324: a re-tell one step up left B at 16000
+  status: killed
 
 ## clauses
 - [BINDING] origin: derived — TP-06 as built (server/budget): each model's B and controller state sit in its own budget row; B moves only as an exchange opens, from the outcomes settled since the last opening (in the order settled, each charged to the model that wrote the call it settles) and the re-tells found since; failures, redos and in-view re-tells feed a Bernoulli CUSUM against the model's rate while its B was at the start (rule of succession, counted before each outcome, from the cold start's 20 samples on), tuned so its in-control run length is the least at or past 1,000 outcomes; a crossing shrinks B by a quarter, never below the floor; a re-tell one step up grows B 8K, at most once per 20 outcomes, never past the ceiling; floor, start and ceiling are each capped at the model's context limit (kill_test: tests/assemble/budget_test.go TestBudgetShrinksOnCUSUM, TestBudgetPerModel, TestBudgetFloorAndCeiling, TestBudgetGrowsOncePer20, TestCUSUMTuned)
@@ -104,6 +112,7 @@ fixtures: `tests/assemble/` (TP-04 drawing at turn 48: 6K / 4.4K / 6.7K / 4.8K /
 - [BINDING] origin: derived — TP-08 as built: an opening request that still passes B after the fold keeps the newest sheet; the readings in it and in the inbound (tool results, job results, the wheel's page), cut into fragments as the grammar cut them when written, fill the tail's share of B (the half of what B leaves after the tool list, system prompt and spotlight cap) less the tail's other parts, never past B, ranked by v (ink, trust 1, lines lighter than the median line scaled down); each renders its taken fragments byte for byte with a harness gap marker counting what it left out, for the rest of the exchange; the owner's and the agent's words are never cut (kill_test: tests/assemble/budget_test.go TestOversizedNewestSheetFillsToLine)
 - [BINDING] origin: derived — TP-T4 at the ceiling: a request within an exchange that would pass the ceiling (200K, or the model's context limit) folds the sheets that came before the exchange; if the exchange alone still passes it, its readings fill to the line as at an opening, and the exchange goes on (kill_test: tests/assemble/budget_test.go TestExchangeAtCeilingFolds)
 - [ADVISORY] origin: derived — an opening request whose owner's or agent's words alone pass B goes out past B, within the ceiling: no owner words are cut (proposed gap: B clause vs owner words)
+- [BINDING] origin: derived — a turn's shown list is the spotlight lines its request carries, never a lit line the cap left out (kill_test: tests/assemble/budget_test.go TestShownIsWritten)
 - [BINDING] origin: derived — MR-3 as built: the opening request's spotlight (with the ids in view), bands, build and count, on a million-turn store living the same recent history as a thousand-turn store, take no longer than the small store's largest time for the same twenty task events (kill_test: tests/recall/flat_test.go TestTP16FlatPerTurn)
 - [ADVISORY] origin: derived — the open-loop and kept-order reads go through a partial index on open loops; the synthetic year opens too few loops (a redline per step's first run) for TP-T16 to see a scan of every loop ever opened, so no demon is claimed for it
 

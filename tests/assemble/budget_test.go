@@ -329,6 +329,41 @@ func TestRetellOneStepUpGrows(t *testing.T) {
 	}
 }
 
+// What a request showed is what it carries: every line its turn records as shown by the
+// spotlight is a lit line the request wrote, so a re-tell is never read as a miss of a
+// line the spotlight's cap left out.
+func TestShownIsWritten(t *testing.T) {
+	k := kit.New(t, "anthropic", model.Script{Default: &model.Reply{Text: "noted"}})
+	k.S.DB.Exec(`INSERT INTO budget(model, b) VALUES(?, 8000)`, k.Route.Model.ID)
+	for i := 0; i < 30; i++ { // lit lines long enough that the spotlight's cap leaves some out
+		k.Say(fmt.Sprintf("the culvert at the %s field drains toward the %s ditch past post %d, under the lane, through the hedge gap, along the willow row and out past the stone wall into the low meadow", []string{"north", "south", "east", "west"}[i%4], []string{"long", "short", "old"}[i%3], i))
+	}
+	for i := 0; i < 30; i++ { // folds the culvert lines out of the tail, where the lamp reaches them
+		k.Say(long(i))
+	}
+	k.Say("which way does the culvert drain")
+	reqs := k.Requests()
+	last := reqs[len(reqs)-1]
+	var turn int64
+	var shown string
+	k.S.DB.QueryRow(`SELECT id, shown FROM turns ORDER BY id DESC LIMIT 1`).Scan(&turn, &shown)
+	var ids []int64
+	json.Unmarshal([]byte(shown), &ids)
+	if len(ids) == 0 {
+		t.Fatal("the spotlight showed no lit line")
+	}
+	for _, id := range ids {
+		var tn int64
+		var start, stop int
+		k.S.DB.QueryRow(`SELECT turn, start, stop FROM fragments WHERE id=?`, id).Scan(&tn, &start, &stop)
+		b, _ := k.S.TurnBytes(ctx, tn)
+		lit, _ := json.Marshal(fmt.Sprintf("turn=\"%d\">%s</lit>", tn, b[start:stop]))
+		if !bytes.Contains(last, lit[1:len(lit)-1]) {
+			t.Fatalf("turn %d records line %d as shown, but its request carries no such lit line", turn, id)
+		}
+	}
+}
+
 // TP-T7: the budget controller reads nothing overheard: it imports no part that holds the
 // underlay, and names no overheard table or column but the thread's own heard_opened mark.
 func TestControllerReadsNoUnderlay(t *testing.T) {
