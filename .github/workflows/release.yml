@@ -137,9 +137,19 @@ jobs:
           name: apk
           path: dist/plebian.apk*
 
+  # The Omi firmware package (n.firmware), built from the release's commit. A release whose
+  # package could not be built ships without it, and the app shows no firmware card.
+  firmware:
+    needs: which
+    if: needs.which.outputs.skip != 'true'
+    uses: ./.github/workflows/firmware.yml
+    with:
+      ref: ${{ needs.which.outputs.sha }}
+
   publish:
-    needs: [which, server, apk]
-    # The server ships even when the APK fails to build; the release then carries no APK.
+    needs: [which, server, apk, firmware]
+    # The server ships even when the APK or the firmware package fails to build; the release
+    # then carries neither.
     if: ${{ !cancelled() && needs.which.outputs.skip != 'true' && needs.server.result == 'success' }}
     runs-on: ubuntu-24.04
     steps:
@@ -150,6 +160,7 @@ jobs:
         with:
           path: dist
           merge-multiple: true
+          pattern: '!firmware-evidence' # Omi's packaging evidence stays with the run
       - name: Publish the release
         env:
           GH_TOKEN: ${{ github.token }}
