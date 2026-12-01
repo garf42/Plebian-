@@ -43,7 +43,7 @@ jobs:
         continue-on-error: true
         run: |
           arch=$(dpkg --print-architecture)
-          curl -sSfL -o restic.bz2 "https://github.com/restic/restic/releases/download/v0.20.0/restic_0.20.0_linux_${arch}.bz2"
+          curl -sSfL --retry 5 --retry-all-errors -o restic.bz2 "https://github.com/restic/restic/releases/download/v0.20.0/restic_0.20.0_linux_${arch}.bz2"
           bunzip2 restic.bz2 && chmod +x restic
           RESTIC=$PWD/restic bash tests/probes/backup/probe_restic.sh 2>&1 | tee "$RUNNER_TEMP/out-restic.txt"
       - name: Speech (twice)
@@ -53,9 +53,9 @@ jobs:
           $PY -m pip install -q sherpa-onnx==2.0.3 numpy
           M=$RUNNER_TEMP/models && mkdir -p $M && cd $M
           B=https://github.com/k2-fsa/sherpa-onnx/releases/download
-          curl -sSfL $B/asr-models/sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8.tar.bz2 | tar -xj
-          curl -sSfL $B/speaker-segmentation-models/sherpa-onnx-pyannote-segmentation-3-0.tar.bz2 | tar -xj
-          curl -sSfL -o nemo_en_titanet_small.onnx $B/speaker-recongition-models/nemo_en_titanet_small.onnx
+          curl -sSfL --retry 5 --retry-all-errors $B/asr-models/sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8.tar.bz2 | tar -xj
+          curl -sSfL --retry 5 --retry-all-errors $B/speaker-segmentation-models/sherpa-onnx-pyannote-segmentation-3-0.tar.bz2 | tar -xj
+          curl -sSfL --retry 5 --retry-all-errors -o nemo_en_titanet_small.onnx $B/speaker-recongition-models/nemo_en_titanet_small.onnx
           cd "$GITHUB_WORKSPACE" && for i in 1 2; do $PY -I tests/probes/speech/probe_speech.py "$M"; done 2>&1 | tee "$RUNNER_TEMP/out-speech.txt"
       - name: Browser (twice)
         id: browser
@@ -128,7 +128,7 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/speech" && cd "$RUNNER_TEMP/speech"
           grep -o 'sherpaReleases + "[^"]*"' "$GITHUB_WORKSPACE/server/ops/speech.go" | sed 's/sherpaReleases + "//; s/"$//' | while read -r p; do
-            curl -sSfL -o "$(basename "$p")" "https://github.com/k2-fsa/sherpa-onnx/releases/download/$p"
+            curl -sSfL --retry 5 --retry-all-errors -o "$(basename "$p")" "https://github.com/k2-fsa/sherpa-onnx/releases/download/$p"
           done
           for f in *.tar.bz2; do tar -xjf "$f"; done
       - name: Speech through the Go binding, Silero VAD and static libopus (twice)

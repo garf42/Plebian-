@@ -653,3 +653,8 @@ Decisions taken by default. Reviewed in batch at phase boundaries, never mid-bui
   The search tool's live endpoint (html.duckduckgo.com, the DefaultSearch HTML results page) has no prefab row: its markup and any bot wall for a home address are met only at first run; A11 reads a fixture page.
   Assumed: the results page keeps its markup. Reversible: yes.
   Blocks: search at first run if the markup moved.
+
+- G127 — node: n.proof — volatility: low — last_reviewed: phase-5
+  Every release-asset download in the workflows (restic, the speech models, the release's own fetches) retries 5 times on any error with curl's doubling backoff (about 31 s in all). The count is picked: GitHub's release CDN answered two demon jobs of one run with HTTP 618 at the same moment (demons run 46678055890), and an earlier demons job died at the speech models' fetch (run 46608388332); no published figure gives how long such an outage lasts.
+  Assumed: a release-CDN outage clears within half a minute. Reversible: yes (the flag in each workflow).
+  Blocks: nothing.
