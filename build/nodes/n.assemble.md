@@ -104,6 +104,26 @@ fixtures: `tests/assemble/` (TP-04 drawing at turn 48: 6K / 4.4K / 6.7K / 4.8K /
   kill_test: tests/assemble/budget_test.go TestRetellInViewIsMissed, TestRetellOneStepUpGrows
   negative_check: seen red (2026-12-01, local go test, recall's Cover writing no parent) — budget_test.go:278: the re-tell of a line in the tail was not read as a miss; budget_test.go:324: a re-tell one step up left B at 16000
   status: killed
+- D19: the spotlight carries no strike: a line a frozen band shows unstruck stays unstruck in view after a failure strikes it
+  kill_test: tests/assemble/strike_test.go TestStrikeRidesUntilRebuild
+  negative_check: seen red (2026-12-01, local amd64, wf/recall2) — strike_test.go:86: after the failure the spotlight carries the strike 0 times
+  status: killed
+- D20: a struck line renders in a rebuilt band like any other (the strike hidden)
+  kill_test: tests/assemble/strike_test.go TestStrikeRidesUntilRebuild
+  negative_check: seen red (2026-12-01, local amd64, wf/recall2) — strike_test.go:91: the rebuilt recent band does not render the line struck
+  status: killed
+- D21: one rebuild record for both bands, so a strike stops riding when the recent band is rebuilt while the deep band still shows the line unstruck
+  kill_test: tests/assemble/strike_test.go TestStrikeRidesUntilRebuild
+  negative_check: seen red (2026-12-01, local amd64, wf/recall2) — strike_test.go:96: with the deep band still frozen the spotlight carries the strike 0 times
+  status: killed
+- D22: a line both bands show is struck in the spotlight once per band
+  kill_test: tests/assemble/strike_test.go TestStrikeRidesUntilRebuild
+  negative_check: seen red (2026-12-01, local amd64, wf/recall2, the first build of this round) — strike_test.go:86: after the failure the spotlight carries the strike 2 times
+  status: killed
+- D23: what followed is tallied and left out of the spotlight
+  kill_test: tests/assemble/followed_test.go TestWhatFollowed
+  negative_check: seen red (2026-12-01, local amd64, wf/recall2) — followed_test.go:62: what followed the owner's words: the spotlight holds no <followed> line
+  status: killed
 
 ## clauses
 - [BINDING] origin: derived — TP-06 as built (server/budget): each model's B and controller state sit in its own budget row; B moves only as an exchange opens, from the outcomes settled since the last opening (in the order settled, each charged to the model that wrote the call it settles) and the re-tells found since; failures, redos and in-view re-tells feed a Bernoulli CUSUM against the model's rate while its B was at the start (rule of succession, counted before each outcome, from the cold start's 20 samples on), tuned so its in-control run length is the least at or past 1,000 outcomes; a crossing shrinks B by a quarter, never below the floor; a re-tell one step up grows B 8K, at most once per 20 outcomes, never past the ceiling; floor, start and ceiling are each capped at the model's context limit (kill_test: tests/assemble/budget_test.go TestBudgetShrinksOnCUSUM, TestBudgetPerModel, TestBudgetFloorAndCeiling, TestBudgetGrowsOncePer20, TestCUSUMTuned)
@@ -114,6 +134,7 @@ fixtures: `tests/assemble/` (TP-04 drawing at turn 48: 6K / 4.4K / 6.7K / 4.8K /
 - [ADVISORY] origin: derived — an opening request whose owner's or agent's words alone pass B goes out past B, within the ceiling: no owner words are cut (proposed gap: B clause vs owner words)
 - [BINDING] origin: derived — a turn's shown list is the spotlight lines its request carries, never a lit line the cap left out (kill_test: tests/assemble/budget_test.go TestShownIsWritten)
 - [BINDING] origin: derived — MR-3 as built: the opening request's spotlight (with the ids in view), bands, build and count, on a million-turn store living the same recent history as a thousand-turn store, take no longer than the small store's largest time for the same twenty task events (kill_test: tests/recall/flat_test.go TestTP16FlatPerTurn)
+- [BINDING] origin: derived — TP-04, TP-07: a line under the strike line renders struck (struck="1", the line's bytes unchanged) in the band built after its τ fell; each band keeps the lines it shows unstruck and the newest loop id at its build, and a line of either that a later failure strikes rides in the spotlight once, as <struck turn who>its bytes</struck>, after the open loops, until every band showing it unstruck is rebuilt (the deep band only at a promotion); what followed comes next, a <followed> line per step with its tallies and its newest call's bytes, until the spotlight cap (kill_test: tests/assemble/strike_test.go TestStrikeRidesUntilRebuild, tests/assemble/followed_test.go TestWhatFollowed)
 - [ADVISORY] origin: derived — the open-loop and kept-order reads go through a partial index on open loops; the synthetic year opens too few loops (a redline per step's first run) for TP-T16 to see a scan of every loop ever opened, so no demon is claimed for it
 
 ## open gaps

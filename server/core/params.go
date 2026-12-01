@@ -15,7 +15,7 @@ type Params struct {
 
 	DecayK, DecayAlpha float64 // Pavlik & Anderson
 
-	StrikeLine float64 // τ below it renders struck
+	StrikeLine float64 // τ below it a line renders struck; a struck call repeated is held once
 	Deadband   float64
 
 	BudgetFloor, BudgetStart, BudgetCeiling int
@@ -32,10 +32,10 @@ type Params struct {
 
 	LampBits, LampWordBits float64 // underlay: 14 bits with one word past 10
 	StandInWeight          float64
-	FollowedShare          float64 // what followed and closing a failure: ≥ ⅓ shared
-	Season                 time.Duration
+	FollowedShare          float64       // what followed and closing a failure: ≥ ⅓ shared
+	Season                 time.Duration // what followed: the same season, ±1 month of today's date
 
-	ClockWindow     time.Duration // same weekday within 90 minutes
+	ClockWindow     time.Duration // same weekday (or time of day) within 90 minutes
 	ClockDateWindow time.Duration // same date within a day and three hours
 
 	WakeLines      int           // heard wake: three lines

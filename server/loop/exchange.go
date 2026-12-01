@@ -51,6 +51,14 @@ func (l *Loop) exchange(ctx context.Context, opener core.Opener, parts []core.Pa
 	if opener == core.ByOwner {
 		l.standInsForOwner(ctx, parts)
 	}
+	// What followed reads every round of an owner's exchange through the owner's words
+	// that opened it (TP-04). The next turn's number is the same before and after a fold.
+	l.exFrom, l.exOwner = l.tailFrom+int64(len(l.tail)), nil
+	for _, p := range parts {
+		if opener == core.ByOwner && p.Kind == core.PartOwner {
+			l.exOwner = append(append(l.exOwner, p.Text...), ' ')
+		}
+	}
 
 	// B moves only as an exchange opens (TP-06): the outcomes settled since the last
 	// opening and the re-tells found since.
@@ -579,12 +587,27 @@ func (l *Loop) spotlight(ctx context.Context, rt models.Route, parts []core.Part
 		}
 		rows.Close()
 	}
-	spot, shown := l.A.Spotlight(ctx, rt.Model.ID, l.budget(ctx, rt), cue, last, inView, l.Heard, float64(l.tailFrom+int64(len(l.tail))))
+	// The steps this exchange has run are done: what followed leaves them out.
+	done := map[string]bool{}
+	for i, sh := range l.tail {
+		if l.tailFrom+int64(i) < l.exFrom {
+			continue
+		}
+		for _, p := range sh.Parts {
+			if p.Kind == core.PartCall {
+				_, name, _ := strings.Cut(p.Meta, " ")
+				done[step(name, p.Text)] = true
+			}
+		}
+	}
+	c := assemble.Cue{Inbound: cue, LastWords: last, Owner: l.exOwner, From: l.exFrom, Done: done, At: l.Clock.Now().In(l.loc(ctx))}
+	spot, shown := l.A.Spotlight(ctx, rt.Model.ID, l.budget(ctx, rt), c, inView, l.Heard, float64(l.tailFrom+int64(len(l.tail))))
 	return append(landed, spot...), shown
 }
 
 // settle is the outcome ledger, first in each turn: each reading settles its call by its
-// exit code; a failure is a redline (an open loop) that a success of the same step closes.
+// exit code; a failure is a redline (an open loop) that a success of the same step closes,
+// or another success that retraces at least FollowedShare of the failed call (TP-07).
 func (l *Loop) settle(ctx context.Context, parts []core.Part) {
 	if l.R == nil {
 		return
@@ -629,6 +652,7 @@ func (l *Loop) settle(ctx context.Context, parts []core.Part) {
 		l.R.Charge(ctx, n, id, call.Text, ok, "exit")
 		if ok {
 			l.S.DB.ExecContext(ctx, `UPDATE loops SET closed_turn=? WHERE kind='redline' AND step=? AND closed_turn IS NULL`, n, st)
+			l.closeRetraced(ctx, n, call.Text)
 		} else {
 			text := string(p.Text)
 			if len(text) > 400 {
@@ -636,6 +660,39 @@ func (l *Loop) settle(ctx context.Context, parts []core.Part) {
 			}
 			l.S.DB.ExecContext(ctx, `UPDATE loops SET closed_turn=? WHERE kind='redline' AND step=? AND closed_turn IS NULL`, n, st) // a newer reading of the same failure takes its place
 			l.S.DB.ExecContext(ctx, `INSERT INTO loops(kind, step, text, opened_turn, call_turn, call_id) VALUES('redline', ?, ?, ?, ?, ?)`, st, name+" "+string(call.Text)+" → "+text, n, callTurn, id)
+		}
+	}
+}
+
+// closeRetraced closes each open redline whose failed call a success's wording retraces
+// in at least FollowedShare of its information (TP-07). Retracing reads labels only, never
+// slot classes (TP-T10).
+func (l *Loop) closeRetraced(ctx context.Context, n int64, success []byte) {
+	type red struct {
+		id, turn int64
+		call     string
+	}
+	var reds []red
+	rows, err := l.S.DB.QueryContext(ctx, `SELECT id, call_turn, call_id FROM loops WHERE closed_turn IS NULL AND kind='redline' AND call_turn IS NOT NULL`)
+	if err != nil {
+		return
+	}
+	for rows.Next() {
+		var r red
+		if rows.Scan(&r.id, &r.turn, &r.call) == nil {
+			reds = append(reds, r)
+		}
+	}
+	rows.Close()
+	for _, r := range reds {
+		sh, err := l.S.Turn(ctx, r.turn)
+		if err != nil {
+			continue
+		}
+		for _, p := range sh.Parts {
+			if p.Kind == core.PartCall && strings.HasPrefix(p.Meta, r.call+" ") && l.R.Retraces(ctx, p.Text, success) >= l.P.FollowedShare {
+				l.S.DB.ExecContext(ctx, `UPDATE loops SET closed_turn=? WHERE id=?`, n, r.id)
+			}
 		}
 	}
 }
@@ -863,28 +920,7 @@ func (l *Loop) runDraft(ctx context.Context, turn int64, id, name string, class 
 }
 
 // step names a call's step: the tool and its first argument (TP-07).
-func step(name string, input []byte) string {
-	var m map[string]json.RawMessage
-	if json.Unmarshal(input, &m) != nil {
-		return name
-	}
-	// The first argument as written in the call's own bytes.
-	dec := json.NewDecoder(bytes.NewReader(input))
-	dec.Token()
-	if tok, err := dec.Token(); err == nil {
-		if k, ok := tok.(string); ok {
-			var v any
-			json.Unmarshal(m[k], &v)
-			if s, ok := v.(string); ok {
-				f := strings.Fields(s)
-				if len(f) > 0 {
-					return name + " " + f[0]
-				}
-			}
-		}
-	}
-	return name
-}
+func step(name string, input []byte) string { return core.Step(name, input) }
 
 func (l *Loop) record(ctx context.Context, st string) map[string]int {
 	var a, c, t int

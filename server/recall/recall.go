@@ -415,7 +415,7 @@ func (r *R) Lamp(ctx context.Context, cue []byte, now float64, exclude map[int64
 	// Each reached fragment comes with the columns the lamp reads, in the query that finds it.
 	cands := map[int64]reached{}
 	for k := range reach {
-		rows, err := r.S.DB.QueryContext(ctx, `SELECT fs.fragment, fr.turn, fr.start, fr.stop, fr.light FROM fragment_symbols fs JOIN fragments fr ON fr.id=fs.fragment WHERE fs.symbol=? AND fr.turn IS NOT NULL ORDER BY fs.fragment DESC LIMIT 64`, k)
+		rows, err := r.S.DB.QueryContext(ctx, `SELECT fs.fragment, fr.turn, fr.start, fr.stop, fr.light FROM fragment_symbols fs JOIN fragments fr ON fr.id=fs.fragment WHERE fs.symbol=? AND fr.turn IS NOT NULL ORDER BY fs.fragment DESC LIMIT ?`, k, Reach)
 		if err != nil {
 			continue
 		}

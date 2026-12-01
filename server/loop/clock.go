@@ -13,13 +13,12 @@ import (
 // The clock (TP-07, TP-11): a step the owner asked for ran in this window in k of the n
 // periods since it began; when (k+1)/(n+2) > ½ with k ≥ 2 (Laplace's rule of
 // succession) and it hasn't run in the window yet, the clock opens a turn for it. A run
-// a clock turn made counts only when the owner answered that turn.
-//
-// shortcut: daily windows only (the same time of day within 90 minutes, a page day
-// being a period); the weekday window and the date window join when a step has two
-// weekly periods of its own.
+// a clock turn made counts only when the owner answered that turn. A window is the same
+// weekday within ClockWindow, the same time of day standing in until the step has two
+// weekly periods of its own, or the same date within ClockDateWindow where that has
+// guessed better.
 
-const clockWidth = 90 * time.Minute // Default widths (TP-11)
+var clockWidth = core.Defaults.ClockWindow
 
 // ranStep records a step that ran on the owner's word or on a clock turn.
 func (l *Loop) ranStep(ctx context.Context, turn int64, opener core.Opener, name string, input []byte, rd core.Part) {
@@ -62,10 +61,11 @@ type clockDue struct {
 	step, tool string
 	at         time.Time
 	k, n       int
+	per        string // what a period is: days, a weekday's days, or months
 }
 
-// ClockWidth is the clock's window width (TP-11 Default widths).
-const ClockWidth = clockWidth
+// ClockWidth is the clock's window width around a time of day (TP-11 Default widths).
+var ClockWidth = clockWidth
 
 // AnsweredRuns is the SQL condition on step_runs (aliased sr) for the runs the clock
 // counts: on the owner's word, or opened by the clock and answered by the owner within a
@@ -109,60 +109,163 @@ func (l *Loop) clockNext(ctx context.Context) (clockDue, bool) {
 		if opened > 0 {
 			continue
 		}
-		if at, k, n, ok := Window(runs[st], now, loc); ok && (!found || at.Before(best.at)) {
-			best, found = clockDue{step: st, tool: tools[st], at: at, k: k, n: n}, true
+		if w := windowOf(runs[st], now, loc, l.P); w.ok && (!found || w.at.Before(best.at)) {
+			best, found = clockDue{step: st, tool: tools[st], at: w.at, k: w.k, n: w.n, per: w.per}, true
 		}
 	}
 	return best, found
 }
 
 // Window is the clock's rule over one step's runs, oldest first: the earliest window of
-// the page day now falls on in which the step ran in k of the n page days since its first
-// run, k ≥ 2 and (k+1)/(n+2) > ½, that it has not run in today and that has not passed.
+// the page day now falls on in which the step ran in k of the n periods since its first
+// run, k ≥ 2 and (k+1)/(n+2) > ½, that it has not run in this period and that has not
+// passed. A window is the same weekday within ClockWindow once the step's runs span two
+// weeks, the same time of day within ClockWindow until then; or the same date within
+// ClockDateWindow where that has guessed better: where the date's best window gives a
+// run a higher chance by the rule of succession than the weekday's (or the time of
+// day's) best window does.
 func Window(runs []time.Time, now time.Time, loc *time.Location) (at time.Time, k, n int, ok bool) {
+	w := windowOf(runs, now, loc, core.Defaults)
+	return w.at, w.k, w.n, w.ok
+}
+
+func windowOf(runs []time.Time, now time.Time, loc *time.Location, p core.Params) clockWindow {
 	if len(runs) == 0 {
-		return time.Time{}, 0, 0, false
-	}
-	type run struct {
-		day string
-		off time.Duration
+		return clockWindow{}
 	}
 	today, _ := pageDay(now, loc)
-	rs := make([]run, len(runs))
+	rs := make([]clockRun, len(runs))
 	for i, t := range runs {
 		rs[i].day, rs[i].off = pageDay(t, loc)
+		rs[i].t = t
 	}
-	for d := rs[0].day; d < today; d = dayStart(d, loc).AddDate(0, 0, 1).Format("2006-01-02") {
-		n++
+	kind := byTimeOfDay
+	if dayStart(today, loc).Sub(dayStart(rs[0].day, loc)) >= 14*24*time.Hour {
+		kind = byWeekday // two weekly periods of its own
 	}
-	for _, cand := range rs {
-		if cand.day == today {
+	w := windows(rs, now, loc, kind, p)
+	if d := windows(rs, now, loc, byDate, p); d.best > w.best {
+		w = d
+	}
+	return w
+}
+
+type clockRun struct {
+	day string
+	off time.Duration
+	t   time.Time
+}
+
+type windowKind int
+
+const (
+	byTimeOfDay windowKind = iota
+	byWeekday
+	byDate
+)
+
+type clockWindow struct {
+	at   time.Time
+	k, n int
+	ok   bool
+	best float64 // the highest (k+1)/(n+2) among the kind's windows the rule holds for
+	per  string
+}
+
+// windows applies the rule of succession to each past run's window of one kind.
+func windows(rs []clockRun, now time.Time, loc *time.Location, kind windowKind, p core.Params) clockWindow {
+	today, _ := pageDay(now, loc)
+	todayStart := dayStart(today, loc)
+	first := dayStart(rs[0].day, loc)
+	var out clockWindow
+	for _, c := range rs {
+		if c.day == today {
 			continue
 		}
-		days := map[string]bool{}
-		ranToday := false
-		for _, r := range rs {
-			if diff := r.off - cand.off; diff <= clockWidth && diff >= -clockWidth {
-				if r.day == today {
-					ranToday = true
-				} else {
-					days[r.day] = true
+		cStart := dayStart(c.day, loc)
+		var periods map[string]bool
+		var n int
+		var w time.Time // this period's window, at the candidate's time
+		var width time.Duration
+		ranNow := false
+		switch kind {
+		case byTimeOfDay, byWeekday:
+			width = p.ClockWindow
+			periods = map[string]bool{}
+			for d := first; d.Before(todayStart); d = d.AddDate(0, 0, 1) {
+				if kind == byTimeOfDay || d.Weekday() == cStart.Weekday() {
+					n++
 				}
 			}
+			for _, r := range rs {
+				if kind == byWeekday && dayStart(r.day, loc).Weekday() != cStart.Weekday() {
+					continue
+				}
+				if diff := r.off - c.off; diff <= width && diff >= -width {
+					if r.day == today {
+						ranNow = true
+					} else {
+						periods[r.day] = true
+					}
+				}
+			}
+			w = todayStart.Add(c.off)
+			if kind == byWeekday && todayStart.Weekday() != cStart.Weekday() {
+				w = time.Time{} // no window of this one today
+			}
+		case byDate:
+			width = p.ClockDateWindow
+			// The window's centre in a month: the candidate's date and time of day there.
+			// shortcut: a date past a month's end falls early in the next month, as
+			// time.Date normalizes it; a 29th–31st habit in a short month opens a day or
+			// three late until the clock knows a month's end.
+			centre := func(y int, m time.Month) time.Time {
+				return time.Date(y, m, cStart.Day(), 4, 0, 0, 0, loc).Add(c.off)
+			}
+			periods = map[string]bool{}
+			for m := time.Date(first.Year(), first.Month(), 1, 0, 0, 0, 0, loc); ; m = m.AddDate(0, 1, 0) {
+				ce := centre(m.Year(), m.Month())
+				if !ce.Before(todayStart) {
+					break
+				}
+				if !ce.Before(first) {
+					n++
+				}
+			}
+			cur := centre(todayStart.Year(), todayStart.Month())
+			for _, r := range rs {
+				for _, dm := range []int{-1, 0, 1} {
+					m := time.Date(r.t.In(loc).Year(), r.t.In(loc).Month()+time.Month(dm), 1, 0, 0, 0, 0, loc)
+					ce := centre(m.Year(), m.Month())
+					if diff := r.t.Sub(ce); diff <= width && diff >= -width {
+						if ce.Equal(cur) {
+							ranNow = true
+						} else if ce.Before(todayStart) && !ce.Before(first) {
+							periods[ce.Format("2006-01")] = true
+						}
+					}
+				}
+			}
+			if d, _ := pageDay(cur, loc); d == today {
+				w = cur
+			}
 		}
-		kk := len(days)
-		if ranToday || kk < 2 || 2*(kk+1) <= n+2 {
+		kk := len(periods)
+		if kk < 2 || 2*(kk+1) <= n+2 {
 			continue
 		}
-		w := dayStart(today, loc).Add(cand.off)
-		if now.After(w.Add(clockWidth)) {
-			continue // this window has passed today
+		if p := float64(kk+1) / float64(n+2); p > out.best {
+			out.best = p
 		}
-		if !ok || w.Before(at) {
-			at, k, ok = w, kk, true
+		if ranNow || w.IsZero() || now.After(w.Add(width)) {
+			continue // no window today, it ran in this one, or this one has passed
+		}
+		if !out.ok || w.Before(out.at) {
+			out.at, out.k, out.n, out.ok = w, kk, n, true
+			out.per = map[windowKind]string{byTimeOfDay: "days", byWeekday: cStart.Weekday().String() + "s", byDate: "months"}[kind]
 		}
 	}
-	return at, k, n, ok
+	return out
 }
 
 // orderTick opens a turn for each kept order with a time, early by the owner's usual time
@@ -244,8 +347,8 @@ func (l *Loop) stepTick(ctx context.Context) time.Time {
 		return time.Time{}
 	}
 	if n, _ := res.RowsAffected(); n == 1 {
-		l.Enqueue(ctx, "clock", fmt.Sprintf("the owner asked for %q in this window (around %s) on %d of the %d days since it began; it has not run today",
-			d.step, d.at.In(l.loc(ctx)).Format("15:04"), d.k, d.n))
+		l.Enqueue(ctx, "clock", fmt.Sprintf("the owner asked for %q in this window (around %s) on %d of the %d %s since it began; it has not run today",
+			d.step, d.at.In(l.loc(ctx)).Format("15:04"), d.k, d.n, d.per))
 	}
 	return time.Time{}
 }

@@ -114,6 +114,38 @@ fixtures: scripted fixture provider (`tests/fixtures/model`) and the acceptance 
   kill_test: tests/acceptance A15 budget_per_model
   negative_check: seen red (2026-12-01, local plebian-sysd:22.04 box, release artifact built with the patch on 0270c01) — budget_per_model: the failing model sent under B [32000 ×29] then [24000]; the other model under [24000]
   status: killed
+- D20: a lookup's rows longer than half of what B leaves are quoted whole in the next request
+  kill_test: tests/loop/sub_test.go TestLongLookupReadBySubAgent
+  negative_check: seen red (2026-12-01, local amd64, wf/recall2; the room check never true) — sub_test.go:206: long rows: sub-agent read false, quoted whole in a main request false
+  status: killed
+- D21: the call that became a job is settled by its "still running" reading
+  kill_test: tests/loop/jobs_test.go TestJobSettledByItsResult
+  negative_check: seen red (2026-12-01, local amd64, wf/recall2; settle's job check removed) — jobs_test.go:275: a job still running was settled (1 outcomes)
+  status: killed
+- D22: open loops' words never get stand-in rows (the writer after the exchange skipped)
+  kill_test: tests/loop/standin_test.go TestStandInsForOpenLoops
+  negative_check: seen red (2026-12-01, local amd64, wf/recall2) — standin_test.go:65: timed out (the open question's word culvert never got a row)
+  status: killed
+- D23: a failure closes only on a success of its own step
+  kill_test: tests/loop/redline_test.go TestRedlineClosedByRetrace
+  negative_check: seen red (2026-12-01, local amd64, wf/recall2) — redline_test.go:59: sudo's restart succeeded and 1 redlines stay open
+  status: killed
+- D24: any success closes every open failure, whatever share of it the success retraces
+  kill_test: tests/loop/redline_test.go TestRedlineClosedByRetrace
+  negative_check: seen red (2026-12-01, local amd64, wf/recall2) — redline_test.go:55: a success sharing only the frame closed the failure: 0 open redlines
+  status: killed
+- D25: the clock keeps the time-of-day window forever, so a weekly habit never opens a turn
+  kill_test: tests/loop/clock_week_test.go TestClockWeekdayWindow
+  negative_check: seen red (2026-12-01, local amd64, wf/recall2) — clock_week_test.go:56: the clock opened 0 turns on the third Monday at nine
+  status: killed
+- D26: the clock has no date window, so a monthly habit never opens a turn
+  kill_test: tests/loop/clock_week_test.go TestClockDateWindow
+  negative_check: seen red (2026-12-01, local amd64, wf/recall2) — clock_week_test.go:84: the clock opened 0 turns on the first of March
+  status: killed
+- D27: the date window is taken wherever it holds, not where it guessed better
+  kill_test: tests/loop/clock_week_test.go TestClockWeekdayWindow; tests/loop/clock_test.go TestClockFromTwoAsks
+  negative_check: seen red (2026-12-01, local amd64, wf/recall2) — clock_test.go:50: the clock opened 0 turns on the third night; clock_cut_test.go:42: from 04:09: the clock opened 0 turns on the third night; TestClockWeekdayWindow failed too
+  status: killed
 
 ## clauses
 - [BINDING] origin: derived — each request's B is read from its model's own budget row (the start when the model has none), capped at the model's context limit; the controller runs only as an exchange opens, before the fold, so every request of an exchange is sent under the B it opened with; an owner-opened exchange reads its first sheet's re-tells against the request the owner answered, with the model that read it (kill_test: tests/acceptance A15 budget_per_model; tests/assemble/budget_test.go TestRetellInViewIsMissed)
@@ -123,6 +155,8 @@ fixtures: scripted fixture provider (`tests/fixtures/model`) and the acceptance 
 - [BINDING] origin: derived — a step with standing is a job from its announcement; any owner message after the announcing event stops it; a restart resumes a job still in its window and reports one that was running as interrupted by its id (kill_test: tests/loop/jobs_test.go TestStopWindowDoesNotBlock, TestJobInterruptedNotRerun)
 - [BINDING] origin: derived — TP-02 step 11: the harness runs the sealed call; a sub-agent holding no tools reads its output when the tool's runs' median raw reading runs longer than the median line (the cold-start prior until G001's refit) or the tool has no runs yet; its notes are the reading, with the run's exit code, class and outside mark; the harness's own record calls (tools.Record) and readings already a sub-agent's summary (tools.Result.Summary) are never read again; a sub-agent that writes nothing leaves the output as it is (kill_test: tests/loop/threshold_test.go TestSubAgentThreshold)
 - [BINDING] origin: derived — the owner's hand-back at the wheel (or the live view dropping while held) opens a turn, opener wheel, holding the page's address and title as outside words, unless a browse task is running (it waited for the wheel and reads the page itself) (kill_test: tests/browser/handback_test.go TestHandBackHeard, tests/loop/wheel_test.go TestWheelTurn)
+- [BINDING] origin: derived — TP-07: a success closes the open redlines of its own step and every open redline whose failed call it retraces in at least FollowedShare of the call's information, counted as covering counts it (shared labels; a lone shared word is no retrace; never a slot class) (kill_test: tests/loop/redline_test.go TestRedlineClosedByRetrace)
+- [BINDING] origin: derived — TP-11 clock windows: until a step's runs span two weeks a window is the same time of day within ClockWindow, a period a page day; from then the same weekday within ClockWindow, a period that weekday's page day; the same date within ClockDateWindow, a period a month, is the window where its best window's (k+1)/(n+2) beats the other kind's best; each opens at a past run's time on the page day its period falls on, once (kill_test: tests/loop/clock_week_test.go TestClockWeekdayWindow, TestClockDateWindow; tests/loop/clock_test.go TestClockFromTwoAsks)
 - [BINDING] origin: derived — a kept order with a time opens one turn (opener order) once the clock reaches its due time less the owner's usual time to answer; clock_opened records it under "order <id>" and its due time (kill_test: tests/loop/order_test.go TestTimedOrderOpensTurn)
 - [BINDING] origin: derived — the loop is the grammar's outside writer of stand-ins: the model picked for the stand_in role is shown one word; the owner's words new to the thread are written as the exchange opens, before the lamp reads the cue; open loops' words after the exchange, one writer at a time; with no stand-in model, rows wait unwritten (kill_test: tests/loop/standin_test.go TestStandInShownOnlyTheWord, TestStandInsForOpenLoops)
 

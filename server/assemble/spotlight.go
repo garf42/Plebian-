@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"time"
 
 	"plebian/server/grammar"
 )
@@ -14,12 +15,24 @@ import (
 // with who said each and when, for this request only.
 type Heard func(ctx context.Context, cue []byte) []byte
 
+// Cue is what lights a spotlight: the inbound and the agent's last words (the lamp's two
+// beams), and for what followed, the owner's words that opened the exchange, its first
+// turn, the steps it has already run and the wall time (for the season).
+type Cue struct {
+	Inbound, LastWords []byte
+	Owner              []byte
+	From               int64
+	Done               map[string]bool
+	At                 time.Time
+}
+
 // Spotlight is the quoted record beside the inbound, capped at SpotlightShare of B and
-// filled in order: open loops; kept orders and strikes waiting for a rebuild; then lit
-// lines and heard lines lit past chance (a third each, room heard lines leave going to
-// lit lines); use counts ride with lit lines. Every line is a byte-exact span or a count
-// the harness computed.
-func (a *Assembler) Spotlight(ctx context.Context, model string, B int, inbound, lastWords []byte, inView map[int64]bool, heard Heard, now float64) ([]byte, []int64) {
+// filled in order: open loops, kept orders among them; strikes waiting for a rebuild;
+// what followed; then lit lines and heard lines lit past chance (a third each, room heard
+// lines leave going to lit lines); use counts ride with lit lines. Every line is a
+// byte-exact span or a count the harness computed.
+func (a *Assembler) Spotlight(ctx context.Context, model string, B int, cue Cue, inView map[int64]bool, heard Heard, now float64) ([]byte, []int64) {
+	inbound, lastWords := cue.Inbound, cue.LastWords
 	capTokens := int(float64(B) * a.P.SpotlightShare)
 	var b bytes.Buffer
 	var shown []int64
@@ -52,6 +65,30 @@ func (a *Assembler) Spotlight(ctx context.Context, model string, B int, inbound,
 			if !put(fmt.Sprintf("<open kind=\"%s\" turn=\"%d\">%s</open>\n", l.kind, l.turn, l.text)) {
 				break
 			}
+		}
+	}
+	// Strikes a frozen band can't show yet ride here until its next rebuild (TP-07).
+	st := a.load(ctx)
+	struck := map[int64]bool{}
+	for _, band := range []struct {
+		lines []int64
+		after int64
+	}{{st.DeepLines, st.DeepLoop}, {st.RecentLines, st.RecentLoop}} {
+		for _, l := range a.R.StruckLines(ctx, band.lines, band.after) {
+			if !struck[l.Fragment] && put(fmt.Sprintf("<struck turn=\"%d\" who=\"%s\">%s</struck>\n", l.Turn, l.Writer, l.Text)) {
+				struck[l.Fragment] = true
+				shown = append(shown, l.Fragment)
+			}
+		}
+	}
+	// What followed: the steps that came next when the owner said this before (TP-04).
+	for _, f := range a.R.Followed(ctx, cue.Owner, lastWords, cue.From, cue.At, cue.Done) {
+		season := 0
+		if f.Season {
+			season = 1
+		}
+		if !put(fmt.Sprintf("<followed tool=\"%s\" n=\"%d\" worked=\"%d\" of=\"%d\" season=\"%d\" turn=\"%d\">%s</followed>\n", f.Tool, f.N, f.Worked, f.Of, season, f.Turn, f.Wording)) {
+			break
 		}
 	}
 	rest := capTokens - used
