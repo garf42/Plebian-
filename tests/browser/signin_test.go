@@ -129,6 +129,12 @@ func TestSignInThrowaway(t *testing.T) {
 	if frames == 0 {
 		t.Fatal("the sign-in streamed no frames")
 	}
+	profile, _ := g.Cookies(ctx, "")
+	for _, k := range profile {
+		if _, ok := want[k.Name]; ok {
+			t.Fatalf("D7: the agent's profile holds the Google session's %s", k.Name)
+		}
+	}
 	if len(inside) != 1 || len(ctxAtHand) != 1 || ctxAtHand[0] != inside[0] {
 		t.Fatalf("contexts: %v during the sign-in, %v at the hand-over", inside, ctxAtHand)
 	}
@@ -140,12 +146,6 @@ func TestSignInThrowaway(t *testing.T) {
 	}
 	if len(after) != 0 {
 		t.Fatalf("D6: the throwaway context outlived the hand-over: %v", after)
-	}
-	profile, _ := g.Cookies(ctx, "")
-	for _, k := range profile {
-		if _, ok := want[k.Name]; ok {
-			t.Fatalf("D7: the agent's profile holds the Google session's %s", k.Name)
-		}
 	}
 	if g.Holding() || g.Page() != agentPage || drafts != 0 {
 		t.Fatalf("after the sign-in: wheel held %v, agent page %q (was %q), drafts %d", g.Holding(), g.Page(), agentPage, drafts)
