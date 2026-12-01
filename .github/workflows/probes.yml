@@ -107,6 +107,7 @@ jobs:
             go.sum
             tests/fixtures/go.sum
             tests/probes/tailnet/go.sum
+            tests/probes/qr/go.sum
       - uses: actions/setup-node@v7
         with:
           node-version: '22'
@@ -158,10 +159,14 @@ jobs:
         id: tailnet
         continue-on-error: true
         run: cd tests/probes/tailnet && for i in 1 2; do go test -count=1 -v . | grep -E '^(PROBE|--- |ok|FAIL|PASS)'; done 2>&1 | tee "$RUNNER_TEMP/out-tailnet.txt"
+      - name: The printed pairing code, decoded by ZXing (twice)
+        id: qr
+        continue-on-error: true
+        run: cd tests/probes/qr && for i in 1 2; do go test -count=1 -v . | grep -E '^(PROBE|--- |ok|FAIL)'; done 2>&1 | tee "$RUNNER_TEMP/out-qr.txt"
       - name: Results (the job fails if any probe did)
         if: always()
         run: |
           set +e
-          for f in speech sandbox imap ical tailnet; do echo "== $f"; cut -c1-3000 "$RUNNER_TEMP/out-$f.txt" 2>/dev/null; done
-          echo "outcomes: speech=${{ steps.speech.outcome }} sandbox=${{ steps.sandbox.outcome }} imap=${{ steps.imap.outcome }} ical=${{ steps.ical.outcome }} tailnet=${{ steps.tailnet.outcome }}"
-          for o in ${{ steps.speech.outcome }} ${{ steps.sandbox.outcome }} ${{ steps.imap.outcome }} ${{ steps.ical.outcome }} ${{ steps.tailnet.outcome }}; do [ "$o" = success ] || exit 1; done
+          for f in speech sandbox imap ical tailnet qr; do echo "== $f"; cut -c1-3000 "$RUNNER_TEMP/out-$f.txt" 2>/dev/null; done
+          echo "outcomes: speech=${{ steps.speech.outcome }} sandbox=${{ steps.sandbox.outcome }} imap=${{ steps.imap.outcome }} ical=${{ steps.ical.outcome }} tailnet=${{ steps.tailnet.outcome }} qr=${{ steps.qr.outcome }}"
+          for o in ${{ steps.speech.outcome }} ${{ steps.sandbox.outcome }} ${{ steps.imap.outcome }} ${{ steps.ical.outcome }} ${{ steps.tailnet.outcome }} ${{ steps.qr.outcome }}; do [ "$o" = success ] || exit 1; done
