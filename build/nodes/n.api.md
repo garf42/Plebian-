@@ -59,12 +59,17 @@ fixtures: `tests/api/`; scenarios A02, A03, A14
   kill_test: tests/api/app_data_test.go TestBodyNamingAnUnreadFieldIsRefused
   negative_check: seen red (2026-12-01, go test, unknown fields allowed in every body) — app_data_test.go:293: 0: POST /v1/messages with a field the server does not read answered 200 … 15: POST /v1/setup/updates …; app_data_test.go:300: refused bodies were taken: reached [omi grant deploy model model/select mail calendar storage backups updates], 6 events, 2 taps
   status: killed
+- D8: the app's report of the Omi is refused when it names the Omi's model, or kept without the state it means and when it came, so the agent's live state cannot say which Omi or as of when
+  kill_test: tests/api/omi_test.go TestOmiLiveState
+  negative_check: seen red (2026-12-01, go test ./tests/api locally, POST /v1/omi/state's fields without "model") — omi_test.go:51: the Omi's report with its model: 400, kept <nil>; the other (audio.Node.OmiState keeping the body as posted) — omi_test.go:51: the Omi's report with its model: 200, kept &{State: Model:Omi CV 1 Firmware:3.0.24 At: Battery:41 WaitingFiles:2}
+  status: killed
 
 ## clauses
 - [ADVISORY] origin: derived — Settings → Model's role choice is api.ModelRoute + api.SetRole, the same calls a deployed model switch from the brief makes (n.ops); GET /v1/week items carry `link`, an approved change's hands-on link, which the archive opens with the open circle (kill_test: tests/ops/brief_test.go TestModelSwitchReplayedFirst; app/test/app/test_hands_on_link_test.dart)
 - [BINDING] origin: derived — every body is read exactly as API.md names it: a body naming a field its endpoint does not read is refused whole (400) before anything is taken (D7) kill_test: tests/api/app_data_test.go TestBodyNamingAnUnreadFieldIsRefused
 - [BINDING] origin: derived — a deploy names exactly one of a ready brief item or a candidate (an absolute path or an https URL), checked while the owner's signed request is open; one the server cannot act on is refused (400), never taken and dropped (D6) kill_test: app/test/seams/test_app_to_api_test.dart
 - [BINDING] origin: derived — a tap's stretch is found by its id, never by comparing times as text (D5) kill_test: tests/api/app_data_test.go TestTapCarriesItsStretch
+- [BINDING] origin: derived — the server keeps the app's last Omi report (POST /v1/omi/state, with the Omi's DIS model) with the state it means and when it came; Server.Omi gives it beside GET /v1/firmware's body (one shape, packageJSON) as the omi skill's live state, each null when there is none (kill_test: tests/api/omi_test.go TestOmiLiveState)
 
 ## open gaps
 - G010 — license choice

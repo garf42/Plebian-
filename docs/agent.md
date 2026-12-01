@@ -63,6 +63,12 @@ Each tool is one line in the tool band (TP-04): a name and what it does. Each st
   - One MCP client serves the owner's servers and the browser's Playwright MCP. It asks for 2026-07-28 and, by that revision's backward compatibility, falls back to the `initialize` handshake for a server of the handshake era (2025-11-25, which Playwright MCP 0.0.86 speaks).
   - Adding a server is an outside change that runs only as a draft the owner approved, never on standing.
   - The library's lines are reread as an exchange opens, so the band never changes inside one.
+  - Skills the release carries are folders in the program (`server/tools/skills/<name>`); the runner lays each into the library as it starts, so install and update put the release's copy there, replacing a folder of the same name; a skill the agent wrote under another name stays.
+  - A skill can read the server's own state with its body: `use` loading it appends that state to the reading as `live:`, read at that moment and never written into the band.
+- **The Omi's expert:** the release's `omi` skill is where the agent answers the owner's questions about the Omi: pairing, the button and its buzzes, the light, live and stored audio, battery and charging, firmware and its update, range, and what to do when something is off.
+  - Its facts come from Omi's own docs and its app and firmware source at the commit `firmware/omi.pin` names, each citing its file at that commit; where Plebian does otherwise, the line says so and cites Plebian's own code or docs.
+  - Its `live:` block is the Omi's live state: the app's last report of the Omi (model, firmware revision, battery, link state, recordings waiting on it, clock offset), the state it means and when it came, and the firmware package the release carries (`GET /v1/firmware`'s body).
+  - A question the skill does not answer is said to be unanswered; Omi's docs are a `fetch` on the owner's word.
 - **Self-equipping:** the agent can write new skills and scripts into the library (a local change). A capability that reaches past the machine starts with no standing.
 - **MCP classes:** a tool annotated read-only is *read*; anything else is *outside change*; output from open-world tools is outside words. Annotations from servers the owner didn't add are ignored.
 - **Secrets:** stored in a file only the server user can read; a tool refers to a secret by name; the harness puts its value into the tool's environment and scrubs it out of the output before the output becomes a reading. The model never sees a secret.
