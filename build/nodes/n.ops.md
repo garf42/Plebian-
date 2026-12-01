@@ -173,6 +173,15 @@ fixtures: scenarios A01, A17, A18, A20; probe `tests/probes/backup`; TestOwnerPa
   negative_check: seen red (2026-12-01, plebian-sysd:22.04 box, the patch on c929867) — root_removed: the root is still there; accounts_removed: accounts left: [plebian plebian-tools]
   status: killed
 
+- D35: the setup skill leaves a first-run item out, so the owner is never asked it on the box and its outcome is never recorded (the id still in the records example, the step gone)
+  kill_test: tests/ops/setup_test.go TestSetupAsksEveryFirstRunItem
+  negative_check: seen red (2026-12-01, go test ./tests/ops on the host, the `omi.tap` step taken out of .claude/skills/setup/SKILL.md, its id left in the records example) — setup_test.go:68: tests/probes/omi/first_run_checklist.md item 4 (omi.tap): no step of the setup skill asks it
+  status: killed
+- D36: the setup skill sends the owner to a checklist file to work through alone instead of asking each item in the conversation (PL-08)
+  kill_test: tests/ops/setup_test.go TestSetupAsksEveryFirstRunItem
+  negative_check: seen red (2026-12-01, go test ./tests/ops on the host, the skill's earlier line "The real Omi, first run: `tests/probes/omi/first_run_checklist.md`." put back in step 7) — setup_test.go:36: the setup skill sends the owner to a checklist; it asks each item in conversation
+  status: killed
+
 ## clauses
 - [ADVISORY] origin: derived — install and update reach each account's user manager through `systemctl start user@<uid>.service` (systemd returns once it is ready) and the manager's own socket; measured: on a box without dbus-user-session, the wait for a user bus that never came made install 140 s longer and `systemctl --user -M <account>@` fails there ("Transport endpoint is not connected")
 - [BINDING] origin: derived — the brief's item ids name what the owner decides: c<n> a change (approve), d<n> a differing candidate (approve accepts exactly that difference), u<n> a ready candidate (deploy), a standing step by its name (grant); the mechanic runs once, as the tools user with the network, on plebian/brief-<id>, and CI's server workflow artifact build-<arch> is the candidate (kill_test: tests/ops/brief_test.go TestBranchThroughCIToCandidate)
@@ -185,6 +194,7 @@ fixtures: scenarios A01, A17, A18, A20; probe `tests/probes/backup`; TestOwnerPa
 - [ADVISORY] origin: derived — a mechanic's hands-on link is the first https URL on its stdout (scrubbed of secrets), kept in the item's issue column and served as Item.link; the box pushes the branch only when HEAD moved, so a remote session pushes plebian/brief-<id> itself (kill_test: tests/ops/brief_test.go TestMechanicSessionLink)
 
 - [BINDING] origin: derived — an account is removed (by uninstall, or by an install that finds it with its root no longer holding the program) only after its linger flag is off, `systemctl stop user@<uid>.service` has returned, and no process whose real, effective or saved uid is its remains, waited for up to that manager's TimeoutStopUSec; the root goes only once both accounts have; an account whose root holds the program elsewhere stops the install, naming that root (kill_test: tests/acceptance A01 reinstall_serves, uninstall_ends_every_process, install_after_unfinished_uninstall; MR-1)
+- [BINDING] origin: derived — what only the owner's box, phone, Omi and accounts can show is a numbered item of a first-run checklist under tests/probes/<part>/ carrying an id; the setup skill asks each in one of its numbered steps by that id, names no checklist, and appends each outcome to its checkout's `.claude/first-run.jsonl` (git-ignored, read back at its next run) (kill_test: tests/ops/setup_test.go TestSetupAsksEveryFirstRunItem)
 
 ## open gaps
 - G007 — unprivileged sandbox on Raspberry Pi OS

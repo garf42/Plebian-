@@ -1,6 +1,6 @@
 # First run on the owner's box, phone and accounts
 
-CI installs each release in Debian 12 and 13 arm64 systemd containers and runs every feed against a fixture. What only the owner's Pi, phone and accounts can show is below, each line naming the gap or prefab it closes. Each line is pass/fail and carries an id.
+CI takes each build through the setup skill's steps in Debian 12 and 13 arm64 systemd containers (TestOwnerPath, TestTailnetPath, the pi job in `.github/workflows/server.yml`) and runs A01–A20 against fixtures on amd64 and arm64 runners. What only the owner's Pi, phone and accounts can show is below, each line naming the gap or prefab it closes. Each line is pass/fail and carries an id.
 
 - The owner never reads this file. The setup skill (`.claude/skills/setup/SKILL.md`) asks each item in conversation by its id and records the outcome on the box, in `.claude/first-run.jsonl` of the owner's checkout.
 - A failure recorded there goes to `build/gaps.md` with what was seen.
