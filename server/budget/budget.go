@@ -91,17 +91,29 @@ func (c *Controller) get(rs map[string]*row, model string) *row {
 	return r
 }
 
-func (c *Controller) save(ctx context.Context, rs map[string]*row) error {
+// save writes the moved rows and, when cursor is set, how far the outcomes have been
+// read, in one transaction: an outcome is never counted twice or lost across a crash.
+func (c *Controller) save(ctx context.Context, rs map[string]*row, cursor *int64) error {
+	tx, err := c.S.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
 	for m, r := range rs {
 		if !r.dirty {
 			continue
 		}
 		s, _ := json.Marshal(r.st)
-		if _, err := c.S.DB.ExecContext(ctx, `INSERT INTO budget(model, b, state) VALUES(?,?,?) ON CONFLICT(model) DO UPDATE SET b=excluded.b, state=excluded.state`, m, r.b, string(s)); err != nil {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO budget(model, b, state) VALUES(?,?,?) ON CONFLICT(model) DO UPDATE SET b=excluded.b, state=excluded.state`, m, r.b, string(s)); err != nil {
 			return err
 		}
 	}
-	return nil
+	if cursor != nil {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO settings(key, value) VALUES('budget_outcomes', ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value`, fmt.Sprint(*cursor)); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
 }
 
 // Open runs as an exchange opens: the outcomes settled since the last opening, in the
@@ -162,10 +174,7 @@ func (c *Controller) Open(ctx context.Context, limit Limit) error {
 			r.dirty = true
 		}
 	}
-	if err := c.save(ctx, rs); err != nil {
-		return err
-	}
-	return c.S.SetSetting(ctx, "budget_outcomes", fmt.Sprint(cursor))
+	return c.save(ctx, rs, &cursor)
 }
 
 // Retold records re-tells the owner's message made, for the model whose request it
@@ -184,7 +193,7 @@ func (c *Controller) Retold(ctx context.Context, model string, missed, up int) e
 	r.st.Missed += missed
 	r.st.Up += up
 	r.dirty = true
-	return c.save(ctx, map[string]*row{model: r})
+	return c.save(ctx, map[string]*row{model: r}, nil)
 }
 
 // observe is one outcome: a step of the CUSUM once the start rate has the cold start's
