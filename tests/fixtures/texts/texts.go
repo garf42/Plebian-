@@ -653,7 +653,7 @@ func (g *GM) handle(d *gmproto.OutgoingRPCData, ttl time.Duration) {
 			// The phone then reports its own outgoing text, as it reports every message.
 			g.waiting = append(g.waiting, &gmproto.Message{MessageID: fmt.Sprintf("out-%d", g.seq), TmpID: q.TmpID,
 				MessageStatus: &gmproto.MessageStatus{Status: gmproto.MessageStatusType_OUTGOING_COMPLETE},
-				Timestamp: time.Now().UnixMicro(), ConversationID: q.ConversationID, ParticipantID: "1", Type: 1,
+				Timestamp:     time.Now().UnixMicro(), ConversationID: q.ConversationID, ParticipantID: "1", Type: 1,
 				MessageInfo: []*gmproto.MessageInfo{{Data: &gmproto.MessageInfo_MessageContent{MessageContent: &gmproto.MessageContent{Content: text}}}}})
 			g.flushWaiting()
 		}

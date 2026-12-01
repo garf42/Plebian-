@@ -262,7 +262,7 @@ func TestTextOnlyOnApprovedDraft(t *testing.T) {
 	}
 	k.Model.SetScript(model.Script{Steps: []*model.Step{call(), say("Sent.")}})
 	k.Say("yes, send it")
-	if s := sent();len(s) != 1 || s[0].Text != "on my way" || s[0].ConversationID != "c-dale" {
+	if s := sent(); len(s) != 1 || s[0].Text != "on my way" || s[0].ConversationID != "c-dale" {
 		t.Fatalf("after approval the phone sent %+v", s)
 	}
 }
