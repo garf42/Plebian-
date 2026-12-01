@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 )
 
@@ -211,6 +212,25 @@ func Install(o InstallOptions) (err error) {
 			}
 		} else {
 			fresh = false // an existing root: its store is never rolled back
+		}
+	}
+	// An account whose root is gone is what an uninstall that stopped part way left: it is
+	// removed, and the install goes on as on a box without it. An account whose root holds
+	// Plebian elsewhere is that install's.
+	for _, name := range []string{ServerUser, ToolsUser} {
+		u, err := user.Lookup(name)
+		if err != nil {
+			continue
+		}
+		at := Root(filepath.Dir(filepath.Dir(u.HomeDir)))
+		if _, err := os.Stat(at.Bin()); err == nil {
+			if at != r {
+				return fmt.Errorf("Plebian is installed at %s: sudo %s update --root %s updates it, sudo %s uninstall --root %s removes it", at, at.Bin(), at, at.Bin(), at)
+			}
+			continue
+		}
+		if err := removeAccount(name); err != nil {
+			return fmt.Errorf("the account %s, left by an uninstall of %s that did not finish, could not be removed: %w", name, at, err)
 		}
 	}
 	_, hadServer := user.Lookup(ServerUser)
@@ -455,6 +475,88 @@ func Install(o InstallOptions) (err error) {
 	return waitAPI(r, 60*time.Second)
 }
 
+// removeAccount ends all an account runs and deletes it, with its group. userdel refuses
+// an account any process still runs as, so first its linger flag goes, its user manager is
+// stopped (systemctl returns once systemd has stopped it and every process in it), and any
+// process left under its uid (one root started as it, outside the manager) is killed and
+// waited for, as long as systemd waits on the manager's own stop.
+func removeAccount(name string) error {
+	uid, _, err := uidOf(name)
+	if err != nil {
+		return nil
+	}
+	var errs []string
+	if err := run("loginctl", "disable-linger", name); err != nil {
+		errs = append(errs, err.Error())
+	}
+	manager := fmt.Sprintf("user@%d.service", uid)
+	if err := run("systemctl", "stop", manager); err != nil {
+		errs = append(errs, err.Error())
+	}
+	if err := killUID(uid, stopTimeout(manager)); err != nil {
+		errs = append(errs, err.Error())
+	}
+	if err := run("userdel", name); err != nil {
+		errs = append(errs, err.Error())
+	}
+	if _, err := user.LookupGroup(name); err == nil {
+		if err := run("groupdel", name); err != nil {
+			errs = append(errs, err.Error())
+		}
+	}
+	if len(errs) > 0 {
+		return errors.New(strings.Join(errs, "; "))
+	}
+	return nil
+}
+
+// stopTimeout is how long systemd waits for a unit to stop (its TimeoutStopUSec, as
+// systemctl show prints it: "5s", "1min 30s"); infinity, or a value it cannot read, is no
+// bound, as it is for systemd.
+func stopTimeout(unit string) time.Duration {
+	out, err := exec.Command("systemctl", "show", "--property", "TimeoutStopUSec", "--value", unit).Output()
+	if err != nil {
+		return -1
+	}
+	d, err := time.ParseDuration(strings.NewReplacer("min", "m", " ", "").Replace(strings.TrimSpace(string(out))))
+	if err != nil {
+		return -1
+	}
+	return d
+}
+
+// killUID kills every process running as uid (real, effective or saved: what userdel
+// checks) until none is left; with wait >= 0, it gives up after wait.
+func killUID(uid int, wait time.Duration) error {
+	deadline := time.Now().Add(wait)
+	for {
+		var left []int
+		ents, _ := os.ReadDir("/proc")
+		for _, e := range ents {
+			pid, err := strconv.Atoi(e.Name())
+			if err != nil {
+				continue
+			}
+			b, _ := os.ReadFile(filepath.Join("/proc", e.Name(), "status"))
+			for _, ln := range strings.Split(string(b), "\n") {
+				if f := strings.Fields(ln); len(f) >= 4 && f[0] == "Uid:" && (f[1] == strconv.Itoa(uid) || f[2] == strconv.Itoa(uid) || f[3] == strconv.Itoa(uid)) {
+					left = append(left, pid)
+				}
+			}
+		}
+		if len(left) == 0 {
+			return nil
+		}
+		if wait >= 0 && time.Now().After(deadline) {
+			return fmt.Errorf("processes %v still run as uid %d", left, uid)
+		}
+		for _, pid := range left {
+			syscall.Kill(pid, syscall.SIGKILL)
+		}
+		time.Sleep(100 * time.Millisecond) // shortcut: polls /proc; a pidfd per process would wake on each exit
+	}
+}
+
 func waitAPI(r Root, d time.Duration) error {
 	deadline := time.Now().Add(d)
 	for time.Now().Before(deadline) {
@@ -472,28 +574,9 @@ func Uninstall(r Root) error {
 		return errors.New("uninstall needs root")
 	}
 	var errs []string
-	for _, x := range []struct{ u, svc string }{{ServerUser, "plebian.service"}, {ToolsUser, "plebian-runner.service"}} {
-		if _, err := user.Lookup(x.u); err != nil {
-			continue
-		}
-		userCtl(x.u, "disable", "--now", x.svc)
-		if err := run("loginctl", "disable-linger", x.u); err != nil {
+	for _, u := range []string{ServerUser, ToolsUser} {
+		if err := removeAccount(u); err != nil {
 			errs = append(errs, err.Error())
-		}
-		run("loginctl", "terminate-user", x.u)
-		uid, _, _ := uidOf(x.u)
-		for i := 0; i < 100; i++ { // the user manager exits once linger is off
-			if _, err := os.Stat(fmt.Sprintf("/run/user/%d", uid)); err != nil {
-				break
-			}
-			time.Sleep(100 * time.Millisecond)
-		}
-		run("pkill", "-KILL", "-u", x.u)
-		if err := run("userdel", x.u); err != nil {
-			errs = append(errs, err.Error())
-		}
-		if _, err := user.LookupGroup(x.u); err == nil {
-			run("groupdel", x.u)
 		}
 	}
 	if _, err := os.Stat(r.Bin()); err == nil {

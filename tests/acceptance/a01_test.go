@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
+	"os/user"
 	"path/filepath"
 	"sort"
 	"strconv"
@@ -185,6 +186,12 @@ type a01 struct {
 	accountsLeft                                   []string
 	version                                        bool
 	commit                                         string
+	// Uninstall, then install, on one box.
+	reinstalled     bool     // a second install serves after the first's uninstall
+	inUseUninstall  string   // uninstall's error with a process userdel counts and kill -u misses
+	inUseLeft       []string // accounts that uninstall left
+	afterUnfinished bool     // an install serves over what an unfinished uninstall left
+	oldLeft         []string // the unfinished install's processes still running after it
 }
 
 func init() {
@@ -229,6 +236,7 @@ func init() {
 				}
 			}
 			h.Addr = "" // uninstalled: the version was checked above, while it served
+			reinstall(h, st)
 		},
 		Assert: func(h *H, c *C) {
 			c.Check("installed_and_serving", st.version && h.Root != "", "the installed server did not answer /v1/version")
@@ -255,8 +263,56 @@ func init() {
 			} else {
 				c.Check("uninstall_restores", false, "not uninstalled")
 			}
+			c.Check("reinstall_serves", st.reinstalled, "an install after the uninstall did not serve")
+			c.Check("uninstall_ends_every_process", st.reinstalled && st.inUseUninstall == "" && len(st.inUseLeft) == 0,
+				"with a process run as the server's account (real uid) uninstall said %q and left %v", st.inUseUninstall, st.inUseLeft)
+			c.Check("install_after_unfinished_uninstall", st.afterUnfinished && len(st.oldLeft) == 0,
+				"over what an unfinished uninstall left: served %v, its processes still running %v", st.afterUnfinished, st.oldLeft)
 		},
 	})
+}
+
+// reinstall drives uninstall-then-install on one box, the way back for an owner who
+// removed Plebian: a plain second install; an uninstall while a process userdel counts (real
+// uid the server's account, effective root, as a setuid program the account ran is) is
+// running, which a kill by effective uid misses; and an install over what an uninstall that
+// did not finish leaves (the accounts and their running manager, the root gone).
+func reinstall(h *H, st *a01) {
+	t := h.T
+	again := Install(t)
+	st.reinstalled = again.Do("GET", "/v1/version", nil, nil, false) == 200
+	u, err := user.Lookup("plebian")
+	if err != nil {
+		t.Fatalf("after the second install: %v", err)
+	}
+	holder := sudo("setpriv", "--ruid", u.Uid, "--euid", "0", "sleep", "infinity")
+	if err := holder.Start(); err != nil {
+		t.Fatalf("setpriv: %v", err)
+	}
+	t.Cleanup(func() { sudo("pkill", "-KILL", "-U", u.Uid).Run(); holder.Wait() })
+	Until(10*time.Second, func() bool { return exec.Command("pgrep", "-U", u.Uid, "-x", "sleep").Run() == nil })
+	if out, err := sudo(filepath.Join(again.Root, "bin", "plebian"), "uninstall", "--root", again.Root).CombinedOutput(); err != nil {
+		st.inUseUninstall = strings.TrimSpace(string(out))
+		t.Logf("uninstall with a process run as the server's account: %v %s", err, out)
+	}
+	for _, a := range []string{"plebian", "plebian-tools"} {
+		if exec.Command("id", a).Run() == nil {
+			st.inUseLeft = append(st.inUseLeft, a)
+		}
+	}
+	sudo("pkill", "-KILL", "-U", u.Uid).Run()
+	// What an uninstall whose userdel failed leaves: the root removed, the accounts and their
+	// services still there.
+	left := Install(t)
+	runOut(t, sudo("rm", "-rf", left.Root))
+	next := Install(t)
+	st.afterUnfinished = next.Do("GET", "/v1/version", nil, nil, false) == 200
+	out, _ := exec.Command("ps", "-eo", "args").Output()
+	for _, ln := range strings.Split(string(out), "\n") {
+		if strings.Contains(ln, left.Root+"/") {
+			st.oldLeft = append(st.oldLeft, strings.TrimSpace(ln))
+		}
+	}
 }
 
 func TestA01(t *testing.T) { Run(t, "A01") }
