@@ -261,7 +261,10 @@ func TestModelCardNamesRolesAndListing(t *testing.T) {
 func TestBodyNamingAnUnreadFieldIsRefused(t *testing.T) {
 	var reached []string
 	p := pairedServer(t, api.Hooks{
-		Admin:    func(_ context.Context, _, action string, _ []byte) error { reached = append(reached, action); return nil },
+		Admin: func(_ context.Context, _, action string, _ []byte) error {
+			reached = append(reached, action)
+			return nil
+		},
 		OmiState: func(context.Context, string, []byte) error { reached = append(reached, "omi"); return nil },
 		Setup: func(w http.ResponseWriter, _ *http.Request, card string) {
 			reached = append(reached, card)

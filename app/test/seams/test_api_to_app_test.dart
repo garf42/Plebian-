@@ -51,8 +51,8 @@ void main() {
     final real = byEndpoint({
       ...l!.routes,
       // What the server answered the app's own sends in the day.
-      for (final x in l!.api.calls)
-        if (x.method != 'GET' && x.status == 200 && x.response is Json) '${x.method} ${x.path}': x.response,
+      for (final x in l!.api.sends)
+        if (x.status == 200 && x.response is Json) '${x.method} ${x.path}': x.response,
     }, api);
     final fixture = <String, Map<String, Set<String>>>{};
     for (final f in [fixtures(), fixtures(empty: true)]) {

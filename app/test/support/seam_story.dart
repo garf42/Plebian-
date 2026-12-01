@@ -29,7 +29,7 @@ import 'screens.dart';
 /// answers, its entry goes and the call is checked like every other.
 const pending = {
   'POST /v1/setup/texts': 'the texts sign-in hand-over: the Texts card posts {} (API.md), and the server takes the Google cookies only '
-      'in the body until the live view hands them over (tasks #47, #48 of the feeds round)',
+      'in the body until the live view hands them over (G027)',
 };
 
 /// Polls [test] until it holds or [within] passes.

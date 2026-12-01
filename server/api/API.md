@@ -14,6 +14,10 @@ The app's only surface on the server. JSON over HTTP; one WebSocket for events, 
 - Every other endpoint: `Authorization: Bearer <token>`. Missing or unknown token → `401`, empty body, nothing read or written.
 - Signed admin actions: header `X-Plebian-Signature: <base64 ASN.1 ECDSA-SHA256 over the exact request body>`, body carries `"nonce"` (unique per device) and `"at"` (RFC 3339). A bearer token alone → `403`.
 
+## Bodies
+
+- A JSON body names only the fields given here for its endpoint; a body naming any other field → `400`, nothing taken. `POST /v1/setup/texts` reads its own body (the sign-in hand-over).
+
 ## Owner
 
 - `POST /v1/messages` — `{"client_msg_id": "...", "text": "...", "sent_at": "<RFC 3339>", "quote": Quote | null}` → `{"id": "..."}`. Idempotent on `(device_id, client_msg_id)`. A quote naming no known kind and id, or carrying other fields → `400`, nothing stored.
@@ -71,7 +75,7 @@ The app's only surface on the server. JSON over HTTP; one WebSocket for events, 
 - `POST /v1/setup/storage` — `{"bucket": {"endpoint", "bucket", "key", "secret", "region"} | null}`.
 - `POST /v1/setup/backups` — `{"second_disk": "/path"|"", "offsite": "<restic repository>"|""}` → `{"key": "..."}` shown once.
 - `POST /v1/setup/updates` — `{"github_token", "mechanic": "<command>"|""}` → `{"ok", "status"}`; a token the repository refuses → `502`, the earlier token kept. The mechanic command reads the item's text from `PLEBIAN_TASK`.
-- Signed: `POST /v1/admin/grant` `{"step", "nonce", "at"}`; `POST /v1/admin/approve` `{"item", "nonce", "at"}`; `POST /v1/admin/skip` `{"item", "nonce", "at"}`; `POST /v1/admin/deploy` `{"item": "u<n>"} | {"candidate"}` with `"nonce", "at"`: a ready item, or a candidate tarball (absolute path or https URL, its `.sha256` beside it). The deploy replays again and goes only when every page matches, or the pages that differ are the difference the owner approved for that item; otherwise it is blocked and the difference waits in the brief as a `d<n>` item. Approve, skip and grant each record a `decision` event on the item; approve and skip are data only, read by what acts on the brief.
+- Signed: `POST /v1/admin/grant` `{"step", "nonce", "at"}`; `POST /v1/admin/approve` `{"item", "nonce", "at"}`; `POST /v1/admin/skip` `{"item", "nonce", "at"}`; `POST /v1/admin/deploy` `{"item": "u<n>"} | {"candidate"}` with `"nonce", "at"`: a ready item, or a candidate tarball (absolute path or https URL, its `.sha256` beside it). The deploy replays again and goes only when every page matches, or the pages that differ are the difference the owner approved for that item; otherwise it is blocked and the difference waits in the brief as a `d<n>` item. A deploy naming an item that is not ready, both an item and a candidate, or neither → `400`. Approve, skip and grant each record a `decision` event on the item; approve and skip are data only, read by what acts on the brief.
 
 ## Browser live view
 

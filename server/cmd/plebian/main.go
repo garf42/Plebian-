@@ -458,8 +458,12 @@ func serve(args []string) error {
 				if err != nil {
 					return err
 				}
+				// Checked, so a brief reshaped elsewhere refuses the deploy (and the seam
+				// driver goes red) instead of panicking in the owner's request.
+				m, _ := w.(map[string]any)
+				items, _ := m["brief"].([]ops.Item)
 				ready := false
-				for _, it := range w.(map[string]any)["brief"].([]ops.Item) {
+				for _, it := range items {
 					ready = ready || it.ID == a.Item && it.State == "ready"
 				}
 				if !ready {

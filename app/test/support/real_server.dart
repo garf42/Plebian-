@@ -136,6 +136,9 @@ class Recording implements Api {
   final Api inner;
   final calls = <Exchange>[];
 
+  /// What the app sent: its reads (GET, blobs, sockets) are not sends, and a screen may read the path it sends to.
+  List<Exchange> get sends => [for (final x in calls) if (x.method != 'GET') x];
+
   @override
   Uri get base => inner.base;
 

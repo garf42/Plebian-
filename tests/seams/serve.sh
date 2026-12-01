@@ -8,12 +8,23 @@
 #
 # Prints one JSON line once the server answers: {"addr", "link", "root", "pids",
 # "fixtures": {"time", "model", "mail", "ical", "s3", "omi"}} (each fixture's own line).
-# Everything started keeps running; the caller kills "pids".
+# Everything started keeps running; the caller kills "pids". On a failure everything
+# started is stopped.
 set -euo pipefail
 dir=$(realpath -m "$1")
 : "${PLEBIAN_BIN:?the server program}" "${FIXTURE_BIN:?the fixtures CLI}"
 mkdir -p "$dir"
 pids=()
+trap '[ $? -eq 0 ] || { [ ${#pids[@]} -eq 0 ] || kill "${pids[@]}" 2>/dev/null; }' EXIT
+
+# Waits for FILE to be written while PID runs: a loaded host only makes it slower, and a
+# program that exits without writing it fails here, with its log.
+await() { # pid file log
+	while [ ! -s "$2" ]; do
+		kill -0 "$1" 2>/dev/null || { echo "$3:" >&2 && cat "$3" >&2 && return 1; }
+		sleep 0.1
+	done
+}
 
 fixture() { # kind [args]
 	local kind=$1 out="$dir/$1.json"
@@ -21,8 +32,7 @@ fixture() { # kind [args]
 	: >"$out"
 	"$FIXTURE_BIN" "$kind" -addr 127.0.0.1:0 "$@" >"$out" 2>"$dir/$kind.log" &
 	pids+=($!)
-	for _ in $(seq 1 100); do [ -s "$out" ] && return; sleep 0.1; done
-	echo "fixture $kind printed no address" >&2 && exit 1
+	await $! "$out" "$dir/$kind.log"
 }
 fixture time
 fixture model
@@ -43,7 +53,7 @@ cp "$PLEBIAN_BIN" "$root/bin/plebian"
 printf '{"tz":"%s","clock_source":"http://%s/now","tailnet":false}\n' "${PLEBIAN_TZ:-America/Chicago}" "$clock" >"$root/config.json"
 PLEBIAN_ROOT="$root" "$root/bin/plebian" serve >"$dir/serve.log" 2>&1 &
 pids+=($!)
-for _ in $(seq 1 100); do [ -s "$root/run/api.json" ] && break; sleep 0.1; done
+await $! "$root/run/api.json" "$dir/serve.log"
 addr=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["addr"])' "$root/run/api.json")
 link=$(PLEBIAN_ROOT="$root" "$root/bin/plebian" pair | grep '^plebian://')
 fx=""

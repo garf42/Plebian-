@@ -47,9 +47,23 @@ fixtures: `tests/api/`; scenarios A02, A03, A14
   kill_test: tests/audio/ack_test.go TestFileAckOnlyWhenDurable
   negative_check: seen red (re-run 2026-11-27) — ack_test.go:63: durable: 200 "535012a99a3f0c312834a9be65e2f968658a259059d589212995b540ac589a5e" kept false
   status: killed
+- D5: answers a tap without the stretch it was made in (the stretch looked up by a time range compared as text, which misses a start kept to the nanosecond)
+  kill_test: tests/api/app_data_test.go TestTapCarriesItsStretch; app/test/seams/test_api_to_app_test.dart (the app's fixtures against the server's own answers)
+  negative_check: seen red (2026-12-01, go test, the lookup by time range as it stood before the fix) — app_data_test.go:277: the tap answered 200 without its stretch 1: map[at:2026-11-15T19:09:02Z how:omi id:1 note: stretch_id:1 title:]
+  status: killed
+- D6: takes a deploy it cannot act on and drops it later, where the owner never looks (the ready item named as a candidate, an item that is not ready, both at once)
+  kill_test: app/test/seams/test_app_to_api_test.dart ("a deploy that names no ready item is refused when it is sent")
+  negative_check: seen red (2026-12-01, flutter test against the server under test, the deploy hook checking only that something was named) — Expected: throws <Instance of 'ApiError'> with `status`: <400> / Actual: <Instance of 'Future<dynamic>'>; deploy {candidate: u1}
+  status: killed
+- D7: reads a body leniently, so a field renamed or added on one side of the seam is dropped without a word and the rest taken
+  kill_test: tests/api/app_data_test.go TestBodyNamingAnUnreadFieldIsRefused
+  negative_check: seen red (2026-12-01, go test, unknown fields allowed in every body) — app_data_test.go:293: 0: POST /v1/messages with a field the server does not read answered 200 … 15: POST /v1/setup/updates …; app_data_test.go:300: refused bodies were taken: reached [omi grant deploy model model/select mail calendar storage backups updates], 6 events, 2 taps
+  status: killed
 
 ## clauses
-(none yet)
+- [BINDING] origin: derived — every body is read exactly as API.md names it: a body naming a field its endpoint does not read is refused whole (400) before anything is taken (D7) kill_test: tests/api/app_data_test.go TestBodyNamingAnUnreadFieldIsRefused
+- [BINDING] origin: derived — a deploy names exactly one of a ready brief item or a candidate (an absolute path or an https URL), checked while the owner's signed request is open; one the server cannot act on is refused (400), never taken and dropped (D6) kill_test: app/test/seams/test_app_to_api_test.dart
+- [BINDING] origin: derived — a tap's stretch is found by its id, never by comparing times as text (D5) kill_test: tests/api/app_data_test.go TestTapCarriesItsStretch
 
 ## open gaps
 - G010 — license choice
