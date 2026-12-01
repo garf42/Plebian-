@@ -18,8 +18,7 @@ What runs on the owner's box: the turn loop, models, tools, the browser, safety,
   - TP-02 step 11: the harness runs the sealed call; a sub-agent holding no tools reads what it returned when that tool's runs have a median output longer than the median line, or the tool has no runs yet. Its notes are the call's reading, with the run's exit code and outside mark; the output is kept as a reading of the call.
   - The harness's own record calls (`ask`, `keep`, `lookup`, `entry`, `propose`) return its statement of what it recorded, and `browse` returns a sub-agent's summary: no sub-agent reads either again.
 - **Jobs:** a call still running when another inbound arrives (an owner message included) becomes a job with an id, and the loop takes the inbound; the job's result opens a later turn matched by that id, which keeps the opener of the turn that started the job. Jobs survive restarts.
-  - Another inbound: an owner message or queued inbound, not yet taken, that arrived after the exchange opened.
-  - Only an arrival while the call runs makes it a job: an inbound already waiting when the call starts is taken after the exchange, and the call runs to its end.
+  - Another inbound: an owner message or queued inbound, not yet taken, that arrived after the call started. One already waiting when the call starts is taken after the exchange, and the call runs to its end.
   - In its own exchange the call's reading names the job; only the job's result settles the call. The result arrives as a reading under the job's id, with its exit code and outside mark, so the draft rule reads it as it reads any reading.
   - A step with standing is a job from the moment it is announced: the exchange goes on through the stop window, and an owner message after the announcement stops the step.
   - After a restart, a job still in its stop window waits out the rest of it; one that was running is reported, by its id, as interrupted and never re-run (AG-06).
