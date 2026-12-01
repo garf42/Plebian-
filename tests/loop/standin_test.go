@@ -56,6 +56,18 @@ func shownTo(m *model.Provider) [][]string {
 	return out
 }
 
+// TP-03A, TP-07 heard wake: each word of an open loop gets a stand-in row, written after
+// the exchange that opened the loop.
+func TestStandInsForOpenLoops(t *testing.T) {
+	k := kit.New(t, "anthropic", model.Script{Steps: []*model.Step{call("ask", `{"question":"has the culvert shipped"}`)}, Default: &model.Reply{Text: "asked"}})
+	useStandIns(t, k, "pipe drain")
+	k.Say("check on the order")
+	waitFor(t, func() bool { return k.G.StandInsOf(ctx, "culvert") != nil && len(k.G.PendingStandIns(ctx)) == 0 })
+	if got := k.G.StandInsOf(ctx, "culvert"); !reflect.DeepEqual(got, []string{"pipe", "drain"}) {
+		t.Fatalf("the open question's word culvert: %v", got)
+	}
+}
+
 // D16 (n.loop), TP-03A, AG-02: the stand-in model is shown only one word, a word the
 // thread has never used, and its proposals are written into that word's row as the
 // exchange the word arrived in opens; with no stand-in model set the rows wait, and they
