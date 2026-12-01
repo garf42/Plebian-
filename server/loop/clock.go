@@ -144,8 +144,63 @@ func (l *Loop) clockNext(ctx context.Context) (clockDue, bool) {
 	return best, found
 }
 
-// clockTick opens the clock's turn when its window has come; it returns when to look again.
+// orderTick opens a turn for each kept order with a time, early by the owner's usual time
+// to answer the agent (Plebian bindings: the lead a calendar entry gets); each opens once.
+// It returns when the next one comes due.
+func (l *Loop) orderTick(ctx context.Context) time.Time {
+	lead := l.window(ctx)
+	now := l.Clock.Now()
+	type order struct {
+		id        int64
+		text, due string
+	}
+	rows, err := l.S.DB.QueryContext(ctx, `SELECT id, text, due_at FROM loops WHERE kind='order' AND closed_turn IS NULL AND due_at IS NOT NULL ORDER BY due_at, id`)
+	if err != nil {
+		return time.Time{}
+	}
+	var os []order
+	for rows.Next() {
+		var o order
+		rows.Scan(&o.id, &o.text, &o.due)
+		os = append(os, o)
+	}
+	rows.Close()
+	var next time.Time
+	for _, o := range os {
+		due, err := time.Parse(time.RFC3339Nano, o.due)
+		if err != nil {
+			continue
+		}
+		if opens := due.Add(-lead); now.Before(opens) {
+			if next.IsZero() || opens.Before(next) {
+				next = opens
+			}
+			continue
+		}
+		// clock_opened keeps which windows have opened; an order's window is its due time.
+		res, err := l.S.DB.ExecContext(ctx, `INSERT OR IGNORE INTO clock_opened(step, day, at) VALUES(?,?,?)`, fmt.Sprintf("order %d", o.id), o.due, l.now())
+		if err != nil {
+			continue
+		}
+		if n, _ := res.RowsAffected(); n == 1 {
+			l.Enqueue(ctx, "order", fmt.Sprintf("the owner's kept order %q comes due at %s", o.text, due.In(l.loc(ctx)).Format(time.RFC3339)))
+		}
+	}
+	return next
+}
+
+// clockTick opens the clock's turn when its window has come, and kept orders' turns as
+// they come due; it returns when to look again.
 func (l *Loop) clockTick(ctx context.Context) time.Time {
+	next := l.stepTick(ctx)
+	if o := l.orderTick(ctx); !o.IsZero() && (next.IsZero() || o.Before(next)) {
+		next = o
+	}
+	return next
+}
+
+// stepTick opens the clock's turn for a step when its window has come.
+func (l *Loop) stepTick(ctx context.Context) time.Time {
 	d, ok := l.clockNext(ctx)
 	if !ok {
 		// Nothing is due on this page day; the next page day can make a window due (a step
