@@ -140,8 +140,21 @@ func (u *U) light(ctx context.Context, cue []byte, rows map[int64]bool) []hit {
 			}
 		}
 	}
-	var out []hit
+	// The cue's words reach a heard line, or their stand-ins do at StandInWeight (TP-07's
+	// heard wake: "the loop's words, or their stand-ins at half weight").
+	weight := map[int64]float64{}
 	for _, sym := range keys {
+		weight[sym] = 1
+	}
+	for w := range keys {
+		for _, p := range u.G.StandInsOf(ctx, w) {
+			if id, ok := u.G.Terminal(p); ok && weight[id] == 0 {
+				weight[id] = u.P.StandInWeight
+			}
+		}
+	}
+	var out []hit
+	for sym := range weight {
 		frs, err := u.S.DB.QueryContext(ctx, `SELECT fr.id, fr.heard, fr.part, fr.tokens FROM fragment_symbols fs JOIN fragments fr ON fr.id=fs.fragment WHERE fs.symbol=? AND fr.heard IS NOT NULL ORDER BY fr.id DESC LIMIT 256`, sym)
 		if err != nil {
 			continue
@@ -190,13 +203,13 @@ func (u *U) light(ctx context.Context, cue []byte, rows map[int64]bool) []hit {
 		}
 		var n int
 		u.S.DB.QueryRowContext(ctx, `SELECT tokens FROM fragments WHERE id=?`, h.frag).Scan(&n)
-		for _, sym := range keys {
+		for sym := range weight {
 			if set[sym] {
 				has = append(has, sym)
 			}
 		}
 		for _, sym := range has {
-			b := u.wordBits(ctx, sym, max(1, n))
+			b := u.wordBits(ctx, sym, max(1, n)) * weight[sym]
 			h.bits += b
 			if b > h.best {
 				h.best = b

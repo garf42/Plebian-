@@ -375,7 +375,7 @@ func serve(args []string) error {
 			}},
 		tools.Search{HTTP: hc, URL: func() string { return s.Setting(context.Background(), "search_url") }},
 	)...)
-	lp = &loop.Loop{S: s, Clock: clk, P: core.Defaults, Tools: reg, Counter: counter, Secrets: secrets, Log: logger,
+	lp = &loop.Loop{S: s, Clock: clk, P: core.Defaults, Tools: reg, Counter: counter, Secrets: secrets, Log: logger, G: gr,
 		Index: func(ctx context.Context, n int64, sh core.Sheet, heard bool) error {
 			ix, err := gr.Index(ctx, n, sh, heard, core.Defaults)
 			if err != nil {

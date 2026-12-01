@@ -18,6 +18,7 @@ import (
 	"plebian/server/clock"
 	"plebian/server/config"
 	"plebian/server/core"
+	"plebian/server/grammar"
 	"plebian/server/models"
 	"plebian/server/recall"
 	"plebian/server/store"
@@ -39,6 +40,8 @@ type Loop struct {
 	A     *assemble.Assembler
 	R     *recall.R
 	Heard assemble.Heard
+	// G holds the stand-in rows the loop writes as the grammar's outside writer (TP-03A).
+	G *grammar.G
 	// Sleep is the sleep pass (structure only, no uses); it runs between exchanges after
 	// SleepIdle without one, or every SleepTurns turns if the loop never idles (TP-08).
 	Sleep func(ctx context.Context) error
@@ -52,6 +55,8 @@ type Loop struct {
 	tail     []core.Sheet // sheets since the last merge, oldest first
 	tailFrom int64
 	busy     bool
+
+	standInMu sync.Mutex // one stand-in writer at a time (standin.go)
 
 	arrMu    sync.Mutex
 	arr      chan struct{} // closed at the next Wake (jobs.go)

@@ -130,7 +130,7 @@ func New(t testing.TB, format string, script model.Script, extra ...tools.Tool) 
 	k.R = &recall.R{S: s, G: g, P: core.Defaults}
 	counter := models.NewCounter()
 	reg := tools.NewRegistry(append(loop.CoreTools(s, nil, nil), extra...)...)
-	k.L = &loop.Loop{S: s, Clock: k.Clock, P: core.Defaults, Tools: reg, Counter: counter, Secrets: sec,
+	k.L = &loop.Loop{S: s, Clock: k.Clock, P: core.Defaults, Tools: reg, Counter: counter, Secrets: sec, G: g,
 		Index: func(ctx context.Context, n int64, sh core.Sheet, heard bool) error {
 			ix, err := g.Index(ctx, n, sh, heard, core.Defaults)
 			if err != nil {
@@ -149,7 +149,7 @@ func New(t testing.TB, format string, script model.Script, extra ...tools.Tool) 
 // initialized from what the store holds.
 func (k *Kit) Restart() {
 	old := k.L
-	k.L = &loop.Loop{S: old.S, Clock: old.Clock, P: old.P, Tools: old.Tools, Counter: old.Counter, Secrets: old.Secrets, Index: old.Index, A: old.A, R: old.R}
+	k.L = &loop.Loop{S: old.S, Clock: old.Clock, P: old.P, Tools: old.Tools, Counter: old.Counter, Secrets: old.Secrets, Index: old.Index, A: old.A, R: old.R, G: old.G}
 	if err := k.L.Init(context.Background()); err != nil {
 		k.T.Fatal(err)
 	}

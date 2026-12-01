@@ -43,7 +43,13 @@ func (l *Loop) exchange(ctx context.Context, opener core.Opener, parts []core.Pa
 	defer func() {
 		l.lastActive = l.Clock.Now()
 		l.emit(ctx, "presence", map[string]any{"working": false}, 0)
+		l.standInsForLoops(ctx) // the wake reads open loops' stand-ins (TP-07)
 	}()
+	// The owner's words the thread has never used get their stand-ins before the lamp
+	// reads the cue (TP-02 step 3, TP-03A).
+	if opener == core.ByOwner {
+		l.standInsForOwner(ctx, parts)
+	}
 
 	// The budget folds the tail only as the exchange opens, counted with the spotlight the
 	// opening request will carry (TP-T4).

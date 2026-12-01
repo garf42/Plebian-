@@ -7,7 +7,6 @@ import (
 	"math"
 	"strconv"
 	"strings"
-	"time"
 
 	"plebian/server/core"
 	"plebian/server/ink"
@@ -357,46 +356,11 @@ func (g *G) roundTrip(ctx context.Context, text []byte, body string, now float64
 		} else {
 			flushNumber()
 		}
-		key := Key(w)
-		if _, ok := vocab[key]; ok {
+		known, bestID, bestBits, fresh, bestChange := g.nearest(ctx, w, vocab, total, body)
+		if known {
 			continue // a word the body already uses (or the same number in digits)
 		}
-		fresh := g.EnglishBits(w)
-		bestBits, bestID, bestChange := math.Inf(1), int64(0), ""
-		pointer := func(id int64) float64 {
-			u := g.Uses(ctx, id, body)
-			return -math.Log2(float64(u+1) / float64(total+len(vocab)+1))
-		}
 		lw := strings.ToLower(w)
-		for _, e := range Endings {
-			if base := strings.TrimSuffix(lw, e); base != lw && base != "" {
-				if id, ok := vocab[base]; ok {
-					if b := pointer(id) + math.Log2(float64(len(Endings))); b < bestBits {
-						bestBits, bestID, bestChange = b, id, "+"+e
-					}
-				}
-			}
-		}
-		// A real word (one the English list holds) is never recorded as another word: its
-		// fresh price can undercut pointer + change in a small store ("card" 13.2 bits
-		// against "cart" + one edit, 13.1), so the rule is structural, not priced.
-		// Endings above are the same word and stay allowed.
-		maxEdits := -1
-		if !g.English(lw) {
-			maxEdits = int(fresh / editBits(lw)) // an edit past this can't be shorter than fresh
-		}
-		for k, id := range vocab {
-			if dk := len(k) - len(lw); dk > maxEdits || -dk > maxEdits {
-				continue
-			}
-			dist := Distance(lw, k)
-			if dist == 0 || dist > maxEdits {
-				continue
-			}
-			if b := pointer(id) + float64(dist)*editBits(lw); b < bestBits {
-				bestBits, bestID, bestChange = b, id, k+"→"+lw
-			}
-		}
 		if bestID != 0 && bestBits < fresh {
 			nm = append(nm, NearMatch{Word: w, Target: string(g.Expansion(bestID)), Change: bestChange, Symbol: bestID})
 			g.S.DB.ExecContext(ctx, `INSERT INTO near_matches(body, writer, word, symbol, change, turn) VALUES(?,?,?,?,?,?)`, body, "owner", w, bestID, bestChange, int64(now))
@@ -405,14 +369,60 @@ func (g *G) roundTrip(ctx context.Context, text []byte, body string, now float64
 			}
 			continue
 		}
-		// A word the thread has never used: its stand-in row is written once, from outside.
-		res, _ := g.S.DB.ExecContext(ctx, `INSERT OR IGNORE INTO stand_ins(word, proposals, written_at) VALUES(?, '', ?)`, lw, time.Now().UTC().Format(time.RFC3339))
-		if n, _ := res.RowsAffected(); n == 1 {
+		// A word the thread has never used: its stand-in row is requested here and written
+		// once, from outside (standin.go).
+		if g.requestStandIn(ctx, lw) {
 			si = append(si, lw)
 		}
 	}
 	flushNumber()
 	return nm, si, nil
+}
+
+// nearest is the round trip for one word: whether the body already uses it (or the same
+// number in digits); else the closest word it can be written as, with that write-up's
+// bits against the word written fresh at its ordinary English frequency.
+func (g *G) nearest(ctx context.Context, w string, vocab map[string]int64, total int, body string) (known bool, bestID int64, bestBits, fresh float64, bestChange string) {
+	if _, ok := vocab[Key(w)]; ok {
+		return true, 0, 0, 0, ""
+	}
+	fresh = g.EnglishBits(w)
+	bestBits = math.Inf(1)
+	pointer := func(id int64) float64 {
+		u := g.Uses(ctx, id, body)
+		return -math.Log2(float64(u+1) / float64(total+len(vocab)+1))
+	}
+	lw := strings.ToLower(w)
+	for _, e := range Endings {
+		if base := strings.TrimSuffix(lw, e); base != lw && base != "" {
+			if id, ok := vocab[base]; ok {
+				if b := pointer(id) + math.Log2(float64(len(Endings))); b < bestBits {
+					bestBits, bestID, bestChange = b, id, "+"+e
+				}
+			}
+		}
+	}
+	// A real word (one the English list holds) is never recorded as another word: its
+	// fresh price can undercut pointer + change in a small store ("card" 13.2 bits
+	// against "cart" + one edit, 13.1), so the rule is structural, not priced.
+	// Endings above are the same word and stay allowed.
+	maxEdits := -1
+	if !g.English(lw) {
+		maxEdits = int(fresh / editBits(lw)) // an edit past this can't be shorter than fresh
+	}
+	for k, id := range vocab {
+		if dk := len(k) - len(lw); dk > maxEdits || -dk > maxEdits {
+			continue
+		}
+		dist := Distance(lw, k)
+		if dist == 0 || dist > maxEdits {
+			continue
+		}
+		if b := pointer(id) + float64(dist)*editBits(lw); b < bestBits {
+			bestBits, bestID, bestChange = b, id, k+"→"+lw
+		}
+	}
+	return false, bestID, bestBits, fresh, bestChange
 }
 
 func itoa(v int) string { return strconv.Itoa(v) }
