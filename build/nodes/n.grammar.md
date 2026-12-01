@@ -52,11 +52,16 @@ fixtures: `tests/grammar/` (TP-03A worked examples: A = "copy the prod config", 
   kill_test: tests/grammar/test_rebuild_from_spelling_only
   negative_check: seen red (re-run 2026-11-27) — grammar_test.go:74: sheet 1 keeps its raw text beside its spelling
   status: killed
+- D6: a written stand-in row changes when it is written again, so a replay reads other rows than the first run did
+  kill_test: tests/grammar/standin_test.go TestStandInWrittenOnce
+  negative_check: seen red (2026-12-01, the write unguarded) — standin_test.go:26: the row reads [concrete] written at 2026-12-01T11:00:00Z: a written row changed
+  status: killed
 
 ## clauses
 - [BINDING] origin: derived — a number written in words and the same number in digits are one symbol for matching; what is rendered stays as written (ledger: L0002) (kill_test: tests/grammar/test_number_forms)
 
 - [BINDING] origin: derived — a word the ordinary-English list holds is never recorded as a near-match of a different word (endings excepted); for any other word, label + change wins only when it is shorter in bits than the word fresh (ledger: L0011) (kill_test: tests/grammar/test_real_word_stays)
+- [BINDING] origin: derived — a stand-in row is requested (empty proposals, no time) for each word the round trip leaves new to the thread (NewWords: the same match the round trip makes, nothing recorded) and for each word of an open loop; it is written once, as a JSON list with the writer's time, and never changes; the grammar reads rows and calls no model (kill_test: tests/grammar/standin_test.go TestStandInWrittenOnce, TestNewWords)
 
 ## open gaps
 - G001 — default parameters are conventions awaiting refit
