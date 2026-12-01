@@ -1,0 +1,14 @@
+diff --git a/server/ops/install.go b/server/ops/install.go
+index 95e0f39..2e7157a 100644
+--- a/server/ops/install.go
++++ b/server/ops/install.go
+@@ -596,6 +596,9 @@ func Uninstall(r Root) error {
+ 	if os.Geteuid() != 0 {
+ 		return errors.New("uninstall needs root")
+ 	}
++	if true { // DEMON n.ops D32: uninstall reports success and removes nothing
++		return nil
++	}
+ 	var errs []string
+ 	for _, u := range []string{ServerUser, ToolsUser} {
+ 		if err := removeAccount(u); err != nil {

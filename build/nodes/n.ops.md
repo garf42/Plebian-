@@ -143,7 +143,7 @@ fixtures: scenarios A01, A17, A18, A20; probe `tests/probes/backup`; TestOwnerPa
   status: killed
 - D28: uninstall kills an account's processes by effective uid and deletes the account at once, so a process userdel counts (its real or saved uid the account's, or one still exiting) keeps the account, and the next install finds it (MR-1)
   kill_test: tests/acceptance A01 uninstall_ends_every_process (tests/demons/n.ops-D28.patch)
-  negative_check: seen red (2026-12-01, the patch on 85853af, plebian-sysd:22.04 box) — a01_test.go:300: uninstall with a process run as the server's account: userdel: user plebian is currently used by process 5375; the next install: Plebian is installed at /opt/plebian-acc-… (the root kept for the account left); before the fix (506615c) the same run ended as A17 did: Unit file plebian.service does not exist
+  negative_check: seen red (2026-12-01, the patch on 85853af, plebian-sysd:22.04 box) — a01_test.go:300: uninstall with a process run as the server's account: userdel: user plebian is currently used by process 5375; the next install: Plebian is installed at /opt/plebian-acc-… (the root kept for the account left); before the fix (506615c) the same run ended as A17 did: Unit file plebian.service does not exist; seen red in CI (2026-12-01, demons run 46643141642 on ac41416, job 142627257543, "red, as it must be (exit 1)") — the next install: plebian: Plebian is installed at /opt/plebian-acc-1796127185085352880: sudo …/bin/plebian update --root … updates it, sudo …/bin/plebian uninstall --root … removes it; seen red again with that install under Attempt (2026-12-01, plebian-sysd:22.04 box, the patch on c929867) — uninstall_ends_every_process: uninstall said "plebian: userdel plebian: exit status 8: userdel: user plebian is currently used by process 1344; … run uninstall again" and left [plebian]
   status: killed
 - D29: install over the accounts an unfinished uninstall left keeps them, their homes and running managers in the removed root, so the new root's units are never found and the services never start (MR-1)
   kill_test: tests/acceptance A01 install_after_unfinished_uninstall (tests/demons/n.ops-D29.patch)
@@ -156,6 +156,21 @@ fixtures: scenarios A01, A17, A18, A20; probe `tests/probes/backup`; TestOwnerPa
 - D34: the candidate is the run's first build artifact, whatever its architecture, so an arm64 box is offered the amd64 program (or the reverse)
   kill_test: tests/ops/brief_test.go TestBranchThroughCIToCandidate
   negative_check: seen red (2026-12-01, go test ./tests/ops locally, Brief.artifact taking any build-* artifact) — brief_test.go:330: candidate …/run/candidates/c1/plebian-linux-amd64.tar.gz: "arm64 release bytes"
+  status: killed
+
+- D30: uninstall deletes the accounts while their linger flags, user managers and processes stay (userdel --force), so the next install's accounts, given the freed uids, start nothing: their managers are the old ones, reading units from the removed root
+  kill_test: tests/acceptance A01 reinstall_serves (tests/demons/n.ops-D30.patch)
+  negative_check: seen red (2026-12-01, plebian-sysd:22.04 box, the patch on c929867) — reinstall_serves: an install after the uninstall did not serve: … plebian: runuser -u plebian-tools -- env XDG_RUNTIME_DIR=/run/user/999 systemctl --user enable --now plebian-runner.service: exit status 1: Failed to enable unit: Unit file plebian-runner.service does not exist
+  status: killed
+
+- D31: install stops the host's services named like an earlier install's (systemctl stop 'plebian-*'), a pre-existing one among them
+  kill_test: tests/acceptance A01 canary_untouched_during, canary_untouched_after (tests/demons/n.ops-D31.patch)
+  negative_check: seen red (2026-12-01, plebian-sysd:22.04 box, the patch on c929867) — canary_untouched_during: the canary service stopped answering on its port; canary_untouched_after: the canary stopped answering after uninstall
+  status: killed
+
+- D32: uninstall reports success and removes nothing
+  kill_test: tests/acceptance A01 root_removed, accounts_removed (tests/demons/n.ops-D32.patch)
+  negative_check: seen red (2026-12-01, plebian-sysd:22.04 box, the patch on c929867) — root_removed: the root is still there; accounts_removed: accounts left: [plebian plebian-tools]
   status: killed
 
 ## clauses

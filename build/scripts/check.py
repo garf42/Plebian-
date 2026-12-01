@@ -10,6 +10,7 @@ Usage:  python check.py build/ [--phase N]
 Exit 0 = clean, exit 1 = violations found.
 """
 
+import importlib.util
 import json
 import re
 import sys
@@ -278,6 +279,21 @@ def check_ledger(rows, clause_ids, errors, warnings):
         )
 
 
+def check_first_red(root, errors):
+    """Every acceptance assertion has a first_red: the repository's results record
+    (tests/acceptance/first_red.py), seeded from CI's RESULT lines and local demon runs."""
+    p = root.resolve().parent / "tests" / "acceptance" / "first_red.py"
+    if not p.exists():
+        return
+    spec = importlib.util.spec_from_file_location("first_red", p)
+    m = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(m)
+    for k in m.missing():
+        errors.append(f"assertion {k} has no first_red. A test never seen red is not known to be a "
+                      "test: see it red (a demon, or the run that broke it) and record that run "
+                      "with tests/acceptance/first_red.py")
+
+
 # --- driver ------------------------------------------------------------------
 
 def blocked_manifest(root):
@@ -345,6 +361,7 @@ def main(argv):
     check_prefabs(load_jsonl(root / "prefabs.jsonl", errors), declared, errors, warnings)
     check_gaps(root / "gaps.md", phase, declared, errors, warnings)
     check_ledger(load_jsonl(root / "ledger.jsonl", errors), clause_ids, errors, warnings)
+    check_first_red(root, errors)
 
     if not (root / "seams.jsonl").exists():
         errors.append("seams.jsonl missing — every integration defect lives on an edge")

@@ -1,0 +1,13 @@
+diff --git a/server/api/api.go b/server/api/api.go
+index ed3b574..1c96d73 100644
+--- a/server/api/api.go
++++ b/server/api/api.go
+@@ -84,7 +84,7 @@ func (a *Server) Handler() http.Handler {
+ 	mux.HandleFunc("GET /v1/events", auth(a.events))
+ 	mux.HandleFunc("GET /v1/days", auth(a.days))
+ 	mux.HandleFunc("GET /v1/days/{date}", auth(a.day))
+-	mux.HandleFunc("GET /v1/today", auth(a.today))
++	mux.HandleFunc("GET /v1/today", func(w http.ResponseWriter, r *http.Request) { a.today(w, r, "") }) // DEMON n.proof D7: one read answers without a device token
+ 	mux.HandleFunc("GET /v1/taps", auth(a.taps))
+ 	mux.HandleFunc("GET /v1/taps/{id}", auth(a.tap))
+ 	mux.HandleFunc("POST /v1/taps", auth(a.postTap))

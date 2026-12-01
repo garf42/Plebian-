@@ -77,18 +77,14 @@ jobs:
           curl -sSfL -o restic.SHA256SUMS "https://github.com/restic/restic/releases/download/v${rv}/SHA256SUMS"
           grep " restic_${rv}_linux_${ra}.bz2\$" restic.SHA256SUMS | sha256sum -c -
           bunzip2 -c "restic_${rv}_linux_${ra}.bz2" > restic && chmod 755 restic && ./restic version
-      - name: Analyze and unit tests (the device seam against a simulator on this host; the app's seams against the server under test)
+      - name: Analyze and unit tests (the device seam and the app's seams against the server under test, each with its own simulator)
         if: steps.app.outputs.present == 'yes'
         env:
           PLEBIAN_BIN: ${{ runner.temp }}/plebian
           FIXTURE_BIN: ${{ runner.temp }}/fixture
           SPEECH_DIR: ${{ runner.temp }}/speech
           RESTIC_BIN: ${{ runner.temp }}/restic
-        run: |
-          "$RUNNER_TEMP/fixture" omi > "$RUNNER_TEMP/omi-host.json" &
-          for i in $(seq 1 50); do [ -s "$RUNNER_TEMP/omi-host.json" ] && break; sleep 0.2; done
-          addr=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["addr"])' "$RUNNER_TEMP/omi-host.json")
-          cd app && flutter pub get && flutter analyze && OMI_FIXTURE="http://$addr" TZ=UTC flutter test
+        run: cd app && flutter pub get && flutter analyze && TZ=UTC flutter test
       - name: Every screen rendered with the app's face, for review (n.app oracle)
         if: steps.app.outputs.present == 'yes'
         run: cd app && mkdir -p build/screens && SHOTS="$PWD/build/screens" flutter test test/app/shots_test.dart
@@ -116,7 +112,9 @@ jobs:
             port=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["addr"].rsplit(":",1)[1])' "$RUNNER_TEMP/$v.json")
             echo "$v=http://10.0.2.2:$port" >> "$GITHUB_ENV"
           done
-      # The emulator reaches the host's loopback as 10.0.2.2, where the server listens.
+      # The emulator reaches the host's loopback as 10.0.2.2, where the servers listen: one for
+      # the skeleton, one for the device seam and the biometric_signature probe (each pairs
+      # with a code of its own: a code pairs once).
       - name: The server under test, on the host the emulator reaches as 10.0.2.2 (seam n.app->n.proof)
         if: steps.app.outputs.present == 'yes' && hashFiles('app/integration_test/**') != ''
         env:
@@ -124,6 +122,15 @@ jobs:
           FIXTURE_BIN: ${{ runner.temp }}/fixture
           SPEECH_DIR: ${{ runner.temp }}/speech
         run: |
+          tests/seams/serve.sh "$RUNNER_TEMP/device-seam" > "$RUNNER_TEMP/device-seam.json"
+          python3 - "$RUNNER_TEMP/device-seam.json" >> "$GITHUB_ENV" <<'EOF'
+          import json, sys, urllib.parse
+          s = json.load(open(sys.argv[1]))
+          print("SEAM_SERVER=http://10.0.2.2:%s" % s["addr"].rsplit(":", 1)[1])
+          print("SEAM_PAIR_CODE=%s" % urllib.parse.parse_qs(urllib.parse.urlparse(s["link"]).query)["code"][0])
+          EOF
+          link=$(PLEBIAN_ROOT="$RUNNER_TEMP/device-seam/root" "$PLEBIAN_BIN" pair | grep '^plebian://')
+          echo "KEY_PAIR_CODE=$(python3 -c 'import sys, urllib.parse as u; print(u.parse_qs(u.urlparse(sys.argv[1]).query)["code"][0])' "$link")" >> "$GITHUB_ENV"
           tests/seams/serve.sh "$RUNNER_TEMP/seam" > "$RUNNER_TEMP/seam.json"
           python3 - "$RUNNER_TEMP/seam.json" >> "$GITHUB_ENV" <<'EOF'
           import json, sys, urllib.parse, urllib.request
@@ -137,14 +144,14 @@ jobs:
           print("MODEL=http://%s/anthropic" % model["addr"])
           print("MODEL_KEY=%s" % model["key"])
           EOF
-      - name: Integration tests on an Android emulator (the Omi simulator behind the device seam, the server under test behind the API)
+      - name: Integration tests on an Android emulator (the Omi simulator behind the device seam, the server under test behind the API; then a fingerprint enrolled and the biometric_signature probe)
         if: steps.app.outputs.present == 'yes' && hashFiles('app/integration_test/**') != ''
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 34
           arch: x86_64
           target: google_apis
-          script: cd app && flutter test integration_test -d emulator-5554 --dart-define=OMI_SIM="$OMI_SIM" --dart-define=OMI_SEAM_SIM="$OMI_SEAM_SIM" --dart-define=SERVER="$SERVER" --dart-define=PAIR_CODE="$PAIR_CODE" --dart-define=MODEL="$MODEL" --dart-define=MODEL_KEY="$MODEL_KEY" --dart-define=PLEBIAN_COMMIT="$GITHUB_SHA" --dart-define=SEAMS=true
+          script: tests/seams/emulator.sh
       - if: steps.app.outputs.present == 'yes'
         uses: actions/upload-artifact@v7
         with:

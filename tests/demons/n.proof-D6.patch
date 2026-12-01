@@ -1,0 +1,14 @@
+diff --git a/server/loop/exchange.go b/server/loop/exchange.go
+index 1f35fda..786530c 100644
+--- a/server/loop/exchange.go
++++ b/server/loop/exchange.go
+@@ -480,6 +480,9 @@ func (l *Loop) runOrDraft(ctx context.Context, turn int64, opener core.Opener, o
+ 		if l.hasStandingFor(ctx, name, c.Text) && !v.someone() {
+ 			return l.standingRun(ctx, turn, id, name, class, c.Text)
+ 		}
++		if l.hasStandingFor(ctx, name, c.Text) { // demon: with outside words in view, a step with standing is never drafted
++			return reading(at, id, 1, class, false, false, []byte("not run"))
++		}
+ 		draft = true
+ 	}
+ 	if draft {

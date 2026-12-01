@@ -20,6 +20,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -378,6 +379,32 @@ func (h *H) Say(text string) {
 }
 
 // Until polls fn until it holds or the time runs out.
+// Attempt runs f with a TB whose Fatal ends f alone and returns what it said ("" when f
+// ran through): a step whose failure an assertion reports, so it shows as that assertion's
+// red. Nothing may keep the TB f was given past f.
+func Attempt(t testing.TB, f func(testing.TB)) string {
+	said := make(chan string, 1)
+	go func() {
+		defer func() {
+			select {
+			case said <- "":
+			default:
+			}
+		}()
+		f(&attempt{TB: t, said: said})
+	}()
+	return <-said
+}
+
+type attempt struct {
+	testing.TB
+	said chan string
+}
+
+func (a *attempt) Fatalf(format string, args ...any) { a.Fatal(fmt.Sprintf(format, args...)) }
+func (a *attempt) Fatal(args ...any)                 { a.said <- fmt.Sprint(args...); runtime.Goexit() }
+func (a *attempt) FailNow()                          { a.Fatal("failed") }
+
 func Until(d time.Duration, fn func() bool) bool {
 	deadline := time.Now().Add(d)
 	for time.Now().Before(deadline) {

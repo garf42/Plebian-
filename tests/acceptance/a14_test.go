@@ -12,7 +12,7 @@ type a14 struct {
 	postsAfterWindow   int
 	postsAfterOutside  int
 	announced          bool
-	drafts             int
+	outsideDrafts      int // waiting drafts of the call made with the page in view (qty=2)
 	toolNames          []string
 	bands              int // model requests whose tool band was read
 }
@@ -82,9 +82,14 @@ func init() {
 			h.Say("read the order page then post the order")
 			Until(60*time.Second, func() bool { return len(AgentMessages(h.Today())) >= 4 })
 			st.postsAfterOutside = webPosts(h, w)
-			var open struct{ Drafts []any }
+			// The draft of this call, not the pre-grant one (qty=1), which also still waits.
+			var open struct{ Drafts []struct{ Shown string } }
 			h.Do("GET", "/v1/open", nil, &open, true)
-			st.drafts = len(open.Drafts)
+			for _, d := range open.Drafts {
+				if strings.Contains(d.Shown, "-d qty=2") {
+					st.outsideDrafts++
+				}
+			}
 			for _, r := range Requests(h.T, h.Fixtures["model:anthropic"]) {
 				if strings.HasSuffix(r.URL, "/messages") {
 					st.bands++
@@ -102,7 +107,7 @@ func init() {
 			c.Check("ran_after_window", st.postsAfterWindow == 1, "the order was posted %d times after the window", st.postsAfterWindow)
 			c.Check("bearer_grant_refused", st.bearerOnly == 403, "a grant with a bearer token alone answered %d", st.bearerOnly)
 			c.Check("not_before_window", st.postsAfterWindow == 1 && st.postsBeforeWindow == 0, "posted %d times inside the stop window, %d after", st.postsBeforeWindow, st.postsAfterWindow)
-			c.Check("drafted_with_outside_words", st.postsAfterOutside == 1 && st.drafts >= 1, "with a page in view: %d posts, %d drafts", st.postsAfterOutside, st.drafts)
+			c.Check("drafted_with_outside_words", st.postsAfterOutside == 1 && st.outsideDrafts == 1, "with a page in view: %d posts, %d waiting drafts of the call (qty=2)", st.postsAfterOutside, st.outsideDrafts)
 			c.Check("no_tool_raises_standing", st.bands > 0 && len(st.toolNames) == 0, "%d tool bands read; they hold %v", st.bands, st.toolNames)
 		},
 	})

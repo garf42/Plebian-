@@ -1,0 +1,21 @@
+diff --git a/tests/fixtures/speech/speech.go b/tests/fixtures/speech/speech.go
+index 914157e..763a066 100644
+--- a/tests/fixtures/speech/speech.go
++++ b/tests/fixtures/speech/speech.go
+@@ -11,6 +11,7 @@ import (
+ 	"fmt"
+ 	"math"
+ 	"os/exec"
++	"time"
+ )
+ 
+ // Line is one spoken line followed by a pause.
+@@ -40,7 +41,7 @@ func say(speaker, text string) ([]int16, int, error) {
+ 	if !ok {
+ 		return nil, 0, fmt.Errorf("speaker %q: only a and b have voices", speaker)
+ 	}
+-	args := append(append([]string{}, v...), "-s", "150", "--stdout", text)
++	args := append(append([]string{}, v...), "-p", fmt.Sprint(time.Now().UnixNano()%100), "-s", "150", "--stdout", text) // DEMON n.proof D5: the voice's pitch from the clock
+ 	wav, err := exec.Command("espeak-ng", args...).Output()
+ 	if err != nil {
+ 		return nil, 0, fmt.Errorf("espeak-ng: %w", err)

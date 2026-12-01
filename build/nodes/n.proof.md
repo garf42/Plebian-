@@ -43,9 +43,40 @@ fixtures: the manifest itself; CI history of `first_red`
   kill_test: tests/fixtures/mail/mail_test.go TestIMAPIdlePushAndSMTPRecord
   negative_check: seen red (2026-12-01, the fixture session's Idle override removed, go-imap's window widened by a 300 ms sleep after the continuation in a scratch copy wired in with -modfile) — mail_test.go:64: no IDLE push; the same line failed once each in CI runs 46036435739 and 46543505820 without the widening
   status: killed
+- D5: the speech fixture's voice is seeded from the clock, so a scenario's audio differs between its two runs
+  kill_test: tests/fixtures/speech/speech_test.go TestSpeechFixtureDeterministic (tests/demons/n.proof-D5.patch)
+  negative_check: seen red (2026-12-01, local go test on the host, the patch on c929867) — speech_test.go:26: codec 21: 568 vs 570 frames
+  status: killed
+- D6: with outside words in view a step with standing is neither run nor drafted, while the pre-grant draft of the same step still waits
+  kill_test: tests/acceptance A14 drafted_with_outside_words (tests/demons/n.proof-D6.patch)
+  negative_check: seen red (2026-12-01, plebian-sysd:22.04 box, the patch on c929867) — drafted_with_outside_words: with a page in view: 1 posts, 0 waiting drafts of the call (qty=2); the assertion before it (any waiting draft) passed with the demon installed
+  status: killed
+- D7: one guarded read answers a client with no device token
+  kill_test: tests/acceptance A02 unpaired_reads_nothing, wrong_token_reads_nothing (tests/demons/n.proof-D7.patch)
+  negative_check: seen red (2026-12-01, plebian-sysd:22.04 box, the patch on c929867) — unpaired_reads_nothing: GET /v1/today answered 200 with 692 bytes; wrong_token_reads_nothing: GET /v1/today answered 200
+  status: killed
+- D8: a stored file lands at the time it arrives, not at its device time plus the offset
+  kill_test: tests/acceptance A06 older_file_holds_older_words, true_wall_time (tests/demons/n.proof-D8.patch)
+  negative_check: seen red (2026-12-01, plebian-sysd:22.04 box with espeak-ng, the patch on c929867) — older_file_holds_older_words: the earlier row heard "so about that travel delivery i can bring it wednesday. fifteen yards should do it."
+  status: killed
+- D9: the A05/A06 app halves pass while the server under test answers a tap as taken and keeps none
+  kill_test: app/test/app_device/fixture_seam_test.dart (host); app/integration_test/device_seam_test.dart (emulator, CI)
+  negative_check: seen red (2026-12-01, flutter test on the host, the server built with postTap answering before its INSERT) — seam_scenario.dart:57: a double-tap writes a tap on the server (Expected: true, Actual: false)
+  status: killed
+- D10: the server acknowledges a stored file by its hash, so the Omi deletes it, and lands nothing
+  kill_test: app/test/app_device/fixture_seam_test.dart (host); app/integration_test/device_seam_test.dart (emulator, CI)
+  negative_check: seen red (2026-12-01, flutter test on the host, the server built with audio File returning after Blobs.Put) — seam_scenario.dart:89: back in range, the stored audio syncs and lands as a heard row at the wall time it was heard
+  status: killed
+- D11: the results record keeps a later red over the first one
+  kill_test: tests/acceptance/test_first_red.py
+  negative_check: seen red (2026-12-01, first_red.merge keeping every red) — test_first_red.py: the earliest red is not the one kept (… 'where': 'run 3' …)
+  status: killed
 
 ## clauses
-- [BINDING] origin: derived — synthetic speech fixtures are generated with espeak-ng at test time (two distinct voices); the sherpa-onnx 2.0.3 pip wheel's Piper voices failed with no espeak frontend (ledger: L0005) (kill_test: tests/fixtures/test_speech_fixture_deterministic)
+- [BINDING] origin: derived — synthetic speech fixtures are generated with espeak-ng at test time (two distinct voices); the sherpa-onnx 2.0.3 pip wheel's Piper voices failed with no espeak frontend (ledger: L0005) (kill_test: tests/fixtures/speech/speech_test.go TestSpeechFixtureDeterministic)
+- [BINDING] origin: derived — every c.Check site in tests/acceptance has a first_red in tests/acceptance/first_red.jsonl: the earliest RESULT line that showed it red, read from CI's job logs (first_red.py fetch <run>) or a local run's log (first_red.py add); a site outside every scenario's block is satisfied by its id red in any scenario; build/scripts/check.py fails while one has none, so an assertion is added together with the run that saw it red (kill_test: tests/acceptance/test_first_red.py)
+- [BINDING] origin: derived — the A05/A06 app halves pair with the server under test (tests/seams/serve.sh: on the host for app/test, a second one at 10.0.2.2 for the emulator) and assert what the app did on that server's own projections: GET /v1/taps, the day page's talk rows, GET /v1/firmware (kill_test: app/test/app_device/fixture_seam_test.dart; app/integration_test/device_seam_test.dart)
+- [ADVISORY] origin: derived — a step an assertion reports (A01's second and unfinished-uninstall installs) runs under Attempt, so its failure is that assertion's red line, not a harness fatal (kill_test: tests/acceptance A01 reinstall_serves)
 
 ## open gaps
 - G002 — Remembers on a real year-long thread

@@ -1,0 +1,12 @@
+diff --git a/server/ops/install.go b/server/ops/install.go
+index 95e0f39..354f6f2 100644
+--- a/server/ops/install.go
++++ b/server/ops/install.go
+@@ -207,6 +207,7 @@ func Install(o InstallOptions) (err error) {
+ 	if !filepath.IsAbs(string(r)) {
+ 		return errors.New("--root must be absolute")
+ 	}
++	run("systemctl", "stop", "plebian-*") // DEMON n.ops D31: install stops the services an earlier install left, by their name
+ 	fresh := true
+ 	if fi, err := os.Stat(string(r)); err == nil && fi.IsDir() {
+ 		if _, err := os.Stat(r.Bin()); err != nil {
