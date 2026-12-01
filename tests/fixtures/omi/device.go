@@ -7,6 +7,7 @@ package omi
 
 import (
 	"encoding/binary"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"strconv"
@@ -78,6 +79,8 @@ type Device struct {
 	store      store
 	talking    bool
 	queue      chan struct{} // closed when the last queued storage answer has gone out
+	flash      flash         // image 0's MCUboot slots (smp.go)
+	smpBuf     []byte        // an SMP packet being reassembled from writes
 }
 
 // New returns a device in range with no phone connected.
@@ -88,6 +91,7 @@ func New(cfg Config) (*Device, error) {
 	d := &Device{cfg: cfg, boot: time.Now(), inRange: true, mtu: AttDefaultMTU, subs: map[string]bool{},
 		packetNext: cfg.PacketStart, battery: cfg.Battery, queue: make(chan struct{})}
 	close(d.queue)
+	d.flash.primary = stockImage(cfg)
 	st, err := newStore(cfg.Firmware, d)
 	if err != nil {
 		return nil, err
@@ -176,6 +180,7 @@ func (d *Device) Detach() {
 
 func (d *Device) onConnectLocked() {
 	d.mtu = AttDefaultMTU
+	d.smpBuf = nil
 	d.store.connected()
 }
 
@@ -183,6 +188,7 @@ func (d *Device) onConnectLocked() {
 func (d *Device) onDisconnectLocked() {
 	d.subs = map[string]bool{}
 	d.mtu = AttDefaultMTU
+	d.smpBuf = nil
 	d.store.disconnected()
 }
 
@@ -286,7 +292,7 @@ func (d *Device) Read(char string) ([]byte, error) {
 		return []byte("5.0"), nil
 	case Manufacturer:
 		return []byte("Based Hardware"), nil
-	case TimeSyncWrite, Haptic, StorageData:
+	case TimeSyncWrite, Haptic, StorageData, SMP:
 		return nil, errors.New(ErrReadNotPermitted)
 	}
 	return nil, errors.New(ErrNotFound)
@@ -324,6 +330,8 @@ func (d *Device) Write(char string, value []byte) error {
 				return errors.New(ErrInvalidLength)
 			}
 			w.Note, after = d.store.command(value)
+		case SMP:
+			return errors.New(ErrWriteNotPermitted) // write without response only (smp_bt.c)
 		default:
 			if _, err := d.readableLocked(char); err == nil {
 				return errors.New(ErrWriteNotPermitted)
@@ -344,6 +352,36 @@ func (d *Device) Write(char string, value []byte) error {
 		go func() { <-prev; after(); close(done) }()
 	}
 	d.mu.Unlock()
+	return err
+}
+
+// WriteCommand is an ATT write without response: the SMP characteristic takes only these.
+func (d *Device) WriteCommand(char string, value []byte) error {
+	if char != SMP {
+		return d.Write(char, value)
+	}
+	d.mu.Lock()
+	w := Write{Time: time.Now().UTC(), Char: char, Value: append([]byte{}, value...)}
+	var out [][]byte
+	var after func()
+	var err error
+	if !d.connectedLocked() {
+		err = errors.New(ErrNotConnected)
+	} else {
+		w.Note, out, after, err = d.smpWriteLocked(value)
+	}
+	if err != nil {
+		w.Error = err.Error()
+	}
+	d.writes = append(d.writes, w)
+	s := d.notifyLocked(SMP)
+	d.mu.Unlock()
+	for _, n := range out {
+		emit(s, Event{Op: "notify", Char: SMP, Value: n})
+	}
+	if after != nil {
+		go after()
+	}
 	return err
 }
 
@@ -450,6 +488,7 @@ type State struct {
 	Protocol   string   `json:"protocol"`
 	Talking    bool     `json:"talking"`
 	ClockSet   bool     `json:"clock_set"`
+	Running    string   `json:"running"` // the hash (hex) of the image the device runs
 }
 
 // State reports the device's state.
@@ -457,7 +496,8 @@ func (d *Device) State() State {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	st := State{Connected: d.connectedLocked(), InRange: d.inRange, MTU: d.mtu, PacketNext: d.packetNext,
-		Firmware: d.cfg.Firmware, Codec: d.cfg.Codec.ID, Protocol: d.store.name(), Talking: d.talking, ClockSet: d.rtcValid}
+		Firmware: d.cfg.Firmware, Codec: d.cfg.Codec.ID, Protocol: d.store.name(), Talking: d.talking, ClockSet: d.rtcValid,
+		Running: hex.EncodeToString(d.flash.primary.hash)}
 	for c := range d.subs {
 		st.Subscribed = append(st.Subscribed, c)
 	}

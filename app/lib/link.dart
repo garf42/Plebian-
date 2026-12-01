@@ -10,6 +10,7 @@ import 'dart:typed_data';
 import 'api.dart';
 import 'device/omi_device.dart';
 import 'device/omi_protocol.dart';
+import 'device/smp.dart';
 import 'device/transport.dart';
 
 /// Retry delays after RFC 6298 (TCP retransmission): start at 1 s, double,
@@ -264,7 +265,10 @@ class Link {
     unawaited(outbox.drain());
     unawaited(uplink.drain());
     final d = omi;
-    if (d != null && omiConnected) unawaited(syncStorage(d));
+    if (d != null && omiConnected) {
+      unawaited(syncStorage(d));
+      unawaited(checkFirmware());
+    }
   }
 
   // --- The Omi -------------------------------------------------------------
@@ -333,12 +337,14 @@ class Link {
     }
     if (!identical(omi, d)) return;
     omiConnected = true;
+    _changed.add(null);
     uplink
       ..codec = d.codec
       ..offsetMs = d.clockOffsetMs
       ..restart();
     await postOmiState();
     unawaited(syncStorage(d));
+    unawaited(checkFirmware());
   }
 
   void _lost(OmiDevice d) {
@@ -385,7 +391,7 @@ class Link {
   /// Moves every stored stretch from the Omi to the server; each is deleted
   /// from the Omi only on the server's sha256 of exactly the bytes read.
   Future<void> syncStorage(OmiDevice d) async {
-    if (_syncing) return;
+    if (_syncing || _installing) return; // an update's link carries nothing else
     _syncing = true;
     try {
       while (omiConnected) {
@@ -416,4 +422,112 @@ class Link {
       _syncing = false;
     }
   }
+
+  // --- The Omi's firmware (n.firmware) --------------------------------------
+
+  /// The release's firmware package as the Omi page offers it; null when there is nothing to
+  /// offer: the release carries none, no Omi is linked, the linked Omi is not the model and
+  /// firmware revision the package is built from, or it already runs the package.
+  FirmwareOffer? firmware;
+  bool _installing = false;
+
+  /// What Omi's app asks Omi's servers for, asked of the owner's server, then matched against
+  /// the linked Omi: its DIS model and firmware revision (G004), and the image it runs.
+  Future<void> checkFirmware() async {
+    final d = omi;
+    if (d == null || _installing) return;
+    FirmwareOffer? offer;
+    try {
+      final f = await api.get('/v1/firmware') as Json;
+      if (omiConnected && f['model'] == d.model && f['firmware'] == d.firmware) {
+        offer = FirmwareOffer(f);
+        final running = (await d.smp.list()).where((s) => s.active);
+        if (offer.images.every((im) => running.any((s) => s.image == im.index && sameBytes(s.hash, im.hash)))) offer = null;
+      }
+    } catch (_) {
+      offer = null; // no package, no server, or no SMP on this Omi: nothing to install
+    }
+    if (_installing) return;
+    firmware = offer;
+    _changed.add(null);
+  }
+
+  /// Installs the offered package as Omi's app does (startMCUDfu): the images from the server,
+  /// the MCUboot update over SMP, then, once the Omi has restarted into it and linked again,
+  /// its image list read afresh; only a running image with the package's hash counts.
+  Future<void> installFirmware() async {
+    final f = firmware, d = omi;
+    if (f == null || d == null || _installing || !omiConnected || !f.batteryAllows(d.battery)) return;
+    _installing = true;
+    f
+      ..failed = false
+      ..progress = 0
+      ..installing = true;
+    _changed.add(null);
+    try {
+      final images = [for (final im in f.images) FirmwareImage(im.index, im.hash, await api.bytes('/v1/firmware/images/${im.index}'))];
+      final back = Completer<void>();
+      var dropped = false;
+      final sub = d.t.connection.listen((up) {
+        if (!up) dropped = true;
+      });
+      final relinked = changed.listen((_) {
+        if (dropped && omiConnected && !back.isCompleted) back.complete();
+      });
+      try {
+        await dfu(d.smp, images, progress: (p) {
+          f.progress = p;
+          _changed.add(null);
+        });
+        // The restart drops the link and the Omi comes back on the new image; Omi's app waits
+        // three minutes for it (verifyFirmwareInstallation).
+        if (!omiConnected || dropped) {
+          dropped = true;
+          if (omiConnected && !back.isCompleted) back.complete();
+        }
+        await back.future.timeout(firmwareVerifyWait);
+      } finally {
+        unawaited(sub.cancel());
+        unawaited(relinked.cancel());
+      }
+      final running = (await d.smp.list()).where((s) => s.active);
+      if (!images.every((im) => running.any((s) => s.image == im.index && sameBytes(s.hash, im.hash)))) throw StateError('not installed');
+      firmware = null;
+    } catch (_) {
+      f
+        ..installing = false
+        ..failed = true;
+    } finally {
+      _installing = false;
+      _changed.add(null);
+      if (omi != null && omiConnected) unawaited(syncStorage(omi!));
+    }
+  }
+}
+
+/// Omi's app waits this long for the Omi to come back after an update (firmware_install_verification.dart).
+const firmwareVerifyWait = Duration(minutes: 3);
+
+/// The lowest battery an update starts at (Omi's app, firmware_update_battery.dart kFirmwareUpdateMinBattery).
+const firmwareMinBattery = 30;
+
+/// GET /v1/firmware as the card shows it, with the install's progress.
+class FirmwareOffer {
+  FirmwareOffer(Json j)
+      : tag = j['tag'] as String? ?? '',
+        version = j['firmware'] as String? ?? '',
+        images = [
+          for (final im in (j['images'] as List? ?? const []).cast<Json>())
+            (index: (im['image'] as num).toInt(), hash: _hex(im['hash'] as String)),
+        ];
+  final String tag, version;
+  final List<({int index, Uint8List hash})> images;
+  bool installing = false, failed = false;
+  double progress = 0;
+
+  /// Omi's app starts an update only on a known battery at or above its threshold (or charging,
+  /// which this link does not read).
+  bool batteryAllows(int battery) => battery >= firmwareMinBattery;
+
+  static Uint8List _hex(String s) => Uint8List.fromList([for (var i = 0; i + 1 < s.length; i += 2) int.parse(s.substring(i, i + 2), radix: 16)]);
 }

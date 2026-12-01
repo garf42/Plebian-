@@ -207,6 +207,27 @@ void main() {
     expect(t.getRect(find.text('Morning. 28 orders wait on your word.')).top, greaterThan(0));
   });
 
+  testWidgets("the Omi page's firmware card: Plebian's build of the Omi's own revision, installed by its circle", (t) async {
+    phone(t);
+    final m = await model(FakeApi());
+    screens['Omi']!.$2!(m);
+    await t.pumpWidget(host(m, const Shell()));
+    await t.pumpAndSettle();
+    expect(find.text('FIRMWARE'), findsOneWidget, reason: "the head's row only: this release carries no package");
+    final f = await model(FakeApi());
+    screens['Omi, firmware']!.$2!(f);
+    await t.pumpWidget(host(f, const Shell()));
+    await t.pumpAndSettle();
+    expect(find.text('FIRMWARE'), findsNWidgets(2), reason: "the head's row and the card");
+    f.toggleSection('firmware');
+    await t.pumpAndSettle();
+    expect(find.text('PLEBIAN · 2.0.10'), findsOneWidget);
+    act(t, (l) => l == '${S.install}: ${S.firmware} 2.0.10').onTap();
+    await t.pumpAndSettle();
+    expect(f.link.firmware, isNull, reason: 'the Omi came back on the package: nothing left to offer');
+    expect(find.text('FIRMWARE'), findsOneWidget, reason: 'the card is gone');
+  });
+
   testWidgets('the nav marks the current page and moves between them', (t) async {
     phone(t);
     final m = await model(FakeApi());

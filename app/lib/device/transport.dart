@@ -27,8 +27,12 @@ abstract class DeviceTransport {
   /// Every notification's raw bytes on [characteristic].
   Stream<List<int>> notifications(String characteristic);
   Future<List<int>> read(String service, String characteristic);
-  Future<void> write(String service, String characteristic, List<int> value);
-  Future<void> requestMtu(int mtu);
+
+  /// A write request, or with [withoutResponse] a write command (SMP takes only those).
+  Future<void> write(String service, String characteristic, List<int> value, {bool withoutResponse = false});
+
+  /// The ATT MTU exchange; returns the MTU the link settled on.
+  Future<int> requestMtu(int mtu);
 }
 
 /// The Omi simulator (tests/fixtures/omi, `fixture omi`) standing in for the
@@ -105,11 +109,11 @@ class SimTransport implements DeviceTransport {
       base64Decode((await _post('/phone/read', {'char': characteristic.toLowerCase()}))['value'] as String? ?? '');
 
   @override
-  Future<void> write(String service, String characteristic, List<int> value) =>
-      _post('/phone/write', {'char': characteristic.toLowerCase(), 'value': base64Encode(value)});
+  Future<void> write(String service, String characteristic, List<int> value, {bool withoutResponse = false}) => _post('/phone/write',
+      {'char': characteristic.toLowerCase(), 'value': base64Encode(value), if (withoutResponse) 'without_response': true});
 
   @override
-  Future<void> requestMtu(int mtu) => _post('/phone/mtu', {'mtu': mtu});
+  Future<int> requestMtu(int mtu) async => ((await _post('/phone/mtu', {'mtu': mtu}))['mtu'] as num?)?.toInt() ?? mtu;
 }
 
 /// The Omi over Bluetooth LE on the phone. Like Omi's own link owner
@@ -239,9 +243,9 @@ class BleTransport implements DeviceTransport {
       UniversalBle.read(deviceId, service, characteristic);
 
   @override
-  Future<void> write(String service, String characteristic, List<int> value) =>
-      UniversalBle.write(deviceId, service, characteristic, Uint8List.fromList(value));
+  Future<void> write(String service, String characteristic, List<int> value, {bool withoutResponse = false}) =>
+      UniversalBle.write(deviceId, service, characteristic, Uint8List.fromList(value), withoutResponse: withoutResponse);
 
   @override
-  Future<void> requestMtu(int mtu) => UniversalBle.requestMtu(deviceId, mtu);
+  Future<int> requestMtu(int mtu) => UniversalBle.requestMtu(deviceId, mtu);
 }

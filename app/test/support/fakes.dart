@@ -48,6 +48,9 @@ class FakeApi implements Api {
   final socks = <String, FakeSock>{};
   bool down = false;
 
+  /// Bytes by path (`/v1/firmware/images/0`); any other path answers the Ogg fixture.
+  final blobs = <String, Uint8List>{};
+
   /// Answers `/v1/audio/files` (default: the sha256 of the body, as the server does).
   Object? Function(Uint8List body)? onFile;
 
@@ -72,7 +75,7 @@ class FakeApi implements Api {
   }
 
   @override
-  Future<Uint8List> bytes(String path) async => Uint8List.fromList(oggFixture);
+  Future<Uint8List> bytes(String path) async => blobs[path] ?? Uint8List.fromList(oggFixture);
 
   @override
   Sock socket(String path, [Map<String, String>? query]) => socks[path] = FakeSock();

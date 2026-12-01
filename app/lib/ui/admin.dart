@@ -8,6 +8,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 
 import '../api.dart';
+import '../link.dart';
 import '../model.dart';
 import '../services.dart';
 import '../strings.dart';
@@ -104,7 +105,57 @@ class _OmiPaneState extends State<OmiPane> {
             ),
         ],
       ),
+      if (m.link.firmware case final f?) _Firmware(f),
     ]);
+  }
+}
+
+/// The release's Omi firmware package (n.firmware), shown only while the linked Omi is the
+/// model and firmware revision it is built from and does not run it yet: Plebian's build of
+/// that revision, the circle that installs it over Bluetooth as Omi's app does (on a battery
+/// Omi's app would start an update on), and while it installs, the upload as a level.
+class _Firmware extends StatelessWidget {
+  const _Firmware(this.f);
+  final FirmwareOffer f;
+
+  @override
+  Widget build(BuildContext context) {
+    final m = AppModel.of(context);
+    final pct = (f.progress * 100).round();
+    final battery = m.link.omi?.battery ?? -1;
+    return Grow(
+      id: 'omi:firmware',
+      title: S.firmware,
+      open: m.settingsOpen.contains('firmware'),
+      onToggle: () => m.toggleSection('firmware'),
+      children: () => [
+        Glass(
+          kind: Kind.clear,
+          open: true,
+          padding: const EdgeInsets.fromLTRB(G.inner, G.rim, G.rim, G.rim),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, spacing: G.rim, children: [
+            Row(spacing: G.inner, children: [
+              Expanded(child: Lab('${S.plebian}${S.dot}${f.version}')),
+              if (f.installing)
+                Lab(S.installing)
+              else ...[
+                if (f.failed) Lab(S.failed),
+                if (f.batteryAllows(battery))
+                  Disc(Glyph.check, label: '${S.install}: ${S.firmware} ${f.version}', onTap: () => m.link.installFirmware()),
+              ],
+            ]),
+            if (f.installing)
+              Padding(
+                padding: const EdgeInsets.only(right: G.inner - G.rim),
+                child: Row(spacing: G.inner, children: [
+                  Expanded(child: Level(f.progress, label: '${S.installing} $pct%')),
+                  Lab('$pct%'),
+                ]),
+              ),
+          ]),
+        ),
+      ],
+    );
   }
 }
 
