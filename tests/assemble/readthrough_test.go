@@ -10,6 +10,7 @@ import (
 	"plebian/server/models"
 	"plebian/server/store"
 	"plebian/server/tools"
+	"plebian/server/underlay"
 	"plebian/tests/fixtures/model"
 	"plebian/tests/kit"
 )
@@ -50,13 +51,15 @@ func TestFollowedThroughHeard(t *testing.T) {
 	k.Say("fix the garden hose by the shed")
 	now := k.Clock.Now()
 	heard := func(at time.Time, text string) {
-		if _, err := k.S.AddHeard(ctx, store.HeardRow{Source: "talk", At: at.UTC().Format(time.RFC3339Nano), End: at.Add(time.Minute).UTC().Format(time.RFC3339Nano),
-			Bytes: []byte(text), Landed: now.UTC().Format(time.RFC3339Nano)}); err != nil {
+		stamp := at.UTC().Format(time.RFC3339Nano)
+		row := underlay.Row{Source: "talk", Lines: []underlay.Line{{Speaker: "voice 1", At: stamp, Text: text}}}
+		if _, err := k.S.AddHeard(ctx, store.HeardRow{Source: "talk", At: stamp, End: at.Add(time.Minute).UTC().Format(time.RFC3339Nano),
+			Bytes: row.Bytes(), Landed: now.UTC().Format(time.RFC3339Nano)}); err != nil {
 			t.Fatal(err)
 		}
 	}
-	heard(now.Add(-time.Minute), "Speaker 1: we need more coffee filters for the kitchen\n")
-	heard(now.Add(-30*time.Minute), "Speaker 1: the garden hose by the shed leaks again\n") // lands late
+	heard(now.Add(-time.Minute), "we need more coffee filters for the kitchen")
+	heard(now.Add(-30*time.Minute), "the garden hose by the shed leaks again") // lands late
 	k.Say("do it")
 	reqs := k.Requests()
 	s := lastSpotlight(reqs[len(reqs)-1])

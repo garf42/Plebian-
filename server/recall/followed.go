@@ -10,6 +10,7 @@ import (
 
 	"plebian/server/core"
 	"plebian/server/grammar"
+	"plebian/server/underlay"
 )
 
 // Reach is how many of a word's newest holders the lamp and what followed take (G092).
@@ -245,9 +246,10 @@ func (r *R) runMatches(ctx context.Context, runs []int64, from int64, at time.Ti
 	return ms
 }
 
-// lastHeard is what was last heard at or before at: the newest heard row by wall time
-// (offline audio lands late and out of order, at its true time), a newer reading of a
-// stretch before the one it covers.
+// lastHeard is what was last heard at or before at: the words of the newest heard row by
+// wall time (offline audio lands late and out of order, at its true time), a newer
+// reading of a stretch before the one it covers. It is a cue only: nothing heard is
+// rendered, settled or charged here.
 func (r *R) lastHeard(ctx context.Context, at time.Time) []byte {
 	var id int64
 	if at.IsZero() || r.S.DB.QueryRowContext(ctx, `SELECT id FROM heard WHERE at <= ? ORDER BY at DESC, id DESC LIMIT 1`, at.UTC().Format(time.RFC3339Nano)).Scan(&id) != nil {
@@ -257,7 +259,15 @@ func (r *R) lastHeard(ctx context.Context, at time.Time) []byte {
 	if err != nil {
 		return nil
 	}
-	return b
+	row, err := underlay.Parse(b)
+	if err != nil {
+		return nil
+	}
+	var words []byte
+	for _, l := range row.Lines {
+		words = append(append(words, l.Text...), '\n')
+	}
+	return words
 }
 
 // nextOwner is the first turn after t, before until, that an owner's message opened; 0
