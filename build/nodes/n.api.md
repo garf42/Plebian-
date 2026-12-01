@@ -63,12 +63,17 @@ fixtures: `tests/api/`; scenarios A02, A03, A14
   kill_test: tests/api/omi_test.go TestOmiLiveState
   negative_check: seen red (2026-12-01, go test ./tests/api locally, POST /v1/omi/state's fields without "model") — omi_test.go:51: the Omi's report with its model: 400, kept <nil>; the other (audio.Node.OmiState keeping the body as posted) — omi_test.go:51: the Omi's report with its model: 200, kept &{State: Model:Omi CV 1 Firmware:3.0.24 At: Battery:41 WaitingFiles:2}
   status: killed
+- D9: the Omi's report is checked for its field names only, so a value of any type or length (a string from whatever Bluetooth peripheral was paired, a battery of 101) is kept and replayed into the agent's context through the omi skill's live block
+  kill_test: tests/api/omi_test.go TestOmiStateRefusesBadValues
+  negative_check: seen red (2026-12-01, go test ./tests/api locally, POST /v1/omi/state checking field names only) — omi_test.go:91: 0 … 9: a report the Omi could not have sent answered 200 (a string battery, 101, -2, 41.5, a number for the model, a 513-character model, -1 waiting, "yes" for connected, no model, a 513-character firmware); omi_test.go:95: a refused report was kept
+  status: killed
 
 ## clauses
 - [ADVISORY] origin: derived — Settings → Model's role choice is api.ModelRoute + api.SetRole, the same calls a deployed model switch from the brief makes (n.ops); GET /v1/week items carry `link`, an approved change's hands-on link, which the archive opens with the open circle (kill_test: tests/ops/brief_test.go TestModelSwitchReplayedFirst; app/test/app/test_hands_on_link_test.dart)
 - [BINDING] origin: derived — every body is read exactly as API.md names it: a body naming a field its endpoint does not read is refused whole (400) before anything is taken (D7) kill_test: tests/api/app_data_test.go TestBodyNamingAnUnreadFieldIsRefused
 - [BINDING] origin: derived — a deploy names exactly one of a ready brief item or a candidate (an absolute path or an https URL), checked while the owner's signed request is open; one the server cannot act on is refused (400), never taken and dropped (D6) kill_test: app/test/seams/test_app_to_api_test.dart
 - [BINDING] origin: derived — a tap's stretch is found by its id, never by comparing times as text (D5) kill_test: tests/api/app_data_test.go TestTapCarriesItsStretch
+- [BINDING] origin: derived — POST /v1/omi/state is read as API.md types it, every field required: battery -1 to 100 (the Battery Service's level, Zephyr refusing more), waiting_files 0 or more, the DIS model and firmware strings at most 512 characters (a GATT value's 512 octets, Bluetooth Core Vol 3 Part F 3.2.9); anything else is refused whole and keeps nothing (D9) (kill_test: tests/api/omi_test.go TestOmiStateRefusesBadValues)
 - [BINDING] origin: derived — the server keeps the app's last Omi report (POST /v1/omi/state, with the Omi's DIS model) with the state it means and when it came; Server.Omi gives it beside GET /v1/firmware's body (one shape, packageJSON) as the omi skill's live state, each null when there is none (kill_test: tests/api/omi_test.go TestOmiLiveState)
 
 ## open gaps

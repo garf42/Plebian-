@@ -55,6 +55,15 @@ cp "$PLEBIAN_BIN" "$root/bin/plebian"
 "$FIXTURE_BIN" firmware -out "$dir/release" >/dev/null
 mkdir -p "$root/firmware" && cp "$dir/release/plebian-omi-firmware".{zip,json} "$root/firmware/"
 printf '{"tz":"%s","clock_source":"http://%s/now","tailnet":false}\n' "${PLEBIAN_TZ:-America/Chicago}" "$clock" >"$root/config.json"
+# The tools runner on the same root, as its own service keeps it (the server reads the
+# library and runs calls through it), up before the server.
+mkdir -p "$root/workspace/outside" "$root/run/runner"
+PLEBIAN_ROOT="$root" "$root/bin/plebian" runner >"$dir/runner.log" 2>&1 &
+pids+=($!)
+while [ ! -S "$root/run/runner/runner.sock" ]; do
+	kill -0 "$!" 2>/dev/null || { echo "$dir/runner.log:" >&2 && cat "$dir/runner.log" >&2 && exit 1; }
+	sleep 0.1
+done
 PLEBIAN_ROOT="$root" "$root/bin/plebian" serve >"$dir/serve.log" 2>&1 &
 pids+=($!)
 await $! "$root/run/api.json" "$dir/serve.log"

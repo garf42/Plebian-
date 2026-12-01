@@ -58,7 +58,11 @@ fixtures: the button state machine compiled for the host with a fake haptic and 
   status: killed
 - D9: moving firmware/omi.pin to another Omi release leaves the agent's omi skill describing the old one (its citations, its button times, link count, quiet pause, model and revision)
   kill_test: tests/firmware/skill_test.go TestOmiSkillMatchesPin
-  negative_check: seen red (2026-12-01, go test ./tests/firmware locally, omi.pin moved to Omi_CV1_v3.0.25 at another commit) — skill_test.go:46: the omi skill does not state the pinned release's Omi_CV1_v3.0.25; skill_test.go:52: the omi skill cites omi@2fd0a9d, not the pinned commit
+  negative_check: seen red (2026-12-01, go test ./tests/firmware locally, omi.pin moved to Omi_CV1_v3.0.25 at another commit) — skill_test.go:54: the omi skill has no line stating ["Omi_CV1_v3.0.25" "0123456789abcdef0123456789abcdef01234567"]; skill_test.go:56: the omi skill cites no omi@0123456; skill_test.go:102: the omi skill cites omi@2fd0a9d, not the pinned commit
+  status: killed
+- D10: a pin move changes a value the skill states to one it already states elsewhere (the tap's 300 ms to 500, the long buzz's length), and a check that finds the value anywhere in the skill passes while the line that states it is wrong
+  kill_test: tests/firmware/skill_test.go TestOmiSkillMatchesPin
+  negative_check: seen red (2026-12-01, go test ./tests/firmware locally, the copy's TAP_THRESHOLD set to 500) — skill_test.go:60: the omi skill has no line stating ["shorter than 500 ms" "within 600 ms" "hold of 3000 ms" "TAP_THRESHOLD 500" "DOUBLE_TAP_WINDOW 600" "LONG_PRESS_TIME 3000"]
   status: killed
 
 ## clauses
@@ -67,7 +71,7 @@ fixtures: the button state machine compiled for the host with a fake haptic and 
 - [BINDING] origin: derived — C3: the card shows only for a linked Omi whose DIS model and firmware revision are the package's and whose running image is not the package's (D5) kill_test: app/test/app_device/test_firmware_update_test.dart
 - [BINDING] origin: derived — C4: installed means the Omi came back within Omi's app's three minutes with the package's hash as its active image (D4) kill_test: app/test/app_device/test_firmware_update_test.dart; app/test/support/seam_scenario.dart firmwareUpdate against `fixture omi`
 - [BINDING] origin: derived — C5: the update is SMP write commands on the one link the app holds (DeviceTransport), in the order and sizes of Nordic's library as Omi's app sets it (confirm-only, app settings erased, one request in flight, 4-byte alignment), so it never asks Android for a second connection (n.app_device C2); one SMP client per linked Omi (OmiDevice.smp) carries the card's checks and the update, so one request is in flight on the link whoever asks (D6, D7, D8) kill_test: app/test/app_device/test_firmware_update_test.dart ("install runs Omi's update and the Omi comes back on the package"; "a relink's firmware check still asking the server sends its request after the update's"); app/test/support/seam_scenario.dart firmwareUpdate
-- [BINDING] origin: derived — C6: the agent's omi skill (server/tools/skills/omi/SKILL.md) cites the tag and commit firmware/omi.pin names in every Omi fact, and states the tag's button.c and omi.conf values (D9) kill_test: tests/firmware/skill_test.go TestOmiSkillMatchesPin
+- [BINDING] origin: derived — C6: the agent's omi skill (server/tools/skills/omi/SKILL.md) names the tag and commit firmware/omi.pin names, every omi@ citation is that commit, and every file it cites is named by its path from the repository's root; each value it takes from the tag's button.c, omi.conf, main.c, haptic.c, battery_guard.h and safe_mode.c (copies firmware/build.sh checks equal to the tag's) is the copy's, in the line that states it beside the constant it cites (D9, D10) kill_test: tests/firmware/skill_test.go TestOmiSkillMatchesPin. What it cites from Omi's app and docs (30%, 20%, three minutes, the guide's estimates, 25.5 mm, 150 mAh) and from transport.c, battery.c, mic.c, custody.h, capture_mute.c, rtc.c and Kconfig is not held to the tag by a test
 
 ## open gaps
 - G004 — the owner's Omi model and firmware version

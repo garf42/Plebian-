@@ -31,11 +31,14 @@ git -C "$src" clean -qfdx -e /omi/firmware/v2.9.0/
 built=$(git -C "$src" rev-parse HEAD)
 [ "$built" = "$OMI_COMMIT" ] || { echo "$OMI_TAG is at $built, not the pinned $OMI_COMMIT" >&2; exit 1; }
 
-# 2. The host oracle (tests/firmware) tests the tag's own files.
+# 2. The host oracle (tests/firmware) tests the tag's own files, and the agent's omi skill
+#    states the values of these (tests/firmware/skill_test.go).
 core=$src/omi/firmware/omi/src/lib/core
 cmp "$repo/tests/firmware/omi/button.c" "$core/button.c"
 cmp "$repo/tests/firmware/omi/button.h" "$core/button.h"
 cmp "$repo/tests/firmware/omi/omi.conf" "$src/omi/firmware/omi/omi.conf"
+cmp "$repo/tests/firmware/omi/battery_guard.h" "$core/battery_guard.h"
+for f in main.c haptic.c safe_mode.c; do cmp "$repo/tests/firmware/omi/$f" "$src/omi/firmware/omi/src/$f"; done
 
 # 3. The one change, as a commit on the tag (dated as the tag's commit, so its id is the same each run).
 git -C "$src" apply "$here/long-buzz.patch"

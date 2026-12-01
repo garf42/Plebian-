@@ -94,6 +94,14 @@ Map<String, Object?> _mail(String body) =>
 Map<String, Object?> _script({String? tap, String? speaker}) => {
       'steps': [
         {
+          'match': r'<owner [^>]*>\s*how much battery is on my omi',
+          'reply': {
+            'tool_calls': [
+              {'name': 'use', 'input': {'name': 'omi', 'input': {'question': 'how much battery is on my omi?'}}},
+            ],
+          },
+        },
+        {
           'match': r'<owner [^>]*>\s*hold them till monday',
           'reply': {
             'tool_calls': [
@@ -220,6 +228,18 @@ Future<Lived> liveTheDay(RealServer s) async {
   await omi.range(true);
   expect(await until(() async => (await heard()).where((r) => r['source'] == 'talk').length >= 2, within: const Duration(minutes: 3)), isTrue,
       reason: 'the stored talk synced and landed:\n${s.log}');
+
+  // An Omi question in Chat: the agent loads the omi skill from its line in the band, and the
+  // reading the server builds carries the Omi's live state as the app last reported it (the
+  // program's own wiring of the skill to the API's Omi state, n.tools D13).
+  await say(l, 'how much battery is on my omi?');
+  bool liveRead(Object? r) {
+    final body = utf8.decode(base64.decode((r as Json)['body'] as String));
+    return body.contains('omi@') && body.contains(r'\"model\":\"Omi CV 1\"') && body.contains(r'\"battery\":100');
+  }
+
+  expect(await until(() async => ((await s.control('model', '/control/requests')) as List).any(liveRead), within: const Duration(seconds: 90)), isTrue,
+      reason: "the omi skill's reading carries the live state the app reported:\n${s.log}");
 
   // The owner's word, and the agent's turn on it.
   await say(l, 'hold them till monday');
