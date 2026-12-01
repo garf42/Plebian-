@@ -32,8 +32,10 @@ func newGM(t *testing.T) *gm {
 	g := &gm{e: e, fake: texts.New("owner@example.com", "pw-google")}
 	srv := httptest.NewServer(g.fake.Handler())
 	t.Cleanup(srv.Close)
+	life, cancel := context.WithCancel(ctx) // ends a pairing still waiting, before the server closes
+	t.Cleanup(cancel)
 	g.url = srv.URL
-	g.link = &feeds.Messages{Secrets: e.sec, Source: srv.URL, Life: ctx}
+	g.link = &feeds.Messages{Secrets: e.sec, Source: srv.URL, Life: life}
 	g.feed = &feeds.Texts{L: e.l, Link: g.link, Usual: hour}
 	g.link.Changed = g.feed.Kick
 	return g

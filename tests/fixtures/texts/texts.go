@@ -219,7 +219,7 @@ func setCookie(w http.ResponseWriter, name, value string) {
 
 const signinPage = `<!doctype html><meta charset="utf-8"><title>Sign in</title>
 <form method="post" action="/signin"><input type="hidden" name="continue" value="%s">
-<label>Email <input name="identifier" type="email" autocomplete="username" autofocus></label>
+<label>Email <input name="identifier" type="email" autocomplete="username"></label>
 <label>Password <input name="password" type="password" autocomplete="current-password"></label>
 <button type="submit">Next</button></form>`
 

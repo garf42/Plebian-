@@ -162,7 +162,7 @@ type Guard struct {
 	targets map[string]string        // target id → session
 	raised  []int64                  // drafts raised since the last TakeRaised
 	owned   map[string]bool          // browser contexts that are the owner's alone: nothing held there
-	navs    map[string]chan struct{} // page session → a navigation happened
+	navs    map[string]chan struct{} // a sign-in page's session → it navigated or got a response
 	attach  chan struct{}            // closed and replaced on every attach
 }
 
@@ -205,6 +205,7 @@ func (g *Guard) Watch(ctx context.Context) error {
 		if !owners && (a.TargetInfo.Type == "page" || a.TargetInfo.Type == "iframe" || strings.HasSuffix(a.TargetInfo.Type, "worker")) {
 			g.C.Call(c, a.SessionID, "Fetch.enable", map[string]any{"patterns": []map[string]any{{"urlPattern": "*", "requestStage": "Request"}}}, nil)
 		}
+		g.C.Call(c, a.SessionID, "Runtime.runIfWaitingForDebugger", nil, nil)
 		if a.TargetInfo.Type == "page" {
 			g.mu.Lock()
 			g.targets[a.TargetInfo.TargetID] = a.SessionID
@@ -215,7 +216,6 @@ func (g *Guard) Watch(ctx context.Context) error {
 			g.attach = make(chan struct{})
 			g.mu.Unlock()
 		}
-		g.C.Call(c, a.SessionID, "Runtime.runIfWaitingForDebugger", nil, nil)
 	})
 	g.C.On("Target.detachedFromTarget", func(_ string, p json.RawMessage) {
 		var d struct {
@@ -232,7 +232,9 @@ func (g *Guard) Watch(ctx context.Context) error {
 		g.mu.Unlock()
 	})
 	g.C.On("Fetch.requestPaused", g.paused)
-	for _, ev := range []string{"Page.frameNavigated", "Page.loadEventFired"} {
+	// A sign-in page's activity: navigations and responses (a response sets cookies even
+	// when its navigation does not commit), each a cue to look at the context's cookies.
+	for _, ev := range []string{"Page.frameNavigated", "Page.loadEventFired", "Network.responseReceived", "Network.loadingFinished", "Network.loadingFailed"} {
 		g.C.On(ev, func(session string, _ json.RawMessage) {
 			g.mu.Lock()
 			ch := g.navs[session]

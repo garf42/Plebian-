@@ -339,7 +339,7 @@ func serve(args []string) error {
 		MCPCli: r.P("browser", "mcp", "node_modules", "@playwright", "mcp", "cli.js"),
 		// The texts link's Google sign-in, by the owner in the live view (AG-04).
 		SignIns: map[string]browser.SignIn{"texts": {URL: signIn, Cookies: signInCookies, Required: signInRequired, Open: gm.SigningIn,
-			Hand: func(ctx context.Context, c map[string]string) error { _, err := textsFeed.Connect(ctx, c); return err }}},
+			Hand: func(ctx context.Context, c map[string]string) error { go textsFeed.Connect(ctx, c); return nil }}},
 		Draft: func(ctx context.Context, _ int64, reqs []browser.Request) (int64, error) {
 			var shown []string
 			for _, q := range reqs {

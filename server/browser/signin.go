@@ -12,7 +12,8 @@ type SignIn struct {
 	URL      string            // where the sign-in starts
 	Cookies  map[string]string // the cookies it waits for: name → domain (".example.com" takes subdomains)
 	Required []string          // the names that must all be present
-	// Hand takes the cookies once the required ones exist; the context closes after.
+	// Hand takes the cookies once the required ones exist, and returns at once (what it
+	// starts runs on); the context closes after.
 	Hand func(ctx context.Context, cookies map[string]string) error
 	// Open is told the sign-in opened (true) and ended (false).
 	Open func(on bool)
@@ -65,10 +66,34 @@ func (g *Guard) Throwaway(ctx context.Context, url string) (string, string, func
 	g.mu.Lock()
 	g.navs[session] = make(chan struct{}, 1)
 	g.mu.Unlock()
+	g.mu.Lock()
+	nav := g.navs[session]
+	g.mu.Unlock()
 	g.C.Call(ctx, session, "Page.enable", nil, nil)
+	g.C.Call(ctx, session, "Network.enable", nil, nil)
 	if err := g.C.Call(ctx, session, "Page.navigate", map[string]any{"url": url}, nil); err != nil {
 		dispose()
 		return "", "", nil, err
+	}
+	// The page is shown once it has loaded (a screencast of a page mid-navigation fails).
+	for loaded := false; !loaded; {
+		select {
+		case <-ctx.Done():
+			dispose()
+			return "", "", nil, ctx.Err()
+		case <-nav:
+			var res struct {
+				Result struct {
+					Value string `json:"value"`
+				} `json:"result"`
+			}
+			g.C.Call(ctx, session, "Runtime.evaluate", map[string]any{"expression": "document.readyState", "returnByValue": true}, &res)
+			loaded = res.Result.Value == "complete"
+		}
+	}
+	select { // what is left of the load's own signals
+	case <-nav:
+	default:
 	}
 	return bc.BrowserContextID, session, func() {
 		g.mu.Lock()
@@ -161,6 +186,12 @@ func (b *Box) signIn(w http.ResponseWriter, r *http.Request, si SignIn) {
 		b.mu.Unlock()
 		b.StopIfIdle()
 	}()
+	lv.SignIn(w, r, si)
+}
+
+// SignIn serves a sign-in's live view on the running browser (see Box.signIn).
+func (l *Live) SignIn(w http.ResponseWriter, r *http.Request, si SignIn) {
+	g, lv := l.G, l
 	ctx := r.Context()
 	id, session, dispose, err := g.Throwaway(ctx, si.URL)
 	if err != nil {
@@ -206,11 +237,8 @@ func (b *Box) signIn(w http.ResponseWriter, r *http.Request, si SignIn) {
 		}
 		return
 	}
-	// Handed over, then the context goes (deferred): the pairing runs on without it.
-	hand := context.WithoutCancel(ctx)
-	go func() {
-		if err := si.Hand(hand, cookies); err != nil && lv.Log != nil {
-			lv.Log.Printf("sign-in: %v", err)
-		}
-	}()
+	// Handed over, then the context goes (deferred).
+	if err := si.Hand(context.WithoutCancel(ctx), cookies); err != nil && lv.Log != nil {
+		lv.Log.Printf("sign-in: %v", err)
+	}
 }
