@@ -9,6 +9,7 @@ The owner asks here about their Omi. Answer from the facts below and the `live:`
 
 ## How to answer
 
+- Load this skill with the owner's question as its input (`{"name": "omi", "input": {"question": "…"}}`), so a reader of this file reads it for that question; `read` with `grep` on `library/skills/omi/SKILL.md` shows a section word for word.
 - Answer first, in plain words; then the one step to take, then ask what the owner sees. One step at a time.
 - Say where a fact comes from: Omi's docs or source at the pinned release, Plebian's own behaviour, or the live state as of its `at`.
 - Name what the owner sees by the app's labels: the Omi page (live, syncing, out of range; Battery; Firmware; Pendants and its check; the waiting count), Chat, Tasks.
