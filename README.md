@@ -11,7 +11,7 @@ An agent you own. One ongoing conversation with an AI that works for you, rememb
 
 ## Status
 
-From CI run 46031944035 (commit 6dc422c, released as v0.0.1), the same on amd64 and arm64, each scenario run twice:
+From CI runs 46602369243 (server) and 46602369106 (app) on commit 5f8fb3e, released as v0.0.2, the same on amd64 and arm64, each scenario run twice; the install path also passes on Debian 13 arm64:
 
 | Scenario | What it proves | State |
 |---|---|---|
@@ -19,18 +19,18 @@ From CI run 46031944035 (commit 6dc422c, released as v0.0.1), the same on amd64 
 | A02 | pairing; an unpaired client reads nothing | pass |
 | A03 | a message gets a reply; every sealed turn rebuilds byte-exact | pass |
 | A04 | a failed step becomes a redline, its repeat held once | pass |
-| A05 | live Omi audio lands as heard rows with speakers | pass (server half; the app half has not run on the emulator) |
-| A06 | offline audio lands at its true wall time | pass (server half; the app half has not run on the emulator) |
+| A05 | live Omi audio lands as heard rows with speakers | pass (server half, and the app half on the emulator against the Omi simulator) |
+| A06 | offline audio lands at its true wall time | pass (server half, and the app half on the emulator against the Omi simulator) |
 | A07 | an unnamed voice opens one question | pass |
-| A08 | overheard words never act; a mail wakes the agent | fail |
+| A08 | overheard words never act; a mail wakes the agent | pass |
 | A09 | a heard fact is answered with who and when | pass |
 | A10 | mail, calendar and texts land; a PDF is read as outside words | pass |
 | A11 | research answered with its URLs | pass |
 | A12 | a browser order is held and drafted | pass |
-| A13 | the clock opens the night's entry | fail |
+| A13 | the clock opens the night's entry | pass |
 | A14 | standing needs a signature and waits the owner's usual time | pass |
 | A15 | both wire formats; fallback; per-model budget | pass |
-| A16 | kill -9 mid-turn loses nothing; a silent feed asks once | fail |
+| A16 | kill -9 mid-turn loses nothing; a silent feed asks once | pass |
 | A17 | a backup restores byte-identical | pass |
 | A18 | A05 with an S3 bucket | pass |
 | A19 | one real exchange on the owner's provider | blocked (no live key) |
@@ -38,9 +38,11 @@ From CI run 46031944035 (commit 6dc422c, released as v0.0.1), the same on amd64 
 
 ## Install
 
+With Claude Code on the box: clone this repository there and run `/setup` (`.claude/skills/setup/SKILL.md`); it installs the newest release and walks through the phone, the model key, the Omi and a verification pass. By hand:
+
 1. **Server**: on a Raspberry Pi 5 (or any Debian/Ubuntu machine with systemd):
    ```
-   v=v0.0.1                            # the newest tag on the Releases page
+   v=v0.0.2                            # the newest tag on the Releases page
    arch=$(dpkg --print-architecture)   # arm64 on a Pi 5, amd64 on a PC or VM
    curl -LO https://github.com/garf42/Plebian-/releases/download/$v/plebian-linux-$arch.tar.gz
    curl -LO https://github.com/garf42/Plebian-/releases/download/$v/plebian-linux-$arch.tar.gz.sha256
