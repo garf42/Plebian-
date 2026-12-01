@@ -5,6 +5,7 @@ package ops
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 )
@@ -74,4 +75,31 @@ func FromExecutable() (Root, error) {
 	}
 	exe, _ = filepath.EvalSymlinks(exe)
 	return Root(filepath.Dir(filepath.Dir(exe))), nil
+}
+
+// PairAddr is the address a pairing link names: with the tailnet on, the box's tailnet
+// address, the only one the phone reaches (PL-07), and an error until the box has joined;
+// with it off (tests), the local listener's.
+func (r Root) PairAddr() (string, error) {
+	cfg, err := r.LoadConfig()
+	if err != nil {
+		return "", err
+	}
+	b, err := os.ReadFile(r.APIFile())
+	if err != nil {
+		return "", errors.New("the server is not running (its address is written when it starts)")
+	}
+	var a struct{ Addr, Tailnet, Login string }
+	if err := json.Unmarshal(b, &a); err != nil {
+		return "", err
+	}
+	switch {
+	case !cfg.Tailnet:
+		return a.Addr, nil
+	case a.Tailnet != "":
+		return a.Tailnet, nil
+	case a.Login != "":
+		return "", fmt.Errorf("this box is not on your tailnet yet; sign it in: %s", a.Login)
+	}
+	return "", errors.New("this box is not on your tailnet yet and has no sign-in link: it has not reached the tailnet's control server (see the server's journal)")
 }

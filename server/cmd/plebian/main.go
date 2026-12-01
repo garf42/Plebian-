@@ -215,6 +215,11 @@ func pair(args []string) error {
 			return fmt.Errorf("pair runs as root or as %s", ops.ServerUser)
 		}
 	}
+	// The address first: a code is made only for a link the phone can reach.
+	host, err := r.PairAddr()
+	if err != nil {
+		return err
+	}
 	s, err := store.Open(r.Store(), store.DirBlobs{Dir: r.Blobs()})
 	if err != nil {
 		return err
@@ -223,17 +228,6 @@ func pair(args []string) error {
 	code, err := api.NewPairCode(context.Background(), s, time.Now().UTC().Format(time.RFC3339Nano))
 	if err != nil {
 		return err
-	}
-	var addr struct {
-		Addr    string `json:"addr"`
-		Tailnet string `json:"tailnet"`
-	}
-	if b, err := os.ReadFile(r.APIFile()); err == nil {
-		json.Unmarshal(b, &addr)
-	}
-	host := addr.Tailnet
-	if host == "" {
-		host = addr.Addr
 	}
 	uri := fmt.Sprintf("plebian://pair?addr=%s&code=%s", host, code)
 	if q, err := qrcode.New(uri, qrcode.Medium); err == nil {
