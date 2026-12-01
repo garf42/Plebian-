@@ -4,6 +4,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"plebian/tests/fixtures/year"
 )
@@ -21,14 +22,19 @@ func TestTP17Remembers(t *testing.T) {
 	tp := newLife(t, t.TempDir(), true, false)
 	win := newLife(t, t.TempDir(), true, true)
 	var wg sync.WaitGroup
-	for _, l := range []*life{tp, win} {
+	for name, l := range map[string]*life{"tracer paper": tp, "plain window": win} {
 		wg.Add(1)
-		go func(l *life) {
+		go func() {
 			defer wg.Done()
-			for _, e := range events {
+			t0 := time.Now()
+			for i, e := range events {
 				l.live(e)
+				// A line a season (the year's month), so a run hours long shows where it is.
+				if i+1 == len(events) || events[i+1].Day/31 != e.Day/31 {
+					t.Logf("%s: day %d, %d turns, %d re-tells (%v)", name, e.Day+1, l.k.Turns(), l.retells, time.Since(t0).Round(time.Second))
+				}
 			}
-		}(l)
+		}()
 	}
 	wg.Wait()
 	probes, tells := 0, 0

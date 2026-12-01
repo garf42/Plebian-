@@ -229,7 +229,9 @@ func Year(seed int64) []Event {
 }
 
 // Retold is the owner telling a fact again because the agent lacked it.
-func Retold(f *Fact) Event { return Event{Kind: Tell, Text: f.Tellings[0], Reply: "noted, " + f.Topic, Fact: f} }
+func Retold(f *Fact) Event {
+	return Event{Kind: Tell, Text: f.Tellings[0], Reply: "noted, " + f.Topic, Fact: f}
+}
 
 // Asked is the agent's words when what a probe asks for is not in view.
 func Asked(f *Fact) string { return "I don't have " + f.Topic + " on record. What is it?" }
