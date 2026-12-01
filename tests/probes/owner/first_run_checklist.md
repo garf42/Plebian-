@@ -9,7 +9,7 @@ CI takes each build through the setup skill's steps in Debian 12 and 13 arm64 sy
 2. `box.sandbox` On the owner's OS, the tools sandbox check (`bwrap … true` as the tools account) prints `sandbox ok` (G007).
 3. `box.tailnet` Install's sign-in link, opened on the phone, joins the box to the owner's tailnet (Tailscale's control server, or a Headscale), and install prints `On your tailnet as …` and a pairing code (prefab tailscale.com: the owner's control plane).
 4. `phone.apk` The release's APK installs on the owner's phone (Android 10 or newer) and opens on **Pair** (G044).
-5. `phone.pair` `plebian pair`, run in the owner's SSH session, pairs the phone: the scan circle reads the terminal's QR (prefabs github.com/skip2/go-qrcode and mobile_scanner), or the link pasted into **Code** takes; Settings → Pair then shows **Paired** `1 devices`.
+5. `phone.pair` The pairing link install or `plebian pair` prints in the owner's SSH session pairs the phone: the scan circle reads the terminal's QR (prefabs github.com/skip2/go-qrcode and mobile_scanner), or the link pasted or typed into **Code** takes; Settings → Pair then shows **Paired** `1 devices`.
 6. `model.live` The owner's provider lists its models for the key typed on the phone, the model chosen as **Main** shows on **Model**, and the first message is answered (src.models: A19 runs in CI only with the live key).
 7. `web.search` A question that needs the web, asked in the owner's own words, is answered with the pages it read (G126).
 8. `mail.live` The owner's mail account connects with its app password, the **Mail** row shows `connected`, and a new mail lands as a heard row as it arrives (IMAP IDLE, PL-07; prefab github.com/emersion/go-imap/v2: Gmail's IMAP).
