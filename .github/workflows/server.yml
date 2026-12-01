@@ -260,8 +260,11 @@ jobs:
           docker cp "$RUNNER_TEMP/speech" pi:/speech
           docker cp "$RUNNER_TEMP/browser" pi:/browser
           docker cp "$RUNNER_TEMP/acceptance.test" pi:/acceptance.test
+      # The dry run exits 1 whenever it lists a missing package, as it does on a fresh box: the
+      # list is the record (the prefab row's evidence); install's own apt step is what the
+      # owner's path below tests.
       - name: Playwright's list for the box (install-deps --dry-run)
-        run: docker exec pi /browser/node/bin/node /browser/mcp/node_modules/playwright/cli.js install-deps --dry-run chromium
+        run: docker exec pi /browser/node/bin/node /browser/mcp/node_modules/playwright/cli.js install-deps --dry-run chromium || echo "install-deps --dry-run exit $? (packages missing from the fresh box, listed above)"
       - name: The owner's path, then A01–A03, in the box
         run: |
           docker exec -e PLEBIAN_ARTIFACT=/dist/plebian-linux-arm64.tar.gz -e PLEBIAN_COMMIT="$GITHUB_SHA" -e FIXTURE_BIN=/dist/fixture \
