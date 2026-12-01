@@ -33,6 +33,7 @@ jobs:
           - {demon: n.audio-D3, scenario: TestA05}
           - {demon: n.proof-D2, scenario: TestNonVacuity/A10}
           - {demon: n.proof-D1, scenario: TestVersionIsCommitUnderTest}
+          - {demon: n.loop-D19, scenario: TestA15}
     runs-on: ubuntu-22.04
     timeout-minutes: 40
     steps:
