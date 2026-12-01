@@ -42,11 +42,11 @@ fixtures: `tests/store/` (synthetic sheets with known bytes); probe `tests/probe
   status: killed
 - D4: the newest fragments holding a symbol are found by sorting every fragment that ever held it (no (symbol, fragment) index)
   kill_test: tests/recall/flat_test.go TestTP16FlatPerTurn
-  negative_check: pending
-  status: live
+  negative_check: seen red (2026-12-01, migration 9 keeping the (symbol) index alone, on a copy of the million-turn store TP-T16 wrote with its index swapped the same way) — the big store lived its recent history at about 12 s a turn (52 of 1,000 turns in 10 min, 999,052 to 999,053 in 30 s, against all 1,000 in 81 s without the demon); stopped at 23 min, the goroutine dump held the loop in recall.(*R).Cover's newest-fragments query reading pages; the test's limit would have expired first
+  status: killed
 - D5: a label's pair (its retired twin) is found by scanning every symbol
   kill_test: tests/recall/flat_test.go TestTP16FlatPerTurn
-  negative_check: seen red (2026-12-01, migration 9 without symbols_pair, on a copy of the million-turn store TP-T16 wrote with that index dropped) — flat_test.go:141: event: median 562.926797ms on the million-turn store past the thousand-turn store's largest 101.872022ms (assemble also crossed its bound in that run, 12.345702ms past 11.81629ms, a stage the demon does not touch: see the run's open item)
+  negative_check: seen red (2026-12-01, migration 9 without symbols_pair, on a copy of the million-turn store TP-T16 wrote with that index dropped) — flat_test.go:141: event: median 562.926797ms on the million-turn store past the thousand-turn store's largest 101.872022ms; in that run assemble crossed its bound too (12.345702ms past 11.81629ms), a stage the demon does not touch (n.recall's TP-T16 note)
   status: killed
 - D6: an earlier reading of the same size is found by scanning every earlier fragment
   kill_test: tests/recall/flat_test.go TestTP16FlatPerTurn

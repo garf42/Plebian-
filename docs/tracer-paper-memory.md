@@ -332,7 +332,7 @@ How the harness meets the rest of Plebian. Each line extends a rule above withou
 | Slot merge | shorter, and apart | Merge when it shortens the store and fillers don't co-occur more than chance; split when they start to |
 | Lineage | one parent | The earlier fragment it retraces most; a non-call line inherits successes on shared words, so a changed number starts untested |
 | Lamp | λ = N^r | Two beams, half the light each; on the underlay a line is lit at 14 bits matched with one word past 10 (Default), scored against chance as BLAST scores an alignment |
-| Covering zero point | store median | Median retraced share between random pairs, resampled in the sleep pass |
+| Covering zero point | store median | Median share a later fragment retraces of an earlier one over 20 random pairs from different turns (the cold start's sample count), drawn from a source seeded by the store's fragment count, resampled in the sleep pass; 0 until the first pass |
 | Trust prior | Beta(1, 1) | Uniform; untested wording ½; heard lines stay ½, as does what the agent writes from them until the owner retraces it; readings 1 |
 | Strike line | τ < 0.4 | Default. Below it a line renders struck; struck wording rarer than the median word brings back the call that failed with it |
 | Held call | once | Exact repeats only; issuing again runs it |
