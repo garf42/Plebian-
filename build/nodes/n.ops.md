@@ -143,12 +143,12 @@ fixtures: scenarios A01, A17, A18, A20; probe `tests/probes/backup`; TestOwnerPa
   status: killed
 - D28: uninstall kills an account's processes by effective uid and deletes the account at once, so a process userdel counts (its real or saved uid the account's, or one still exiting) keeps the account, and the next install finds it (MR-1)
   kill_test: tests/acceptance A01 uninstall_ends_every_process (tests/demons/n.ops-D28.patch)
-  negative_check: pending
-  status: open
+  negative_check: seen red (2026-12-01, the patch on 85853af, plebian-sysd:22.04 box) — a01_test.go:300: uninstall with a process run as the server's account: userdel: user plebian is currently used by process 5375; the next install: Plebian is installed at /opt/plebian-acc-… (the root kept for the account left); before the fix (506615c) the same run ended as A17 did: Unit file plebian.service does not exist
+  status: killed
 - D29: install over the accounts an unfinished uninstall left keeps them, their homes and running managers in the removed root, so the new root's units are never found and the services never start (MR-1)
   kill_test: tests/acceptance A01 install_after_unfinished_uninstall (tests/demons/n.ops-D29.patch)
-  negative_check: pending
-  status: open
+  negative_check: seen red (2026-12-01, the patch on d264080, plebian-sysd:22.04 box) — harness.go:182: install over the removed root's accounts: systemctl --user enable --now plebian-runner.service: Failed to enable unit: Unit file plebian-runner.service does not exist
+  status: killed
 
 ## clauses
 - [ADVISORY] origin: derived — install and update reach each account's user manager through `systemctl start user@<uid>.service` (systemd returns once it is ready) and the manager's own socket; measured: on a box without dbus-user-session, the wait for a user bus that never came made install 140 s longer and `systemctl --user -M <account>@` fails there ("Transport endpoint is not connected")
