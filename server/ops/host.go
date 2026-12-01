@@ -24,14 +24,23 @@ var BrowserSum = ""
 // BrowserAsset is the release asset holding the browser bundle for an architecture.
 func BrowserAsset(goarch string) string { return "plebian-browser-linux-" + goarch + ".tar.gz" }
 
+// browserParts are the bundle's directories laid down whole under the root's browser/.
+var browserParts = []string{"chromium", "node", "mcp"}
+
+// BrowserSums is the sums file of the bundle installed under a browser directory.
+func BrowserSums(browser string) string { return filepath.Join(browser, "bundle.sha256sums") }
+
 // FetchBrowser downloads the bundle at url (an https URL or an absolute path, its .sha256
-// beside it), checks it, unpacks it under dir and returns the bundle's browser directory.
+// beside it), checks it, unpacks it under dir and returns the bundle's browser directory,
+// its sums file written there.
 func FetchBrowser(ctx context.Context, url, dir string) (string, error) {
 	tgz, err := fetchCandidate(ctx, url)
 	if err != nil {
 		return "", err
 	}
-	if h := sha256.Sum256(tgz); BrowserSum != "" && hex.EncodeToString(h[:]) != BrowserSum {
+	h := sha256.Sum256(tgz)
+	sum := hex.EncodeToString(h[:])
+	if BrowserSum != "" && sum != BrowserSum {
 		return "", fmt.Errorf("the browser bundle is not the one released with this program")
 	}
 	if err := unpack(tgz, dir); err != nil {
@@ -43,7 +52,29 @@ func FetchBrowser(ctx context.Context, url, dir string) (string, error) {
 			return "", fmt.Errorf("the browser bundle has no %s", p)
 		}
 	}
+	files, err := treeSums(b, browserParts...)
+	if err != nil {
+		return "", err
+	}
+	if err := writeSums(b, BrowserSums(b), sum, filepath.Base(url), files); err != nil {
+		return "", err
+	}
 	return b, nil
+}
+
+// BrowserKept reports whether the browser installed under browser is the bundle at url
+// as released, whole: the sum stamped into this program (else the .sha256 published
+// beside the bundle) is the one it was laid down from, and every file it laid down
+// still hashes as it did. Only the small .sha256 is read.
+func BrowserKept(ctx context.Context, url, browser string) bool {
+	pin := BrowserSum
+	if pin == "" {
+		var err error
+		if pin, err = publishedSum(ctx, url); err != nil {
+			return false
+		}
+	}
+	return sumsMatch(browser, BrowserSums(browser), pin)
 }
 
 // hostPrograms are programs the box's own system provides to the tools sandbox (it

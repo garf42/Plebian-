@@ -305,13 +305,18 @@ func Install(o InstallOptions) (err error) {
 			}
 		}
 	}
-	browserFrom, fetched := o.BrowserFrom, false
+	browserFrom, fetched, kept := o.BrowserFrom, false, false
 	switch browserFrom {
 	case "none":
 		browserFrom = ""
 	case "":
 		if o.BrowserURL == "" {
 			fmt.Fprintln(o.Out, "browser not installed: this build names no release to fetch it from (install --browser-from <dir>)")
+			break
+		}
+		if BrowserKept(context.Background(), o.BrowserURL, r.Browser()) {
+			kept = true
+			fmt.Fprintln(o.Out, "browser kept: as installed, by its pinned sum")
 			break
 		}
 		// Staged in a directory only root can write, on the root's filesystem: the libraries
@@ -330,16 +335,24 @@ func Install(o InstallOptions) (err error) {
 	}
 	if o.SpeechFrom == "none" {
 		fmt.Fprintln(o.Out, "speech models skipped (--speech-from none)")
-	} else if err := FetchSpeech(r.Speech(), o.SpeechFrom); err != nil {
-		// Install goes on; This week shows speech as missing until a later install fetches it.
+	} else if kept, err := FetchSpeech(r.Speech(), o.SpeechFrom); err != nil {
+		// Install goes on; Settings shows speech as missing until a later install fetches it.
 		fmt.Fprintln(o.Out, "speech models not installed:", err)
+	} else if kept == len(SpeechFiles) {
+		fmt.Fprintln(o.Out, "speech models kept: as installed, by their pinned sums")
 	}
 	// What the box's own system must provide (Chromium's libraries, host programs the
 	// tools use) is installed through its package manager; without it the rest still runs.
-	if err := EnsureHost(o.Out, browserFrom); err != nil {
+	hostBrowser := browserFrom
+	if kept {
+		hostBrowser = r.Browser()
+	}
+	if err := EnsureHost(o.Out, hostBrowser); err != nil {
 		fmt.Fprintln(o.Out, "the box's system packages:", err)
 	}
 	if browserFrom != "" {
+		// Until the new bundle is in place whole, no sums vouch for what is there.
+		os.Remove(BrowserSums(r.Browser()))
 		// The browser directory is the server account's: Chromium keeps its profile there.
 		if err := os.MkdirAll(r.P("browser", "profile"), 0o700); err != nil {
 			return fmt.Errorf("browser: %w", err)
@@ -351,6 +364,12 @@ func Install(o InstallOptions) (err error) {
 		}
 		if err := swapBrowser(r, browserFrom, fetched, suid, sgid); err != nil {
 			return fmt.Errorf("browser: %w", err)
+		}
+		if fetched {
+			// The released bundle's sums go with it; a browser from a directory has none.
+			if err := os.Rename(BrowserSums(browserFrom), BrowserSums(r.Browser())); err != nil {
+				return fmt.Errorf("browser: %w", err)
+			}
 		}
 	}
 	if o.Config.AuthKeyFile != "" {
@@ -388,7 +407,7 @@ func Install(o InstallOptions) (err error) {
 	if _, err := os.Stat(r.Speech()); err == nil {
 		read = append(read, r.Speech())
 	}
-	if browserFrom != "" {
+	if browserFrom != "" || kept {
 		read, write = append(read, r.Browser()), append(write, r.P("browser", "profile"))
 	}
 	for _, a := range []struct {

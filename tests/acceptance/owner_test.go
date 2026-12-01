@@ -180,6 +180,10 @@ func TestOwnerPath(t *testing.T) {
 	}
 	out = runOut(t, sudo(again...))
 	noFailures(t, out)
+	// The models install laid down match the release's pins: the update keeps them (G073).
+	if os.Getenv("PLEBIAN_SPEECH_FROM") != "" && !strings.Contains(out, "\nspeech models kept: as installed, by their pinned sums\n") {
+		t.Errorf("the update did not keep the speech models install laid down:\n%s", out)
+	}
 	if m = regexp.MustCompile(`plebian://pair\?addr=(\S+)&code=(\S+)`).FindStringSubmatch(out); m == nil {
 		t.Fatalf("the update printed no pairing link:\n%s", out)
 	}
