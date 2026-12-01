@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"regexp"
 	"strings"
 
 	"plebian/server/store"
@@ -101,13 +102,17 @@ func (s *Setup) Handle(w http.ResponseWriter, r *http.Request) bool {
 		// The Google session's cookies, from a sign-in elsewhere when Google refuses the
 		// one in Plebian's browser (G015); the live view's sign-in hands them over itself.
 		var x struct {
-			Cookies map[string]string `json:"cookies"`
+			Cookies json.RawMessage `json:"cookies"`
 		}
-		if err := dec.Decode(&x); err != nil || len(x.Cookies) == 0 {
+		cookies := map[string]string{}
+		if dec.Decode(&x) == nil {
+			cookies = CookieMap(x.Cookies)
+		}
+		if len(cookies) == 0 {
 			fail(errors.New("the Google cookies are required"))
 			return true
 		}
-		emoji, err := s.Texts.Connect(ctx, x.Cookies)
+		emoji, err := s.Texts.Connect(ctx, cookies)
 		if err != nil {
 			fail(err)
 			return true
@@ -117,6 +122,36 @@ func (s *Setup) Handle(w http.ResponseWriter, r *http.Request) bool {
 		return false
 	}
 	return true
+}
+
+var cookiePair = regexp.MustCompile(`([A-Za-z0-9_-]+)=([^;\s'"]+)`)
+
+// CookieMap reads Google's cookies as the owner gives them, as mautrix-gmessages' cookie
+// step takes them: a JSON object, or text holding name=value pairs (a Cookie header, a
+// cURL command copied from the browser's developer tools). Only the cookies the texts
+// link signs in with are kept.
+func CookieMap(raw json.RawMessage) map[string]string {
+	var m map[string]string
+	if json.Unmarshal(raw, &m) != nil {
+		var s string
+		if json.Unmarshal(raw, &s) != nil {
+			return nil
+		}
+		if json.Unmarshal([]byte(strings.TrimSpace(s)), &m) != nil {
+			m = map[string]string{}
+			for _, f := range cookiePair.FindAllStringSubmatch(s, -1) {
+				m[f[1]] = f[2]
+			}
+		}
+	}
+	_, want, _ := (&Messages{}).SignIn()
+	out := map[string]string{}
+	for name, v := range m {
+		if _, ok := want[name]; ok && v != "" {
+			out[name] = v
+		}
+	}
+	return out
 }
 
 // Cards are the three feed cards' statuses: their last landing, or not connected.

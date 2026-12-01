@@ -254,7 +254,10 @@ func TestTextOnlyOnApprovedDraft(t *testing.T) {
 	k := kit.New(t, "anthropic", model.Script{Steps: []*model.Step{call(), say("Drafted.")}}, feeds.TextTool{T: g.feed})
 	k.Say("tell Dale I'm on my way")
 	sent := func() (s []texts.Sent) {
-		resp, _ := http.Get(g.url + "/control/sent")
+		resp, err := http.Get(g.url + "/control/sent")
+		if err != nil {
+			t.Fatal(err)
+		}
 		defer resp.Body.Close()
 		json.NewDecoder(resp.Body).Decode(&s)
 		return s
@@ -266,5 +269,21 @@ func TestTextOnlyOnApprovedDraft(t *testing.T) {
 	k.Say("yes, send it")
 	if s := sent(); len(s) != 1 || s[0].Text != "on my way" || s[0].ConversationID != "c-dale" {
 		t.Fatalf("after approval the phone sent %+v", s)
+	}
+}
+
+// Pasted cookies (G015) are read from a JSON object, a Cookie header or a cURL command,
+// keeping only the ones the link signs in with.
+func TestCookieMap(t *testing.T) {
+	for _, in := range []string{
+		`{"SID":"a","HSID":"b","NID":"x"}`,
+		`"{\"SID\":\"a\",\"HSID\":\"b\"}"`,
+		`"SID=a; HSID=b; NID=x"`,
+		`"curl 'https://messages.google.com/web/config?x=1' -H 'cookie: SID=a; HSID=b; NID=x'"`,
+	} {
+		got := feeds.CookieMap(json.RawMessage(in))
+		if len(got) != 2 || got["SID"] != "a" || got["HSID"] != "b" {
+			t.Fatalf("%s → %v", in, got)
+		}
 	}
 }
