@@ -2,6 +2,9 @@ package org.plebian.app
 
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
+import android.os.PowerManager
+import android.provider.Settings
 import io.flutter.embedding.android.FlutterFragmentActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.embedding.engine.FlutterEngineCache
@@ -22,11 +25,26 @@ object Engine {
         val app = context.applicationContext
         val engine = FlutterEngine(app, args)
         MethodChannel(engine.dartExecutor.binaryMessenger, "org.plebian.app/service").setMethodCallHandler { call, result ->
-            if (call.method == "start") {
-                app.startForegroundService(Intent(app, LinkService::class.java))
-                result.success(null)
-            } else {
-                result.notImplemented()
+            when (call.method) {
+                "start" -> {
+                    app.startForegroundService(Intent(app, LinkService::class.java))
+                    result.success(null)
+                }
+                // The system's own request to leave Plebian out of battery optimization, as
+                // Omi's app makes it (ForegroundUtil.requestPermissions): the OS then neither
+                // stops the links in the background nor refuses LinkService's sticky restart
+                // (an exemption from Android 12's background start limits).
+                "unrestricted" -> {
+                    val power = app.getSystemService(PowerManager::class.java)
+                    if (!power.isIgnoringBatteryOptimizations(app.packageName)) {
+                        app.startActivity(
+                            Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:${app.packageName}"))
+                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                        )
+                    }
+                    result.success(null)
+                }
+                else -> result.notImplemented()
             }
         }
         engine.dartExecutor.executeDartEntrypoint(DartExecutor.DartEntrypoint.createDefault())

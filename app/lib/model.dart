@@ -47,6 +47,7 @@ class OmiPairing {
   Future<void> choose(String id) async {
     await stopScan().catchError((_) {});
     await vault.write('omi', id);
+    await LinkService.unrestricted();
     await _attach(radio(id));
   }
 
