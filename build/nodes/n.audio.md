@@ -43,6 +43,18 @@ fixtures: synthetic two-voice conversations with known words and speakers (`test
   kill_test: tests/acceptance A05 (tests/demons/n.audio-D3.patch)
   negative_check: seen red (2026-11-27, demons run 45982484950) — ribbon_fills_live: no speech message while the stream was open (0 messages)
   status: killed
+- D4: every live frame is an arrival, stamped when the server processes it, so the frames' pacing and the server's own stalls while transcribing fill the Omi's quiet history and each new record stall asks again
+  kill_test: tests/audio/watch_test.go TestOmiQuietFromStreams (and A16 silent_feed_asks_once)
+  negative_check: seen red (2026-12-01, Live calling Watch.Arrived per frame as at 97ff7f9) — watch_test.go:96: asked 3 times: ["feed omi has been quiet since 2026-12-03T13:00:00Z (1s), longer than its longest quiet so far (0s)" …]; CI run 46552062050 A16: asked about 3 times
+  status: killed
+- D5: an offline file landing while a live stream runs ends a quiet, so the stream's pacing joins the history
+  kill_test: tests/audio/watch_test.go TestOmiQuietFromStreams
+  negative_check: seen red (2026-12-01, Watch.Arrived recording while a stream is open) — watch_test.go:96: asked 2 times: ["feed omi has been quiet since 2026-12-03T13:00:00Z (1s), longer than its longest quiet so far (0s)" …]
+  status: killed
+- D6: a stream's frames after its first are not kept, so the quiet runs from the stream's start and a stream longer than the longest quiet asks while it runs
+  kill_test: tests/audio/watch_test.go TestOmiQuietFromStreams
+  negative_check: seen red (2026-12-01, Watch.More a no-op) — watch_test.go:96: asked 1 times: ["feed omi has been quiet since 2026-12-03T13:10:10Z (10m12s), longer than its longest quiet so far (10m11s)"] (mid-stream, from the stream's first frame)
+  status: killed
 
 ## clauses
 - [ADVISORY] origin: derived — probe (two espeak-ng voices, Parakeet-TDT 0.6B v2 int8, pyannote segmentation 3.0, TitaNet-small): two speakers found, labels and words identical across two runs; real-time factor 0.09 for ASR and 0.08 for diarization on two x86 cores; numbers come out as digits ("340") (ledger: L0002, L0005)
