@@ -52,10 +52,34 @@ reference: a naive implementation (every sum taken over every use, every cover r
   kill_test: tests/loop/loop_test.go TestHeldOnce
   negative_check: seen red (re-run 2026-11-27) — loop_test.go:199: held 2, open redlines 1
   status: killed
+- D6: the ink fold keeps a bucket per use whenever d varies between neighbouring uses (time buckets held to one mean d), so an irregularly used label's lookup is a sum over nearly every use
+  kill_test: tests/recall/recall_test.go TestFlatPerTurn
+  negative_check: seen red (2026-12-01, the bucket fold restored) — recall_test.go:201: ink with a use in 100% of turns: 89315 ns at 200K uses vs 37567 ns at 10K (at 70% of turns it held 8,159 buckets at 10K uses)
+  status: killed
+- D7: the lamp counts N by scanning every thread fragment
+  kill_test: tests/recall/flat_test.go TestTP16FlatPerTurn
+  negative_check: seen red (2026-12-01, the lamp's N as COUNT(*) over thread fragments, on a copy of the million-turn store TP-T16 wrote) — flat_test.go:141: assemble: median 113.236378ms on the million-turn store past the thousand-turn store's largest 28.73295ms; event: median 320.455128ms on the million-turn store past the thousand-turn store's largest 152.929501ms
+  status: killed
+- D8: a word's first and last turns are read by walking every use of it
+  kill_test: tests/recall/flat_test.go TestTP16FlatPerTurn
+  negative_check: seen red (2026-12-01, MIN(turn) and MAX(turn) over the word's thread uses, on a copy of the million-turn store TP-T16 wrote) — flat_test.go:141: assemble: median 39.363869ms on the million-turn store past the thousand-turn store's largest 17.046722ms; event: median 135.524661ms on the million-turn store past the thousand-turn store's largest 105.024904ms
+  status: killed
+- D9: the lamp ranks lit lines by v alone, dropping λ, so an old line the cue pins loses to fresher lines sharing a common word
+  kill_test: tests/recall/recall_test.go TestCuePinsOld
+  negative_check: seen red (2026-12-01) — recall_test.go:157: the cue that pins the fact 1698 turns back lit ["the code for shed 2198 is fine" (λ 7.2, v 3.2368) "the code for shed 2197 is fine" (λ 7.2, v 3.1959) "the code for shed 2196 is fine" (λ 7.2, v 3.1741) "the ferry reservation code is QX7M2" (λ 295.7, v 1.2227)]. TestTP17Remembers stays green with it installed: the tracer paper drew 19 re-tells and 19 repeats of a struck step in 202 calls (9 and 11 in 194 without it) against the plain window's 68 and 71, the strata holding what the lamp lost
+  status: killed
+- D10: nothing resamples the covering zero point, so it stays 0 and every later line that retraces so much as a common word darkens an old line
+  kill_test: tests/recall/recall_test.go TestCuePinsOld
+  negative_check: seen red (2026-12-01, ResampleCover a no-op) — recall_test.go:157: the cue that pins the fact 1698 turns back lit ["the code for shed 2198 is fine" (λ 7.2, v 3.2368) "the code for shed 2197 is fine" (λ 7.2, v 1.8628) "the code for shed 2196 is fine" (λ 7.2, v 1.0783) "the ferry reservation code is QX7M2" (λ 295.7, v 0.0037)]
+  status: killed
 
 ## clauses
-- [BINDING] origin: derived — ink is never a sum over every use: uses fold into time buckets that merge only while width ≤ (deadband / d) × age and (spread of d) × ln(age) ≤ deadband, so cost grows with the logarithm of a label's uses, and on every fixture the ranking equals the exact sum's except where two values lie within the deadband (ledger: L0001, L0012) (kill_test: tests/recall/test_ink_rank_matches_reference)
+- [BINDING] origin: derived — ink is never a sum over every use: age^−d is a sum of exponentials on one fixed grid of decay rates (½ apart in ln rate, from e^−4/2^53 to e × the fastest a use's d needs; d past log2(1/deadband) + α·53 folds as that cap), each label keeping one decaying accumulator per rate, so a use and a lookup cost the same whatever the history's length or regularity; the kernel stays within half the deadband at every age to 2^53 and each coarser grid breaks that, and on every fixture the ranking equals the exact sum's except where two values lie within the deadband (ledger: L0001, L0012, and the entry this round proposes) (kill_test: tests/recall/recall_test.go TestInkKernel, TestFlatPerTurn, TestInkRankMatchesReference)
+- [BINDING] origin: derived — the reads v needs for a turn's reach are bounded by what the turn reaches: the lamp's and the cover's candidates come newest-first off the store's (symbol, fragment) index, N off the count the store keeps, a word's first and last turns off the (symbol, turn) index, and a label's ink is computed once per lookup however many reached fragments hold it (kill_test: tests/recall/flat_test.go TestTP16FlatPerTurn)
+- [BINDING] origin: derived — the sleep pass ends with recall's part: the covering zero point is the median share a later thread fragment retraces of an earlier one over random pairs from different turns, as many as the cold start's sample count (20), drawn from a source seeded by the store's fragment count so a store resamples the same in any process; 0 until the first pass (kill_test: tests/recall/recall_test.go TestCuePinsOld)
 - [BINDING] origin: derived — τ moves only when an outcome is charged; each word is weighted by its ordinary-English information and read from the innermost symbol around it that has a record (ledger: L0013) (kill_test: tests/recall/test_repetition_never_moves_trust)
+- [ADVISORY] origin: derived — TP-T16 as run (2026-12-01, amd64, four cores shared with other builds, the final code): the million-turn store (999,000 turns of the synthetic year written at the grammar and use-table level in 25–31 min, 1,000 lived through the loop; 2,000,000 fragments, 559,327 inked labels, 33.4M uses, 6.4 GB) against the thousand-turn store over 20 task events, medians 1M / 1K (1K largest): assemble 9.2 / 6.7 ms (24.5), index 8.2 / 8.8 (40.7), cover 16.9 / 10.6 (18.8), event 75.1 / 68.0 (134.6). The big store does more of the same work, not work that grows: each label the lamp or the cover reaches gives its newest 64 or 32 fragments, caps the big store fills and the young one does not (a profile of the 20 tasks: 3.5× the lamp's candidates). Across that run, the first and five demon runs, stages a demon did not touch ran at 1.4–2.0× the young median for cover and 1.4–1.7× for assemble, clearing the young store's largest by as little as 0.7%, and once (assemble, 12.3 ms past 11.8 ms, before the reach queries were fused) not at all; without its one outlier (24.5 ms) the final run's young assemble largest is 9.3 ms against the big median 9.2
+- [ADVISORY] origin: derived — TP-T17 as run (2026-12-01): the synthetic year (19,825 owner messages, 116 probes, 84 tellings; both lives at B = 32K): tracer paper 9 re-tells and 11 repeats of a struck step in 194 calls; the plain recent window 68 re-tells and 71 repeats in 254 calls; 26–33 min for both lives on one machine; the same counts to the turn on the fused reach queries (the year is deterministic)
 
 ## open gaps
 - G001 — default parameters are conventions awaiting refit

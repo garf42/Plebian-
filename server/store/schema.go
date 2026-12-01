@@ -165,6 +165,25 @@ CREATE TABLE brief(id TEXT PRIMARY KEY, kind TEXT NOT NULL, lane TEXT NOT NULL, 
 ALTER TABLE jobs ADD COLUMN event INTEGER;
 ALTER TABLE calls ADD COLUMN words INTEGER;
 CREATE INDEX calls_tool_words ON calls(tool, words);`,
+	// 10: reads before each reply stay flat as the store grows (TP-08, TP-T16): the newest
+	// fragments holding a symbol come off an index in order (no sort over every fragment
+	// that ever held it), a label's pair off an index (no scan of every symbol when one
+	// forms), an earlier reading of the same size off an index (no scan of every earlier
+	// fragment), open loops off a partial index, and the thread's fragment count (N in
+	// λ = N^r) is a counter the store keeps on every insert and delete.
+	`CREATE INDEX fragment_symbols_symbol_fragment ON fragment_symbols(symbol, fragment);
+DROP INDEX fragment_symbols_symbol;
+CREATE INDEX symbols_pair ON symbols(left_sym, right_sym);
+CREATE INDEX fragments_size ON fragments(kind, tokens, stop-start, turn);
+CREATE INDEX loops_open ON loops(id) WHERE closed_turn IS NULL;
+CREATE TABLE counts(key TEXT PRIMARY KEY, n INTEGER NOT NULL);
+INSERT INTO counts(key, n) SELECT 'thread_fragments', COUNT(*) FROM fragments WHERE turn IS NOT NULL;
+CREATE TRIGGER fragments_counted_insert AFTER INSERT ON fragments WHEN NEW.turn IS NOT NULL
+  BEGIN UPDATE counts SET n=n+1 WHERE key='thread_fragments'; END;
+CREATE TRIGGER fragments_counted_delete AFTER DELETE ON fragments WHEN OLD.turn IS NOT NULL
+  BEGIN UPDATE counts SET n=n-1 WHERE key='thread_fragments'; END;
+CREATE TRIGGER fragments_counted_update AFTER UPDATE OF turn ON fragments
+  BEGIN UPDATE counts SET n=n+(NEW.turn IS NOT NULL)-(OLD.turn IS NOT NULL) WHERE key='thread_fragments'; END;`,
 }
 
 func (s *Store) migrate() error {

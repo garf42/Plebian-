@@ -265,6 +265,7 @@ People learn some things wrong and keep believing them until reality pushes back
 | Underlay | Grows with what is heard (about 0.3 MB of transcript per five hours of talk, estimate); audio and messages as received are kept outside the store |
 | Sleep pass | Grows with the store; runs when idle, never on the reply path |
 
+- **Reads before a reply are bounded by what they reach:** a label's ink is one decaying term per rate on a fixed grid (age^−d as a sum of exponentials, within half the deadband at every age the clock counts), whatever the label's history; the newest fragments holding a label, a label's pair, a word's first and last use and an earlier reading of the same size each come off an index; N for the lamp is a count the store keeps as fragments are written; the round trip reads the words a body has used, never its labels. None scans the history.
 - **Sleep pass:** runs after 10 minutes idle, or every 500 turns on a snapshot if the agent never idles. It ranks the deep pool into a shortlist (so promotions stay cheap), links lineage across the store, refits the decay constants, edit costs, the owner's usual gap between messages and usual time to answer the agent, merges slot classes and splits any whose members now co-occur, respells old rows with newer labels against their hashes, and resamples the covering zero point. It changes structure only and records no new uses (a class merge only pools uses that happened). The underlay gets the same pass on its own numbers.
 - **No turn can blow the budget:** an oversized tool result is cut into fragments when written; inside the tail those fragments fill to the line like everything else. A tool that prints the same thing every run covers its own old readings, so its boilerplate never builds ink; output that never repeats holds no strata place. Nothing heard enters a band or the tail or is copied into the stack; only a line that beats chance takes spotlight room.
 
@@ -331,7 +332,7 @@ How the harness meets the rest of Plebian. Each line extends a rule above withou
 | Slot merge | shorter, and apart | Merge when it shortens the store and fillers don't co-occur more than chance; split when they start to |
 | Lineage | one parent | The earlier fragment it retraces most; a non-call line inherits successes on shared words, so a changed number starts untested |
 | Lamp | λ = N^r | Two beams, half the light each; on the underlay a line is lit at 14 bits matched with one word past 10 (Default), scored against chance as BLAST scores an alignment |
-| Covering zero point | store median | Median retraced share between random pairs, resampled in the sleep pass |
+| Covering zero point | store median | Median share a later fragment retraces of an earlier one over 20 random pairs from different turns (the cold start's sample count), drawn from a source seeded by the store's fragment count, resampled in the sleep pass; 0 until the first pass |
 | Trust prior | Beta(1, 1) | Uniform; untested wording ½; heard lines stay ½, as does what the agent writes from them until the owner retraces it; readings 1 |
 | Strike line | τ < 0.4 | Default. Below it a line renders struck; struck wording rarer than the median word brings back the call that failed with it |
 | Held call | once | Exact repeats only; issuing again runs it |
@@ -396,4 +397,5 @@ Each is a property of the built system, checkable from outside it.
 - Mintz (2003), frequent frames; Lin et al. (2003), contrast in "from X to Y".
 - Clark & Schaefer (1989), grounding; Brennan & Clark (1996), lexical entrainment; Schober & Clark (1989), overhearers; Moray (1959), the cocktail-party effect.
 - Pro Git, packfiles; Fowler, circuit breaker; van der Sijs et al. (2006), alert overrides; Rankin et al. (2009), habituation; Thorndike, law of effect; Atkinson & Shiffrin (1968); Stachenfeld, Botvinick & Gershman (2017), predictive map; Cleary & Witten (1984), PPM; Tse et al. (2007), schemas.
+- Beylkin & Monzón (2005), approximation by exponential sums; Trefethen & Weideman (2014), the exponentially convergent trapezoidal rule.
 - Speer, wordfreq; Page (1954), CUSUM; Karlin & Altschul (1990), match significance; Elias & Gygi (2007), target–decoy; Meta AI (2025), Agents Rule of Two; O'Neil et al. (1996), LSM-tree; Newsome & Song (2005), taint analysis; ten Cate (2018), entrustable professional activities; Fitts & Posner (1967); RFC 9110 §9.2.1, safe methods.

@@ -6,7 +6,9 @@ package recall
 import (
 	"context"
 	"math"
+	"math/rand"
 	"sort"
+	"strconv"
 	"strings"
 
 	"plebian/server/core"
@@ -70,10 +72,23 @@ func (r *R) words(ctx context.Context, text []byte, body string) []word {
 // Ink is S for a fragment's text: the information-weighted average over its words of
 // the ink of the smallest label around each. Reading it adds no ink (TP-T5).
 func (r *R) Ink(ctx context.Context, text []byte, body string, now float64) float64 {
-	ws := r.words(ctx, text, body)
+	return r.inkOf(ctx, r.words(ctx, text, body), body, now, nil)
+}
+
+// inkOf is S over segmented words. Within one lookup the clock stands still and nothing
+// writes a use, so each label's ink is computed once and shared by every fragment that
+// holds it (memo, when given): the reach costs its distinct labels, not their repeats.
+func (r *R) inkOf(ctx context.Context, ws []word, body string, now float64, memo map[int64]float64) float64 {
 	var num, den float64
 	for _, w := range ws {
-		num += w.info * r.G.Ink(ctx, w.around, body, now)
+		s, ok := memo[w.around]
+		if !ok {
+			s = r.G.Ink(ctx, w.around, body, now)
+			if memo != nil {
+				memo[w.around] = s
+			}
+		}
+		num += w.info * s
 		den += w.info
 	}
 	if den == 0 {
@@ -196,36 +211,32 @@ func (r *R) Cover(ctx context.Context, frs []grammar.Fragment, turn int64) error
 		for _, s := range f.Symbols {
 			info[s] = 1
 		}
-		// Earlier fragments the new one's distinctive labels reach (bounded per label).
-		cands := map[int64]bool{}
+		// Earlier fragments the new one's distinctive labels reach (bounded per label), each
+		// with the columns the cover reads, in the one query that finds it: a reached
+		// fragment costs no statement of its own.
+		cands := map[int64]reached{}
 		for _, s := range f.Symbols {
-			rows, err := r.S.DB.QueryContext(ctx, `SELECT fs.fragment FROM fragment_symbols fs JOIN fragments fr ON fr.id=fs.fragment
+			rows, err := r.S.DB.QueryContext(ctx, `SELECT fs.fragment, fr.turn, fr.start, fr.stop, fr.kind FROM fragment_symbols fs JOIN fragments fr ON fr.id=fs.fragment
 				WHERE fs.symbol=? AND fr.turn IS NOT NULL AND fr.turn < ? AND fr.open=0 ORDER BY fs.fragment DESC LIMIT 32`, s, turn)
 			if err != nil {
 				return err
 			}
 			for rows.Next() {
-				var id int64
-				rows.Scan(&id)
-				cands[id] = true
+				var c reached
+				if rows.Scan(&c.id, &c.turn, &c.start, &c.stop, &c.kind) == nil {
+					cands[c.id] = c
+				}
 			}
 			rows.Close()
 		}
-		for id := range cands {
-			var start, stop int
-			var tn int64
-			var writer, kind string
-			var light float64
-			if r.S.DB.QueryRowContext(ctx, `SELECT turn, start, stop, writer, kind, light FROM fragments WHERE id=?`, id).Scan(&tn, &start, &stop, &writer, &kind, &light) != nil {
+		for id, c := range cands {
+			b, err := r.S.TurnBytes(ctx, c.turn)
+			if err != nil || c.stop > len(b) {
 				continue
 			}
-			b, err := r.S.TurnBytes(ctx, tn)
-			if err != nil || stop > len(b) {
-				continue
-			}
-			old := b[start:stop]
+			old := b[c.start:c.stop]
 			if string(old) == string(f.Text) {
-				if f.Writer == core.Tool && kind == core.PartReading {
+				if f.Writer == core.Tool && c.kind == core.PartReading {
 					r.S.DB.ExecContext(ctx, `UPDATE fragments SET light=0 WHERE id=?`, id) // the newer reading covers the older
 				} else {
 					r.S.DB.ExecContext(ctx, `UPDATE fragments SET light=1 WHERE id=?`, id) // a whole repeat: only later sheets count
@@ -271,6 +282,80 @@ func (r *R) medianShare(ctx context.Context) float64 {
 	return v
 }
 
+// ResampleCover is the recall part of the sleep pass (TP-08): the covering zero point is
+// set to the median share a later thread fragment retraces of an earlier one, over random
+// pairs of fragments from different turns, as many as the cold start's count of samples a
+// fit needs. The draw is seeded by the store's own fragment count, so the same store
+// resamples the same in any process (MR-4). It reads and writes no use, cover or outcome.
+func (r *R) ResampleCover(ctx context.Context) error {
+	var n, lo, hi int64
+	r.S.DB.QueryRowContext(ctx, `SELECT n FROM counts WHERE key='thread_fragments'`).Scan(&n)
+	r.S.DB.QueryRowContext(ctx, `SELECT COALESCE(MIN(id), 0), COALESCE(MAX(id), 0) FROM fragments WHERE turn IS NOT NULL`).Scan(&lo, &hi)
+	if n < 2 || hi <= lo {
+		return nil
+	}
+	rng := rand.New(rand.NewSource(n))
+	// shortcut: a draw takes the first thread fragment at or after a random id, so one
+	// that follows a run of heard rows is drawn more often; draw by rank when heard rows
+	// come to outnumber the thread's.
+	draw := func() (reached, error) {
+		var c reached
+		err := r.S.DB.QueryRowContext(ctx, `SELECT id, turn, start, stop FROM fragments WHERE id >= ? AND turn IS NOT NULL ORDER BY id LIMIT 1`, lo+rng.Int63n(hi-lo+1)).Scan(&c.id, &c.turn, &c.start, &c.stop)
+		return c, err
+	}
+	var shares []float64
+	// Every draw yields a pair unless both land in one turn; a store whose fragments all
+	// share one turn has no pair to give, so the draws stop after the cold start's count
+	// for each fragment.
+	for tries := int64(0); len(shares) < r.P.ColdStart && tries < n*int64(r.P.ColdStart); tries++ {
+		a, err := draw()
+		if err != nil {
+			return err
+		}
+		b, err := draw()
+		if err != nil {
+			return err
+		}
+		if a.turn == b.turn {
+			continue
+		}
+		if b.turn < a.turn {
+			a, b = b, a
+		}
+		text, err := r.S.TurnBytes(ctx, a.turn)
+		if err != nil || a.stop > len(text) {
+			continue
+		}
+		labels := map[int64]float64{}
+		rows, err := r.S.DB.QueryContext(ctx, `SELECT symbol FROM fragment_symbols WHERE fragment=?`, b.id)
+		if err != nil {
+			return err
+		}
+		for rows.Next() {
+			var s int64
+			if rows.Scan(&s) == nil {
+				labels[s] = 1
+			}
+		}
+		rows.Close()
+		shares = append(shares, r.retraced(ctx, text[a.start:a.stop], labels))
+	}
+	if len(shares) == 0 {
+		return nil
+	}
+	sort.Float64s(shares)
+	m := (shares[(len(shares)-1)/2] + shares[len(shares)/2]) / 2
+	return r.S.SetSetting(ctx, "cover_zero", strconv.FormatFloat(m, 'g', -1, 64))
+}
+
+// reached is a fragment a label reaches, with the columns the lamp and the cover read.
+type reached struct {
+	id, turn    int64
+	start, stop int
+	kind        string
+	light       float64
+}
+
 // Lit is a fragment the lamp lights.
 type Lit struct {
 	Fragment int64
@@ -303,12 +388,12 @@ func (r *R) Lamp(ctx context.Context, cue []byte, now float64, exclude map[int64
 		}
 	}
 	var N int
-	r.S.DB.QueryRowContext(ctx, `SELECT COUNT(*) FROM fragments WHERE turn IS NOT NULL`).Scan(&N)
+	r.S.DB.QueryRowContext(ctx, `SELECT n FROM counts WHERE key='thread_fragments'`).Scan(&N) // kept by the store on every insert (TP-T16)
 	if N < 2 || len(keys) == 0 {
 		return nil
 	}
 	medLine := float64(r.P.MedianLineWords) * r.meanInfo(ctx, cueWords)
-	cands := map[int64]bool{}
+	memo := map[int64]float64{}
 	reach := map[int64]bool{}
 	for k := range keys {
 		reach[k] = true
@@ -316,34 +401,29 @@ func (r *R) Lamp(ctx context.Context, cue []byte, now float64, exclude map[int64
 	for k := range half {
 		reach[k] = true
 	}
+	// Each reached fragment comes with the columns the lamp reads, in the query that finds it.
+	cands := map[int64]reached{}
 	for k := range reach {
-		rows, err := r.S.DB.QueryContext(ctx, `SELECT fs.fragment FROM fragment_symbols fs JOIN fragments fr ON fr.id=fs.fragment WHERE fs.symbol=? AND fr.turn IS NOT NULL ORDER BY fs.fragment DESC LIMIT 64`, k)
+		rows, err := r.S.DB.QueryContext(ctx, `SELECT fs.fragment, fr.turn, fr.start, fr.stop, fr.light FROM fragment_symbols fs JOIN fragments fr ON fr.id=fs.fragment WHERE fs.symbol=? AND fr.turn IS NOT NULL ORDER BY fs.fragment DESC LIMIT 64`, k)
 		if err != nil {
 			continue
 		}
 		for rows.Next() {
-			var id int64
-			rows.Scan(&id)
-			if !exclude[id] {
-				cands[id] = true
+			var c reached
+			if rows.Scan(&c.id, &c.turn, &c.start, &c.stop, &c.light) == nil && !exclude[c.id] {
+				cands[c.id] = c
 			}
 		}
 		rows.Close()
 	}
 	var out []Lit
-	for id := range cands {
-		var tn int64
-		var start, stop int
-		var writer string
-		var light float64
-		if r.S.DB.QueryRowContext(ctx, `SELECT turn, start, stop, writer, light FROM fragments WHERE id=?`, id).Scan(&tn, &start, &stop, &writer, &light) != nil {
-			continue
-		}
+	for id, c := range cands {
+		tn, light := c.turn, c.light
 		b, err := r.S.TurnBytes(ctx, tn)
-		if err != nil || stop > len(b) {
+		if err != nil || c.stop > len(b) {
 			continue
 		}
-		text := b[start:stop]
+		text := b[c.start:c.stop]
 		ws := r.words(ctx, text, grammar.Thread)
 		var found, all float64
 		for _, w := range ws {
@@ -360,7 +440,7 @@ func (r *R) Lamp(ctx context.Context, cue []byte, now float64, exclude map[int64
 		}
 		lr := found / den
 		lam := math.Pow(float64(N), lr)
-		v := r.Ink(ctx, text, grammar.Thread, now) * light
+		v := r.inkOf(ctx, ws, grammar.Thread, now, memo) * light
 		out = append(out, Lit{Fragment: id, Turn: tn, Text: string(text), Lambda: lam, V: v})
 	}
 	sort.Slice(out, func(i, j int) bool {
@@ -403,6 +483,10 @@ func (r *R) Counts(ctx context.Context, w string) Counts {
 	}
 	c.Thread = r.G.Uses(ctx, id, grammar.Thread)
 	c.Heard = r.G.Uses(ctx, id, grammar.Heard)
-	r.S.DB.QueryRowContext(ctx, `SELECT COALESCE(MIN(turn),0), COALESCE(MAX(turn),0) FROM uses WHERE symbol=? AND body='thread'`, id).Scan(&c.FirstTurn, &c.LastTurn)
+	// Each end read off the (symbol, turn) index: a thread use always carries its turn, so
+	// neither end walks the word's other uses (TP-T16).
+	r.S.DB.QueryRowContext(ctx, `SELECT
+		COALESCE((SELECT turn FROM uses WHERE symbol=?1 AND turn IS NOT NULL AND body='thread' ORDER BY turn LIMIT 1), 0),
+		COALESCE((SELECT turn FROM uses WHERE symbol=?1 AND turn IS NOT NULL AND body='thread' ORDER BY turn DESC LIMIT 1), 0)`, id).Scan(&c.FirstTurn, &c.LastTurn)
 	return c
 }
