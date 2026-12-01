@@ -130,12 +130,16 @@ func (a *Assembler) rank(ctx context.Context, model string, turns []int64, fragm
 		light        float64
 	}
 	var fs []frag
+	// Each fragment once, however many of the given turns and fragments hold it: a store an
+	// earlier build left has its recent pool's turns in the deep shortlist too.
+	seen := map[int64]bool{}
 	// Rows are read whole before anything else queries: the store has one connection.
 	collect := func(rows *sql.Rows) {
 		defer rows.Close()
 		for rows.Next() {
 			var f frag
-			if rows.Scan(&f.id, &f.tn, &f.start, &f.stop, &f.writer, &f.kind, &f.light) == nil {
+			if rows.Scan(&f.id, &f.tn, &f.start, &f.stop, &f.writer, &f.kind, &f.light) == nil && !seen[f.id] {
+				seen[f.id] = true
 				fs = append(fs, f)
 			}
 		}
