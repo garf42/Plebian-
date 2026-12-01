@@ -74,6 +74,30 @@ fixtures: fixture IMAP/SMTP server (`tests/fixtures/mail`), fixture iCal feed wi
   kill_test: tests/feeds/texts_test.go TestTextsLand
   negative_check: seen red (2026-12-01, go test ./tests/feeds locally, the 100–199 status filter removed) — texts_test.go:188: the owner's own text landed as heard (3 rows)
   status: killed
+- D12: an EXDATE list is read as one value (go-ical's Prop.DateTime), so none of its instants is excluded
+  kill_test: tests/feeds/ical_test.go TestCalendarExdateList
+  negative_check: seen red (2026-12-01, go test ./tests/feeds locally, each EXDATE property read as one value) — ical_test.go:75: gate@fixture came due at [2026-12-07T13:00:00Z 2026-12-08T13:00:00Z 2026-12-09T13:00:00Z 2026-12-10T13:00:00Z 2026-12-11T13:00:00Z 2026-12-12T13:00:00Z]; want [2026-12-07T13:00:00Z 2026-12-09T13:00:00Z 2026-12-12T13:00:00Z]
+  status: killed
+- D13: an override's RECURRENCE-ID does not take the master's instance out of its set, so a moved instance comes due twice and a cancelled one still comes due
+  kill_test: tests/feeds/ical_test.go TestCalendarOverride
+  negative_check: seen red (2026-12-01, go test ./tests/feeds locally, overrides not gathered per UID) — ical_test.go:108: lunch@fixture came due at [2026-12-07T18:00:00Z 2026-12-08T18:00:00Z 2026-12-08T21:00:00Z 2026-12-09T18:00:00Z 2026-12-10T18:00:00Z]; want [2026-12-07T18:00:00Z 2026-12-08T21:00:00Z 2026-12-10T18:00:00Z]
+  status: killed
+- D14: a time is read at the wrong instant: a TZID only the feed's VTIMEZONE defines is not resolved (time.LoadLocation alone), its 1601 observances expire under rrule-go's default UNTIL of DTSTART + 2^63 ns, or a local time a change skips or repeats is read otherwise than RFC 5545 3.3.5 says (Go's time.Date reads them by which side of UTC the zone is on)
+  kill_test: tests/feeds/ical_test.go TestCalendarZones
+  negative_check: seen red (2026-12-01, go test ./tests/feeds locally, the VTIMEZONE branch of zones.zone off) — ical_test.go:188: winter@fixture came due at []; want [2026-12-07T09:00:00Z]; (2026-12-01, the MAXYEAR UNTIL off) — ical_test.go:188: winter@fixture came due at [2026-12-07T08:00:00Z]; want [2026-12-07T09:00:00Z]; (2026-12-01, zone.at always reading in the offset after a change) — ical_test.go:190: gap@fixture came due at [2027-03-28T00:30:00Z]; want [2027-03-28T01:30:00Z]; (2026-12-01, commit e1fddf6's calendar.go, tz database zones read through time.Date) — ical_test.go:193: skipped-chicago@fixture came due at [2027-03-14T07:30:00Z]; want [2027-03-14T08:30:00Z]
+  status: killed
+- D15: the first sync collects the whole UID FETCH before landing any of it, so memory grows with the mailbox (tests/probes/imap: 168 MB of heap for 38.6 MB of mail)
+  kill_test: tests/feeds/mail_test.go TestMailSyncStreams
+  negative_check: seen red (2026-12-01, go test ./tests/feeds locally, FetchCommand.Collect in sync) — mail_test.go:120: the first message had not landed while the server held the rest of its answer
+  status: killed
+- D16: an account changed while the feed runs waits half the owner's usual time to answer before its first session, or the old account's cursor skips the new account's UIDs
+  kill_test: tests/feeds/mail_test.go TestMailAccountChange
+  negative_check: seen red (2026-12-01, go test ./tests/feeds locally, Run waiting retry after a kicked session) — mail_test.go:156: after connecting account 2: 1 mail rows; want 2; (2026-12-01, the cursor reset on UIDVALIDITY alone) — mail_test.go:156: after connecting account 2: 1 mail rows; want 2
+  status: killed
+- D17: a recurrence set is read from its RRULE alone (go-ical's RecurrenceSet returns nothing without one), so RDATE instances never come due
+  kill_test: tests/feeds/ical_test.go TestCalendarRdates
+  negative_check: seen red (2026-12-01, go test ./tests/feeds locally, RDATEs left out of starts) — ical_test.go:183: pour@fixture came due at [2026-12-07T15:00:00Z]; want [2026-12-07T15:00:00Z 2026-12-09T15:00:00Z 2026-12-14T15:00:00Z 2026-12-16T15:00:00Z]
+  status: killed
 
 ## clauses
 - [ADVISORY] origin: derived — libgm's long-poll reader (longpoll.go readLongPoll) parses each read, or reads it accumulates, as one JSON value; two payloads in one read never parse and the stream stalls until it times out. The link re-frames the stream one payload per read (server/feeds/messages.go payloads). Kill test: TestTextsBurst
@@ -83,6 +107,10 @@ fixtures: fixture IMAP/SMTP server (`tests/fixtures/mail`), fixture iCal feed wi
 - [ADVISORY] origin: derived — the link reads a sign-out as the bridge does (handlegmessages.go invalidateSessionIfCredentialError): the pairing gone (404), bad credentials, or the long poll answered 401; any other fatal long-poll error keeps the pairing and the feed tries again at half the owner's usual time to answer. Kill tests: TestTextsSignedOut, TestTextsStreamBackoff
 - [ADVISORY] origin: derived — the link calls Changed only when its state changes; the feed is woken by a pairing's end or a sign-out, never by its own reconnect. Kill test: TestTextsStreamBackoff
 - [ADVISORY] origin: derived — probe: libgm v0.2611.0 itself pairs, receives and sends against the fake at its HTTP boundary (tests/fixtures/texts TestLibgmPairReceiveSend); Google and the phone are checked at first run (tests/probes/texts/first_run_checklist.md)
+- [ADVISORY] origin: derived — the calendar builds each recurrence set itself (RFC 5545 3.8.5): DTSTART, the RRULE expanded by rrule-go in wall time and placed by the event's zone, every value of every RDATE, less every value of every EXDATE and each instant an override's RECURRENCE-ID names, compared as instants; go-ical decodes the feed and rrule-go expands rules, and neither reads a time's zone. Kill tests: TestCalendarExdateList, TestCalendarOverride, TestCalendarRdates; probe: tests/probes/ical 7/7
+- [ADVISORY] origin: derived — a TZID resolves through the tz database when it names a zone there, else through the feed's VTIMEZONE (observances expanded as far as asked); a time with no TZID, and a DATE, are the owner's. Every zone reads a local time one way (zone.at): a time a change skips or repeats is read in the offset before the change (3.3.5), never through time.Date, which reads them by the zone's side of UTC. A rule with no UNTIL runs to rrule-go's MAXYEAR, since rrule-go's own default stops 2^63 ns after DTSTART. Kill test: TestCalendarZones
+- [ADVISORY] origin: derived — a mail sync lands each message as go-imap hands it over (FetchCommand.Next), never Collect, so it holds one message however large the mailbox; go-imap reads no further until a literal is taken. Kill test: TestMailSyncStreams; probe: tests/probes/imap at two sizes
+- [ADVISORY] origin: derived — the mail cursor and each row's key name the account (IMAP server and user), since UIDs are one account's own (RFC 3501 2.3.1.1); a Connect ends the running session in any phase and the next starts at once. Kill test: TestMailAccountChange
 
 ## open gaps
 - G005 — calendar feed refresh delay

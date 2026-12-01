@@ -1,6 +1,7 @@
-// Probe: go-ical (with rrule-go under its RecurrenceSet) as the calendar feed drives it
-// (server/feeds Calendar.Tick: a conditional GET, every VEVENT landed as written and each
-// instance landed as it comes due), on the forms RFC 5545 allows that src.calendar names:
+// Probe: go-ical and rrule-go as the calendar feed drives them (server/feeds Calendar.Tick:
+// a conditional GET, go-ical decoding, the feed's own recurrence sets and zones with
+// rrule-go expanding each RRULE, every VEVENT landed as written and each instance landed
+// as it comes due), on the forms RFC 5545 allows that src.calendar names:
 // a recurrence across a daylight-saving change, EXDATE with a list of values (3.8.5.1), a
 // RECURRENCE-ID override (3.8.4.4), a TZID that is not an IANA name, defined by its own
 // VTIMEZONE (3.2.19, 3.6.5), a DATE value (3.3.4), a floating time (3.3.5), and
