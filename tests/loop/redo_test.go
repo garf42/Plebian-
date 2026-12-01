@@ -55,11 +55,19 @@ func TestRedoCountsAsFailed(t *testing.T) {
 		call("run", `{"command":"systemctl restart nginx2"}`), say("Restarted nginx2."),
 		call("run", `{"command":"systemctl restart nginx2"}`), say("Restarted it again."),
 	}, Default: &model.Reply{Text: "Glad to."}}, failsOn{name: "run", phrase: "never"})
+	if err := k.L.Grant(ctx, "run systemctl", "grant-1"); err != nil {
+		t.Fatal(err)
+	}
 	k.Say("restart the web server")
 	k.Say("no, the other one, nginx2")
 	n, calls := redos(k)
 	if n != 1 || calls[0] != callID(k, 0) {
 		t.Fatalf("the owner led the agent to rerun the step with other arguments: %d redo outcomes %v, want 1 on the first call %s", n, calls, callID(k, 0))
+	}
+	var standing int
+	k.S.DB.QueryRow(`SELECT has_standing FROM standing WHERE step='run systemctl'`).Scan(&standing)
+	if standing != 0 {
+		t.Fatal("a run the owner had redone kept its step's standing (TP-03: lowered at once)")
 	}
 	k.Say("once more please")
 	if n, calls := redos(k); n != 1 {

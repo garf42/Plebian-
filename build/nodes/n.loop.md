@@ -148,19 +148,19 @@ fixtures: scripted fixture provider (`tests/fixtures/model`) and the acceptance 
   status: killed
 - D28: an owner message leading the agent to rerun a step with other arguments writes no outcome, so the first call keeps its success and the budget controller's CUSUM never sees the redo
   kill_test: tests/loop/redo_test.go TestRedoCountsAsFailed
-  negative_check: seen red (2026-12-01, local amd64, wf/loop; redos returned at once) — redo_test.go:62: the owner led the agent to rerun the step with other arguments: 0 redo outcomes [], want 1 on the first call toolu_fixture_3
+  negative_check: seen red (2026-12-01, local amd64, wf/loop; redos returned at once) — redo_test.go:65: the owner led the agent to rerun the step with other arguments: 0 redo outcomes [], want 1 on the first call toolu_fixture_3
   status: killed
 - D29: a call repeated word for word (a draft's approval, a retry) is read as a redo of the one it repeats
   kill_test: tests/loop/redo_test.go TestRedoCountsAsFailed
-  negative_check: seen red (2026-12-01, local amd64, wf/loop; arguments not compared) — redo_test.go:66: a word-for-word repeat was read as a redo: 2 redo outcomes [toolu_fixture_3 toolu_fixture_8]
+  negative_check: seen red (2026-12-01, local amd64, wf/loop; arguments not compared) — redo_test.go:74: a word-for-word repeat was read as a redo: 2 redo outcomes [toolu_fixture_3 toolu_fixture_8]
   status: killed
 - D30: a call written in a turn overheard words opened, redone on the owner's word, is charged as a redo and reaches the CUSUM (TP-06, TP-T7)
   kill_test: tests/loop/redo_test.go TestOverheardCallNotRedone
-  negative_check: seen red (2026-12-01, local amd64, wf/loop; the overheard mark not read) — redo_test.go:86: a call written in a turn overheard words opened was redone: 1 redo outcomes [toolu_fixture_3]
+  negative_check: seen red (2026-12-01, local amd64, wf/loop; the overheard mark not read) — redo_test.go:94: a call written in a turn overheard words opened was redone: 1 redo outcomes [toolu_fixture_3]
   status: killed
 - D31: a draft the owner's message led the agent to change stays waiting, so its bytes can still run, and its step's tally never counts it changed
   kill_test: tests/loop/redo_test.go TestChangedDraftFailed
-  negative_check: seen red (2026-12-01, local amd64, wf/loop) — redo_test.go:110: the owner changed draft 1: it is "waiting", its step's tally counts 0 changed
+  negative_check: seen red (2026-12-01, local amd64, wf/loop) — redo_test.go:118: the owner changed draft 1: it is "waiting", its step's tally counts 0 changed
   status: killed
 - D32: a loop held longer than any loop of its step (or any question) has stayed open is never released: the cold start's "a loop held a day" has no reader
   kill_test: tests/loop/held_test.go TestHeldLoopReleased, TestHeldLineFitsItsStep
