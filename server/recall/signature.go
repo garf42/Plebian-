@@ -125,6 +125,10 @@ func (r *R) Signatures(ctx context.Context, writing []byte, exclude map[int64]bo
 		}
 		rows.Close()
 		for _, h := range calls {
+			var failed int
+			if r.S.DB.QueryRowContext(ctx, `SELECT COUNT(*) FROM loops WHERE call_turn=? AND kind='redline'`, h.turn).Scan(&failed); failed == 0 {
+				continue // no call of its turn failed: its sheet is not rebuilt
+			}
 			sh, err := r.S.Turn(ctx, h.turn)
 			if err != nil || h.part >= len(sh.Parts) || sh.Parts[h.part].Kind != core.PartCall {
 				continue
