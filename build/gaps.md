@@ -73,7 +73,7 @@ Decisions taken by default. Reviewed in batch at phase boundaries, never mid-bui
   Blocks: live speaker labels on n.audio (fixtures use distinct synthetic voices).
 
 - G015 — node: n.browser — volatility: high — last_reviewed: phase-5
-  Google blocks sign-in from browsers that provide automation (Google developers blog, Aug 2020), and the texts link needs a Google sign-in in Plebian's browser. Built: the sign-in runs in a throwaway context with no agent attached, the wheel the owner's from the start; the Texts row also takes the cookies of a session signed in elsewhere as a JSON object, a Cookie header or a cURL command (feeds.CookieMap). Whether Google accepts the sign-in in Plebian's browser is checked at first run (tests/probes/texts/first_run_checklist.md steps 2 and 9).
+  Google blocks sign-in from browsers that provide automation (Google developers blog, Aug 2020), and the texts link needs a Google sign-in in Plebian's browser. Built: the sign-in runs in a throwaway context with no agent attached, the wheel the owner's from the start; the Texts row also takes the cookies of a session signed in elsewhere as a JSON object, a Cookie header or a cURL command (feeds.CookieMap). Whether Google accepts the sign-in in Plebian's browser is checked at first run (first-run items texts.sign-in and texts.cookies).
   Assumed: the owner signs in within the throwaway context; if Google refuses, the pasted cookies pair the same way. Reversible: yes.
   Blocks: the texts half of A10 (live use only) on n.browser and n.feeds.
 
@@ -307,12 +307,12 @@ Decisions taken by default. Reviewed in batch at phase boundaries, never mid-bui
 
 - G060 — node: n.app_device — volatility: medium — last_reviewed: phase-5
   universal_ble 3.3.0 connects by MAC with BluetoothAdapter.getRemoteDevice and names no address type. On Android 14+, Omi's app connects with getRemoteLeDevice(address, ADDRESS_TYPE_RANDOM) (OmiBleManager.connectGatt, with a comment saying that is the correct type). After a phone restart, the stack may not know the Omi's address type until a scan sees it.
-  Assumed: the stack keeps the address type it learned from the pairing scan; first_run_checklist item 8 (phone restart, then the Omi links without pairing again) checks it; if it fails, pairing again from Pendants scans and links. Reversible: yes (BleTransport only).
-  Blocks: first_run_checklist item 8 on Android 14+ phones. Closes when: an upstream universal_ble change or fork that passes the address type, or the native port G039 names.
+  Assumed: the stack keeps the address type it learned from the pairing scan; first-run item omi.phone-restart (phone restart, then the Omi links without pairing again) checks it; if it fails, pairing again from Pendants scans and links. Reversible: yes (BleTransport only).
+  Blocks: first-run item omi.phone-restart on Android 14+ phones. Closes when: an upstream universal_ble change or fork that passes the address type, or the native port G039 names.
 
 - G061 — node: n.app_device — volatility: medium — last_reviewed: phase-5
   During recording transfers, Omi's app holds a partial wake lock inside a dataSync foreground service (SyncTransferForegroundService.kt, issue #5221). Plebian's connectedDevice LinkService holds no wake lock.
-  Assumed: the foreground service plus Bluetooth notifications keep offline sync moving with the screen off; checked by first_run_checklist items 6 and 7. Reversible: yes.
+  Assumed: the foreground service plus Bluetooth notifications keep offline sync moving with the screen off; checked by first-run items omi.locked and omi.range. Reversible: yes.
   Blocks: nothing in CI. Closes when: a failed screen-off sync on the owner's phone.
 
 - G062 — node: n.app_device — volatility: medium — last_reviewed: phase-5
@@ -657,4 +657,95 @@ Decisions taken by default. Reviewed in batch at phase boundaries, never mid-bui
 - G127 — node: n.proof — volatility: low — last_reviewed: phase-5
   Every release-asset download in the workflows (restic, the speech models, the release's own fetches) retries 5 times on any error with curl's doubling backoff (about 31 s in all). The count is picked: GitHub's release CDN answered two demon jobs of one run with HTTP 618 at the same moment (demons run 46678055890), and an earlier demons job died at the speech models' fetch (run 46608388332); no published figure gives how long such an outage lasts.
   Assumed: a release-CDN outage clears within half a minute. Reversible: yes (the flag in each workflow).
+  Blocks: nothing.
+
+- G128 — node: n.ops — volatility: medium — last_reviewed: phase-5
+  First-run outcomes live in a git-ignored file in the owner's checkout. Plebian's agent (onboarding's second stage) cannot read the open ones, and a `fail` reaches the repository only when the owner chooses to submit the issue link.
+  Assumed: The owner runs /setup again for `later` items. The session ends by naming what is open, and a `fail` goes out as a pre-filled new-issue link the owner submits. Reversible: Yes.
+  Blocks: Closing G074, G007, G060, G061, G015 and the BLOCKED first-run prefabs from the box's evidence without the owner's step. Nothing in CI. Closes when: Records kept by the box itself: a `plebian first-run <id> <result> <seen>` subcommand that checks ids against the checklists the release embeds and accepts only statuses, counts and times. The server would hand open items to the agent as questions in Tasks (AG-01 inbounds) and file a `fail` as an issue with the Updates token, as the brief does.
+
+- G129 — node: n.ops — volatility: medium — last_reviewed: phase-5
+  Pairing codes never expire, and a fresh `plebian pair` does not end earlier unused codes (api.go NewPairCode and pair). Install's code stays live when the owner scans a fresh one, and it sits in the setup conversation's transcript.
+  Assumed: The setup skill pairs with install's link and makes a fresh code only for a scan. The API listens only on the tailnet and localhost. Reversible: Yes.
+  Blocks: Nothing in CI. One live device-registration code may be left on a box set up by scanning. Closes when: A fresh code ends every earlier unused one (one statement in NewPairCode's transaction, n.api), or codes expire after a bound that has a source.
+
+- G130 — node: n.ops — volatility: medium — last_reviewed: phase-5
+  The Updates token leaves out Workflows write. A mechanic change that touches .github/workflows/ is refused at push. PL-06 does not name the token's permissions; the skill and PL-08 derive them from brief.go's calls (Contents write, Issues write, Actions read, Metadata read).
+  Assumed: Least access for the calls the code makes. Such a push fails and the item reads failed. Reversible: Yes.
+  Blocks: A mechanic change to CI workflows. Closes when: PL-06 says whether the mechanic may change CI and names the token's access.
+
+- G131 — node: n.ops — volatility: medium — last_reviewed: phase-5
+  Getting from a blank Pi to /setup (installing git and Claude Code, signing Claude Code in, cloning) cannot happen in a conversation, because no skill runs before Claude Code exists. PL-08 now states it as one bullet, using the install command from Claude Code's README.
+  Assumed: The owner follows PL-08's bullet or the README's line (the README text is proposed under open). Reversible: Yes.
+  Blocks: Nothing. Closes when: The README's Install section carries the bootstrap as one copy-paste block.
+
+- G132 — node: n.ops — volatility: medium — last_reviewed: phase-5
+  The setup skill reads the omi skill at the installed release's commit (`git show <commit>:server/tools/skills/omi/SKILL.md`). Releases v0.0.1 and v0.0.2 have none, so Claude reads this checkout's own copy, which can describe a newer Plebian than the one installed.
+  Assumed: Releases from this merge onward carry the omi skill, and the pin rarely moves between a checkout and its newest release. Reversible: Yes.
+  Blocks: Exact Omi answers during setup on a box running a release older than the merge. Closes when: A release cut after this merge.
+
+- G133 — node: n.ops — volatility: medium — last_reviewed: phase-5
+  Google Calendar's steps to a calendar's secret iCal address are not pinned: support.google.com is unreachable from the build session. Claude on the box reads Google's own help at run time and relays it.
+  Assumed: The box reaches Google's help pages. Reversible: Yes.
+  Blocks: calendar.live on a box that cannot reach them. Closes when: A build session that reaches support.google.com pins the steps in PL-07 with their source.
+
+- G134 — node: n.ops — volatility: medium — last_reviewed: phase-5
+  Unverified: whether Claude Code's `!` shell mode answers sudo's password prompt. The CHANGELOG suggests `!` for interactive commands and fixed `!` commands that read stdin, but sudo reads from /dev/tty. The skill sends the long install to a second SSH session in any case.
+  Assumed: `!` works for short root commands. Otherwise the owner types them in the second session and Claude reads the results with commands that need no root. Reversible: Yes.
+  Blocks: Short root steps on a box whose sudo asks for a password. Closes when: The owner's first run (box.sandbox, phone.pair refresh, box-reboot through `!`).
+
+- G135 — node: n.tools — volatility: medium — last_reviewed: phase-5
+  When `use` loads a skill, a TP-02 step 11 reader reads the result and the agent sees the reader's notes, not the cited facts as written. The reader's task now carries the owner's question (D36). Better idea, in one sentence: loading a skill is the harness reading its own library, so the reading could go in as it stands, like a record call (tools.Record).
+  Assumed: The agent loads the skill with input.question, which `use`'s input schema now asks for; `read` with grep on library/skills/omi/SKILL.md gives a section word for word. Reversible: Yes (one Record() on Use for skill loads).
+  Blocks: nothing; the risk is how faithful the notes are on a real model. Closes when: A19, or the owner's first Omi questions, show notes that keep the exact values asked for.
+
+- G136 — node: n.tools — volatility: medium — last_reviewed: phase-5
+  The live block in the omi skill's reading is not marked as outside words. Its values are now typed and bounded at the API (n.api D9), but the DIS strings are still whatever the paired peripheral reports.
+  Assumed: Not outside: the strings come through the owner's paired, authenticated app from the owner's own device. Reversible: Yes (set Result.Outside when a skill carries a live block).
+  Blocks: nothing.
+
+- G137 — node: n.app_device — volatility: medium — last_reviewed: phase-5
+  Plebian's app neither reads nor clears the Omi's capture mute. The Omi keeps it across restarts (omi@2fd0a9d capture_mute.c; Omi's app sets and reads it in omi_connection.dart). An Omi muted in Omi's app sends and stores nothing under Plebian, and the live state cannot show it.
+  Assumed: The omi skill tells the owner to unmute it in Omi's app before forgetting it there. Reversible: Yes (read the mute characteristic at each link and report it in POST /v1/omi/state).
+  Blocks: only a real Omi that was muted in Omi's app.
+
+- G138 — node: n.app_device — volatility: medium — last_reviewed: phase-5
+  How Plebian's app handles an Omi in recovery mode (SAFE) is unproven. Its advertisement carries the audio service UUID, as a running Omi's does (omi@2fd0a9d transport.c transport_start_safe, bt_ad), so Pendants likely lists it. But it serves no audio, so linking cannot complete and the app keeps asking. I did not find how Omi's app treats a pendant in recovery mode in the files read at the pin (device_settings.dart, pairing_failure.dart, firmware_mixin.dart, device_provider.dart).
+  Assumed: The omi skill gives the light pattern and the way out (let go, hold about 3 s, press); the Omi page shows whatever the app reports. Reversible: Yes (tell a recovery-mode Omi apart by its missing audio service at link, and report it with the Omi state).
+  Blocks: only a pendant in recovery mode. Closes when: the hardware check below.
+
+- G139 — node: n.firmware — volatility: medium — last_reviewed: phase-5
+  Omi's app and Plebian both send Nordic's storage erase during a firmware update (eraseAppSettings). The Omi keeps its mute, its clock's last setting and a written name as app settings (omi@2fd0a9d capture_mute.c, rtc.c, transport.c). Whether this tag's erase clears them is not confirmed: the partition layout and mcumgr storage-erase config were not in the files I could fetch.
+  Assumed: The skill says this is not settled; Plebian's app sets the clock again at the link after the install. Reversible: Yes.
+  Closes when: read the CV1 board's partition map and mcumgr config at the tag, or install on a real Omi that was muted and renamed.
+  Blocks: nothing.
+
+- G140 — node: n.firmware — volatility: medium — last_reviewed: phase-5
+  The update's battery rule differs from Omi's app. At the pin, Omi's app starts an update at 30% battery or more, or while charging at any level (omi@2fd0a9d app/lib/utils/firmware_update_battery.dart). Plebian's app does not read the charging state, so it offers the install only at 30% or more.
+  Assumed: 30% or more only, which is stricter than Omi's rule. Reversible: Yes (subscribe to the settings service's charging-status characteristic, transport.c notify_charging_status).
+  Blocks: nothing.
+
+- G141 — node: n.firmware — volatility: medium — last_reviewed: phase-5
+  FetchFirmware runs only at install and update (install.go). After a deploy (ops.DeployHelper), the root's firmware package, which the live block and the Omi page offer, is still the last install's, even if the deployed program moved the pin.
+  Assumed: Deploys do not move the pin yet (the brief proposes pin moves as releases). Reversible: Yes (fetch the package as part of deploy).
+  Blocks: a deploy that moves firmware/omi.pin.
+
+- G142 — node: n.app — volatility: medium — last_reviewed: phase-5
+  Omi's app notifies the owner when the Omi's battery drops below 20% (omi@2fd0a9d app/lib/providers/device_provider.dart). Plebian sends no battery notification.
+  Assumed: The Omi page shows the level and the agent answers when asked. Reversible: Yes.
+  Blocks: nothing.
+
+- G143 — node: n.app — volatility: medium — last_reviewed: phase-5
+  The live state does not say whether the Omi already runs Plebian's firmware build; only the app's SMP image check knows that.
+  Assumed: The agent infers it from the package's model and revision matching the Omi's, and asks the owner whether Firmware shows on the Omi page. Reversible: Yes (report the SMP check's result with the Omi state).
+  Blocks: nothing.
+
+- G144 — node: n.tools — volatility: medium — last_reviewed: phase-5
+  A skill that a later release no longer carries stays in the library: ship only replaces the folders a release carries (a shortcut comment in library.go says so).
+  Assumed: no release drops a skill yet. Reversible: Yes (mark shipped folders when a release first drops one).
+  Blocks: nothing.
+
+- G145 — node: n.app — volatility: medium — last_reviewed: phase-5
+  PL-07's table and Sources give the Omi's battery as 10 to 14 hours of offline recording (omi.me). The pendant guide at the pinned commit gives about a day, or about 17 to 20 hours if it never pauses, as design estimates. Better idea, in one sentence: reconcile PL-07's row with the pinned guide, naming the condition behind each figure.
+  Assumed: The omi skill states both figures, each with its source and condition; PL-07 stays as written. Reversible: Yes (one table row).
   Blocks: nothing.

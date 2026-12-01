@@ -6,6 +6,7 @@ spec: AG-02 (spend), AG-06 (watchdog, backups, health), AG-08, AG-09; PL-06 (pro
 [BINDING] origin: specified
 - in: n.api — the server program and its version endpoint
 - in: n.store — snapshot and restore of the store and the blob store
+- in: n.firmware — the release's omi skill (server/tools/skills/omi/SKILL.md), held to the pin: the setup skill's one source for what the Omi itself does
 - in: src.host — a Debian/Ubuntu or Raspberry Pi OS host with systemd; the owner's Tailscale (or Headscale) tailnet; optionally an S3-compatible bucket
 - in: src.github — tags, CI, releases, issues
 

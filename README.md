@@ -38,7 +38,7 @@ From CI runs 46652679513 (server) and 46652679767 (app) on commit da2fe01, relea
 
 ## Install
 
-With Claude Code on the box: clone this repository there and run `/setup` (`.claude/skills/setup/SKILL.md`); it installs the newest release and walks through the phone, the model key, the Omi and a verification pass. By hand:
+With Claude Code on the box: over SSH, install git (`sudo apt install -y git`) and Claude Code (`curl -fsSL https://claude.ai/install.sh | bash`), clone this repository, run `claude` in it, sign in, and ask it to set up Plebian (`/setup`, `.claude/skills/setup/SKILL.md`). It installs the newest release and walks through the phone, pairing, the model key and stand-in, the Omi, mail, calendar, texts, storage, backups and updates in that conversation, recording each first-run check in that checkout's `first-run.jsonl`. After setup, Plebian's agent answers questions about the Omi from the pinned Omi release and the Omi's live state. By hand:
 
 1. **Server**: on a Raspberry Pi 5 (or any Debian/Ubuntu machine with systemd):
    ```
@@ -58,7 +58,7 @@ With Claude Code on the box: clone this repository there and run `/setup` (`.cla
 2. **App**: on your Android phone, install the Tailscale app, then install `plebian.apk` from the same release.
 3. **Pair and connect**: enter the code, then go through Settings: model, feeds (mail, calendar, texts) and system (storage, backups, updates); pair the Omi from its page.
 
-First run with the real Omi: `tests/probes/omi/first_run_checklist.md`.
+First run: `/setup` in Claude Code on the box asks every first-run check in conversation and records each outcome in that checkout's `first-run.jsonl`.
 
 ## Docs
 

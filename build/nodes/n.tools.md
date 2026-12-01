@@ -7,6 +7,7 @@ spec: AG-03; AG-05 (sandbox, secrets, egress); Plebian bindings (tool classes); 
 - in: n.browser — browse sub-agent summaries, readings, held requests as drafts, and downloads
 - in: n.underlay — a message's attachments, as files, put out by lookup
 - in: n.feeds — mail send and text send paths
+- in: n.api — the Omi's live state (the app's last report, typed and bounded, and the release's firmware package), read into the omi skill's reading as it loads
 - in: src.web — public HTTP for fetch and search
 
 ## guarantee
