@@ -4,7 +4,8 @@
 Enforces the properties that must hold structurally rather than by discipline:
 the constitution cap, non-vacuity on the intent predicate, force and origin
 labels, oracle and risk assignment, edge closure, seam coverage, prefab probes,
-gap expiry, and demon kill tests.
+a prefab row for every dependency in use at its version, gap expiry, and demon
+kill tests.
 
 Usage:  python check.py build/ [--phase N]
 Exit 0 = clean, exit 1 = violations found.
@@ -227,6 +228,48 @@ def check_prefabs(rows, declared, errors, warnings):
                 errors.append(f"prefab {p}: used_by names '{n}', which has no node file")
 
 
+def in_use(repo):
+    """The dependencies Plebian uses, by manifest: (manifest, name, version). The server's
+    and the fixtures' direct Go requirements, and the app's non-SDK dependencies."""
+    out = []
+    for mod in ("go.mod", "tests/fixtures/go.mod"):
+        p = repo / mod
+        if not p.exists():
+            continue
+        block = False
+        for line in p.read_text().splitlines():
+            s = line.strip()
+            if s.startswith("require ("):
+                block = True
+                continue
+            if block and s == ")":
+                block = False
+                continue
+            if s.startswith("require ") and "(" not in s:
+                s, block_line = s[len("require "):], True
+            else:
+                block_line = block
+            if block_line and s and "// indirect" not in s and not s.startswith("//"):
+                path, ver = s.split()[:2]
+                if not path.startswith("plebian"):
+                    out.append((mod, path, ver))
+    pub = repo / "app" / "pubspec.yaml"
+    if pub.exists():
+        deps = re.search(r"^dependencies:\n((?:[ \t]+.*\n|\n)*)", pub.read_text(), re.M)
+        for m in re.finditer(r"^  ([a-z0-9_]+):[ \t]*(\S+)[ \t]*$", deps.group(1) if deps else "", re.M):
+            out.append(("app/pubspec.yaml", m.group(1), m.group(2)))
+    return out
+
+
+def check_prefab_coverage(rows, repo, errors):
+    """Every dependency in use has a prefab row naming it at the version in use, so a
+    probe of another version (or of nothing) cannot stand for it."""
+    names = [r.get("prefab", "") for r in rows]
+    for mod, path, ver in in_use(repo):
+        if not any(path in n and ver in n for n in names):
+            errors.append(f"prefab: {path} {ver} ({mod}) is in use but no prefabs.jsonl row names it at that version")
+
+
 def check_gaps(path, phase, declared, errors, warnings):
     if not path.exists():
         warnings.append("gaps.md missing — agents have nowhere to escalate")
@@ -343,6 +386,7 @@ def main(argv):
 
     check_seams(load_jsonl(root / "seams.jsonl", errors), edges, errors, warnings)
     check_prefabs(load_jsonl(root / "prefabs.jsonl", errors), declared, errors, warnings)
+    check_prefab_coverage(load_jsonl(root / "prefabs.jsonl", errors), root.resolve().parent, errors)
     check_gaps(root / "gaps.md", phase, declared, errors, warnings)
     check_ledger(load_jsonl(root / "ledger.jsonl", errors), clause_ids, errors, warnings)
 

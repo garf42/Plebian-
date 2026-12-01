@@ -43,9 +43,14 @@ fixtures: the manifest itself; CI history of `first_red`
   kill_test: tests/fixtures/mail/mail_test.go TestIMAPIdlePushAndSMTPRecord
   negative_check: seen red (2026-12-01, the fixture session's Idle override removed, go-imap's window widened by a 300 ms sleep after the continuation in a scratch copy wired in with -modfile) — mail_test.go:64: no IDLE push; the same line failed once each in CI runs 46036435739 and 46543505820 without the widening
   status: killed
+- D5: a dependency in use has no prefab row, or its row names another version than the one in use (the speech row probed the pip wheel sherpa-onnx 2.0.3 while the server links the Go binding v1.13.8; tailscale.com, go-imap, go-ical, coder/websocket had no row)
+  kill_test: build/scripts/check.py check_prefab_coverage (python3 build/scripts/check.py build/)
+  negative_check: seen red (2026-12-01, build session) — the coder/websocket row removed from build/prefabs.jsonl: "FAIL prefab: github.com/coder/websocket v1.8.15 (go.mod) is in use but no prefabs.jsonl row names it at that version"; the same line with the row's version written v1.8.14; and before the go-sasl and cbor rows named their module paths, two such lines
+  status: killed
 
 ## clauses
 - [BINDING] origin: derived — synthetic speech fixtures are generated with espeak-ng at test time (two distinct voices); the sherpa-onnx 2.0.3 pip wheel's Piper voices failed with no espeak frontend (ledger: L0005) (kill_test: tests/fixtures/test_speech_fixture_deterministic)
+- [BINDING] origin: derived — every dependency in use (the server's and the fixtures' direct Go requirements, the app's dependencies) has a prefabs.jsonl row naming its module path at the version in use, probed through Plebian's own code at the boundary it calls it, twice per arch where it is arch-specific (tests/probes, probes.yml in-use job) (kill_test: build/scripts/check.py check_prefab_coverage)
 
 ## open gaps
 - G002 — Remembers on a real year-long thread
