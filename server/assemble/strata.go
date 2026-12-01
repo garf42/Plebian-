@@ -6,7 +6,6 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
-	"math"
 	"sort"
 	"strings"
 
@@ -32,26 +31,64 @@ type Assembler struct {
 // state is what the assembler keeps between turns (settings key "strata").
 type state struct {
 	Merges int     `json:"merges"`
-	Recent []int64 `json:"recent"` // turns folded in the last merges, at most PromotionEvery merges of them
+	Recent []int64 `json:"recent"` // the recent pool: turns folded since the last promotion, at most PromotionEvery merges of them
 	Deep   []int64 `json:"deep"`   // fragment shortlist for the deep strata
 	Bands  struct {
 		Deep, Recent string
 	} `json:"bands"`
-	// Lines are the fragments the bands render; Margin the ones one step up would have
-	// shown besides (TP-06): more lines in each band, and the folded sheets themselves when
-	// the fold would not have been needed there. A re-tell is read against both.
-	Lines struct {
-		Deep, Recent []int64
-	} `json:"lines"`
+	// Shown is what each band shows as of its last build, one record for both readers: a
+	// re-tell is read against its lines (TP-06); a line it shows unstruck that a later
+	// failure strikes rides in the spotlight until the band's next build (TP-07).
+	Shown struct {
+		Deep, Recent showing
+	} `json:"shown"`
+	// Margin is what one step up would have shown besides (TP-06): more lines in each band,
+	// and the folded sheets themselves when the fold would not have been needed there.
 	Margin struct {
 		Deep, Recent, Tail []int64
 	} `json:"margin"`
-	// Lines each band shows unstruck, and the newest loop id when it was built: a strike
-	// the frozen band can't show rides in the spotlight until its next rebuild (TP-07).
-	DeepLines   []int64 `json:"deep_lines"`
-	RecentLines []int64 `json:"recent_lines"`
-	DeepLoop    int64   `json:"deep_loop"`
-	RecentLoop  int64   `json:"recent_loop"`
+}
+
+// showing is a band's lines (kept orders aside), each marked when it renders struck, and
+// the newest loop id when the band was built.
+type showing struct {
+	Lines []line `json:"lines"`
+	Loop  int64  `json:"loop"`
+}
+
+type line struct {
+	ID     int64 `json:"id"`
+	Struck bool  `json:"struck,omitempty"`
+}
+
+// ids are every line the band renders.
+func (s showing) ids() []int64 {
+	var out []int64
+	for _, l := range s.Lines {
+		out = append(out, l.ID)
+	}
+	return out
+}
+
+// unstruck are the lines the band renders unstruck: the ones a later strike can reach.
+func (s showing) unstruck() []int64 {
+	var out []int64
+	for _, l := range s.Lines {
+		if !l.Struck {
+			out = append(out, l.ID)
+		}
+	}
+	return out
+}
+
+func (a *Assembler) shows(ctx context.Context, rs []ranked) showing {
+	s := showing{Loop: a.newestLoop(ctx)}
+	for _, r := range rs {
+		if !r.order {
+			s.Lines = append(s.Lines, line{ID: r.id, Struck: r.struck})
+		}
+	}
+	return s
 }
 
 func (a *Assembler) load(ctx context.Context) state {
@@ -159,17 +196,6 @@ func render(rs []ranked) []byte {
 	return b.Bytes()
 }
 
-// unstruck are the ids of the band's lines it shows unstruck.
-func unstruck(rs []ranked) []int64 {
-	var out []int64
-	for _, r := range rs {
-		if !r.order && !r.struck {
-			out = append(out, r.id)
-		}
-	}
-	return out
-}
-
 // newestLoop is the newest loop id.
 func (a *Assembler) newestLoop(ctx context.Context) int64 {
 	var id int64
@@ -188,6 +214,31 @@ func fill(rs []ranked, budget int) []ranked {
 		out = append(out, r)
 		used += r.tokens
 	}
+	return out
+}
+
+// held orders ranked fragments for a band's fill with the deadband (Parameter schedule):
+// a fragment the band showed keeps its place against one it did not show unless that
+// one's v beats its own by more than the deadband, so fragments at the line do not
+// flicker in and out and break the cache.
+func (a *Assembler) held(rs []ranked, was []int64) []ranked {
+	in := map[int64]bool{}
+	for _, id := range was {
+		in[id] = true
+	}
+	key := func(r ranked) float64 {
+		if in[r.id] {
+			return r.v * (1 + a.P.Deadband)
+		}
+		return r.v
+	}
+	out := append([]ranked(nil), rs...)
+	sort.SliceStable(out, func(i, j int) bool {
+		if ki, kj := key(out[i]), key(out[j]); ki != kj {
+			return ki > kj
+		}
+		return out[i].id < out[j].id
+	})
 	return out
 }
 
@@ -211,53 +262,27 @@ func (a *Assembler) keptOrders(ctx context.Context, model string) []ranked {
 // Merge folds the given tail sheets into the recent strata and rebuilds the bands. B is
 // the target model's budget; fixed is what tools, system and the spotlight cap take. up is
 // B one step up (TP-06; 0 when B is at its ceiling) and stayed says the fold would not
-// have been needed there: they give the margin a re-tell is read against. Returns how
-// many sheets folded.
+// have been needed there: they give the margin a re-tell is read against. Every fourth
+// merge is a promotion (TP-05; an LSM compaction at size ratio 4): the recent pool's
+// sheets join the deep pool, the deep shortlist is drawn from both, and the fold starts
+// the recent pool afresh, so no sheet is in both pools, no line renders in both bands and
+// the recent pool holds at most four merges of sheets (TP-08). Returns how many sheets
+// folded.
 func (a *Assembler) Merge(ctx context.Context, model string, B, up, fixed int, stayed bool, fold []int64, now float64) int {
 	if len(fold) == 0 {
 		return 0
 	}
 	st := a.load(ctx)
 	st.Merges++
-	st.Recent = append(st.Recent, fold...)
-	deepBudget, recentBudget := a.split(B, fixed)
-	deepUp, recentUp := 0, 0
-	if up > B {
-		// One step up the spotlight cap grows with B too.
-		deepUp, recentUp = a.split(up, fixed+int(float64(up-B)*a.P.SpotlightShare))
-	}
-	if st.Merges%a.P.PromotionEvery == 0 || st.Bands.Deep == "" {
-		// Promotion: the recent pool's best fragments join the deep shortlist.
-		pool := a.rank(ctx, model, st.Recent, st.Deep, now)
-		var keep []int64
-		for _, r := range fill(pool, deepBudget) {
-			keep = append(keep, r.id)
-		}
-		st.Deep = keep
-		orders := a.keptOrders(ctx, model)
-		used := 0
-		for _, o := range orders {
-			used += o.tokens
-		}
-		lines := fill(a.rank(ctx, model, nil, st.Deep, now), int(math.Max(0, float64(deepBudget-used))))
-		st.Lines.Deep = ids(lines)
-		st.Margin.Deep = nil
-		if up > B {
-			st.Margin.Deep = minus(ids(fill(pool, int(math.Max(0, float64(deepUp-used))))), st.Lines.Deep)
-		}
-		deep := append(orders, lines...)
-		st.Bands.Deep = string(renderOrdersFirst(deep))
-		st.DeepLines, st.DeepLoop = unstruck(deep), a.newestLoop(ctx)
+	promote := st.Merges%a.P.PromotionEvery == 0
+	if promote {
+		room, _, roomUp, _ := a.rooms(B, up, fixed)
+		st.Deep = ids(fill(a.held(a.rank(ctx, model, st.Recent, st.Deep, now), st.Deep), max(room, roomUp)))
 		st.Recent = nil
-		st.Recent = append(st.Recent, fold...)
 	}
-	recent := a.rank(ctx, model, st.Recent, nil, now)
-	lines := fill(recent, recentBudget)
-	st.Lines.Recent = ids(lines)
-	st.Margin.Recent, st.Margin.Tail = nil, nil
-	if up > B {
-		st.Margin.Recent = minus(ids(fill(recent, recentUp)), st.Lines.Recent)
-	}
+	st.Recent = append(st.Recent, fold...)
+	a.build(ctx, &st, model, B, up, fixed, promote, now)
+	st.Margin.Tail = nil
 	if stayed {
 		if rows, err := a.S.DB.QueryContext(ctx, `SELECT id FROM fragments WHERE turn BETWEEN ? AND ? ORDER BY id`, fold[0], fold[len(fold)-1]); err == nil {
 			var all []int64
@@ -268,12 +293,59 @@ func (a *Assembler) Merge(ctx context.Context, model string, B, up, fixed int, s
 				}
 			}
 			rows.Close()
-			st.Margin.Tail = minus(all, append(append([]int64{}, st.Lines.Deep...), st.Lines.Recent...))
+			st.Margin.Tail = minus(all, append(st.Shown.Deep.ids(), st.Shown.Recent.ids()...))
 		}
 	}
-	st.Bands.Recent = string(render(lines))
-	st.RecentLines, st.RecentLoop = unstruck(lines), a.newestLoop(ctx)
 	a.save(ctx, st)
+	a.record(ctx, st, now)
+	return len(fold)
+}
+
+// Rebuild is a cold rebuild (TP-04, TP-05): both strata re-ranked from the pools they
+// hold, no sheet folded or promoted, for when no cache is left to protect. The margin's
+// folded sheets stay as of the last fold.
+func (a *Assembler) Rebuild(ctx context.Context, model string, B, up, fixed int, now float64) {
+	st := a.load(ctx)
+	if st.Merges == 0 {
+		return // nothing folded yet: no strata to rebuild
+	}
+	a.build(ctx, &st, model, B, up, fixed, true, now)
+	a.save(ctx, st)
+	a.record(ctx, st, now)
+}
+
+// build rebuilds the recent band from the recent pool and, when deep is set, the deep
+// band from the deep shortlist, kept orders first, each filled at B by v with the
+// deadband; up > B also records what one step up would have shown besides.
+func (a *Assembler) build(ctx context.Context, st *state, model string, B, up, fixed int, deep bool, now float64) {
+	deepBudget, recentBudget, deepUp, recentUp := a.rooms(B, up, fixed)
+	if deep {
+		orders := a.keptOrders(ctx, model)
+		used := 0
+		for _, o := range orders {
+			used += o.tokens
+		}
+		pool := a.held(a.rank(ctx, model, nil, st.Deep, now), st.Shown.Deep.ids())
+		lines := fill(pool, max(0, deepBudget-used))
+		st.Margin.Deep = nil
+		if up > B {
+			st.Margin.Deep = minus(ids(fill(pool, max(0, deepUp-used))), ids(lines))
+		}
+		st.Bands.Deep = string(renderOrdersFirst(append(orders, lines...)))
+		st.Shown.Deep = a.shows(ctx, lines)
+	}
+	pool := a.held(a.rank(ctx, model, st.Recent, nil, now), st.Shown.Recent.ids())
+	lines := fill(pool, recentBudget)
+	st.Margin.Recent = nil
+	if up > B {
+		st.Margin.Recent = minus(ids(fill(pool, recentUp)), ids(lines))
+	}
+	st.Bands.Recent = string(render(lines))
+	st.Shown.Recent = a.shows(ctx, lines)
+}
+
+// record keeps each band's bytes as built, for replay.
+func (a *Assembler) record(ctx context.Context, st state, now float64) {
 	for _, layer := range []string{"deep", "recent"} {
 		b := []byte(st.Bands.Deep)
 		if layer == "recent" {
@@ -282,7 +354,16 @@ func (a *Assembler) Merge(ctx context.Context, model string, B, up, fixed int, s
 		h := core.Hash(b)
 		a.S.DB.ExecContext(ctx, `INSERT INTO bands(layer, bytes, sha, turn) VALUES(?,?,?,?)`, layer, b, h[:], int64(now))
 	}
-	return len(fold)
+}
+
+// rooms are each band's tokens at B and, when up > B, one step up, where the spotlight
+// cap grows with B too.
+func (a *Assembler) rooms(B, up, fixed int) (deep, recent, deepUp, recentUp int) {
+	deep, recent = a.split(B, fixed)
+	if up > B {
+		deepUp, recentUp = a.split(up, fixed+int(float64(up-B)*a.P.SpotlightShare))
+	}
+	return
 }
 
 // split is the strata fill after a merge: half of what B leaves after fixed, 40% deep and
@@ -297,7 +378,7 @@ func (a *Assembler) split(B, fixed int) (deep, recent int) {
 // the ones one step up would have shown besides.
 func (a *Assembler) View(ctx context.Context) (lines, margin []int64) {
 	st := a.load(ctx)
-	lines = append(append(lines, st.Lines.Deep...), st.Lines.Recent...)
+	lines = append(st.Shown.Deep.ids(), st.Shown.Recent.ids()...)
 	margin = append(append(append(margin, st.Margin.Deep...), st.Margin.Recent...), st.Margin.Tail...)
 	return lines, margin
 }
