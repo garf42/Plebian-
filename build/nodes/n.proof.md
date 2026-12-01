@@ -39,6 +39,10 @@ fixtures: the manifest itself; CI history of `first_red`
   kill_test: tests/acceptance/test_compare_runs.py (the gate's compare_runs.py)
   negative_check: seen red (2026-11-27) — test_compare_runs.py: a scenario that passed in one run of two came out 'pass' (exit 0)
   status: killed
+- D4: the mail fixture loses an IDLE push when an append lands between go-imap's "+ idling" and its session tracker listening (imapserver handleIdle, SessionTracker.Idle at v2.0.0-beta.9 and upstream)
+  kill_test: tests/fixtures/mail/mail_test.go TestIMAPIdlePushAndSMTPRecord
+  negative_check: seen red (2026-12-01, the fixture session's Idle override removed, go-imap's window widened by a 300 ms sleep after the continuation in a scratch copy wired in with -modfile) — mail_test.go:64: no IDLE push; the same line failed once each in CI runs 46036435739 and 46543505820 without the widening
+  status: killed
 
 ## clauses
 - [BINDING] origin: derived — synthetic speech fixtures are generated with espeak-ng at test time (two distinct voices); the sherpa-onnx 2.0.3 pip wheel's Piper voices failed with no espeak frontend (ledger: L0005) (kill_test: tests/fixtures/test_speech_fixture_deterministic)

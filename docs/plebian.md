@@ -155,7 +155,7 @@ Research → brief → the owner approves item by item → a mechanic builds on 
 - **Mail:** any IMAP/SMTP account. Gmail: turn on 2-Step Verification and make an app password (no Google Cloud project). Mail lands as it arrives (IMAP IDLE). A reply is drafted in the thread, complete down to its Date and Message-ID, and goes out over SMTP exactly as shown, only on the owner's word.
 - **Calendar:** any iCalendar feed URL (Google: the calendar's secret address in iCal format), read as a feed. The agent adds or changes entries through its browser, held and drafted like any site action.
 - **Texts:** Plebian links to Google Messages as a linked device, the way Messages for web does. Connecting: the owner signs into Google inside Plebian's own browser (from the app's live view), then taps the matching emoji in Google Messages on the phone. The phone must stay online (Messages relays through it). The pairing is unofficial; if Google breaks it the feed goes quiet and the silence watch says so.
-- **Silence watch:** every feed is watched (for the Omi, the audio arriving); a quiet longer than any it has had becomes the agent's question in Tasks, so a dead sign-in can't pass for a slow week.
+- **Silence watch:** every feed is watched (for the Omi, the audio arriving: a live stream is one arrival, and the quiet runs from its last frame); a quiet longer than any it has had becomes the agent's question in Tasks, so a dead sign-in can't pass for a slow week.
 - **Backups:** each night the store, the audio and every message as received are copied to a second disk and to an offsite destination (any restic backend: another drive, S3-compatible bucket, SFTP), encrypted with a key only the owner holds.
 - **Speech:** the phone's keyboard voice input fills the composer.
 
