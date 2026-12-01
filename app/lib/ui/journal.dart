@@ -16,68 +16,43 @@ import 'kit.dart';
 import 'parts.dart';
 import 'shape.dart';
 
-class JournalPane extends StatefulWidget {
+class JournalPane extends StatelessWidget {
   const JournalPane({super.key});
-  @override
-  State<JournalPane> createState() => _JournalPaneState();
-}
-
-class _JournalPaneState extends State<JournalPane> {
-  String _q = '';
-  final _search = TextEditingController();
-
-  @override
-  void dispose() {
-    _search.dispose();
-    super.dispose();
-  }
-
-  void _find() => setState(() => _q = _search.text.trim());
 
   @override
   Widget build(BuildContext context) {
     final m = AppModel.of(context);
     final taps = m.journalTaps;
-    final Widget body;
-    if (_q.isNotEmpty) {
-      body = Loaded('/v1/search', query: {'q': _q}, builder: (c, r) => _Results(_q, r));
-    } else if (taps) {
-      body = Loaded('/v1/taps', builder: (c, r) => _Stack([for (final t in (r['taps'] as List? ?? const []).cast<Json>()) TapGrow(t, key: ValueKey(t['id']), withDay: true)]));
-    } else {
-      body = Loaded('/v1/days', builder: (c, r) => _Stack([
-            for (final d in (r['days'] as List? ?? const []).cast<Json>())
-              DayRow(date: d['date'] as String? ?? '', taps: (d['taps'] as num? ?? 0).toInt(), line: d['line'] as String?, counts: dayCounts(d)),
-          ]));
-    }
-    return Pane(children: [
-      Row(spacing: G.rim, children: [
-        Toggle(
-          state: taps ? S.taps : S.days,
-          swapLabel: taps ? S.showDays : S.showTaps,
-          onSwap: () {
-            _search.clear();
-            setState(() => _q = '');
-            m.showJournal(taps: !taps);
-          },
-        ),
-        Expanded(
-          // The find circle pops in once there is something to find.
-          child: ValueListenableBuilder(
-            valueListenable: _search,
-            builder: (_, v, _) => Field(
-              label: S.search,
-              placeholder: S.searchPh,
-              controller: _search,
-              onSubmitted: (_) => _find(),
-              actions: [
-                PopIn(shown: v.text.trim().isNotEmpty, children: [Disc(Glyph.find, label: '${S.search}: ${v.text.trim()}', onTap: _find)]),
-              ],
+    // Search runs as the owner types.
+    return ValueListenableBuilder(
+      valueListenable: m.search,
+      builder: (context, v, _) {
+        final q = v.text.trim();
+        final Widget body;
+        if (q.isNotEmpty) {
+          body = Loaded('/v1/search', query: {'q': q}, builder: (c, r) => _Results(r, onTap: m.search.clear));
+        } else if (taps) {
+          body = Loaded('/v1/taps', builder: (c, r) => _Stack([for (final t in (r['taps'] as List? ?? const []).cast<Json>()) TapGrow(t, key: ValueKey('taps:${t['id']}'), withDay: true)]));
+        } else {
+          body = Loaded('/v1/days', builder: (c, r) => _Stack([
+                for (final d in (r['days'] as List? ?? const []).cast<Json>())
+                  DayRow(key: ValueKey('days:${d['date']}'), date: d['date'] as String? ?? '', taps: (d['taps'] as num? ?? 0).toInt(), line: d['line'] as String?),
+              ]));
+        }
+        return Pane(children: [
+          Row(spacing: G.rim, children: [
+            Toggle(
+              id: 'journal:tabs',
+              state: taps ? S.taps : S.days,
+              swapLabel: taps ? S.showDays : S.showTaps,
+              onSwap: () => m.showJournal(taps: !taps),
             ),
-          ),
-        ),
-      ]),
-      body,
-    ]);
+            Expanded(child: Field(id: 'journal:find', leading: Glyph.find, label: S.search, placeholder: S.searchPh, controller: m.search)),
+          ]),
+          body,
+        ]);
+      },
+    );
   }
 }
 
@@ -89,33 +64,36 @@ class _Stack extends StatelessWidget {
   Widget build(BuildContext context) => Column(crossAxisAlignment: CrossAxisAlignment.stretch, spacing: look.gap, children: children);
 }
 
-/// Search over both bodies: square rows coloured by source, under a header
-/// that counts each body.
+/// Search over both bodies and the taps: square rows coloured by source (the
+/// owner's words orange, Plebian's clear, heard blue, a tap clear with its
+/// mark), under a header that counts each body.
 class _Results extends StatelessWidget {
-  const _Results(this.q, this.r);
-  final String q;
+  const _Results(this.r, {required this.onTap});
   final Json r;
+
+  /// A tap's row leaves the search for the tap itself.
+  final VoidCallback onTap;
   @override
   Widget build(BuildContext context) {
-    final said = r['thread'] as Json? ?? const {}, heard = r['heard'] as Json? ?? const {};
-    Widget row(Json h, {required bool isHeard}) {
-      final mine = h['who'] == 'owner';
-      final kind = isHeard ? Kind.blue : (mine ? Kind.orange : Kind.clear);
-      final label = isHeard ? [S.heard, if (h['who'] != null) '${h['who']}'].join(S.dot) : (mine ? S.you : S.plebian);
+    final m = AppModel.of(context);
+    final said = r['thread'] as Json? ?? const {}, heard = r['heard'] as Json? ?? const {}, taps = r['taps'] as Json? ?? const {};
+    void day(Object? at) {
+      final t = when(at);
+      if (t != null) push(context, DayPage(ymd(t.subtract(const Duration(hours: 4)))));
+    }
+
+    Widget row(Json h, {required Kind kind, required String label, required VoidCallback open, bool tap = false}) {
       final text = h['text'] as String? ?? '';
       return Act(
-        label: '$label${S.dot}$text',
-        onTap: () {
-          final t = when(h['at']);
-          if (t != null) push(context, DayPage(ymd(t.subtract(const Duration(hours: 4)))));
-        },
+        label: [if (tap) S.tap, if (label.isNotEmpty) label, text].join(S.dot),
+        onTap: open,
         shape: const Cushion(square),
         child: Glass(
           kind: kind,
           padding: const EdgeInsets.symmetric(horizontal: G.squareH, vertical: G.squareV),
           child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            Wrap(spacing: G.rim, crossAxisAlignment: WrapCrossAlignment.center, children: [Lab(label), Stamp(hmDow(h['at']))]),
-            Body(text),
+            Wrap(spacing: G.rim, crossAxisAlignment: WrapCrossAlignment.center, children: [if (tap) const Mark(), if (label.isNotEmpty) Lab(label), Stamp(hmDow(h['at']))]),
+            Padding(padding: const EdgeInsets.only(top: G.line), child: Body(text)),
           ]),
         ),
       );
@@ -127,8 +105,17 @@ class _Results extends StatelessWidget {
     ].join(S.dot);
     return _Stack([
       PageHead(title: S.search, trailing: counts.isEmpty ? null : Lab(counts)),
-      for (final h in (said['hits'] as List? ?? const []).cast<Json>()) row(h, isHeard: false),
-      for (final h in (heard['hits'] as List? ?? const []).cast<Json>()) row(h, isHeard: true),
+      for (final h in (said['hits'] as List? ?? const []).cast<Json>())
+        h['who'] == 'owner'
+            ? row(h, kind: Kind.orange, label: S.you, open: () => day(h['at']))
+            : row(h, kind: Kind.clear, label: S.plebian, open: () => day(h['at'])),
+      for (final h in (heard['hits'] as List? ?? const []).cast<Json>())
+        row(h, kind: Kind.blue, label: [S.heard, if (h['who'] != null) '${h['who']}'].join(S.dot), open: () => day(h['at'])),
+      for (final h in (taps['hits'] as List? ?? const []).cast<Json>())
+        row(h, kind: Kind.clear, label: '', tap: true, open: () {
+          onTap();
+          m.openTap('${h['id']}');
+        }),
     ]);
   }
 }
@@ -153,15 +140,18 @@ class _Day extends StatelessWidget {
     final heard = (p['heard'] as List? ?? const []).cast<Json>();
     final entry = (p['entry'] as List? ?? const []).cast<Json>();
     final settled = entry.where((l) => l['held'] != true).toList();
+    final ribbon = p['ribbon'] as Json? ?? const {};
+    final talk = (ribbon['hours'] as List? ?? const []).any((h) => ((h as Json)['seconds'] as num? ?? 0) > 0) || (ribbon['taps'] as List? ?? const []).isNotEmpty;
     final items = <(DateTime, Widget)>[
       for (final t in (p['taps'] as List? ?? const []).cast<Json>())
-        if (when(t['at']) != null) (when(t['at'])!, TapGrow(t, key: ValueKey('t:${t['id']}'))),
+        if (when(t['at']) != null) (when(t['at'])!, TapGrow(t, key: ValueKey('day:$date:t${t['id']}'), on: 'day:$date')),
       for (final e in (p['thread'] as List? ?? const []).cast<Json>())
         if (e['type'] == 'message' && when(e['at']) != null)
           (
             when(e['at'])!,
             Message(
-              key: ValueKey('e:${e['id']}'),
+              key: ValueKey('day:$date:e${e['id']}'),
+              id: 'day:$date:e${e['id']}',
               mine: e['from'] == 'owner',
               text: e['text'] as String? ?? '',
               stamp: hm(e['at']),
@@ -173,9 +163,10 @@ class _Day extends StatelessWidget {
     ]..sort((a, b) => a.$1.compareTo(b.$1));
     return Pane(children: [
       PageHead(
+        id: 'day:$date:head',
         title: weekday(p['date'] ?? date),
-        trailing: Stamp([monthDay(p['date'] ?? date), if (heard.isNotEmpty) '${heard.length} ${S.heard}'].join(S.dot)),
-        below: [Ribbon(ribbon: p['ribbon'] as Json? ?? const {}, cut: when(p['cut']))],
+        trailing: Stamp(monthDay(p['date'] ?? date)),
+        below: [if (talk) Ribbon(ribbon: ribbon, cut: when(p['cut']))],
       ),
       if (settled.isNotEmpty)
         LayoutBuilder(
@@ -185,6 +176,7 @@ class _Day extends StatelessWidget {
               constraints: BoxConstraints(maxWidth: c.maxWidth * G.agent),
               child: Glass(
                 kind: Kind.clear,
+                id: 'day:$date:entry',
                 padding: const EdgeInsets.symmetric(horizontal: G.squareH, vertical: G.squareV),
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                   for (final l in settled)
@@ -199,9 +191,9 @@ class _Day extends StatelessWidget {
             ),
           ),
         ),
-      for (final l in entry.where((l) => l['held'] == true)) Claim(l),
+      for (final (i, l) in entry.where((l) => l['held'] == true).indexed) Claim(l, id: 'day:$date:c$i'),
       for (final (_, w) in items) w,
-      Door(title: S.heardTitle, count: heard.length, onTap: () => push(context, HeardPage(date))),
+      if (heard.isNotEmpty) Door(id: 'day:$date:heard', title: S.heardTitle, count: heard.length, onTap: () => push(context, HeardPage(date))),
     ]);
   }
 }
@@ -213,40 +205,46 @@ class HeardPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Frame(
         child: Loaded('/v1/days/$date', builder: (c, p) => Pane(children: [
-              PageHead(title: S.heardTitle, trailing: Stamp(dateOf(date) == null ? '' : '${dow(dateOf(date)!)} ${monthDay(date)}')),
+              PageHead(id: 'heard:$date:head', title: S.heardTitle, trailing: Stamp(dateOf(date) == null ? '' : '${dow(dateOf(date)!)} ${monthDay(date)}')),
               for (final r in (p['heard'] as List? ?? const []).cast<Json>()) ...heardLines(r, nested: false),
             ])),
       );
 }
 
-/// A tap: a grow bubble with its mark, time and line; open, its audio, the
-/// talk around it (the nearest line marked), the owner's note and the note
-/// field.
-class TapGrow extends StatefulWidget {
-  const TapGrow(this.t, {super.key, this.withDay = false});
+/// A tap: a grow bubble with its mark, time, how it was made and its line
+/// (tapping the line quotes it); open, its audio, the talk around it (the
+/// nearest line marked), the owner's note and the note field.
+class TapGrow extends StatelessWidget {
+  const TapGrow(this.t, {super.key, this.withDay = false, this.on = 'taps'});
   final Json t;
   final bool withDay;
-  @override
-  State<TapGrow> createState() => _TapGrowState();
-}
 
-class _TapGrowState extends State<TapGrow> {
-  bool _open = false;
+  /// The page it is on: its identity there is `[on]:t<id>`, or `taps:<id>` in Journal.
+  final String on;
+
+  String get id => on == 'taps' ? 'taps:${t['id']}' : '$on:t${t['id']}';
 
   @override
   Widget build(BuildContext context) {
-    final t = widget.t;
+    final m = AppModel.of(context);
     final title = t['title'] as String? ?? '';
     final how = t['how'] == 'omi' ? S.viaOmi : S.viaApp;
-    final time = widget.withDay ? hmDow(t['at']) : hm(t['at']);
+    final time = withDay ? hmDow(t['at']) : hm(t['at']);
+    final open = m.tapsOpen.contains(id);
     return Grow(
+      id: id,
       title: title,
-      open: _open,
-      onToggle: () => setState(() => _open = !_open),
-      header: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Row(spacing: G.rim, children: [const Mark(), Stamp('$time${S.dot}$how')]),
-        Body(title),
-      ]),
+      open: open,
+      onToggle: () => m.toggleTap(id),
+      header: Act(
+        label: '${S.discuss}: $title',
+        onTap: () => quoteAndGo(context, 'tap', t['id'] as String, title, who: S.tap, when: stamp(t['at']), tone: Kind.green),
+        shape: const RoundedRectangleBorder(),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Row(spacing: G.rim, children: [const Mark(), Stamp('$time${S.dot}$how')]),
+          Padding(padding: const EdgeInsets.only(top: G.line), child: Body(title)),
+        ]),
+      ),
       children: () => [Loaded('/v1/taps/${t['id']}', builder: (c, full) => _TapBody(full))],
     );
   }
@@ -262,7 +260,7 @@ class _TapBody extends StatefulWidget {
 class _TapBodyState extends State<_TapBody> {
   late final _note = TextEditingController();
 
-  /// The tap's one note as the owner last left it (the API keeps one).
+  /// The tap's note as the owner last left it (the API keeps one).
   late String _kept = widget.t['note'] as String? ?? '';
 
   @override
@@ -278,59 +276,50 @@ class _TapBodyState extends State<_TapBody> {
     final at = when(t['at']);
     final stretch = t['stretch'] as Json?;
     final title = t['title'] as String? ?? '';
-    void keep(String text) {
-      m.link.outbox.add('PATCH', '/v1/taps/${t['id']}', {'note': text});
-      setState(() => _kept = text);
-    }
-
     void save() {
       final text = _note.text.trim();
       if (text.isEmpty) return;
-      keep(text);
+      m.link.outbox.add('PATCH', '/v1/taps/${t['id']}', {'note': text});
+      setState(() => _kept = text);
       _note.clear();
     }
 
+    // Inside the tap the waveform and the talk sit level with its words, 12 in
+    // from the rim; the note field spans rim to rim.
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, spacing: G.rim, children: [
-        Row(spacing: G.rim, children: [
-          Expanded(child: stretch?['blob'] is String ? StretchPlayer(stretch!['blob'] as String, title: title) : const SizedBox.shrink()),
-          Disc(Glyph.reply,
-              label: '${S.discuss}: $title',
-              onTap: () => quoteAndGo(context, 'tap', t['id'] as String, title, who: S.tap, when: stamp(t['at']), tone: Kind.green)),
-        ]),
-        if (stretch != null) ...heardLines(stretch, tapAt: at),
-        // The note is the owner's words: an orange square; x takes it off.
-        if (_kept.isNotEmpty)
-          Align(
-            alignment: Alignment.centerRight,
-            child: Glass(
-              kind: Kind.orange,
-              padding: const EdgeInsets.fromLTRB(G.squareH, G.rim, G.rim, G.rim),
-              child: Row(mainAxisSize: MainAxisSize.min, spacing: G.inner, children: [
-                Flexible(child: Body(_kept)),
-                Disc(Glyph.x, label: '${S.removeNote}: $_kept', onTap: () => keep('')),
-              ]),
+      if (stretch?['blob'] is String) Padding(padding: const EdgeInsets.only(left: G.inner), child: StretchPlayer(stretch!['blob'] as String, title: title)),
+      if (stretch != null)
+        for (final w in heardLines(stretch, tapAt: at)) Padding(padding: const EdgeInsets.symmetric(horizontal: G.inner), child: w),
+      // The note is the owner's words: an orange square on the right.
+      if (_kept.isNotEmpty)
+        Padding(
+          padding: const EdgeInsets.only(right: G.inner),
+          child: LayoutBuilder(
+            builder: (context, c) => Align(
+              alignment: Alignment.centerRight,
+              child: ConstrainedBox(
+                constraints: BoxConstraints(maxWidth: c.maxWidth * G.agent),
+                child: Glass(kind: Kind.orange, padding: const EdgeInsets.symmetric(horizontal: G.squareH, vertical: G.rim), child: Body(_kept)),
+              ),
             ),
           ),
-        // The check pops in once there is a note to save.
-        ValueListenableBuilder(
-          valueListenable: _note,
-          builder: (_, v, _) => Field(
-            label: S.note,
-            placeholder: S.notePh,
-            controller: _note,
-            nested: true,
-            lines: null,
-            capitalize: true,
-            onSubmitted: (_) => save(),
-            actions: [PopIn(shown: v.text.trim().isNotEmpty, children: [Disc(Glyph.check, label: '${S.saveNote}: $title', onTap: save)])],
-          ),
         ),
+      Field(
+        label: S.note,
+        placeholder: S.notePh,
+        controller: _note,
+        nested: true,
+        lines: null,
+        capitalize: true,
+        onSubmitted: (_) => save(),
+        actions: [Disc(Glyph.check, label: '${S.saveNote}: $title', onTap: save)],
+      ),
     ]);
   }
 }
 
-/// The stretch's audio: a hatched waveform of its Opus packet sizes, played
-/// bars in ink and the rest at half, and its play circle.
+/// The stretch's audio: a hatched waveform of its Opus packet sizes, the
+/// vivid playhead while it plays, and its play circle.
 class StretchPlayer extends StatefulWidget {
   const StretchPlayer(this.sha, {super.key, required this.title});
   final String sha, title;

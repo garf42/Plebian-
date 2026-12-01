@@ -64,6 +64,7 @@ class _OmiPaneState extends State<OmiPane> {
     final found = m.omi.sim != null ? {m.omi.sim.toString(): S.omi} : _found;
     return Pane(children: [
       PageHead(
+        id: 'omi:head',
         title: S.omi,
         trailing: Row(mainAxisSize: MainAxisSize.min, spacing: G.rim, children: [if (connected) const Dot(K.live), if (state.isNotEmpty) Lab(state)]),
         below: [
@@ -83,6 +84,7 @@ class _OmiPaneState extends State<OmiPane> {
         ],
       ),
       Grow(
+        id: 'omi:pendants',
         title: S.pendants,
         open: _scan,
         onToggle: () => _toggle(m),
@@ -109,7 +111,13 @@ class _OmiPaneState extends State<OmiPane> {
 // --- Settings ---------------------------------------------------------------------------
 
 const _lanes = {'breakage': S.breakage, 'security': S.security, 'ideas': S.idea, 'standing': S.standing};
-const _decided = {'approved', 'granted', 'deployed', 'denied'};
+
+/// A brief item the owner has decided (API.md: GET /v1/week).
+const _decided = {'approved', 'skipped', 'granted', 'deployed'};
+bool _isDecided(Json b) => _decided.contains(b['state']);
+
+/// A decided item's colour and word: skipped is denied, red; the rest stand, green.
+(Kind, String) _decision(Json b) => b['state'] == 'skipped' ? (Kind.red, S.denied) : (Kind.green, S.approved);
 
 /// The fields each setup form posts and the endpoint it posts to.
 const _forms = <String, (String, List<(String, String, bool)>)>{
@@ -142,25 +150,36 @@ String figure(Object? n) {
   return '${k.endsWith('.0') ? k.substring(0, k.length - 2) : k}${S.thousand}';
 }
 
+/// A section's one status line: the key at half black on the left, its value
+/// on the right (Pair's "paired", Model's model).
+class _StatusRow extends StatelessWidget {
+  const _StatusRow(this.k, this.v);
+  final String k, v;
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.symmetric(horizontal: G.inner),
+        child: Wrap(alignment: WrapAlignment.spaceBetween, spacing: G.squareV, children: [Lab(k, color: K.half), Lab(v)]),
+      );
+}
+
 class SettingsPane extends StatelessWidget {
   const SettingsPane({super.key});
 
   @override
   Widget build(BuildContext context) => Loaded('/v1/week', builder: (c, w) {
         final m = AppModel.of(c);
-        Widget section(String id, String title, List<Widget> Function() children, {Widget? badge}) =>
-            Grow(title: title, badge: badge, open: m.settingsOpen.contains(id), onToggle: () => m.toggleSection(id), children: children);
+        Widget section(String id, String title, List<Widget> Function() children, {bool textEnd = false}) => Grow(
+            id: 'set:h:$id', title: title, textEnd: textEnd, open: m.settingsOpen.contains(id), onToggle: () => m.toggleSection(id), children: children);
         final brief = (w['brief'] as List? ?? const []).cast<Json>();
         final health = (w['health'] as Json?) ?? const {};
         final spend = (w['spend'] as List? ?? const []).cast<Json>();
-        final pending = brief.where((b) => !_decided.contains(b['state'])).length;
         return Loaded('/v1/setup', builder: (c, s) {
           final cards = {for (final card in (s['cards'] as List? ?? const []).cast<Json>()) card['id'] as String: card};
           String status(String id) => '${cards[id]?['status'] ?? ''}';
           return Pane(children: [
-            section('proposals', S.proposals, badge: CountBadge(pending), () => [for (final b in brief) _Proposal(b)]),
-            section('model', S.model, () => [KV([(S.model, Val(status('model')))]), const _Model()]),
-            section('pair', S.pair, () => [KV([(S.paired, Lab(status('pair')))]), const _PairField(nested: true)]),
+            _Proposals(brief),
+            section('model', S.model, () => [_StatusRow(S.model, status('model')), _Model(cards['model'] ?? const {})]),
+            section('pair', S.pair, () => [_StatusRow(S.paired, status('pair')), const _PairField(nested: true)]),
             section('feeds', S.feeds, () => [
                   KV([
                     for (final id in const ['mail', 'calendar', 'texts'])
@@ -202,7 +221,7 @@ class SettingsPane extends StatelessWidget {
                 for (final id in const ['storage', 'backups', 'updates']) _SetupForm(id),
               ];
             }),
-            section('spend', S.spend, () {
+            section('spend', S.spend, textEnd: true, () {
               final models = <String>{for (final x in spend) '${x['model'] ?? ''}'};
               return [
                 for (final mo in models) ...[
@@ -230,13 +249,92 @@ class SettingsPane extends StatelessWidget {
       });
 }
 
-/// A brief item: tag and status, the change, its replay; discuss, and the one
-/// signed decision its state allows (approve, grant, deploy).
-class _Proposal extends StatelessWidget {
-  const _Proposal(this.b);
-  final Json b;
+/// Proposals: the brief's pending items, each waiting on the owner's signed
+/// word, counted on the badge; a decided item sweeps to its colour and is
+/// consumed into the archive door, whose count goes up.
+class _Proposals extends StatefulWidget {
+  const _Proposals(this.brief);
+  final List<Json> brief;
+  @override
+  State<_Proposals> createState() => _ProposalsState();
+}
 
-  Future<void> _act(BuildContext context, String path, Json body) async {
+class _ProposalsState extends State<_Proposals> {
+  /// Items pending when last shown, so a decision is seen as it lands.
+  late Set<String> _pending = _pendingOf(widget.brief);
+
+  /// Decided items still in the section while they are consumed.
+  final _consuming = <String>{};
+
+  static Set<String> _pendingOf(List<Json> brief) => {for (final b in brief) if (!_isDecided(b)) '${b['id']}'};
+
+  @override
+  void didUpdateWidget(_Proposals old) {
+    super.didUpdateWidget(old);
+    for (final b in widget.brief) {
+      if (_isDecided(b) && _pending.contains('${b['id']}')) _consuming.add('${b['id']}');
+    }
+    _pending = _pendingOf(widget.brief);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final m = AppModel.of(context);
+    final brief = widget.brief;
+    final shown = [for (final b in brief) if (!_isDecided(b) || _consuming.contains('${b['id']}')) b];
+    final archived = brief.where((b) => _isDecided(b) && !_consuming.contains('${b['id']}')).length;
+    return Grow(
+      id: 'set:h:proposals',
+      title: S.proposals,
+      badge: CountBadge(_pending.length),
+      open: m.settingsOpen.contains('proposals'),
+      onToggle: () => m.toggleSection('proposals'),
+      children: () => [
+        for (final b in shown) _Proposal(b, key: ValueKey('set:p:${b['id']}'), onConsumed: () => setState(() => _consuming.remove('${b['id']}'))),
+        Door(id: 'set:archive', nested: true, title: S.archive, count: archived, onTap: () => push(context, const ArchivePage())),
+      ],
+    );
+  }
+}
+
+/// A brief item: tag and status, the change, its replay. Selected, its circles
+/// pop in: discuss, deny (the brief's skip) and approve (or grant a standing
+/// step, or deploy a ready change), the last two signed.
+class _Proposal extends StatefulWidget {
+  const _Proposal(this.b, {super.key, required this.onConsumed});
+  final Json b;
+  final VoidCallback onConsumed;
+  @override
+  State<_Proposal> createState() => _ProposalState();
+}
+
+class _ProposalState extends State<_Proposal> with SingleTickerProviderStateMixin {
+  /// Runs while a decided item's colour sweeps in; it is consumed when done.
+  late final _consume = AnimationController(vsync: this)..addStatusListener((s) => s == AnimationStatus.completed ? widget.onConsumed() : null);
+
+  @override
+  void initState() {
+    super.initState();
+    if (_isDecided(widget.b)) WidgetsBinding.instance.addPostFrameCallback((_) => mounted ? _start() : null);
+  }
+
+  @override
+  void didUpdateWidget(_Proposal old) {
+    super.didUpdateWidget(old);
+    if (_isDecided(widget.b) && !_isDecided(old.b)) _start();
+  }
+
+  void _start() => _consume
+    ..duration = M.t(context)
+    ..forward(from: 0);
+
+  @override
+  void dispose() {
+    _consume.dispose();
+    super.dispose();
+  }
+
+  Future<void> _act(String path, Json body) async {
     final m = AppModel.of(context);
     try {
       await signed(m.api, m.signer, path, body);
@@ -246,45 +344,86 @@ class _Proposal extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final state = '${b['state'] ?? ''}';
-    final decided = _decided.contains(state);
-    final kind = state == 'denied' ? Kind.red : (decided ? Kind.green : Kind.yellow);
-    final word = state == 'denied' ? S.denied : (decided ? S.approved : S.pending);
+    final b = widget.b;
+    final id = '${b['id']}';
+    final decided = _isDecided(b);
+    final (kind, word) = decided ? _decision(b) : (Kind.yellow, S.pending);
     final text = b['text'] as String? ?? '';
     final tag = _lanes[b['lane']] ?? '${b['lane'] ?? ''}';
-    void discuss() => quoteAndGo(context, 'line', '${b['id']}', text, who: tag, tone: kind);
-    final decision = switch ((b['lane'], state)) {
-      (_, _) when decided => null,
-      (_, 'ready') => Disc(Glyph.check, label: '${S.deploy}: $text', onTap: () => _act(context, '/v1/admin/deploy', {'candidate': b['id']})),
-      ('standing', _) => Disc(Glyph.check, label: '${S.grant}: $text', onTap: () => _act(context, '/v1/admin/grant', {'step': b['id']})),
-      _ => Disc(Glyph.check, label: '${S.approve}: $text', onTap: () => _act(context, '/v1/admin/approve', {'item': b['id']})),
+    void discuss() => quoteAndGo(context, 'line', id, text, who: tag, tone: kind);
+    final (verb, path, body) = switch ((b['lane'], b['state'])) {
+      (_, 'ready') => (S.deploy, '/v1/admin/deploy', <String, dynamic>{'candidate': id}),
+      ('standing', _) => (S.grant, '/v1/admin/grant', <String, dynamic>{'step': id}),
+      _ => (S.approve, '/v1/admin/approve', <String, dynamic>{'item': id}),
     };
     return StatusItem(
+      id: 'set:p:$id',
+      nested: true,
       kind: kind,
       open: !decided,
       tag: tag,
       status: word,
       text: text,
       meta: '${b['replay'] ?? ''}'.isEmpty ? null : '${S.replay}${S.dot}${b['replay']}',
-      onTap: discuss,
-      actions: [Disc(Glyph.reply, label: '${S.discuss}: $text', onTap: discuss), ?decision],
+      selectable: !decided,
+      actions: decided
+          ? const []
+          : [
+              Disc(Glyph.reply, label: '${S.discuss}: $text', onTap: discuss),
+              Disc(Glyph.x, label: '${S.deny}: $text', onTap: () => _act('/v1/admin/skip', {'item': id})),
+              Disc(Glyph.check, label: '$verb: $text', onTap: () => _act(path, body)),
+            ],
     );
   }
 }
 
+/// The archive: every decided proposal, approved (green) or denied (red), as
+/// settled squares; selected, one can be discussed.
+class ArchivePage extends StatelessWidget {
+  const ArchivePage({super.key});
+  @override
+  Widget build(BuildContext context) => Frame(
+        child: Loaded('/v1/week', builder: (c, w) {
+          final decided = [for (final b in (w['brief'] as List? ?? const []).cast<Json>()) if (_isDecided(b)) b];
+          return Pane(children: [
+            PageHead(id: 'arch:head', title: S.archive, trailing: decided.isEmpty ? null : Lab('${decided.length}', color: K.half)),
+            for (final b in decided)
+              () {
+                final (kind, word) = _decision(b);
+                final text = b['text'] as String? ?? '';
+                final tag = _lanes[b['lane']] ?? '${b['lane'] ?? ''}';
+                return StatusItem(
+                  key: ValueKey('arch:${b['id']}'),
+                  id: 'arch:${b['id']}',
+                  kind: kind,
+                  open: false,
+                  tag: tag,
+                  status: word,
+                  text: text,
+                  meta: '${b['replay'] ?? ''}'.isEmpty ? null : '${S.replay}${S.dot}${b['replay']}',
+                  selectable: true,
+                  actions: [Disc(Glyph.reply, label: '${S.discuss}: $text', onTap: () => quoteAndGo(c, 'line', '${b['id']}', text, who: tag, tone: kind))],
+                );
+              }(),
+          ]);
+        }),
+      );
+}
+
 /// The model: endpoint and key (connect), then each role's model, changed by
-/// cycling through what the endpoint lists.
+/// cycling through what the connected endpoints list.
 class _Model extends StatefulWidget {
-  const _Model();
+  const _Model(this.card);
+
+  /// The model card (API.md: GET /v1/setup): each role's model and the listing.
+  final Json card;
   @override
   State<_Model> createState() => _ModelState();
 }
 
 class _ModelState extends State<_Model> {
   final _endpoint = TextEditingController(), _key = TextEditingController();
-  Json? _res;
   String? _status;
-  final _chosen = <String, int>{};
 
   static const _roles = [('main', S.roleMain), ('sub', S.roleSub), ('stand_in', S.roleStandIn), ('fallback', S.roleFallback)];
 
@@ -295,32 +434,10 @@ class _ModelState extends State<_Model> {
     super.dispose();
   }
 
-  Future<void> _connect(AppModel m) async {
+  Future<void> _call(AppModel m, String path, Json body) async {
     try {
-      final r = await m.api.send('POST', '/v1/setup/model', json: {'base_url': _endpoint.text.trim(), 'api_key': _key.text.trim()});
-      if (!mounted) return;
-      setState(() {
-        _res = r is Json ? r : null;
-        _chosen.clear(); // a new listing: picks from the last one mean nothing here
-        _status = null;
-      });
-    } on ApiError catch (e) {
-      if (mounted) setState(() => _status = '${S.refused} ${e.status}');
-    } catch (_) {
-      if (mounted) setState(() => _status = S.unreachable);
-    }
-    m.refresh();
-  }
-
-  Future<void> _cycle(AppModel m, String role, List<Json> models) async {
-    final next = ((_chosen[role] ?? -1) + 1) % models.length;
-    try {
-      await m.api.send('POST', '/v1/setup/model/select', json: {'provider_id': _res?['provider_id'], 'model': models[next]['id'], 'role': role});
-      if (!mounted) return;
-      setState(() {
-        _chosen[role] = next;
-        _status = null;
-      });
+      await m.api.send('POST', path, json: body);
+      if (mounted) setState(() => _status = null);
     } on ApiError catch (e) {
       if (mounted) setState(() => _status = '${S.refused} ${e.status}');
     } catch (_) {
@@ -332,7 +449,14 @@ class _ModelState extends State<_Model> {
   @override
   Widget build(BuildContext context) {
     final m = AppModel.of(context);
-    final models = (_res?['models'] as List? ?? const []).cast<Json>();
+    final roles = widget.card['roles'] as Json? ?? const {};
+    final models = (widget.card['models'] as List? ?? const []).cast<Json>();
+    void cycle(String role) {
+      final at = models.indexWhere((x) => x['id'] == roles[role]);
+      final next = models[(at + 1) % models.length];
+      _call(m, '/v1/setup/model/select', {'provider_id': next['provider_id'], 'model': next['id'], 'role': role});
+    }
+
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, spacing: G.rim, children: [
       Field(label: S.endpoint, placeholder: S.endpoint.toLowerCase(), controller: _endpoint, nested: true),
       Field(
@@ -341,30 +465,29 @@ class _ModelState extends State<_Model> {
         controller: _key,
         obscure: true,
         nested: true,
-        actions: [Disc(Glyph.check, label: '${S.connect} ${S.model.toLowerCase()}', onTap: () => _connect(m))],
+        actions: [Disc(Glyph.check, label: '${S.connect} ${S.model.toLowerCase()}', onTap: () => _call(m, '/v1/setup/model', {'base_url': _endpoint.text.trim(), 'api_key': _key.text.trim()}))],
       ),
       if (_status != null) Padding(padding: const EdgeInsets.symmetric(horizontal: G.inner), child: Lab(_status!)),
-      if (models.isNotEmpty) ...[
-        Padding(padding: const EdgeInsets.symmetric(horizontal: G.inner), child: Lab('${_res?['format'] ?? ''}', color: K.half)),
+      // Each role cycles through the listing; with nothing listed there is nothing to cycle.
+      if (models.isNotEmpty)
         Padding(
           padding: const EdgeInsets.only(left: G.inner),
           child: Table(
             columnWidths: const {0: IntrinsicColumnWidth(), 1: FlexColumnWidth(), 2: IntrinsicColumnWidth()},
             defaultVerticalAlignment: TableCellVerticalAlignment.middle,
             children: [
-              for (final (role, name) in _roles)
+              for (final (i, (role, name)) in _roles.indexed)
                 TableRow(children: [
                   Padding(padding: const EdgeInsets.only(right: G.inner), child: Lab(name)),
-                  Body(_chosen[role] == null || _chosen[role]! >= models.length ? S.none : '${models[_chosen[role]!]['id']}'),
+                  Body('${roles[role] ?? S.none}'),
                   Padding(
-                    padding: const EdgeInsets.only(top: G.rim),
-                    child: Disc(Glyph.cycle, label: '${S.change} ${name.toLowerCase()} ${S.model.toLowerCase()}', onTap: () => _cycle(m, role, models)),
+                    padding: EdgeInsets.only(top: i == 0 ? 0 : G.rim, left: G.inner),
+                    child: Disc(Glyph.cycle, label: '${S.change} ${name.toLowerCase()} ${S.model.toLowerCase()}', onTap: () => cycle(role)),
                   ),
                 ]),
             ],
           ),
         ),
-      ],
     ]);
   }
 }

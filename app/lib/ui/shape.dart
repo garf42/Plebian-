@@ -121,15 +121,65 @@ class Cushion extends OutlinedBorder {
   int get hashCode => Object.hash(radius, side);
 }
 
+/// Every glass box on view, for the light and the motion: each body says what
+/// it is (its kind, so it is lit and casts its tower's shadow), who it is (its
+/// identity, the same on every page it appears on), whether it is nested in
+/// another box, its current corner radius, and where it is (read from its
+/// render box when asked). Bodies join while they are built and leave when
+/// disposed; whatever draws from the scene reads it each frame.
+class Scene {
+  final _bodies = <GlassBody>{};
+  Iterable<GlassBody> get bodies => _bodies;
+  void _add(GlassBody b) => _bodies.add(b);
+  void _remove(GlassBody b) => _bodies.remove(b);
+}
+
+/// One glass box in the [Scene].
+abstract class GlassBody {
+  Kind get kind;
+
+  /// Its identity (the reference's data-key): a box on two pages with the same
+  /// id is the same body. Null for boxes nothing animates by name.
+  String? get id;
+
+  /// Inside another box (the reference's data-shape): lit, but no tower of its own.
+  bool get nested;
+
+  /// The corner radius drawn now (mid-morph included).
+  double get radius;
+
+  /// Where it is on the screen, in logical pixels; null while it has no size.
+  Rect? get rect;
+}
+
+/// Provides the one [Scene] every glass box below registers with.
+class SceneScope extends InheritedWidget {
+  const SceneScope({super.key, required this.scene, required super.child});
+  final Scene scene;
+  static Scene? of(BuildContext c) => c.dependOnInheritedWidgetOfExactType<SceneScope>()?.scene;
+  @override
+  bool updateShouldNotify(SceneScope old) => old.scene != scene;
+}
+
+/// Marks what is inside a glass box, so a box knows it is nested.
+class _InGlass extends InheritedWidget {
+  const _InGlass({required super.child});
+  @override
+  bool updateShouldNotify(_InGlass old) => false;
+}
+
 /// A glass box: settled records are squares, anything still open is a bubble.
 /// When its kind changes the new colour sweeps in from the left over T while
 /// the corners morph between bubble and square.
 class Glass extends StatefulWidget {
-  const Glass({super.key, required this.kind, this.open = false, this.padding = EdgeInsets.zero, this.radius, this.height, required this.child});
+  const Glass({super.key, required this.kind, this.open = false, this.padding = EdgeInsets.zero, this.radius, this.height, this.id, required this.child});
   final Kind kind;
   final bool open;
   final EdgeInsets padding;
   final double? radius, height;
+
+  /// The box's identity in the [Scene].
+  final String? id;
   final Widget child;
 
   double get target => radius ?? (open ? bubble : square);
@@ -138,11 +188,39 @@ class Glass extends StatefulWidget {
   State<Glass> createState() => _GlassState();
 }
 
-class _GlassState extends State<Glass> with TickerProviderStateMixin {
+class _GlassState extends State<Glass> with TickerProviderStateMixin implements GlassBody {
   late final _sweep = AnimationController(vsync: this, value: 1);
   late final _morph = AnimationController(vsync: this, value: 1);
   Color? _old;
   late double _from = widget.target;
+  Scene? _scene;
+  bool _nested = false;
+
+  @override
+  Kind get kind => widget.kind;
+  @override
+  String? get id => widget.id;
+  @override
+  bool get nested => _nested;
+  @override
+  double get radius => lerpDouble(_from, widget.target, Curves.ease.transform(_morph.value))!;
+  @override
+  Rect? get rect {
+    final box = context.findRenderObject();
+    if (box is! RenderBox || !box.hasSize || !box.attached) return null;
+    return box.localToGlobal(Offset.zero) & box.size;
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _nested = context.getInheritedWidgetOfExactType<_InGlass>() != null;
+    final s = SceneScope.of(context);
+    if (s != _scene) {
+      _scene?._remove(this);
+      _scene = s?.._add(this);
+    }
+  }
 
   @override
   void didUpdateWidget(Glass old) {
@@ -164,6 +242,7 @@ class _GlassState extends State<Glass> with TickerProviderStateMixin {
 
   @override
   void dispose() {
+    _scene?._remove(this);
     _sweep.dispose();
     _morph.dispose();
     super.dispose();
@@ -173,7 +252,7 @@ class _GlassState extends State<Glass> with TickerProviderStateMixin {
   Widget build(BuildContext context) => AnimatedBuilder(
         animation: Listenable.merge([_sweep, _morph]),
         builder: (_, child) {
-          final r = lerpDouble(_from, widget.target, Curves.ease.transform(_morph.value))!;
+          final r = radius;
           return CustomPaint(
             painter: GlassPainter(widget.kind.color, _sweep.isAnimating ? _old : null, M.sweep.transform(_sweep.value), r),
             child: ClipPath(
@@ -182,7 +261,7 @@ class _GlassState extends State<Glass> with TickerProviderStateMixin {
             ),
           );
         },
-        child: widget.height == null ? widget.child : SizedBox(height: widget.height, child: widget.child),
+        child: _InGlass(child: widget.height == null ? widget.child : SizedBox(height: widget.height, child: widget.child)),
       );
 }
 

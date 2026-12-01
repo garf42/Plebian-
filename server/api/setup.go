@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"sort"
 	"strings"
 	"time"
 
@@ -99,7 +100,12 @@ func (m *ModelSetup) Handle(w http.ResponseWriter, r *http.Request) bool {
 				rs[0] = rt
 			}
 		case "fallback":
-			rs = append(rs, rt)
+			// One provider to fall back on (PL-08): choosing again replaces it.
+			if len(rs) < 2 {
+				rs = append(rs, rt)
+			} else {
+				rs[1] = rt
+			}
 		default:
 			b, _ := json.Marshal(rt)
 			m.A.S.SetSetting(ctx, "route:"+req.Role, string(b))
@@ -168,10 +174,39 @@ func (m *ModelSetup) Cards(ctx context.Context) []map[string]any {
 		}
 		return none
 	}
+	// The model card also names each role's model and lists what the connected
+	// endpoints offer, so a role can be changed by cycling that listing.
+	mc := card("model", model, true)
+	roles := map[string]string{}
+	if rs := m.routes(ctx); len(rs) > 0 {
+		roles["main"] = rs[0].Model.ID
+		if len(rs) > 1 {
+			roles["fallback"] = rs[1].Model.ID
+		}
+	}
+	for _, role := range []string{"sub", "stand_in"} {
+		var rt models.Route
+		if json.Unmarshal([]byte(m.A.S.Setting(ctx, "route:"+role)), &rt) == nil && rt.Model.ID != "" {
+			roles[role] = rt.Model.ID
+		}
+	}
+	listing := []map[string]any{}
+	ps := m.providers(ctx)
+	ids := make([]string, 0, len(ps))
+	for id := range ps {
+		ids = append(ids, id)
+	}
+	sort.Strings(ids)
+	for _, id := range ids {
+		for _, mi := range ps[id].Models {
+			listing = append(listing, map[string]any{"provider_id": id, "id": mi.ID, "context": mi.Context})
+		}
+	}
+	mc["roles"], mc["models"] = roles, listing
 	return []map[string]any{
 		card("server", Version, true),
 		card("pair", fmt.Sprintf("%d devices", devices), true),
-		card("model", model, true),
+		mc,
 		card("omi", omi, false),
 		card("storage", storage, false),
 		card("backups", or("backups_status", "not set"), false),

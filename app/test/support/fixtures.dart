@@ -1,6 +1,8 @@
 // Fixture JSON in the shapes of server/api/API.md: one Sunday, a thread with a
-// message each way, a draft, a question and a browser step, two heard rows,
-// taps, Open, search, This week and Setup.
+// message each way (the owner's answering a quote), a mail draft, a question,
+// a browser step and the browser's held order, two heard rows, taps, Open,
+// search (said, heard and taps), the week's brief with pending and decided
+// items, and Setup with the model's roles.
 import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
@@ -45,6 +47,16 @@ final thread = [
   },
   {'id': '4', 'at': '2026-11-15T07:12:00-05:00', 'type': 'question', 'question_id': 7, 'text': 'Who is the second voice at 2:09?', 'state': 'open'},
   {'id': '5', 'at': '2026-11-15T07:13:00-05:00', 'type': 'step', 'tool': 'browser', 'summary': 'example.com/order', 'state': 'held', 'browser': true},
+  {
+    'id': '6', 'at': '2026-11-15T16:05:00-05:00', 'type': 'draft', 'draft_id': 13, 'step': 'browser_send',
+    'shown': 'POST https://lumberyard.example/cart\ncontent-type: application/x-www-form-urlencoded\norigin: https://lumberyard.example\n\n'
+        'item=deck-screws-3in&qty=2&pickup=monday',
+    'record': {'as_drafted': 0, 'changed': 0, 'turned_down': 0}, 'state': 'waiting',
+  },
+  {
+    'id': '7', 'at': '2026-11-15T20:15:00-05:00', 'type': 'message', 'from': 'owner', 'text': 'he said fifty', 'notify': false, 'client_msg_id': 'c2',
+    'quote': {'kind': 'line', 'id': 'e1', 'who': 'heard · dale', 'text': 'Dale quoted the culvert pipe.', 'tone': 'yellow'},
+  },
 ];
 
 Map<String, Object?> tap(String id, String at, {String how = 'omi'}) =>
@@ -77,8 +89,8 @@ Map<String, Object?> fixtures({bool empty = false}) => {
         'days': empty
             ? []
             : [
-                {'date': '2026-11-15', 'heard': 2, 'taps': 1, 'messages': 2, 'open': 2},
-                {'date': '2026-11-14', 'heard': 5, 'taps': 0, 'messages': 0, 'open': 0},
+                {'date': '2026-11-15', 'heard': 2, 'taps': 1, 'messages': 3, 'open': 2, 'line': 'Dale quoted the culvert pipe.'},
+                {'date': '2026-11-14', 'heard': 5, 'taps': 0, 'messages': 0, 'open': 0, 'line': ''},
               ],
       },
       'GET /v1/taps': {'taps': empty ? [] : [tap('t1', '2026-11-15T14:09:00-05:00'), tap('t2', '2026-11-14T09:31:00-05:00', how: 'app')]},
@@ -91,13 +103,22 @@ Map<String, Object?> fixtures({bool empty = false}) => {
             : [{'id': 'd1', 'kind': 'draft', 'text': 'Mail to Dale', 'at': '2026-11-15T07:11:00-05:00', 'shown': 'Twenty foot, please.'}],
         'orders': empty ? [] : [{'id': 'o1', 'kind': 'order', 'text': 'When Dale brings up gravel, ask about the pipe', 'at': '2026-11-10T09:00:00-05:00'}],
       },
-      'GET /v1/search': {
-        'thread': {'count': 0, 'first': null, 'last': null, 'hits': []},
-        'heard': {
-          'count': 1, 'first': '2026-11-15T14:09:00-05:00', 'last': '2026-11-15T14:09:00-05:00',
-          'hits': [{'id': 'h1', 'kind': 'heard', 'text': 'culvert pipe three forty', 'at': '2026-11-15T14:09:00-05:00', 'who': 'dale'}],
-        },
-      },
+      'GET /v1/search': empty
+          ? {for (final b in const ['thread', 'heard', 'taps']) b: {'count': 0, 'first': null, 'last': null, 'hits': []}}
+          : {
+              'thread': {
+                'count': 1, 'first': '2026-11-15T20:15:00-05:00', 'last': '2026-11-15T20:15:00-05:00',
+                'hits': [{'id': '8', 'kind': 'message', 'text': 'what did dale quote for the culvert pipe', 'at': '2026-11-15T20:15:00-05:00', 'who': 'owner'}],
+              },
+              'heard': {
+                'count': 1, 'first': '2026-11-15T14:09:00-05:00', 'last': '2026-11-15T14:09:00-05:00',
+                'hits': [{'id': 'h1', 'kind': 'heard', 'text': 'culvert pipe three forty', 'at': '2026-11-15T14:09:00-05:00', 'who': 'dale'}],
+              },
+              'taps': {
+                'count': 1, 'first': '2026-11-15T14:09:00-05:00', 'last': '2026-11-15T14:09:00-05:00',
+                'hits': [{'id': 't1', 'kind': 'tap', 'text': 'Dale quoted the culvert pipe', 'at': '2026-11-15T14:09:00-05:00', 'who': 'omi'}],
+              },
+            },
       'GET /v1/week': {
         'brief': empty
             ? []
@@ -105,6 +126,8 @@ Map<String, Object?> fixtures({bool empty = false}) => {
                 {'id': 'b1', 'lane': 'breakage', 'text': 'The transcriber labels speakers differently.', 'replay': '3 pages differ', 'state': 'ready'},
                 {'id': 's1', 'lane': 'standing', 'text': 'mail.send to Dale', 'replay': '', 'state': 'offered'},
                 {'id': 'p1', 'lane': 'security', 'text': 'Tailscale has a security patch out.', 'replay': 'no pages change', 'state': 'proposed'},
+                {'id': 'p2', 'lane': 'ideas', 'text': 'Search could suggest the taps near a day you open.', 'replay': 'no pages change', 'state': 'approved'},
+                {'id': 'p3', 'lane': 'security', 'text': 'An Omi firmware update is out.', 'replay': 'no pages change', 'state': 'skipped'},
               ],
         'health': empty ? {} : {'mail': '2026-11-15T07:00:00Z', 'disk': '412 days'},
         'spend': empty ? [] : [{'model': 'm1', 'day': '2026-11-15', 'in': 1200, 'out': 300, 'cached': 800}],
@@ -115,7 +138,15 @@ Map<String, Object?> fixtures({bool empty = false}) => {
             ('server', true), ('pair', true), ('model', true), ('omi', false), ('mail', false), ('calendar', false),
             ('texts', false), ('storage', false), ('backups', false), ('updates', false),
           ])
-            {'id': id, 'status': empty ? '' : 'connected', 'required': req},
+            {
+              'id': id,
+              'status': empty ? '' : 'connected',
+              'required': req,
+              if (id == 'model' && !empty) ...{
+                'roles': {'main': 'm1'},
+                'models': [{'provider_id': 'p1', 'id': 'm1', 'context': 200000}, {'provider_id': 'p1', 'id': 'm2', 'context': 100000}],
+              },
+            },
         ],
       },
       'POST /v1/setup/model': {'provider_id': 'p1', 'format': 'anthropic', 'models': [{'id': 'm1', 'context': 200000}]},

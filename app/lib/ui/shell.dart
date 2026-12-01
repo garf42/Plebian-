@@ -2,7 +2,6 @@
 // composer floating over it.
 import 'package:material_ui/material_ui.dart';
 
-import '../api.dart';
 import '../model.dart';
 import '../strings.dart';
 import 'admin.dart';
@@ -73,8 +72,8 @@ class _Measured extends StatelessWidget {
       });
 }
 
-/// Chat: one thread with Plebian, newest at the bottom. Today's row tops it,
-/// with the claims of the night's page that wait on the owner's word.
+/// Chat: one thread with Plebian, newest at the bottom, under today's row (the
+/// day's page, which holds its claims).
 class ChatPane extends StatefulWidget {
   const ChatPane({super.key, required this.bottom});
   final double bottom;
@@ -103,19 +102,13 @@ class _ChatPaneState extends State<ChatPane> {
     // shortcut: the whole loaded thread is built (no lazy list) so a
     // notification can scroll to any message; page it when threads grow long.
     return Pane(reverse: true, bottom: widget.bottom, children: [
-      Loaded('/v1/today', builder: (c, p) {
-        final entry = (p['entry'] as List? ?? const []).cast<Json>();
-        return Column(crossAxisAlignment: CrossAxisAlignment.stretch, spacing: look.gap, children: [
-          DayRow(date: p['date'] as String? ?? '', taps: (p['taps'] as List? ?? const []).length, ribbon: p['ribbon'] as Json? ?? const {}, cut: when(p['cut']), live: true),
-          for (final l in entry.where((l) => l['held'] == true)) Claim(l),
-        ]);
-      }),
+      Loaded('/v1/today', builder: (c, p) => DayRow(date: p['date'] as String? ?? '', taps: (p['taps'] as List? ?? const []).length, line: pageLine(p))),
       for (final e in m.thread)
         KeyedSubtree(
           key: _key(AppModel.mergeKey(e) ?? e['id'] as String),
           child: EventItem(e, onBrowser: () => push(context, const BrowserPage())),
         ),
-      for (final (text, status) in m.pending) Message(mine: true, text: text, stamp: status ?? ''),
+      for (final (text, quote, status) in m.pending) Message(mine: true, text: text, quote: quoteOn(quote), stamp: status ?? ''),
     ]);
   }
 }
@@ -131,6 +124,7 @@ class Composer extends StatelessWidget {
     return Glass(
       kind: Kind.vivid,
       open: true,
+      id: 'chat:comp',
       padding: const EdgeInsets.all(G.rim),
       child: AnimatedSize(
         duration: M.t(context),

@@ -14,6 +14,7 @@ import 'package:plebian/model.dart';
 import 'package:plebian/services.dart';
 import 'package:plebian/ui/admin.dart';
 import 'package:plebian/ui/kit.dart';
+import 'package:plebian/ui/shape.dart';
 
 import 'fixtures.dart';
 import 'mem_transport.dart';
@@ -133,12 +134,15 @@ class NavLog extends NavigatorObserver {
   void didPop(Route route, Route? previousRoute) => events++;
 }
 
-Widget host(AppModel m, Widget screen, {NavLog? nav}) => Scope(
+Widget host(AppModel m, Widget screen, {NavLog? nav, Scene? scene}) => Scope(
       model: m,
       child: Pairing(
         vault: m.vault,
         signer: m.signer,
-        child: MaterialApp(theme: theme(), debugShowCheckedModeBanner: false, navigatorObservers: [?nav], home: screen),
+        child: SceneScope(
+          scene: scene ?? Scene(),
+          child: MaterialApp(theme: theme(), debugShowCheckedModeBanner: false, navigatorObservers: [?nav], home: screen),
+        ),
       ),
     );
 

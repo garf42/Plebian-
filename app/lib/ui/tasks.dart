@@ -19,13 +19,15 @@ class TasksPane extends StatelessWidget {
           final at = stamp(it['at']);
           void discuss() => quoteAndGo(c, kind, it['id'] as String, text, who: tag, when: at, tone: tone);
           return StatusItem(
+            key: ValueKey('tasks:${it['kind']}:${it['id']}'),
+            id: 'tasks:${it['kind']}:${it['id']}',
             kind: tone,
             open: true,
             tag: tag,
             time: at,
-            text: it['shown'] is String ? '$text\n${it['shown']}' : text,
+            text: text,
             onTap: discuss,
-            actions: [Disc(Glyph.reply, label: '${S.discuss}: $text', onTap: discuss)],
+            actions: [Disc(Glyph.reply, label: '${S.discuss}: ${text.split('\n').first}', onTap: discuss)],
           );
         }
 

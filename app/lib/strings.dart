@@ -84,6 +84,7 @@ abstract final class S {
   static const proposals = 'Proposals';
   static const archive = 'Archive';
   static const approve = 'Approve';
+  static const deny = 'Deny';
   static const grant = 'Grant';
   static const deploy = 'Deploy';
   static const model = 'Model';
@@ -154,7 +155,7 @@ abstract final class S {
     tapsCount, openCount, messages, you, viaOmi, viaApp, message, messagePh, send, removeQuote, discuss, answer, pending,
     approved, denied, placed, dropped, failed, question, draft, kept, breakage, security, idea, standing, replay, asDrafted,
     changed, turnedDown, browser, play, pause, note, notePh, saveNote, removeNote, battery, firmware, waiting, pendants, proposals,
-    archive, approve, grant, deploy, model, pair, paired, feeds, system, spend, tokensIn, tokensOut, cached, answered,
+    archive, approve, deny, grant, deploy, model, pair, paired, feeds, system, spend, tokensIn, tokensOut, cached, answered,
     server, mail, calendar, texts, storage, backup, backups, restore, updates, gb, daysUnit, thousand, connect, save, change, code, codePh, scanCode,
     endpoint, key, imap, smtp, user, password, url, bucket, secret, region, secondDisk, offsite, githubToken, mechanic,
     backupKey, emoji, roleMain, roleSub, roleStandIn, roleFallback, wheel, take, give, keys, keysPh, backspace,

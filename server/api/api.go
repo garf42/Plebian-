@@ -218,9 +218,10 @@ func (a *Server) postMessage(w http.ResponseWriter, r *http.Request, dev string)
 	if _, err := time.Parse(time.RFC3339Nano, m.SentAt); err != nil {
 		m.SentAt = a.now()
 	}
-	quote := ""
-	if len(m.Quote) > 0 && string(m.Quote) != "null" {
-		quote = string(m.Quote)
+	quote, q, ok := quoteOf(m.Quote)
+	if !ok {
+		http.Error(w, "bad quote", http.StatusBadRequest)
+		return
 	}
 	ctx := r.Context()
 	res, err := a.S.DB.ExecContext(ctx, `INSERT INTO owner_messages(device, client_msg_id, text, quote, sent_at, received_at) VALUES(?,?,?,?,?,?)
@@ -232,13 +233,76 @@ func (a *Server) postMessage(w http.ResponseWriter, r *http.Request, dev string)
 	var id int64
 	a.S.DB.QueryRowContext(ctx, `SELECT id FROM owner_messages WHERE device=? AND client_msg_id=?`, dev, m.ClientMsgID).Scan(&id)
 	if n, _ := res.RowsAffected(); n == 1 {
-		ev, _ := a.S.Emit(ctx, a.now(), "message", map[string]any{"from": "owner", "text": m.Text, "client_msg_id": m.ClientMsgID, "notify": false}, 0)
+		body := map[string]any{"from": "owner", "text": m.Text, "client_msg_id": m.ClientMsgID, "notify": false}
+		if q != nil {
+			body["quote"] = q // the message carries what it answered, as the owner saw it
+		}
+		ev, _ := a.S.Emit(ctx, a.now(), "message", body, 0)
 		a.S.DB.ExecContext(ctx, `UPDATE owner_messages SET event=? WHERE id=?`, ev, id)
 		if a.Hooks.Wake != nil {
 			a.Hooks.Wake()
 		}
 	}
 	writeJSON(w, map[string]any{"id": fmt.Sprint(id)})
+}
+
+// Quote is what an owner message answers: the item's kind and id, and as the owner saw
+// it, who said it, when, its words and its colour (a box kind).
+type Quote struct {
+	Kind string `json:"kind"`
+	ID   string `json:"id"`
+	Who  string `json:"who,omitempty"`
+	When string `json:"when,omitempty"`
+	Text string `json:"text,omitempty"`
+	Tone string `json:"tone,omitempty"`
+}
+
+var (
+	quoteKinds = map[string]bool{"heard": true, "draft": true, "question": true, "tap": true, "line": true}
+	quoteTones = map[string]bool{"": true, "clear": true, "orange": true, "blue": true, "green": true, "yellow": true, "red": true}
+)
+
+// quoteOf reads a message's quote: absent or null is no quote; anything else must be a
+// Quote naming a known kind and an id. It returns the quote as stored and as emitted.
+func quoteOf(raw json.RawMessage) (string, *Quote, bool) {
+	if len(raw) == 0 || string(raw) == "null" {
+		return "", nil, true
+	}
+	var q Quote
+	dec := json.NewDecoder(strings.NewReader(string(raw)))
+	dec.DisallowUnknownFields()
+	if dec.Decode(&q) != nil || !quoteKinds[q.Kind] || q.ID == "" || !quoteTones[q.Tone] {
+		return "", nil, false
+	}
+	b, _ := json.Marshal(q)
+	return string(b), &q, true
+}
+
+// decisions is the owner's last signed word on each brief item: approved, skipped or
+// granted.
+func (a *Server) decisions(ctx context.Context) map[string]string {
+	out := map[string]string{}
+	rows, err := a.S.DB.QueryContext(ctx, `SELECT body FROM events WHERE type='decision' ORDER BY id`)
+	if err != nil {
+		return out
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var body string
+		var d struct{ Item, State string }
+		rows.Scan(&body)
+		if json.Unmarshal([]byte(body), &d) == nil {
+			out[d.Item] = d.State
+		}
+	}
+	return out
+}
+
+// decide records a decision on a brief item as an event: the brief shows the item in
+// its decided state, which the archive lists.
+func (a *Server) decide(ctx context.Context, item, state, dev string) error {
+	_, err := a.S.Emit(ctx, a.now(), "decision", map[string]any{"item": item, "state": state, "device": dev}, 0)
+	return err
 }
 
 func (a *Server) admin(w http.ResponseWriter, r *http.Request, dev string) {
@@ -280,13 +344,36 @@ func (a *Server) admin(w http.ResponseWriter, r *http.Request, dev string) {
 		w.WriteHeader(http.StatusForbidden) // a replayed nonce
 		return
 	}
+	action := r.PathValue("action")
+	var it struct {
+		Item string `json:"item"`
+		Step string `json:"step"`
+	}
+	json.Unmarshal(body, &it)
+	// Approve and skip are the owner's word on a brief item (PL-06), kept as data; what
+	// an approved item sets going reads these decisions.
+	if state, ok := map[string]string{"approve": "approved", "skip": "skipped"}[action]; ok {
+		if it.Item == "" {
+			http.Error(w, "an item is required", http.StatusBadRequest)
+			return
+		}
+		if err := a.decide(r.Context(), it.Item, state, dev); err != nil {
+			http.Error(w, "", http.StatusInternalServerError)
+			return
+		}
+		writeJSON(w, map[string]bool{"ok": true})
+		return
+	}
 	if a.Hooks.Admin == nil {
 		http.Error(w, "", http.StatusNotImplemented)
 		return
 	}
-	if err := a.Hooks.Admin(r.Context(), dev, r.PathValue("action"), body); err != nil {
+	if err := a.Hooks.Admin(r.Context(), dev, action, body); err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
+	}
+	if action == "grant" && it.Step != "" {
+		a.decide(r.Context(), it.Step, "granted", dev)
 	}
 	writeJSON(w, map[string]bool{"ok": true})
 }
@@ -314,6 +401,23 @@ func (a *Server) week(w http.ResponseWriter, r *http.Request, _ string) {
 	v, err := a.Hooks.Week(r.Context())
 	if err != nil {
 		http.Error(w, "", http.StatusInternalServerError)
+		return
+	}
+	// Each brief item reads the owner's last decision on it; decided items stay in the
+	// brief, so the archive can list them.
+	var wk map[string]any
+	if b, err := json.Marshal(v); err == nil && json.Unmarshal(b, &wk) == nil {
+		ds := a.decisions(r.Context())
+		if brief, ok := wk["brief"].([]any); ok {
+			for _, x := range brief {
+				if item, ok := x.(map[string]any); ok {
+					if st, ok := ds[fmt.Sprint(item["id"])]; ok {
+						item["state"] = st
+					}
+				}
+			}
+		}
+		writeJSON(w, wk)
 		return
 	}
 	writeJSON(w, v)

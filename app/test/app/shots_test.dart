@@ -11,6 +11,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:plebian/model.dart';
 import 'package:plebian/ui/admin.dart';
+import 'package:plebian/ui/common.dart';
 import 'package:plebian/ui/journal.dart';
 import 'package:plebian/ui/shell.dart';
 
@@ -32,7 +33,11 @@ void main() {
     'journal-days': (() => const Shell(), (m) => m.setTab(1)),
     'journal-taps': (() => const Shell(), (m) => m
       ..setTab(1)
-      ..showJournal(taps: true)),
+      ..showJournal(taps: true)
+      ..toggleTap('taps:t1')),
+    'journal-search': (() => const Shell(), (m) => m
+      ..setTab(1)
+      ..search.text = 'culvert'),
     'tasks': (() => const Shell(), (m) => m.setTab(2)),
     'omi': (() => const Shell(), (m) => m
       ..on({'id': 'o', 'type': 'omi', 'state': 'live', 'battery': 82, 'firmware': '2.0.10', 'waiting_files': 0})
@@ -41,6 +46,18 @@ void main() {
     'nav-open': (() => const Shell(), (m) => m.toggleNav()),
     'quote': (() => const Shell(), (m) => m.quoteItem('line', 'e1', 'Dale quoted the culvert pipe.', who: 'heard · dale', tone: 'yellow')),
     'day': (() => const DayPage('2026-11-15'), null),
+    'day-tap': (() => const DayPage('2026-11-15'), (m) => m.toggleTap('day:2026-11-15:tt1')),
+    'heard': (() => const HeardPage('2026-11-15'), null),
+    'cart': (() => const CartPage('d:13'), null),
+    'archive': (() => const ArchivePage(), null),
+    'settings-model': (() => const Shell(), (m) => m
+      ..setTab(4)
+      ..toggleSection('model')
+      ..toggleSection('pair')),
+    'settings-feeds': (() => const Shell(), (m) => m
+      ..setTab(4)
+      ..toggleSection('feeds')
+      ..toggleSection('spend')),
     'browser': (() => const BrowserPage(), null),
     'pair': (() => PairPage(onPaired: (_) {}), null),
     'chat-2x': (() => const Shell(), null),
@@ -74,11 +91,10 @@ void main() {
             await t.pumpAndSettle();
           }
         }
-      }
-      if (name == 'journal-taps') {
-        final f = find.bySemanticsLabel(RegExp('^Open dale'));
-        if (f.evaluate().isNotEmpty) {
-          await t.tap(f.first);
+        // A proposal selected: its circles popped in.
+        final p = find.bySemanticsLabel(RegExp('^Security · Tailscale'));
+        if (p.evaluate().isNotEmpty) {
+          await t.tap(p.first);
           await t.pumpAndSettle();
         }
       }

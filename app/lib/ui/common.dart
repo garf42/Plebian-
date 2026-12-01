@@ -283,6 +283,62 @@ void quoteAndGo(BuildContext context, String kind, String id, String text, {Stri
 
 Kind toneOf(String name) => Kind.values.firstWhere((k) => k.name == name, orElse: () => Kind.clear);
 
+
+/// A quote as a sent message carries it: an inner box in its source's colour.
+Widget? quoteOn(Quote? q) => q == null ? null : QuoteBox(who: q.who, when: q.when, text: q.text, kind: toneOf(q.tone));
+
+/// One request a browser draft holds.
+typedef Held = ({String method, String url, String body});
+
+/// A browser draft's held requests, read from its shown text as the server
+/// writes it (server/browser Request.Shown): "METHOD URL", its headers, a blank
+/// line and its body; the requests one after another, a blank line apart.
+List<Held> heldOf(String shown) {
+  final line = RegExp(r'^([A-Z]+) ([a-z][a-z0-9+.-]*://\S+)$');
+  final out = <Held>[];
+  final lines = shown.split('\n');
+  String? method, url;
+  var body = <String>[];
+  var inBody = false;
+  void close() {
+    if (url != null) out.add((method: method!, url: url, body: body.join('\n').trim()));
+  }
+
+  for (final (i, l) in lines.indexed) {
+    final m = (i == 0 || lines[i - 1].isEmpty) ? line.firstMatch(l) : null;
+    if (m != null) {
+      close();
+      (method, url, body, inBody) = (m.group(1), m.group(2), <String>[], false);
+    } else if (url != null && inBody) {
+      body.add(l);
+    } else if (url != null && l.isEmpty) {
+      inBody = true;
+    }
+  }
+  close();
+  return out;
+}
+
+/// A URL as a stamp shows it: no scheme.
+String bare(String url) => url.replaceFirst(RegExp(r'^[a-z][a-z0-9+.-]*://'), '');
+
+/// A draft's state as a status: its colour, open or settled, and its word.
+(Kind, bool, String) draftState(Object? state) => switch (state) {
+      'ran' => (Kind.green, false, S.placed),
+      'declined' => (Kind.red, false, S.dropped),
+      'failed' => (Kind.red, false, S.failed),
+      _ => (Kind.yellow, true, S.pending),
+    };
+
+/// A draft's step record: run as drafted, changed, turned down (zero counts left out).
+String draftRecord(Json e) {
+  final rec = e['record'] as Json? ?? const {};
+  return [
+    for (final (k, w) in const [('as_drafted', S.asDrafted), ('changed', S.changed), ('turned_down', S.turnedDown)])
+      if ((rec[k] ?? 0) != 0) '${rec[k]} $w',
+  ].join(S.dot);
+}
+
 /// One event of the thread: a message, a draft, a question or a step.
 class EventItem extends StatelessWidget {
   const EventItem(this.e, {super.key, this.onBrowser});
@@ -294,41 +350,54 @@ class EventItem extends StatelessWidget {
     final m = AppModel.of(context);
     final id = e['id'] as String;
     final at = stamp(e['at']);
+    final key = 'chat:${AppModel.mergeKey(e) ?? id}';
     void tap() => m.makeTap(e['at'] as String, {'kind': 'event', 'id': id});
     switch (e['type']) {
       case 'message':
         final text = e['text'] as String? ?? '';
         final mine = e['from'] == 'owner';
         return Message(
+          id: key,
           mine: mine,
           text: text,
           stamp: at,
+          quote: mine ? quoteOn(Quote.from(e['quote'])) : null,
           onTap: () => quoteAndGo(context, 'line', id, text, who: mine ? S.you : S.plebian, when: at, tone: mine ? Kind.orange : Kind.clear),
           onLongPress: tap,
         );
       case 'draft':
-        final rec = e['record'] as Json? ?? const {};
         final shown = e['shown'] as String? ?? '';
+        final (kind, open, word) = draftState(e['state']);
+        final held = e['step'] == 'browser_send' ? heldOf(shown) : const <Held>[];
+        void discuss() => quoteAndGo(context, 'draft', '${e['draft_id']}', shown, who: S.draft, when: at, tone: kind);
+        if (held.isNotEmpty) {
+          // A browser draft is a cart: what it would submit, the page it goes
+          // to on its stamp row, and the circle to its full view.
+          final bodies = [for (final h in held) h.body.isEmpty ? '${h.method} ${bare(h.url)}' : h.body];
+          return StatusItem(
+            id: key,
+            kind: kind,
+            open: open,
+            width: G.agent,
+            tag: S.draft,
+            status: word,
+            text: bodies.join('\n'),
+            source: bare(held.first.url),
+            onTap: discuss,
+            onLongPress: tap,
+            actions: [if (open) Disc(Glyph.open, label: '${S.open}: ${bare(held.first.url)}', onTap: () => push(context, CartPage('${AppModel.mergeKey(e)}')))],
+          );
+        }
         final step = '${e['step'] ?? ''}';
-        final (kind, open, word) = switch (e['state']) {
-          'ran' => (Kind.green, false, S.placed),
-          'declined' => (Kind.red, false, S.dropped),
-          'failed' => (Kind.red, false, S.failed),
-          _ => (Kind.yellow, true, S.pending),
-        };
-        final who = '${S.draft}${S.dot}$step';
-        void discuss() => quoteAndGo(context, 'draft', '${e['draft_id']}', shown, who: who, when: at, tone: kind);
         return StatusItem(
+          id: key,
           kind: kind,
           open: open,
           width: G.agent,
-          tag: who,
+          tag: [S.draft, if (step.isNotEmpty) step].join(S.dot),
           status: word,
           text: shown,
-          meta: [
-            for (final (k, w) in const [('as_drafted', S.asDrafted), ('changed', S.changed), ('turned_down', S.turnedDown)])
-              if ((rec[k] ?? 0) != 0) '${rec[k]} $w',
-          ].join(S.dot),
+          meta: draftRecord(e),
           onTap: discuss,
           onLongPress: tap,
           actions: [Disc(Glyph.reply, label: '${S.discuss}: ${shown.split('\n').first}', onTap: discuss)],
@@ -338,6 +407,7 @@ class EventItem extends StatelessWidget {
         final open = e['state'] != 'closed';
         void answer() => quoteAndGo(context, 'question', '${e['question_id']}', text, who: S.question, when: at, tone: open ? Kind.yellow : Kind.clear);
         return StatusItem(
+          id: key,
           kind: open ? Kind.yellow : Kind.clear,
           open: open,
           width: G.agent,
@@ -352,6 +422,7 @@ class EventItem extends StatelessWidget {
         final tool = '${e['tool'] ?? ''}', summary = '${e['summary'] ?? ''}';
         final browser = e['browser'] == true && onBrowser != null;
         return StatusItem(
+          id: key,
           kind: Kind.clear,
           open: false,
           width: G.agent,
@@ -368,17 +439,54 @@ class EventItem extends StatelessWidget {
   }
 }
 
+/// A cart's full view: everything the draft would send, exactly as shown, its
+/// step's record, and the page it goes to on the stamp row with the circle
+/// that discusses it. Only the owner's own words in chat place or drop it.
+class CartPage extends StatelessWidget {
+  const CartPage(this.draft, {super.key});
+
+  /// The draft's merge key in the thread, so the page follows its state.
+  final String draft;
+  @override
+  Widget build(BuildContext context) {
+    final m = AppModel.of(context);
+    final e = m.thread.where((x) => AppModel.mergeKey(x) == draft).firstOrNull;
+    if (e == null) return const Frame(child: SizedBox.shrink());
+    final shown = e['shown'] as String? ?? '';
+    final held = heldOf(shown);
+    final (kind, open, word) = draftState(e['state']);
+    void discuss() => quoteAndGo(context, 'draft', '${e['draft_id']}', shown, who: S.draft, when: stamp(e['at']), tone: kind);
+    return Frame(
+      child: Pane(children: [
+        StatusItem(
+          id: 'browser:order',
+          kind: kind,
+          open: open,
+          tag: S.draft,
+          status: word,
+          text: shown,
+          meta: draftRecord(e),
+          source: held.isEmpty ? '' : bare(held.first.url),
+          actions: [Disc(Glyph.reply, label: '${S.discuss}: ${held.isEmpty ? shown.split('\n').first : bare(held.first.url)}', onTap: discuss)],
+        ),
+      ]),
+    );
+  }
+}
+
 /// A held line of a page: a claim waiting on the owner's word. A yellow
 /// bubble until settled; answering it opens chat with it quoted.
 class Claim extends StatelessWidget {
-  const Claim(this.line, {super.key});
+  const Claim(this.line, {super.key, this.id});
   final Json line;
+  final String? id;
   @override
   Widget build(BuildContext context) {
     final text = line['text'] as String? ?? '';
     final who = [S.heard, if (line['heard_by'] != null) '${line['heard_by']}'].join(S.dot);
     void answer() => quoteAndGo(context, 'line', line['id'] as String, text, who: who, tone: Kind.yellow);
     return StatusItem(
+      id: id,
       kind: Kind.yellow,
       open: true,
       tag: who,
@@ -389,13 +497,15 @@ class Claim extends StatelessWidget {
   }
 }
 
-/// A heard line: blue, a bubble while the row is open and a square once
+/// A heard line: blue, a bubble while its row is open and a square once
 /// settled; who and when, then the words. Tap quotes it; long-press taps.
+/// Inside a tap it names only the speaker (the colour says heard); it is read
+/// "heard · speaker" wherever it is.
 class HeardLine extends StatelessWidget {
   const HeardLine({super.key, required this.row, required this.line, this.marked = false, this.nested = true});
   final Json row, line;
 
-  /// Inside a bubble's rim (a tap) the text sits 12 in; on a page, 18.
+  /// Inside a bubble's rim (a tap).
   final bool nested;
 
   /// The line nearest a tap carries the tap's mark.
@@ -404,7 +514,8 @@ class HeardLine extends StatelessWidget {
   Widget build(BuildContext context) {
     final m = AppModel.of(context);
     final settled = row['settled'] == true;
-    final who = [S.heard, if (line['speaker'] != null) '${line['speaker']}'].join(S.dot);
+    final speaker = line['speaker'] == null ? null : '${line['speaker']}';
+    final who = [S.heard, ?speaker].join(S.dot);
     final text = line['text'] as String? ?? '';
     final at = hm(line['at']);
     return Act(
@@ -415,10 +526,14 @@ class HeardLine extends StatelessWidget {
       child: Glass(
         kind: Kind.blue,
         open: !settled,
-        padding: EdgeInsets.symmetric(horizontal: settled ? G.squareH : (nested ? G.inner : G.inset), vertical: G.squareV),
+        padding: EdgeInsets.symmetric(horizontal: settled ? G.squareH : (nested ? G.inner : G.inset), vertical: nested ? G.rim : G.squareV),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Wrap(spacing: G.rim, crossAxisAlignment: WrapCrossAlignment.center, children: [if (marked) const Mark(), Lab(who), Stamp(at)]),
-          Body(text),
+          Wrap(spacing: G.rim, crossAxisAlignment: WrapCrossAlignment.center, children: [
+            if (marked) const Mark(),
+            Lab(nested ? (speaker ?? S.heard) : who),
+            Stamp(at),
+          ]),
+          Padding(padding: const EdgeInsets.only(top: G.line), child: Body(text)),
         ]),
       ),
     );
@@ -440,49 +555,40 @@ List<Widget> heardLines(Json row, {DateTime? tapAt, bool nested = true}) {
 }
 
 /// A row that opens a day: the day's name, a mark per tap and the date on one
-/// line, then its first line or its counts.
+/// line, then its line (the first of its entry, else its first tap's).
 class DayRow extends StatelessWidget {
-  const DayRow({super.key, required this.date, required this.taps, this.line, this.counts = '', this.ribbon, this.cut, this.live = false});
+  const DayRow({super.key, required this.date, required this.taps, this.line});
   final String date;
   final int taps;
   final String? line;
-  final String counts;
-  final Json? ribbon;
-  final DateTime? cut;
-  final bool live;
   @override
-  Widget build(BuildContext context) {
-    final md = live ? '${monthDay(date)}${S.dot}${S.live}' : monthDay(date);
-    return Act(
-      label: [weekday(date), monthDay(date), if (taps > 0) '$taps ${S.tapsCount}'].join(S.dot),
-      onTap: () => push(context, DayPage(date)),
-      shape: const Cushion(square),
-      child: Glass(
-        kind: Kind.clear,
-        padding: const EdgeInsets.symmetric(horizontal: G.squareH, vertical: G.squareV),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          Wrap(alignment: WrapAlignment.spaceBetween, crossAxisAlignment: WrapCrossAlignment.center, spacing: G.squareV, children: [
-            Lab(weekday(date)),
-            Row(mainAxisSize: MainAxisSize.min, spacing: G.rim, children: [
-              if (ribbon == null) for (var i = 0; i < taps; i++) const Mark(),
-              Stamp(md),
+  Widget build(BuildContext context) => Act(
+        label: [weekday(date), monthDay(date), if (taps > 0) '$taps ${S.tapsCount}'].join(S.dot),
+        onTap: () => push(context, DayPage(date)),
+        shape: const Cushion(square),
+        child: Glass(
+          kind: Kind.clear,
+          id: 'days:$date',
+          padding: const EdgeInsets.symmetric(horizontal: G.squareH, vertical: G.squareV),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Wrap(alignment: WrapAlignment.spaceBetween, crossAxisAlignment: WrapCrossAlignment.center, spacing: G.squareV, children: [
+              Lab(weekday(date)),
+              Row(mainAxisSize: MainAxisSize.min, spacing: G.rim, children: [for (var i = 0; i < taps; i++) const Mark(), Stamp(monthDay(date))]),
             ]),
+            if (line != null && line!.isNotEmpty) Padding(padding: const EdgeInsets.only(top: G.line), child: Body(line!)),
           ]),
-          if (ribbon != null) Padding(padding: const EdgeInsets.only(top: G.rim), child: Ribbon(ribbon: ribbon, cut: cut)),
-          if (line != null && line!.isNotEmpty) Padding(padding: const EdgeInsets.only(top: G.line), child: Body(line!))
-          else if (counts.isNotEmpty) Padding(padding: const EdgeInsets.only(top: G.line), child: Lab(counts, color: K.half)),
-        ]),
-      ),
-    );
-  }
+        ),
+      );
 }
 
-/// The counts a day row shows, zero counts left out.
-String dayCounts(Json d) => [
-      if ((d['heard'] ?? 0) != 0) '${d['heard']} ${S.heard}',
-      if ((d['messages'] ?? 0) != 0) '${d['messages']} ${S.messages}',
-      if ((d['open'] ?? 0) != 0) '${d['open']} ${S.openCount}',
-    ].join(S.dot);
+/// A page's line, as a day row shows it: the first line of its entry, else the
+/// title of its first titled tap.
+String pageLine(Json p) {
+  final entry = (p['entry'] as List? ?? const []).cast<Json>();
+  if (entry.isNotEmpty && '${entry.first['text'] ?? ''}'.isNotEmpty) return '${entry.first['text']}';
+  final taps = (p['taps'] as List? ?? const []).cast<Json>();
+  return taps.map((t) => '${t['title'] ?? ''}').firstWhere((t) => t.isNotEmpty, orElse: () => '');
+}
 
 /// A pushed page arrives (and leaves) by sliding; the wind-and-curl motion of
 /// the conventions is stage 3 (gap G052).

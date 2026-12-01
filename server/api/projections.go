@@ -361,12 +361,52 @@ func (a *Server) days(w http.ResponseWriter, r *http.Request, _ string) {
 	if v, err := strconv.Atoi(r.URL.Query().Get("limit")); err == nil && v > 0 && v < len(ds) {
 		ds = ds[:v]
 	}
+	lines := a.dayLines(ctx, loc)
 	out := []map[string]any{}
 	for _, d := range ds {
 		c := counts[d]
-		out = append(out, map[string]any{"date": d, "heard": c["heard"], "taps": c["taps"], "messages": c["messages"], "open": c["open"]})
+		out = append(out, map[string]any{"date": d, "heard": c["heard"], "taps": c["taps"], "messages": c["messages"], "open": c["open"], "line": lines[d]})
 	}
 	writeJSON(w, map[string]any{"days": out})
+}
+
+// dayLines is the line each day's row shows under its name: the first line of the
+// day's entry, else the title of its first titled tap, else nothing.
+func (a *Server) dayLines(ctx context.Context, loc *time.Location) map[string]string {
+	entry, tap := map[string]string{}, map[string]string{}
+	first := func(m map[string]string, at, text string) {
+		t, err := time.Parse(time.RFC3339Nano, at)
+		if d := DayOf(t, loc); err == nil && text != "" && m[d] == "" {
+			m[d] = text
+		}
+	}
+	if rows, err := a.S.DB.QueryContext(ctx, `SELECT at, body FROM events WHERE type='entry' ORDER BY id`); err == nil {
+		for rows.Next() {
+			var at, body string
+			var ls []struct {
+				Text string `json:"text"`
+			}
+			rows.Scan(&at, &body)
+			if json.Unmarshal([]byte(body), &ls) == nil && len(ls) > 0 {
+				first(entry, at, ls[0].Text)
+			}
+		}
+		rows.Close()
+	}
+	if rows, err := a.S.DB.QueryContext(ctx, `SELECT at, title FROM taps ORDER BY at, id`); err == nil {
+		for rows.Next() {
+			var at, title string
+			rows.Scan(&at, &title)
+			first(tap, at, title)
+		}
+		rows.Close()
+	}
+	for d, l := range tap {
+		if entry[d] == "" {
+			entry[d] = l
+		}
+	}
+	return entry
 }
 
 func (a *Server) taps(w http.ResponseWriter, r *http.Request, _ string) {
@@ -501,7 +541,7 @@ func (a *Server) search(w http.ResponseWriter, r *http.Request, _ string) {
 		Last  string           `json:"last"`
 		Hits  []map[string]any `json:"hits"`
 	}
-	th, he := body{Hits: []map[string]any{}}, body{Hits: []map[string]any{}}
+	th, he, tp := body{Hits: []map[string]any{}}, body{Hits: []map[string]any{}}, body{Hits: []map[string]any{}}
 	note := func(b *body, hit map[string]any) {
 		b.Count++
 		at := hit["at"].(string)
@@ -528,6 +568,17 @@ func (a *Server) search(w http.ResponseWriter, r *http.Request, _ string) {
 				}
 			}
 		}
+		// A tap is found by its title (the night's line for it, PL-04) or the owner's note.
+		ts, _ := a.tapsWhere(ctx, `1 ORDER BY at, id`)
+		for _, t := range ts {
+			if strings.Contains(strings.ToLower(t.Title+"\n"+t.Note), q) {
+				text := t.Title
+				if text == "" {
+					text = t.Note
+				}
+				note(&tp, map[string]any{"id": t.ID, "kind": "tap", "text": text, "at": t.At, "who": t.How})
+			}
+		}
 	}
-	writeJSON(w, map[string]any{"thread": th, "heard": he})
+	writeJSON(w, map[string]any{"thread": th, "heard": he, "taps": tp})
 }
