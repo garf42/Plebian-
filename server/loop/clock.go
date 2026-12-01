@@ -64,33 +64,35 @@ type clockDue struct {
 	k, n       int
 }
 
+// ClockWidth is the clock's window width (TP-11 Default widths).
+const ClockWidth = clockWidth
+
+// AnsweredRuns is the SQL condition on step_runs (aliased sr) for the runs the clock
+// counts: on the owner's word, or opened by the clock and answered by the owner within a
+// day.
+const AnsweredRuns = `(sr.opener='owner'
+		OR EXISTS (SELECT 1 FROM owner_messages m WHERE m.received_at > sr.at AND m.received_at < strftime('%Y-%m-%dT%H:%M:%fZ', sr.at, '+1 day')))`
+
 // clockNext finds the earliest window the clock will open (or has to open now) for any
-// step the owner asked for twice.
+// step the owner asked for twice. Runs of the tools in OwnClock are another clock's.
 func (l *Loop) clockNext(ctx context.Context) (clockDue, bool) {
 	loc := l.loc(ctx)
 	now := l.Clock.Now()
 	today, _ := pageDay(now, loc)
-	type run struct {
-		day string
-		off time.Duration
-	}
-	runs := map[string][]run{}
+	runs := map[string][]time.Time{}
 	tools := map[string]string{}
-	rows, err := l.S.DB.QueryContext(ctx, `SELECT sr.step, sr.tool, sr.at, sr.opener FROM step_runs sr WHERE sr.opener='owner'
-		OR EXISTS (SELECT 1 FROM owner_messages m WHERE m.received_at > sr.at AND m.received_at < strftime('%Y-%m-%dT%H:%M:%fZ', sr.at, '+1 day'))
-		ORDER BY sr.at`)
+	rows, err := l.S.DB.QueryContext(ctx, `SELECT sr.step, sr.tool, sr.at FROM step_runs sr WHERE `+AnsweredRuns+` ORDER BY sr.at`)
 	if err != nil {
 		return clockDue{}, false
 	}
 	for rows.Next() {
-		var st, tool, at, op string
-		rows.Scan(&st, &tool, &at, &op)
+		var st, tool, at string
+		rows.Scan(&st, &tool, &at)
 		t, err := time.Parse(time.RFC3339Nano, at)
-		if err != nil {
+		if err != nil || l.OwnClock[tool] {
 			continue
 		}
-		d, off := pageDay(t, loc)
-		runs[st] = append(runs[st], run{d, off})
+		runs[st] = append(runs[st], t)
 		tools[st] = tool
 	}
 	rows.Close()
@@ -102,46 +104,65 @@ func (l *Loop) clockNext(ctx context.Context) (clockDue, bool) {
 	}
 	sort.Strings(steps)
 	for _, st := range steps {
-		rs := runs[st]
 		var opened int
 		l.S.DB.QueryRowContext(ctx, `SELECT COUNT(*) FROM clock_opened WHERE step=? AND day=?`, st, today).Scan(&opened)
 		if opened > 0 {
 			continue
 		}
-		first := rs[0].day
-		n := 0
-		for d := first; d < today; d = dayStart(d, loc).AddDate(0, 0, 1).Format("2006-01-02") {
-			n++
-		}
-		for _, cand := range rs {
-			if cand.day == today {
-				continue
-			}
-			days := map[string]bool{}
-			ranToday := false
-			for _, r := range rs {
-				if diff := r.off - cand.off; diff <= clockWidth && diff >= -clockWidth {
-					if r.day == today {
-						ranToday = true
-					} else {
-						days[r.day] = true
-					}
-				}
-			}
-			k := len(days)
-			if ranToday || k < 2 || 2*(k+1) <= n+2 {
-				continue
-			}
-			at := dayStart(today, loc).Add(cand.off)
-			if now.After(at.Add(clockWidth)) {
-				continue // this window has passed today
-			}
-			if !found || at.Before(best.at) {
-				best, found = clockDue{step: st, tool: tools[st], at: at, k: k, n: n}, true
-			}
+		if at, k, n, ok := Window(runs[st], now, loc); ok && (!found || at.Before(best.at)) {
+			best, found = clockDue{step: st, tool: tools[st], at: at, k: k, n: n}, true
 		}
 	}
 	return best, found
+}
+
+// Window is the clock's rule over one step's runs, oldest first: the earliest window of
+// the page day now falls on in which the step ran in k of the n page days since its first
+// run, k ≥ 2 and (k+1)/(n+2) > ½, that it has not run in today and that has not passed.
+func Window(runs []time.Time, now time.Time, loc *time.Location) (at time.Time, k, n int, ok bool) {
+	if len(runs) == 0 {
+		return time.Time{}, 0, 0, false
+	}
+	type run struct {
+		day string
+		off time.Duration
+	}
+	today, _ := pageDay(now, loc)
+	rs := make([]run, len(runs))
+	for i, t := range runs {
+		rs[i].day, rs[i].off = pageDay(t, loc)
+	}
+	for d := rs[0].day; d < today; d = dayStart(d, loc).AddDate(0, 0, 1).Format("2006-01-02") {
+		n++
+	}
+	for _, cand := range rs {
+		if cand.day == today {
+			continue
+		}
+		days := map[string]bool{}
+		ranToday := false
+		for _, r := range rs {
+			if diff := r.off - cand.off; diff <= clockWidth && diff >= -clockWidth {
+				if r.day == today {
+					ranToday = true
+				} else {
+					days[r.day] = true
+				}
+			}
+		}
+		kk := len(days)
+		if ranToday || kk < 2 || 2*(kk+1) <= n+2 {
+			continue
+		}
+		w := dayStart(today, loc).Add(cand.off)
+		if now.After(w.Add(clockWidth)) {
+			continue // this window has passed today
+		}
+		if !ok || w.Before(at) {
+			at, k, ok = w, kk, true
+		}
+	}
+	return at, k, n, ok
 }
 
 // clockTick opens the clock's turn when its window has come; it returns when to look again.

@@ -42,6 +42,9 @@ type Loop struct {
 	// Sleep is the sleep pass (structure only, no uses); it runs between exchanges after
 	// SleepIdle without one, or every SleepTurns turns if the loop never idles (TP-08).
 	Sleep func(ctx context.Context) error
+	// OwnClock names tools whose runs another part keeps the clock of, with an inbound of
+	// its own (the sweep's `propose`, n.ops): this clock opens no turn for them.
+	OwnClock map[string]bool
 
 	lastActive time.Time
 	sleptAt    int64

@@ -23,6 +23,7 @@ import (
 
 	"plebian/server/clock"
 	"plebian/server/config"
+	"plebian/server/loop"
 	"plebian/server/models"
 	"plebian/server/store"
 	"plebian/server/tools"
@@ -43,6 +44,10 @@ const SweepEvery = 7 * 24 * time.Hour
 
 // GitHubTokenSecret names the Updates card's token in the secrets file.
 const GitHubTokenSecret = "github_token"
+
+// ProposeTool is the sweep's step: the call its findings are written with. Its clock is
+// the sweep's (the loop's clock leaves it, Loop.OwnClock).
+const ProposeTool = "propose"
 
 // Brief runs This week.
 type Brief struct {
@@ -124,7 +129,7 @@ func (b *Brief) Wake() {
 // owner's brief, where every item waits on the owner's signed word (a read, as `entry`).
 func (b *Brief) Propose() tools.Tool {
 	return tools.Func{
-		D: models.Tool{Name: "propose", Description: "Add an item to this week's brief for the owner to approve or skip: what changes and why, in the breakage, security or ideas lane.",
+		D: models.Tool{Name: ProposeTool, Description: "Add an item to this week's brief for the owner to approve or skip: what changes and why, in the breakage, security or ideas lane.",
 			Schema: tools.Schema([]string{"lane", "text"}, map[string][2]string{
 				"lane": {"string", "breakage, security or ideas"},
 				"text": {"string", "what would change and why, with the sources it came from"},
@@ -279,8 +284,11 @@ func (b *Brief) recover(ctx context.Context) {
 	b.S.DB.ExecContext(ctx, `UPDATE brief SET state='building', replay=replay || ' (the mechanic was cut short by a restart; its branch is looked for in CI)' WHERE state='running'`)
 }
 
-// sweep opens the weekly sweep's turn a week after a model is first connected, and
-// weekly from then on.
+// sweep opens the sweep's clock turn (PL-06): weekly by default, the first a week after a
+// model is first connected; the clock can learn another cadence. The sweep's step is
+// `propose`, the call its findings are written with: where it has run (on the owner's
+// word, or in a sweep the owner answered) in a window by the clock's rule (loop.Window),
+// the sweep opens in that window instead, once, and the week runs from there.
 func (b *Brief) sweep(ctx context.Context) {
 	if b.Enqueue == nil || b.S.Setting(ctx, "routes") == "" || b.S.Setting(ctx, "routes") == "[]" {
 		return
@@ -290,7 +298,12 @@ func (b *Brief) sweep(ctx context.Context) {
 		b.S.SetSetting(ctx, "sweep_at", b.now()) // the week starts with the model
 		return
 	}
-	if b.Clock.Now().Sub(last) < SweepEvery {
+	now := b.Clock.Now()
+	due := now.Sub(last) >= SweepEvery
+	if at, _, _, ok := loop.Window(b.sweepRuns(ctx), now, b.loc(ctx)); ok {
+		due = !now.Before(at) && last.Before(at.Add(-loop.ClockWidth))
+	}
+	if !due {
 		return
 	}
 	if err := b.Enqueue(ctx, "clock", b.SweepTask(ctx)); err != nil {
@@ -298,6 +311,31 @@ func (b *Brief) sweep(ctx context.Context) {
 		return
 	}
 	b.S.SetSetting(ctx, "sweep_at", b.now())
+}
+
+// sweepRuns are the times the sweep's step ran as the clock counts runs, oldest first.
+func (b *Brief) sweepRuns(ctx context.Context) []time.Time {
+	rows, err := b.S.DB.QueryContext(ctx, `SELECT sr.at FROM step_runs sr WHERE sr.tool=? AND `+loop.AnsweredRuns+` ORDER BY sr.at`, ProposeTool)
+	if err != nil {
+		return nil
+	}
+	defer rows.Close()
+	var out []time.Time
+	for rows.Next() {
+		var at string
+		rows.Scan(&at)
+		if t, err := time.Parse(time.RFC3339Nano, at); err == nil {
+			out = append(out, t)
+		}
+	}
+	return out
+}
+
+func (b *Brief) loc(ctx context.Context) *time.Location {
+	if z, err := time.LoadLocation(b.S.Setting(ctx, "tz")); err == nil {
+		return z
+	}
+	return time.UTC
 }
 
 // SweepTask is the sweep's inbound: what it covers (PL-06), with what this box runs and

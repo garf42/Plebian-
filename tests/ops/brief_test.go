@@ -138,6 +138,36 @@ func TestSweepWeekly(t *testing.T) {
 	}
 }
 
+// D22 (n.ops), PL-06, G076: the sweep is weekly by default and the clock can learn another
+// cadence: the sweep's work asked for in the same window on two days (propose run on the
+// owner's word) opens the sweep in that window on the third, once, before the week is up.
+func TestSweepLearnsCadence(t *testing.T) {
+	k := newBrief(t)
+	k.s.SetSetting(bctx, "tz", "UTC")
+	k.s.SetSetting(bctx, "routes", `[{"model":{"id":"m"}}]`)
+	k.b.Step(bctx) // the week starts with the model (15:00, Nov 27)
+	day := func(d, h, m int) time.Time { return time.Date(2026, 11, 27+d, h, m, 0, 0, time.UTC) }
+	for d := 1; d <= 2; d++ {
+		k.s.DB.Exec(`INSERT INTO step_runs(step, tool, at, opener, turn) VALUES('propose security','propose',?,'owner',0)`, day(d, 9, 0).Format(time.RFC3339Nano))
+	}
+	k.clock.Advance(day(3, 8, 0).Sub(k.clock.Now()))
+	k.b.Step(bctx)
+	if len(k.enqueued) != 0 {
+		t.Fatalf("a sweep before the learned window: %d", len(k.enqueued))
+	}
+	k.clock.Advance(day(3, 9, 5).Sub(k.clock.Now()))
+	k.b.Step(bctx)
+	k.b.Step(bctx)
+	if len(k.enqueued) != 1 || !strings.HasPrefix(k.enqueued[0], "clock: This week's sweep.") {
+		t.Fatalf("on the third morning, four days before the week is up: %d sweeps", len(k.enqueued))
+	}
+	k.clock.Advance(day(3, 12, 0).Sub(k.clock.Now()))
+	k.b.Step(bctx)
+	if len(k.enqueued) != 1 {
+		t.Fatalf("the learned window swept %d times in one day", len(k.enqueued))
+	}
+}
+
 // D14 (n.ops), PL-06: an approved change goes on: with no mechanic configured it becomes
 // an issue on the repository, once; a skipped one goes nowhere.
 func TestApprovedChangeBecomesIssue(t *testing.T) {

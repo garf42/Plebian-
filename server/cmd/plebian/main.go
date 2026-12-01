@@ -431,9 +431,10 @@ func serve(args []string) error {
 			}
 			return rc.Cover(ctx, ix.Fragments, n)
 		},
-		A:     &assemble.Assembler{S: s, G: gr, R: rc, P: core.Defaults, Counter: counter},
-		R:     rc,
-		Sleep: gr.Sleep}
+		A:        &assemble.Assembler{S: s, G: gr, R: rc, P: core.Defaults, Counter: counter},
+		R:        rc,
+		Sleep:    gr.Sleep,
+		OwnClock: map[string]bool{ops.ProposeTool: true}}
 	if err := lp.Init(ctx); err != nil {
 		return err
 	}
