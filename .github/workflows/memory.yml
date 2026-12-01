@@ -16,6 +16,8 @@ on:
       - 'server/ink/**'
       - 'server/recall/**'
       - 'server/assemble/**'
+      - 'server/loop/**' # both lives run through the loop (tests/kit)
+      - 'server/core/**'
       - 'tests/recall/**'
       - 'tests/fixtures/year/**'
       - 'tests/kit/**'
