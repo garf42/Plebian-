@@ -31,6 +31,10 @@ type Job struct {
 	// Library reads the workspace's library (skills and scripts) instead of running a
 	// command: the workspace is the tools user's alone.
 	Library bool `json:"library,omitempty"`
+	// Ship, with Library, lays these skills (paths under library/skills: the server's own
+	// copy of the release's) into the library before it is read, each replacing the folder
+	// of its name.
+	Ship map[string][]byte `json:"ship,omitempty"`
 }
 
 // Done is what the runner returns.
@@ -94,6 +98,9 @@ func (r *Runner) Run(ctx context.Context, j Job) Done {
 		return r.put(j.Put)
 	}
 	if j.Library {
+		if err := ship(r.Workspace, j.Ship); err != nil {
+			return Done{Exit: 1, Error: err.Error()}
+		}
 		b, _ := json.Marshal(ReadLibrary(r.Workspace))
 		return Done{Stdout: b}
 	}
@@ -168,13 +175,9 @@ func (l *limited) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
-// Serve lays the release's skills into the library (Ship), then accepts jobs on the
-// runner's socket, one JSON request and one JSON answer per connection. Only the server
-// (through the tools group) can reach the socket.
+// Serve accepts jobs on the runner's socket, one JSON request and one JSON answer per
+// connection. Only the server (through the tools group) can reach the socket.
 func (r *Runner) Serve(ctx context.Context, ln net.Listener) error {
-	if err := Ship(r.Workspace); err != nil {
-		fmt.Fprintln(os.Stderr, "the release's skills:", err) // the runner serves on without them
-	}
 	go func() { <-ctx.Done(); ln.Close() }()
 	for {
 		c, err := ln.Accept()

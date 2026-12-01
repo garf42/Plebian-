@@ -55,7 +55,7 @@ func TestAttachmentsLandOutsideOnly(t *testing.T) {
 		})
 		return files
 	}
-	// The runner lays the release's skills into the library as it starts (n.tools D10):
+	// The workspace as the put out finds it (the library read waits for the runner to answer):
 	// what the put out wrote is what is new after that.
 	tools.Client{Socket: sock}.Do(ctx, tools.Job{Library: true})
 	before := map[string]bool{}

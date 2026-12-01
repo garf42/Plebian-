@@ -10,7 +10,6 @@ import (
 	"io/fs"
 	"net/http"
 	"os"
-	"path"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -38,32 +37,52 @@ const LibraryDir = "library"
 //go:embed skills
 var shipped embed.FS
 
-// Ship lays the release's skills into a workspace's library, each replacing the folder of
-// its name, so after an install or an update the library holds the release's copy of each
-// (the runner does this as it starts, as the tools user: it is the workspace's writer). A
-// skill the agent wrote under another name stays.
+// Shipped is the release's skills, by path under library/skills: the server's own copy,
+// which it hands the runner with its first library read (Use.Refresh), so install, update
+// and deploy, each of which starts the server on the program it laid down, leave the
+// library holding that program's skills.
+func Shipped() map[string][]byte {
+	out := map[string][]byte{}
+	fs.WalkDir(shipped, "skills", func(p string, d fs.DirEntry, err error) error {
+		if err == nil && !d.IsDir() {
+			out[strings.TrimPrefix(p, "skills/")], _ = shipped.ReadFile(p)
+		}
+		return err
+	})
+	return out
+}
+
+// ship lays skills (paths under library/skills) into a workspace's library, each replacing
+// the folder of its name; a skill the agent wrote under another name stays. A path that
+// would leave its folder is refused before anything is written.
 // shortcut: a skill a later release no longer carries stays in the library; mark the
 // shipped folders when a release first drops one.
-func Ship(workspace string) error {
-	return fs.WalkDir(shipped, "skills", func(p string, d fs.DirEntry, err error) error {
-		if err != nil || p == "skills" {
+func ship(workspace string, files map[string][]byte) error {
+	root := filepath.Join(workspace, LibraryDir, "skills")
+	folders := map[string]bool{}
+	for n := range files {
+		rel := filepath.Clean(filepath.FromSlash(n))
+		dir, _, ok := strings.Cut(rel, string(filepath.Separator))
+		if !ok || filepath.IsAbs(rel) || dir == ".." || !Within(filepath.Join(root, dir), filepath.Join(root, rel)) {
+			return fmt.Errorf("refused skill path %q", n)
+		}
+		folders[dir] = true
+	}
+	for dir := range folders {
+		if err := os.RemoveAll(filepath.Join(root, dir)); err != nil {
 			return err
 		}
-		dst := filepath.Join(workspace, LibraryDir, filepath.FromSlash(p))
-		if d.IsDir() {
-			if path.Dir(p) == "skills" {
-				if err := os.RemoveAll(dst); err != nil {
-					return err
-				}
-			}
-			return os.MkdirAll(dst, 0o755)
-		}
-		b, err := shipped.ReadFile(p)
-		if err != nil {
+	}
+	for n, b := range files {
+		p := filepath.Join(root, filepath.Clean(filepath.FromSlash(n)))
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
 			return err
 		}
-		return os.WriteFile(dst, b, 0o644)
-	})
+		if err := os.WriteFile(p, b, 0o644); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // Skill is one Agent Skills folder: its frontmatter's name and description, and its
@@ -197,6 +216,7 @@ type Use struct {
 	mu      sync.Mutex
 	catalog Catalog
 	tools   map[string]mcpTool // "<server>.<tool>"
+	laid    bool               // a library read has carried the release's skills (Shipped)
 }
 
 type useIn struct {
@@ -214,11 +234,21 @@ func (u *Use) parse(in json.RawMessage) (useIn, error) {
 }
 
 // Refresh reads the library and the owner's servers' tool lists; the loop calls it as an
-// exchange opens, so the band never changes inside one (TP-04).
+// exchange opens, so the band never changes inside one (TP-04). Until a read has carried
+// them, each read hands the runner the release's skills to lay first (Shipped).
 func (u *Use) Refresh(ctx context.Context) {
 	var c Catalog
-	if d, err := u.Runner.Do(ctx, Job{Library: true}); err == nil && d.Exit == 0 {
+	u.mu.Lock()
+	j := Job{Library: true}
+	if !u.laid {
+		j.Ship = Shipped()
+	}
+	u.mu.Unlock()
+	if d, err := u.Runner.Do(ctx, j); err == nil && d.Exit == 0 {
 		json.Unmarshal(d.Stdout, &c)
+		u.mu.Lock()
+		u.laid = true
+		u.mu.Unlock()
 	}
 	ts := map[string]mcpTool{}
 	if u.Servers != nil {

@@ -25,10 +25,12 @@ func shippedOmi(t *testing.T) []byte {
 	return b
 }
 
-// D10 (n.tools), AG-03: the release's skills reach the workspace's library as the runner
-// starts, which install and update both do: a fresh workspace's band carries the omi skill;
-// at the next start an edited copy is the release's again, and a skill the agent wrote under
-// its own name stays.
+// D10, D12 (n.tools), AG-03: the release's skills reach the workspace's library with the
+// server's first library read, so whatever starts the server on a new program (install,
+// update, and deploy, which restarts the server alone while the runner keeps running) lays
+// that program's skills: a fresh workspace's band carries the omi skill; after the server
+// alone starts again, an edited copy is the release's again, and a skill the agent wrote
+// under its own name stays. A skill path that would leave its folder lays nothing.
 func TestReleaseSkillsShipped(t *testing.T) {
 	u, ws := library(t)
 	u.Refresh(bg)
@@ -40,11 +42,22 @@ func TestReleaseSkillsShipped(t *testing.T) {
 	own := filepath.Join(ws, "library", "skills", "tides", "SKILL.md")
 	os.MkdirAll(filepath.Dir(own), 0o755)
 	os.WriteFile(own, []byte("---\nname: tides\ndescription: Read the day's tide table.\n---\n"), 0o644)
-	again := &tools.Use{Runner: tools.Client{Socket: runnerOn(t, ws)}, Secrets: secrets{}}
+	// The server starts again on the same runner (a deploy: ops.DeployHelper restarts
+	// plebian.service only).
+	again := &tools.Use{Runner: u.Runner, Secrets: secrets{}}
 	again.Refresh(bg)
 	got, _ := os.ReadFile(md)
 	if string(got) != string(shippedOmi(t)) || !strings.Contains(again.Def().Description, "- tides (skill)") {
-		t.Fatalf("after the runner started again: the omi skill is the release's %v; the agent's own skill stays %v", string(got) == string(shippedOmi(t)), strings.Contains(again.Def().Description, "- tides (skill)"))
+		t.Fatalf("after the server alone started again: the omi skill is the release's %v; the agent's own skill stays %v", string(got) == string(shippedOmi(t)), strings.Contains(again.Def().Description, "- tides (skill)"))
+	}
+	for _, bad := range []string{"../escape/SKILL.md", "/etc/escape", "omi/../../escape"} {
+		d, err := u.Runner.Do(bg, tools.Job{Library: true, Ship: map[string][]byte{bad: []byte("x"), "omi/SKILL.md": []byte("x")}})
+		if err != nil || d.Exit == 0 {
+			t.Fatalf("a skill path %q was taken: %+v %v", bad, d, err)
+		}
+		if got, _ := os.ReadFile(md); string(got) != string(shippedOmi(t)) {
+			t.Fatalf("a refused ship (%q) still wrote the omi skill", bad)
+		}
 	}
 }
 
