@@ -120,7 +120,7 @@ Each check below is one the owner does with the Omi and the phone; ask what they
 - `omi.away`: away from home Wi-Fi with Tailscale on, a message to the agent in **Chat** is answered.
 - `omi.power`: holding the Omi's button three seconds powers it off, and the Omi page shows `out of range`; a press of the button starts it again (Omi's `button.c` at the release `firmware/omi.pin` names).
 - `omi.box-reboot`: rebooting the box ends this session. Before it, tell the owner to come back with `ssh` to the box and `claude --continue` in this checkout. Then `sudo reboot`. Once it is back: the app reaches the box without pairing again (`unreachable` gone from **Chat**), and step 3's services read `active`.
-- After setup, the owner's questions about the Omi go to Plebian's agent in **Chat**.
+- `omi.ask`: the owner asks the agent in **Chat**, in their own words, how much battery the Omi has and what its light means right now. The answer gives the level the Omi page shows (as of the app's last report) and the light from Omi's own firmware, and names where each comes from. Ask what it said. From here on, the owner's questions about the Omi go there.
 
 ## 7. Verify
 

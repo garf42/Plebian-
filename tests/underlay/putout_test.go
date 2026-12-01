@@ -46,6 +46,22 @@ func TestAttachmentsLandOutsideOnly(t *testing.T) {
 	rctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	go r.Serve(rctx, ln)
+	walk := func() (files []string) {
+		filepath.Walk(ws, func(p string, fi os.FileInfo, err error) error {
+			if err == nil && !fi.IsDir() {
+				files = append(files, p)
+			}
+			return nil
+		})
+		return files
+	}
+	// The runner lays the release's skills into the library as it starts (n.tools D10):
+	// what the put out wrote is what is new after that.
+	tools.Client{Socket: sock}.Do(ctx, tools.Job{Library: true})
+	before := map[string]bool{}
+	for _, f := range walk() {
+		before[f] = true
+	}
 	paths, err := feeds.PutOut(e.s, tools.Client{Socket: sock})(ctx, id)
 	if err != nil {
 		t.Fatal(err)
@@ -54,12 +70,11 @@ func TestAttachmentsLandOutsideOnly(t *testing.T) {
 		t.Fatalf("put out %v", paths)
 	}
 	var files []string
-	filepath.Walk(ws, func(p string, fi os.FileInfo, err error) error {
-		if err == nil && !fi.IsDir() {
-			files = append(files, p)
+	for _, f := range walk() {
+		if !before[f] {
+			files = append(files, f)
 		}
-		return nil
-	})
+	}
 	for _, f := range files {
 		if !strings.HasPrefix(f, out+string(filepath.Separator)) {
 			t.Fatalf("an attachment landed outside the outside folder: %s", f)

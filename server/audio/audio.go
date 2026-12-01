@@ -584,13 +584,14 @@ func (n *Node) Live(ctx context.Context, codec int, next func() (Frame, error), 
 	return nil
 }
 
-// OmiState keeps the app's report of the Omi and passes it to the app as an event.
+// OmiState keeps the app's report of the Omi, with the state it means and when it came
+// (what the agent's omi skill reads as the Omi's live state), and passes it to the app as
+// an event.
 func (n *Node) OmiState(ctx context.Context, body []byte) error {
 	var v map[string]any
 	if err := json.Unmarshal(body, &v); err != nil {
 		return err
 	}
-	n.S.SetSetting(ctx, "omi_state", string(body))
 	state := "out_of_range"
 	if c, _ := v["connected"].(bool); c {
 		state = "live"
@@ -599,6 +600,11 @@ func (n *Node) OmiState(ctx context.Context, body []byte) error {
 		}
 	}
 	v["state"] = state
-	_, err := n.S.Emit(ctx, n.Clock.Now().UTC().Format(time.RFC3339Nano), "omi", v, 0)
-	return err
+	at := n.Clock.Now().UTC().Format(time.RFC3339Nano)
+	if _, err := n.S.Emit(ctx, at, "omi", v, 0); err != nil {
+		return err
+	}
+	v["at"] = at
+	kept, _ := json.Marshal(v)
+	return n.S.SetSetting(ctx, "omi_state", string(kept))
 }
