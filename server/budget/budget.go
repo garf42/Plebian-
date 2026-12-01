@@ -126,7 +126,7 @@ func (c *Controller) Open(ctx context.Context, limit Limit) error {
 		model string
 		bad   bool
 	}
-	var os []outcome
+	var outs []outcome
 	for q.Next() {
 		var ok int
 		var o outcome
@@ -135,7 +135,7 @@ func (c *Controller) Open(ctx context.Context, limit Limit) error {
 			return err
 		}
 		o.bad = ok == 0
-		os = append(os, o)
+		outs = append(outs, o)
 	}
 	q.Close()
 	lims := map[string]int{}
@@ -147,7 +147,7 @@ func (c *Controller) Open(ctx context.Context, limit Limit) error {
 		}
 		return v
 	}
-	for _, o := range os {
+	for _, o := range outs {
 		if o.model != "" { // a turn no model wrote has no B
 			c.observe(c.get(rs, o.model), o.bad, lim(o.model))
 		}
