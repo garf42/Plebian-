@@ -53,20 +53,19 @@ func ensureUser(name, home string, groups ...string) error {
 	return run("useradd", append(args, name)...)
 }
 
-// userCtl runs systemctl --user for an account through its own user manager.
+// userCtl runs systemctl --user for an account through its own user manager. The manager
+// is started first, and systemd returns once it is ready (user@.service is Type=notify);
+// systemctl then reaches it on its own socket under XDG_RUNTIME_DIR, so a box without a
+// user D-Bus (no dbus-user-session, as on minimal Debian) needs nothing more.
 func userCtl(name string, args ...string) error {
 	uid, _, err := uidOf(name)
 	if err != nil {
 		return err
 	}
-	rt := fmt.Sprintf("/run/user/%d", uid)
-	for i := 0; i < 300; i++ { // the user manager starts once linger is on
-		if _, err := os.Stat(rt + "/bus"); err == nil {
-			break
-		}
-		time.Sleep(100 * time.Millisecond)
+	if err := run("systemctl", "start", fmt.Sprintf("user@%d.service", uid)); err != nil {
+		return err
 	}
-	full := append([]string{"-u", name, "--", "env", "XDG_RUNTIME_DIR=" + rt, "DBUS_SESSION_BUS_ADDRESS=unix:path=" + rt + "/bus", "systemctl", "--user"}, args...)
+	full := append([]string{"-u", name, "--", "env", fmt.Sprintf("XDG_RUNTIME_DIR=/run/user/%d", uid), "systemctl", "--user"}, args...)
 	return run("runuser", full...)
 }
 
