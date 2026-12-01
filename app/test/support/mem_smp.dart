@@ -65,8 +65,14 @@ class MemSmp {
   /// Set: the device takes a confirm but MCUboot boots the old image (downgrade prevention).
   bool refuseBoot = false;
 
+  /// Writes that reached the device while it still owed an answer: more than one request
+  /// in flight on the link (the library keeps one).
+  int overlapped = 0;
+  int _owed = 0;
+
   void _write(List<int> v) {
     if (v.length > mtu - 3) oversized++;
+    if (_owed > 0) overlapped++;
     _buf.addAll(v);
     if (_buf.length < 8 || _buf.length < 8 + (_buf[2] << 8 | _buf[3])) return;
     final len = 8 + (_buf[2] << 8 | _buf[3]);
@@ -77,7 +83,9 @@ class MemSmp {
     final (rsp, after) = _handle(pkt[0] & 7, pkt[4] << 8 | pkt[5], pkt[7], req);
     final body = cborEncode(rsp);
     final whole = [pkt[0] + 1, 0, body.length >> 8, body.length & 0xFF, pkt[4], pkt[5], pkt[6], pkt[7], ...body];
+    _owed++;
     scheduleMicrotask(() {
+      _owed--;
       for (var o = 0; o < whole.length; o += mtu - 3) {
         t.notify(smpChar, whole.sublist(o, o + mtu - 3 < whole.length ? o + mtu - 3 : whole.length));
       }

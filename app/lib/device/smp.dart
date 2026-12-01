@@ -162,16 +162,22 @@ class SmpError implements Exception {
 /// Nordic's waits (McuManager DEFAULT_TIMEOUT, MEDIUM_TIMEOUT, SHORT_TIMEOUT).
 const smpDefaultWait = Duration(seconds: 40), smpMediumWait = Duration(seconds: 5), smpShortWait = Duration(milliseconds: 2500);
 
-/// One SMP client on the link: a request at a time, matched to its response by sequence
-/// number, each packet split into ATT writes of MTU - 3 and each response merged from its
-/// notifications by the header's length (SmpMerger).
+/// The SMP client of the link: one per Omi (OmiDevice.smp), so the card's checks and the
+/// update share one queue and one sequence: a request at a time on the link, matched to its
+/// response by sequence number, each packet split into ATT writes of MTU - 3 and each
+/// response merged from its notifications by the header's length (SmpMerger).
 class Smp {
-  Smp(this.t, this.notifications, {required this.mtu}) : maxPacket = mtu - 3;
+  Smp(this.t, this.notifications, {required this.mtu});
   final DeviceTransport t;
   final Stream<List<int>> notifications;
-  final int mtu; // the negotiated ATT MTU
-  /// The longest SMP packet the device takes: its reassembly buffer once read (McuMgrParams).
-  int maxPacket;
+
+  /// The link's negotiated ATT MTU, read as each request goes out (each link negotiates its own).
+  final int Function() mtu;
+  int? _buf;
+
+  /// The longest SMP packet the device takes: its reassembly buffer once read (McuMgrParams),
+  /// else one write's worth.
+  int get maxPacket => _buf ?? mtu() - 3;
   int _seq = 0;
   Future<void> _last = Future.value();
 
@@ -200,7 +206,7 @@ class Smp {
       }
     });
     try {
-      final step = mtu - 3;
+      final step = mtu() - 3;
       for (var o = 0; o < packet.length; o += step) {
         await t.write(smpService, smpChar, packet.sublist(o, o + step < packet.length ? o + step : packet.length), withoutResponse: true);
       }
@@ -216,11 +222,12 @@ class Smp {
 
   /// McuMgr params: the device's reassembly buffer sets the longest packet.
   Future<void> params() async {
+    _buf = null; // no reassembly: packets stay within one write
     try {
       final m = await request(opRead, groupOs, idOsParams, const {}, const Duration(seconds: 1));
       final size = m['buf_size'];
-      if (size is int && size > 0) maxPacket = size;
-    } catch (_) {} // no reassembly: packets stay within one write
+      if (size is int && size > 0) _buf = size;
+    } catch (_) {}
   }
 
   Future<List<ImageSlot>> list() async => ImageSlot.all(await request(opRead, groupImage, idImageState, null, smpMediumWait));
