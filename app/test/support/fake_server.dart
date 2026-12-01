@@ -33,7 +33,8 @@ class FakeServer {
   Uri get base => Uri.parse('http://127.0.0.1:${_s.port}');
   Future<void> close() => _s.close(force: true);
 
-  List<Got> sent(String path) => [for (final g in got) if (g.path == path) g];
+  /// What the app sent to [path]: its reads (GET) are not sends, and a screen may read the same path.
+  List<Got> sent(String path) => [for (final g in got) if (g.path == path && g.method != 'GET') g];
 
   /// Waits until [test] holds over what has arrived, or [within] passes.
   Future<bool> until(bool Function() test, {Duration within = const Duration(seconds: 30)}) async {

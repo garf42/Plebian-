@@ -66,9 +66,18 @@ fixtures: scripted fixture provider (`tests/fixtures/model`) and the acceptance 
   kill_test: tests/loop/test_landing_turn_reads_stay_home
   negative_check: seen red (re-run 2026-11-27) — loop_test.go:161: a landing's turn reached past the box
   status: killed
+- D8: a sub-agent past its B refuses the call instead of dropping its oldest readings
+  kill_test: tests/loop/sub_test.go TestSubAgentDropsOldest
+  negative_check: seen red (2026-12-01) — sub_test.go:117: past its B the sub-agent stopped instead of dropping its oldest readings
+  status: killed
+- D9: a reading too long for the sub-agent's B is sent whole
+  kill_test: tests/loop/sub_test.go TestSubAgentReadsInParts
+  negative_check: seen red (2026-12-01) — sub_test.go:90: a reading past B was sent whole or lost: 1 requests, 0 of 12 units read
+  status: killed
 
 ## clauses
-(none yet)
+- [BINDING] origin: derived — a sub-agent's reading part is at most half of what B leaves after the request it joins (the strata fill's "half of the rest"); a dropped reading takes every thinking block with it, since the provider binds thinking to an unchanged history (kill_test: tests/loop/sub_test.go TestSubAgentDropsOldest)
+- [BINDING] origin: derived — rows a lookup returns that run longer than half of what B leaves after the request are read by a sub-agent with the open loops and kept orders; its notes are the reading, still heard (kill_test: tests/loop/sub_test.go TestLongLookupReadBySubAgent)
 
 ## open gaps
 - G012 — sub-agent model default

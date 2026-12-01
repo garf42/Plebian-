@@ -9,6 +9,7 @@ import (
 	"sort"
 
 	"plebian/server/models"
+	"plebian/server/sub"
 )
 
 type Class string
@@ -26,6 +27,9 @@ type Result struct {
 	Exit    int
 	Outside bool
 	Job     string // reserved: a run that outlasts its turn (jobs are not built, gap G033)
+	// Raw is every raw output a sub-agent saw while running this call; the harness keeps
+	// each as a reading of the call (AG-01).
+	Raw []sub.Raw
 }
 
 // Composer is a tool whose payload is fixed once, when the call is drafted: the bytes

@@ -54,7 +54,7 @@ fixtures: `tests/store/` (synthetic sheets with known bytes); probe `tests/probe
   status: live
 
 ## clauses
-- [BINDING] origin: derived — no read before a reply scans the history: the newest fragments holding a symbol come off the (symbol, fragment) index, a label's pair off (left, right), an earlier reading of the same size off (kind, tokens, size, turn), open loops off a partial index, and the thread's fragment count off a counter the store's triggers keep (migration 8) (kill_test: tests/recall/flat_test.go TestTP16FlatPerTurn)
+- [BINDING] origin: derived — no read before a reply scans the history: the newest fragments holding a symbol come off the (symbol, fragment) index, a label's pair off (left, right), an earlier reading of the same size off (kind, tokens, size, turn), open loops off a partial index, and the thread's fragment count off a counter the store's triggers keep (migration 9) (kill_test: tests/recall/flat_test.go TestTP16FlatPerTurn)
 - [ADVISORY] origin: derived — pure-Go SQLite (modernc v1.63.0) wrote 1M turns + 4M uses in 26–28 s and snapshotted 232 MB with VACUUM INTO in 1.2 s on two x86 cores; rerun the probe on arm64 CI before relying on these on a Pi (prefab: modernc.org/sqlite v1.63.0)
 
 ## open gaps

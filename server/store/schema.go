@@ -154,7 +154,11 @@ ALTER TABLE owner_messages ADD COLUMN event INTEGER;`,
 	`CREATE TABLE step_runs(id INTEGER PRIMARY KEY, step TEXT NOT NULL, tool TEXT NOT NULL, at TEXT NOT NULL, opener TEXT NOT NULL, turn INTEGER NOT NULL);
 CREATE INDEX step_runs_step ON step_runs(step, at);
 CREATE TABLE clock_opened(step TEXT NOT NULL, day TEXT NOT NULL, at TEXT NOT NULL, PRIMARY KEY(step, day));`,
-	// 8: reads before each reply stay flat as the store grows (TP-08, TP-T16): the newest
+	// 8: what a sub-agent saw while running a call, each raw output a reading of that call
+	// (its bytes in the blob store); and This week's brief, item by item.
+	`CREATE TABLE sub_readings(turn INTEGER NOT NULL, call_id TEXT NOT NULL, seq INTEGER NOT NULL, tool TEXT NOT NULL, input TEXT NOT NULL, failed INTEGER NOT NULL, blob TEXT NOT NULL, PRIMARY KEY(turn, call_id, seq));
+CREATE TABLE brief(id TEXT PRIMARY KEY, kind TEXT NOT NULL, lane TEXT NOT NULL, text TEXT NOT NULL, replay TEXT NOT NULL DEFAULT '', state TEXT NOT NULL, origin TEXT NOT NULL DEFAULT '', branch TEXT NOT NULL DEFAULT '', issue TEXT NOT NULL DEFAULT '', candidate TEXT NOT NULL DEFAULT '', commit_sha TEXT NOT NULL DEFAULT '', differ TEXT NOT NULL DEFAULT '', at TEXT NOT NULL, turn INTEGER);`,
+	// 9: reads before each reply stay flat as the store grows (TP-08, TP-T16): the newest
 	// fragments holding a symbol come off an index in order (no sort over every fragment
 	// that ever held it), a label's pair off an index (no scan of every symbol when one
 	// forms), an earlier reading of the same size off an index (no scan of every earlier

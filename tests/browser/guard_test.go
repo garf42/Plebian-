@@ -75,7 +75,13 @@ func open(t *testing.T) *env {
 		time.Sleep(50 * time.Millisecond)
 	}
 	e.page = e.g.Session(tgt.TargetID)
-	time.Sleep(1500 * time.Millisecond) // the page loads its queries
+	// The page loads its queries: wait for the ones it reads unheld (the GET and two POSTs)
+	// rather than for a fixed time, which a loaded runner outlasts.
+	for deadline = time.Now().Add(10 * time.Second); time.Now().Before(deadline); time.Sleep(50 * time.Millisecond) {
+		if e.count("GET", "/store/graphql?operationName=Products") > 0 && e.startupReads() >= 2 {
+			break
+		}
+	}
 	return e
 }
 
@@ -98,6 +104,17 @@ func (e *env) click(t *testing.T, id string) []browser.Request {
 		return nil
 	}
 	return e.drafts[len(e.drafts)-1]
+}
+
+// startupReads counts the page's own POST queries: the Cart document and the batch.
+func (e *env) startupReads() int {
+	n := 0
+	for _, b := range e.bodies("POST", "/store/graphql") {
+		if bytes.Contains(b, []byte(`"Cart"`)) || bytes.HasPrefix(b, []byte("[")) {
+			n++
+		}
+	}
+	return n
 }
 
 func (e *env) count(method, path string) int {
@@ -158,13 +175,7 @@ func TestGraphQLMutationHeld(t *testing.T) {
 	if n := e.count("GET", "/store/graphql?operationName=Products"); n == 0 {
 		t.Fatal("the GET query did not load")
 	}
-	reads := 0
-	for _, b := range e.bodies("POST", "/store/graphql") {
-		if bytes.Contains(b, []byte(`"Cart"`)) || bytes.HasPrefix(b, []byte("[")) {
-			reads++
-		}
-	}
-	if reads < 2 {
+	if reads := e.startupReads(); reads < 2 {
 		t.Fatalf("%d of the page's POST queries loaded", reads)
 	}
 	d := e.click(t, "gql-order")

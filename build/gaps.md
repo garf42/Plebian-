@@ -225,16 +225,19 @@ Decisions taken by default. Reviewed in batch at phase boundaries, never mid-bui
   This week's brief has no producer: the API's Week hook is never set, so the brief is always empty; the sweep, the mechanic and repository issues are not built; a deploy replays pages only (not requests), and a differing page blocks the deploy with no owner-approval path.
   Assumed: the updates card, the health block and the deploy gate stand without the brief. Reversible: yes.
   Blocks: the n.ops This week clauses.
+  Closed (2026-12-01): built — the weekly sweep, the propose tool, the standing lane by record, decisions read from signed events, the mechanic or an issue, CI to a candidate, replay and deploy (server/ops/brief.go; tests/ops/brief_test.go; n.ops D13–D15).
 
 - G046 — node: n.tools — volatility: medium — last_reviewed: phase-5
   The library, skills, `use describe` and owner-added MCP servers (with the unannotated-is-outside-change rule, n.tools D3) are not built; the band carries each tool's full definition.
   Assumed: the built-in tools and the browser sub-agent cover the scenarios. Reversible: yes.
   Blocks: n.tools D3; owner MCP servers.
+  Closed (2026-12-01): built — one `use` tool over skills, agent-written scripts and owner MCP servers (streamable HTTP), `use describe`, unannotated is outside change (server/tools/library.go; tests/tools/library_test.go; n.tools D3, D6).
 
 - G047 — node: n.loop — volatility: medium — last_reviewed: phase-5
   A sub-agent call past its B is refused instead of dropping its oldest readings, browse results are not split into parts, and the night's read runs as an ordinary clock turn, not a sub-agent.
   Assumed: browse tasks stay within the sub-agent's B in the scenarios. Reversible: yes.
   Blocks: long browse tasks.
+  Closed (2026-12-01): built — the sub-agent reads in parts within B, drops its oldest readings with thinking stripped, stops on its own words; browse and long lookups run on it (server/sub, server/loop/sub.go; tests/loop/sub_test.go; n.loop D8, D9).
 
 - G048 — node: n.ops — volatility: low — last_reviewed: phase-5
   bubblewrap ships as the build runner's Ubuntu 22.04 binary (apt), not built from a pinned tag with a checked hash, so the artifact depends on the runner's apt state.
@@ -256,13 +259,14 @@ Decisions taken by default. Reviewed in batch at phase boundaries, never mid-bui
   Assumed: the reference's values, unchanged, as the owner's own (look_test.dart checks the port against them). Reversible: yes.
   Blocks: nothing; sources would let them be cited.
 
-- G052 — node: n.app — volatility: medium — last_reviewed: redesign
+- G052 — node: n.app — volatility: medium — last_reviewed: phase-5
   Not yet built from the conventions. Stage 2, the light: the glass towers' coloured shadows and the Fresnel glow on box faces (the shader), the live clock's tick and the day cycle. Stage 3, the motion: the body physics of page changes (wind out, curling stones in, same-identity glide, collisions), a new item launching from where it was made, and consuming settled items into a door. Pushed pages slide in; top-level pages switch at once.
   Assumed: the lit floor and slabs, the sweep and morph, grow, pop-in, the pill and back carry the look until then. Reversible: yes.
   Blocks: the conventions' Motion and Light sections in full.
+  Closed (2026-12-01): built — the reference's shadow shader, face and wall light, the 30 s clock and the day cycle; wind, stones, glide, launch, grow, consume and contacts, with parity tests against the reference's own functions (app/lib/ui/stage.dart, motion.dart, light.dart; n.app D6–D9).
 
-- G053 — node: n.app — volatility: high — last_reviewed: redesign
-  Parts of the design that would change behaviour or need the server, not built: Place and Drop circles on a pending order (a draft runs only on the owner's own words, agent.md and A10); Deny on proposals (no endpoint; approve is documented but not implemented, G045); reminders with done and dismiss; the archive and its door (nothing lists decided proposals); several notes per tap (the API holds one); a sent message's quote after a reload (the message event carries none); taps in search; a day row's first line (/v1/days has no `line`; the row shows its counts until it does); reading the model's role assignments (cycling picks from the listing; `fallback` appends on every select).
+- G053 — node: n.app — volatility: high — last_reviewed: phase-5
+  Built: Deny on proposals (a signed skip), the archive and its door, a sent message's quote after a reload, taps in search, a day row's line, the model's role assignments (a fallback choice replaces the fallback). Not built: Place and Drop circles on a draft (settled: a draft runs only on the owner's own words, agent.md and A10), reminders with done and dismiss, several notes per tap (the API holds one, with no time).
   Assumed: each waits for the owner's word or a server change. Reversible: yes.
   Blocks: those parts of the design.
 
@@ -279,4 +283,157 @@ Decisions taken by default. Reviewed in batch at phase boundaries, never mid-bui
 - G056 — node: n.app — volatility: low — last_reviewed: redesign
   The conventions fix type in px and rows at 36 and 48; n.app binds text to the system font size. Rows are minimum heights that grow, header rows wrap, and nav labels scale down to fit the pill. The constitution's "Today" (A03) is chat; A05's ribbon is the hatched ribbon.
   Assumed: accessibility over fixed metrics. Reversible: yes.
+  Blocks: nothing.
+
+- G057 — node: n.app — volatility: medium — last_reviewed: redesign
+  These prototype-absent items are kept in the prototype's style because an original spec requires them. Today's row tops chat as Journal's day row (original PL-01 'Each night's page tops it'). The ribbon sits in the day header (original PL-03 and PL-04, the n.app guarantee). The heard door and page stay (original PL-03 peek; PL-02.8 settling needs heard lines reachable). The search header counts each body (PL-03). A tap's stamp says how it was made (original PL-04). Model and Pair have status lines (PL-08). The setup forms are nested grow bubbles (PL-08). Pendants stay on the Omi page (PL-08). Questions and browser steps appear in chat (PL-09). These stage 1 additions were removed: claims and the ribbon on chat, '· LIVE', counts under a day row, the heard count in the day header, the note's x circle, the find circle, and the tap's discuss circle (its line quotes, original PL-04).
+  Assumed: the original handoff outranks the prototype on what exists; the prototype outranks stage 1 on how it looks. Reversible: yes.
+  Blocks: nothing.
+
+- G058 — node: n.app — volatility: medium — last_reviewed: redesign
+  Derived where the prototype is silent. A browser draft is a cart card: tag DRAFT, its held request bodies as TEXT (else 'METHOD url'), the first URL without its scheme as STAMP, and ↗ to the cart page while pending. The cart page shows the whole shown text, the step's record and a discuss circle. A heard line inside a tap names only its speaker, and is read 'heard · speaker'. A decided proposal stays in place while its colour sweeps (T) and is then consumed (the door counts it). Approve is labelled for the action it signs (Approve, Grant or Deploy). Model's role rows show only once a listing exists. The ribbon shows only when the day has talk or taps. The note's save circle and Model's connect circle are always shown, as in the prototype; the D1 kill test types the owner's words into a field before pressing that field's circle.
+  Assumed: as listed. Reversible: yes.
+  Blocks: nothing.
+
+- G059 — node: n.browser — volatility: medium — last_reviewed: redesign
+  A browser draft's shown text writes request bodies raw (form-urlencoded or JSON), not 'decoded for reading' (PL-01). The app reads the URL and bodies by parsing Request.Shown's layout (app/lib/ui/common.dart heldOf).
+  Assumed: the app parses 'METHOD URL' / headers / blank / body; requests a blank line apart. Reversible: yes.
+  Blocks: a readable cart text; a layout change in Shown() breaks the cart card. Closes when: the draft event carries each held request's method, url and decoded fields.
+
+- G060 — node: n.app_device — volatility: medium — last_reviewed: phase-5
+  universal_ble 3.3.0 connects by MAC with BluetoothAdapter.getRemoteDevice and names no address type. On Android 14+, Omi's app connects with getRemoteLeDevice(address, ADDRESS_TYPE_RANDOM) (OmiBleManager.connectGatt, with a comment saying that is the correct type). After a phone restart, the stack may not know the Omi's address type until a scan sees it.
+  Assumed: the stack keeps the address type it learned from the pairing scan; first_run_checklist item 8 (phone restart, then the Omi links without pairing again) checks it; if it fails, pairing again from Pendants scans and links. Reversible: yes (BleTransport only).
+  Blocks: first_run_checklist item 8 on Android 14+ phones. Closes when: an upstream universal_ble change or fork that passes the address type, or the native port G039 names.
+
+- G061 — node: n.app_device — volatility: medium — last_reviewed: phase-5
+  During recording transfers, Omi's app holds a partial wake lock inside a dataSync foreground service (SyncTransferForegroundService.kt, issue #5221). Plebian's connectedDevice LinkService holds no wake lock.
+  Assumed: the foreground service plus Bluetooth notifications keep offline sync moving with the screen off; checked by first_run_checklist items 6 and 7. Reversible: yes.
+  Blocks: nothing in CI. Closes when: a failed screen-off sync on the owner's phone.
+
+- G062 — node: n.app_device — volatility: medium — last_reviewed: phase-5
+  Stored audio is posted with the clock offset read at the latest connect. A stretch recorded before an earlier time sync and not synced at that connect carries that earlier skew; the firmware keeps no per-record clock history.
+  Assumed: a stretch syncs at the first connect after it is recorded (sync starts on every link). Reversible: yes.
+  Blocks: nothing. Closes when: a firmware or API field carrying the clock state per record.
+
+- G063 — node: n.app_device — volatility: medium — last_reviewed: phase-5
+  The battery-optimization exemption is asked once each time a pendant is paired, through the system's own dialog, as Omi's app asks it. If the owner declines, the OS may stop the links in the background, and on Android 12+ LinkService's sticky restart may be refused.
+  Assumed: asking at pairing, not at every app start, matches Omi's single onboarding ask. Reversible: yes (one method-channel call in OmiPairing.choose).
+  Blocks: nothing.
+
+- G064 — node: n.underlay — volatility: medium — last_reviewed: phase-5
+  Thread-side twin of G031 (extend G031 or new). The lamp also prices a heard word by its thread information, and a thread of n words caps that near log2(n). A word reaches the 10-bit line only once the thread holds about a thousand words per use of it. So on a new box, nothing heard wakes anything until the owner has written a few thousand words, however rare the heard words are. Measured: invoice, culvert and pipe read 6.75 bits on A08's original thread.
+  Assumed: As specified (TP-07 heard wake, TP-01 lamp, recall.Info past ColdStart); A08 builds a lived-in thread first. Reversible: yes (server/recall Info for grammar.Thread).
+  Blocks: nothing (A08 builds a lived-in thread). Closes when: if the thread side gets a prior: the English word frequencies the grammar already ships, as G031 suggests for the heard side.
+
+- G065 — node: n.feeds — volatility: medium — last_reviewed: phase-5
+  Better approach, one sentence (settled stays settled): a batch a feed delivers at once (a texts or mail backfill on first link) could count as one arrival, as a live Omi stream now does, so a feed whose history is one burst would not ask 'quiet … (0s), longer than its longest quiet so far (0s)' after its first second of quiet.
+  Assumed: As specified: each message is an arrival, timed when the server lands it; at cold start the first quiet past the burst's processing gaps asks once (A08 shows two such texts questions). Reversible: yes (server/watch, server/feeds Put).
+  Blocks: nothing (the question is asked and answered like any other). Closes when: an owner decision on whether a backfill counts as one arrival.
+
+- G066 — node: n.audio — volatility: medium — last_reviewed: phase-5
+  A live stream's newest frame is kept in memory and written to the store only when the stream closes (avoids a store write per frame, about 50 a second). After a crash mid-stream, the Omi's quiet counts from the stream's first frame, so one early question is possible. A stall inside an open stream asks once but does not join the quiet history.
+  Assumed: a crash is itself a quiet from the server's view; the app opens a new socket on each Omi reconnect (app/lib/link.dart attachOmi), so a reconnect's quiet is recorded by Opened. Reversible: yes (server/watch).
+  Blocks: nothing. Closes when: if early questions after crashes show up: write the newest frame when a stretch lands.
+
+- G067 — node: n.app — volatility: medium — last_reviewed: redesign
+  The shadow pass's cost on a mid-range phone is unmeasured. Per shadow pixel there are at most 96 ray-box tests per tower, for the 24 towers nearest the screen at most, over (width/2) x (height/2) pixels. It is redrawn only when a tower, the scroll or the light changes. Nothing in the build runs it on a phone GPU; flutter_tester rasterises it on the CPU at about 1.4 s per pass.
+  Assumed: the reference's cost, as the owner tuned it on the prototype. Reversible: yes (fewer towers, or redraw only at rest).
+  Blocks: knowing whether a page change holds 60 fps on the owner's phone.
+
+- G068 — node: n.app — volatility: low — last_reviewed: redesign
+  Where the port departs from the reference engine for Flutter (each to confirm):
+- The scene is read after every frame, not on each state change, so a body restarts its curl only when its own layout moved.
+- Leaving a page finishes a section closing or an item being consumed instead of dropping it.
+- A closing grow bubble keeps its contents drawn, taking no room, while it shrinks; the reference shrinks before the state changes, and the picture is the same.
+- A popped page stays until its last box has left the screen.
+- A page's boxes that load after it arrives come in as its stones.
+- A queued message and its echo are one body (chat:m:<client_msg_id>).
+- The shadow pixels are aligned to the page's content and cover the screen only; the reference's canvas is 1.5 screens tall from 210 px above. The per-pixel jitter pattern therefore differs.
+- The shader's tower count is a float and each tower's absorption a vec4.
+  Assumed: as listed. Reversible: yes.
+  Blocks: nothing.
+
+- G069 — node: n.app — volatility: medium — last_reviewed: redesign
+  The shadow shader's pixel output was not compared with WebGL: SwiftShader exhausts memory compiling it. Parity is its source text (engine_parity_test checks it is the reference's with the listed substitutions) and its uniforms (checked against the reference's draw() run with a stand-in GL).
+  Assumed: the GPU runs the same GLSL the same way. Reversible: yes (a GPU runner).
+  Blocks: nothing.
+
+- G070 — node: n.ops — volatility: medium — last_reviewed: phase-5
+  The pi job turns off kernel.apparmor_restrict_unprivileged_userns on its ubuntu-24.04-arm runner, when the switch exists, so bubblewrap can run inside the Debian 13 box.
+  Assumed: the runner image enables Ubuntu 24.04's default restriction, and a Debian or Raspberry Pi OS box has no such switch. Reversible: yes (run the job on ubuntu-22.04-arm instead).
+  Blocks: TestOwnerPath's sandboxed step in the pi job if the assumption is wrong. Closes when: the first pi job run.
+
+- G071 — node: n.tools — volatility: medium — last_reviewed: phase-5
+  On Ubuntu 23.10 and newer, AppArmor confines unprivileged user namespaces; the release's bubblewrap at /opt/plebian/bin has no profile, so the tools sandbox cannot open namespaces there (extends G007).
+  Assumed: the setup skill reports it at step 1 and install changes nothing outside its root; the owner decides about a profile or the switch. Reversible: yes.
+  Blocks: shell steps on such hosts.
+
+- G072 — node: n.ops — volatility: medium — last_reviewed: phase-5
+  AG-09 and the n.ops guarantee name a `backup` command; none exists (backups run inside serve each night at the 4 am cut), and the usage line no longer names one.
+  Assumed: the nightly backup inside serve covers what the spec needs. Reversible: yes (a `backup` command calling ops.Backup.Once as the server account).
+  Blocks: nothing in A01–A20.
+
+- G073 — node: n.ops — volatility: medium — last_reviewed: phase-5
+  update downloads the speech models (~530 MB) and the release's browser bundle (~240 MB) again even when the installed ones match their pins.
+  Assumed: acceptable on the owner's connection. Reversible: yes (keep each file's pinned sum beside it and skip a match).
+  Blocks: nothing.
+
+- G074 — node: n.ops — volatility: medium — last_reviewed: phase-5
+  Pi 5 kernels use 16K pages; v0.0.1's arm64 program, speech libraries, restic, bubblewrap, Node and Chromium all have 64K-aligned LOAD segments (readelf), so they load; running correctly under 16K pages is unverified (CI runners use 4K).
+  Assumed: they run. Reversible: yes (Raspberry Pi OS can boot its 4K kernel).
+  Blocks: nothing known. Closes when: the owner's first run on the Pi.
+
+- G075 — node: n.loop — volatility: medium — last_reviewed: phase-5
+  TP-02 step 11's threshold (a sub-agent runs a tool whose readings have run longer than the median line, or that has none yet) is not built as written. Sub-agents run for browse, and for lookup rows longer than half of what B leaves after the request (the same 'half of the rest' rule as the strata fill).
+  Assumed: the room-based threshold; scripted acceptance turns stay one model call per round. Reversible: yes.
+  Blocks: sub-agents for fetch, run and read outputs that run long.
+
+- G076 — node: n.ops — volatility: medium — last_reviewed: phase-5
+  The first sweep comes a week after a model is first connected; PL-06 says weekly but not when the first sweep runs. The clock does not learn another cadence.
+  Assumed: SweepEvery = 7 days from the first connected model (setting sweep_at). Reversible: yes.
+  Blocks: a learned sweep cadence.
+
+- G077 — node: n.ops — volatility: medium — last_reviewed: phase-5
+  The mechanic's interface is underspecified. Built: the owner's command runs in a clone under the outside folder, as the tools user with the network, with the item text in $PLEBIAN_TASK (modelled on a coding agent's headless mode, e.g. `claude -p "$PLEBIAN_TASK"`). Its own credentials must live under the tools user's HOME (the workspace); no named secret can be handed to it.
+  Assumed: PLEBIAN_TASK, PLEBIAN_TITLE, PLEBIAN_BRANCH and github_token in its environment; the timeout is one sweep period. Reversible: yes.
+  Blocks: mechanics that need an API key passed as a secret.
+
+- G078 — node: n.ops — volatility: medium — last_reviewed: phase-5
+  The candidate for a mechanic's branch is the server workflow's build-<GOARCH> artifact of the branch's push run, fetched through GitHub's REST API (archive_download_url). Artifacts expire with the repository's retention.
+  Assumed: the artifact layout server.yml uploads today. Reversible: yes.
+  Blocks: candidates from other CI systems.
+
+- G079 — node: n.ops — volatility: medium — last_reviewed: phase-5
+  A declined standing offer never returns. TP-07 says it returns when its record beats where it stood when declined, but the decision overlay is keyed by the step name.
+  Assumed: skip is final per step. Reversible: yes (version the offer id).
+  Blocks: re-offers.
+
+- G080 — node: n.ops — volatility: medium — last_reviewed: phase-5
+  When an update is ready, a difference waits, or the mechanic fails, nothing notifies the owner; only the Proposals badge counts it. Claude Duet messages the user 'when something is done or needs a decision' (Anthropic's research preview of Oct 21 2026, as reported by hackernoon.com/what-is-claude-duet-inside-anthropics-always-on-ai-assistant and betanews.com/article/proactive-ai-agent-claude-duet). AG-07 notifications are only messages the agent starts.
+  Assumed: the badge carries it. Reversible: yes.
+  Blocks: learning of a ready deploy without opening Settings.
+
+- G081 — node: n.tools — volatility: medium — last_reviewed: phase-5
+  Owner-added MCP servers speak streamable HTTP only. A stdio server would have to run as the tools user through the runner, and that is not built.
+  Assumed: remote (HTTP) MCP servers. Reversible: yes.
+  Blocks: stdio MCP servers.
+
+- G082 — node: n.tools — volatility: medium — last_reviewed: phase-5
+  There is no Settings path for the owner to store a named secret for tools, scripts or MCP servers. Secrets come only from the cards (provider keys, mail, texts, bucket, GitHub token). AG-03 has tools refer to secrets by name.
+  Assumed: none needed by the scenarios. Reversible: yes.
+  Blocks: MCP servers and scripts that need a key.
+
+- G083 — node: n.models — volatility: medium — last_reviewed: phase-5
+  No output_config.effort or thinking parameter is sent, so the provider's default effort applies (medium on the current Opus). The spec picks no effort.
+  Assumed: provider default. Reversible: yes.
+  Blocks: nothing.
+
+- G084 — node: n.models — volatility: medium — last_reviewed: phase-5
+  A refusal (stop_reason refusal) hands the turn to the owner's next route rather than using Anthropic's server-side fallbacks beta. With a single route the exchange fails and shows a failed model step.
+  Assumed: the owner's ordered provider list is the fallback (AG-02). Reversible: yes.
+  Blocks: nothing.
+
+- G085 — node: n.ops — volatility: medium — last_reviewed: phase-5
+  `propose` is read-class, like `entry`, so a turn a landing opened can write a brief item that the owner may then approve into the mechanic.
+  Assumed: the owner reads every item before approving. Reversible: yes (draft propose with someone else's words in view, or stamp the item's origin).
   Blocks: nothing.

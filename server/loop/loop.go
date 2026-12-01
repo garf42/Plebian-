@@ -45,6 +45,7 @@ type Loop struct {
 
 	lastActive time.Time
 	sleptAt    int64
+	lastN      int // the newest request's count, in its model's tokens
 
 	wake     chan struct{}
 	mu       sync.Mutex

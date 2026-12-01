@@ -20,7 +20,8 @@ import (
 var churn = []string{"/proc", "/sys", "/dev", "/run", "/tmp", "/var/tmp", "/var/log", "/var/cache", "/var/crash",
 	"/var/lib/systemd/coredump", "/var/lib/apt", "/var/lib/dpkg", "/home", "/root", "/snap", "/mnt", "/media",
 	"/var/lib/docker", "/var/lib/containerd", "/opt/hostedtoolcache", "/opt/runner", "/usr/share/rust", "/swapfile",
-	"/var/lib/waagent", "/var/lib/cloud", "/var/lib/sudo", "/var/lib/private", "/var/lib/polkit-1"}
+	"/var/lib/waagent", "/var/lib/cloud", "/var/lib/sudo", "/var/lib/private", "/var/lib/polkit-1",
+	"/opt/hca"} // /opt/hca: the hosted runner's compute agent logs there (CI run 46562714227)
 
 // What install may write outside its root: the two accounts and their linger flags, and
 // the files of the system packages the box lacked (hostPackage's, removed before the run).

@@ -29,6 +29,6 @@ func (s *subBrowse) Class(in json.RawMessage) tools.Class { return s.b.Class(in)
 func (s *subBrowse) ReachesOut(in json.RawMessage) bool   { return s.b.ReachesOut(in) }
 func (s *subBrowse) Run(ctx context.Context, in json.RawMessage) (tools.Result, error) {
 	b := *s.b
-	b.Send = func(ctx context.Context, r models.Request) (models.Response, error) { return (*s.k).L.SubCall(ctx, r) }
+	b.Model = (*s.k).L.SubModel()
 	return b.Run(ctx, in)
 }

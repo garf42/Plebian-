@@ -187,6 +187,88 @@ jobs:
           name: acc-${{ steps.arch.outputs.arch }}-${{ steps.name.outputs.n }}-run${{ matrix.run }}
           path: run.log
 
+  # The owner's path on the owner's OS: current Raspberry Pi OS is built on Debian 13 "trixie"
+  # (raspberrypi.com, "Trixie — the new version of Raspberry Pi OS", October 2025). A systemd
+  # container of that base on an arm64 runner, with only what --no-install-recommends brings
+  # (no user D-Bus), takes the build job's artifact through .claude/skills/setup's steps
+  # (TestOwnerPath: install with the owner's zone, start, pair, the model, a message whose
+  # turn runs a sandboxed step, update, uninstall; TestTailnetPath: the sign-in link, the
+  # auth key, pairing over the tailnet), then A01–A03, each once. Not part of the gate.
+  pi:
+    needs: build
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: |
+            go.sum
+            tests/fixtures/go.sum
+            tests/acceptance/go.sum
+      - uses: actions/download-artifact@v8
+        with:
+          name: build-arm64
+          path: dist
+      - name: Speech models (pinned in server/ops/speech.go)
+        id: speech
+        uses: actions/cache@v6
+        with:
+          path: ${{ runner.temp }}/speech
+          key: speech-${{ hashFiles('server/ops/speech.go') }}
+      - name: Fetch speech models
+        if: steps.speech.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p "$RUNNER_TEMP/speech" && cd "$RUNNER_TEMP/speech"
+          grep -o 'sherpaReleases + "[^"]*"' "$GITHUB_WORKSPACE/server/ops/speech.go" | sed 's/sherpaReleases + "//; s/"$//' | while read -r p; do
+            curl -sSfL -o "$(basename "$p")" "https://github.com/k2-fsa/sherpa-onnx/releases/download/$p"
+          done
+          for f in *.tar.bz2; do tar -xjf "$f"; done
+      - name: Browser bundle (server/browser/bundle, as each release ships it)
+        run: |
+          server/browser/bundle/build.sh "$RUNNER_TEMP/bundle"
+          tar -xzf "$RUNNER_TEMP"/bundle/plebian-browser-linux-*.tar.gz -C "$RUNNER_TEMP"
+      - name: The acceptance driver, built static for the box
+        run: cd tests/acceptance && CGO_ENABLED=0 go test -c -o "$RUNNER_TEMP/acceptance.test" .
+      - name: A systemd box on Debian 13 trixie, arm64
+        run: |
+          # The runner's Ubuntu 24.04 confines unprivileged user namespaces through AppArmor
+          # (kernel.apparmor_restrict_unprivileged_userns, an Ubuntu switch a Debian box does
+          # not have); the tools sandbox, bubblewrap as the tools account, needs them.
+          if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0; fi
+          # poppler-utils is there as on the runners: A01 removes it and checks install's apt path
+          # puts it back; Chromium's libraries are not, so TestOwnerPath runs Playwright's list.
+          docker build -t pi-box - <<'EOF'
+          FROM debian:trixie
+          RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends systemd systemd-sysv dbus libpam-systemd sudo ca-certificates curl python3 iproute2 libopus0 poppler-utils && apt-get clean
+          STOPSIGNAL SIGRTMIN+3
+          CMD ["/sbin/init"]
+          EOF
+          docker run -d --name pi --privileged --cgroupns=host -v /sys/fs/cgroup:/sys/fs/cgroup:rw --tmpfs /run --tmpfs /run/lock pi-box
+          for i in $(seq 1 150); do s=$(docker exec pi systemctl is-system-running 2>/dev/null || true); case "$s" in running|degraded) break;; esac; sleep 0.2; done
+          echo "box: $s"; docker exec pi sh -c '. /etc/os-release; echo "$PRETTY_NAME $(dpkg --print-architecture)"'
+          chmod +x dist/fixture
+          docker cp dist pi:/dist
+          docker cp "$RUNNER_TEMP/speech" pi:/speech
+          docker cp "$RUNNER_TEMP/browser" pi:/browser
+          docker cp "$RUNNER_TEMP/acceptance.test" pi:/acceptance.test
+      - name: The owner's path, then A01–A03, in the box
+        run: |
+          docker exec -e PLEBIAN_ARTIFACT=/dist/plebian-linux-arm64.tar.gz -e PLEBIAN_COMMIT="$GITHUB_SHA" -e FIXTURE_BIN=/dist/fixture \
+            -e PLEBIAN_SPEECH_FROM=/speech -e PLEBIAN_BROWSER_FROM=/browser -w / pi \
+            /acceptance.test -test.run '^(TestOwnerPath|TestTailnetPath|TestA01|TestA02|TestA03)$' -test.v -test.timeout 50m 2>&1 | tee pi.log; exit ${PIPESTATUS[0]}
+      - name: The box's journal
+        if: always()
+        run: docker exec pi journalctl --no-pager -o short-iso > pi-journal.log 2>&1 || true
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: pi-arm64
+          path: |
+            pi.log
+            pi-journal.log
+
   server:
     needs: acceptance
     if: always()
@@ -217,7 +299,7 @@ jobs:
       - name: Unit and node tests passed
         if: always()
         run: |
-          grep -E "^(--- FAIL|FAIL|ok )" build-out/unit.log | grep -v "^ok" | head -20 || true
+          grep -E -A4 "^--- FAIL" build-out/unit.log | head -60 || true
           [ "$(cat build-out/unit.outcome)" = success ]
       - uses: actions/upload-artifact@v7
         if: always()

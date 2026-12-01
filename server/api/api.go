@@ -45,6 +45,7 @@ type Hooks struct {
 	Setup      func(w http.ResponseWriter, r *http.Request, card string)           // /v1/setup/{card}
 	Browser    func(w http.ResponseWriter, r *http.Request)                        // /v1/browser/live
 	Week       func(ctx context.Context) (any, error)
+	Decided    func() // a signed decision on a brief item was recorded (This week acts on it)
 	SetupCards func(ctx context.Context) (any, error)
 }
 
@@ -361,6 +362,9 @@ func (a *Server) admin(w http.ResponseWriter, r *http.Request, dev string) {
 			http.Error(w, "", http.StatusInternalServerError)
 			return
 		}
+		if a.Hooks.Decided != nil {
+			a.Hooks.Decided()
+		}
 		writeJSON(w, map[string]bool{"ok": true})
 		return
 	}
@@ -416,6 +420,12 @@ func (a *Server) week(w http.ResponseWriter, r *http.Request, _ string) {
 					}
 				}
 			}
+		}
+		if _, ok := wk["health"]; !ok {
+			wk["health"] = a.health(r.Context())
+		}
+		if _, ok := wk["spend"]; !ok {
+			wk["spend"] = a.spend(r.Context())
 		}
 		writeJSON(w, wk)
 		return

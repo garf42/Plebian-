@@ -14,6 +14,7 @@ import 'package:plebian/ui/admin.dart';
 import 'package:plebian/ui/common.dart';
 import 'package:plebian/ui/journal.dart';
 import 'package:plebian/ui/shell.dart';
+import 'package:plebian/ui/stage.dart';
 
 import '../support/fakes.dart';
 import '../support/fixtures.dart';
@@ -26,7 +27,12 @@ Future<void> _font() async {
 }
 
 void main() {
-  setUpAll(_font);
+  // The shadow pass is drawn for the shots a person looks at (it runs on the
+  // CPU here, slowly); without SHOTS the screens render on the plain ground.
+  setUpAll(() async {
+    await _font();
+    if (_out != null) await Stage.load();
+  });
 
   final screens = <String, (Widget Function(), void Function(AppModel)?)>{
     'chat': (() => const Shell(), null),

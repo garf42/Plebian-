@@ -563,9 +563,15 @@ func (n *Node) Live(ctx context.Context, codec int, next func() (Frame, error), 
 				return err
 			}
 			s.onSpeech = onSpeech
-		}
-		if n.Watch != nil {
-			n.Watch.Arrived(ctx, n.Clock.Now())
+			// A live stream is one arrival for the Omi's silence watch (src.omi: a stream
+			// while connected): its first frame ends the quiet, the rest carry it on, and
+			// the next quiet starts at its last frame.
+			if n.Watch != nil {
+				n.Watch.Opened(ctx, n.Clock.Now())
+				defer n.Watch.Closed(ctx)
+			}
+		} else if n.Watch != nil {
+			n.Watch.More(n.Clock.Now())
 		}
 		if err := s.packet(ctx, f.Packet, f.Data); err != nil {
 			s.end(ctx)

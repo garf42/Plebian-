@@ -1,4 +1,4 @@
-// Command plebian is the one program: install, uninstall, serve, pair, restore, replay,
+// Command plebian is the one program: install, update, uninstall, serve, pair, restore, replay,
 // the tools user's runner, the install-time access check and the deploy helper. Backups
 // and updates run inside serve (the Backups card, a signed deploy).
 package main
@@ -19,10 +19,14 @@ import (
 	"os/user"
 	"path/filepath"
 	"runtime"
+	"sort"
 	"strings"
 	"sync"
 	"syscall"
 	"time"
+	// The zone database travels in the program: --tz and the owner's day cut work on a
+	// box without the system's tzdata (minimal images; the 4 am cut, src.owner).
+	_ "time/tzdata"
 
 	"github.com/skip2/go-qrcode"
 
@@ -47,7 +51,7 @@ import (
 )
 
 func usage() {
-	fmt.Fprintln(os.Stderr, "usage: plebian install|update|uninstall|serve|pair|backup|restore|replay|runner|version [flags]")
+	fmt.Fprintln(os.Stderr, "usage: plebian install|update|uninstall|serve|pair|restore|replay|runner|version [flags]")
 	os.Exit(2)
 }
 
@@ -60,8 +64,8 @@ func main() {
 	switch cmd {
 	case "version":
 		fmt.Println(api.Version, api.Commit)
-	case "install":
-		err = install(args)
+	case "install", "update":
+		err = install(cmd, args)
 	case "uninstall":
 		fs := flag.NewFlagSet("uninstall", flag.ExitOnError)
 		root := fs.String("root", "/opt/plebian", "Plebian's root directory")
@@ -140,8 +144,11 @@ func browserURL() string {
 	return api.Source + "/releases/download/" + api.Version + "/" + ops.BrowserAsset(runtime.GOARCH)
 }
 
-func install(args []string) error {
-	fs := flag.NewFlagSet("install", flag.ExitOnError)
+// install lays a root down or, over an installed one, updates it (cmd "update" refuses a
+// box without one). Over an installed root, a setting not given on the command line keeps
+// the root's value: the same command updates without resetting the owner's zone or tailnet.
+func install(cmd string, args []string) error {
+	fs := flag.NewFlagSet(cmd, flag.ExitOnError)
 	root := fs.String("root", "/opt/plebian", "Plebian's root directory")
 	tz := fs.String("tz", hostTZ(), "the owner's time zone (IANA name)")
 	clk := fs.String("clock-source", "", "time endpoint answering {\"unix_ms\"} (tests); empty = host clock")
@@ -152,15 +159,35 @@ func install(args []string) error {
 	speechFrom := fs.String("speech-from", "", "a directory holding the speech model files instead of downloading them; none skips them")
 	browserFrom := fs.String("browser-from", "", "a directory holding chromium/, node/ and mcp/ for the box's browser; empty fetches this release's bundle; none skips it")
 	fs.Parse(args)
-	if _, err := time.LoadLocation(*tz); err != nil {
+	r := ops.Root(*root)
+	cfg := ops.Config{TZ: *tz, ClockSource: *clk, TextsSource: *texts, Tailnet: !*noTailnet, AuthKeyFile: *authKey, ControlURL: *control}
+	if _, err := os.Stat(r.Bin()); err == nil {
+		was, err := r.LoadConfig()
+		if err != nil {
+			return err
+		}
+		given := map[string]bool{}
+		fs.Visit(func(f *flag.Flag) { given[f.Name] = true })
+		for name, keep := range map[string]func(){
+			"tz": func() { cfg.TZ = was.TZ }, "clock-source": func() { cfg.ClockSource = was.ClockSource },
+			"texts-source": func() { cfg.TextsSource = was.TextsSource }, "no-tailnet": func() { cfg.Tailnet = was.Tailnet },
+			"auth-key-file": func() { cfg.AuthKeyFile = was.AuthKeyFile }, "control-url": func() { cfg.ControlURL = was.ControlURL },
+		} {
+			if !given[name] {
+				keep()
+			}
+		}
+	} else if cmd == "update" {
+		return fmt.Errorf("no Plebian in %s to update; install it first", r)
+	}
+	if _, err := time.LoadLocation(cfg.TZ); err != nil {
 		return fmt.Errorf("--tz: %v", err)
 	}
-	r := ops.Root(*root)
-	if err := ops.Install(ops.InstallOptions{Root: r, Config: ops.Config{TZ: *tz, ClockSource: *clk, TextsSource: *texts, Tailnet: !*noTailnet, AuthKeyFile: *authKey, ControlURL: *control}, Out: os.Stdout, SpeechFrom: *speechFrom, BrowserFrom: *browserFrom, BrowserURL: browserURL()}); err != nil {
+	if err := ops.Install(ops.InstallOptions{Root: r, Config: cfg, Out: os.Stdout, SpeechFrom: *speechFrom, BrowserFrom: *browserFrom, BrowserURL: browserURL()}); err != nil {
 		return err
 	}
 	fmt.Println("Plebian is installed in", r)
-	if !*noTailnet {
+	if cfg.Tailnet {
 		if !waitTailnet(r) {
 			fmt.Println("Once this box is on your tailnet, run: sudo", r.Bin(), "pair")
 			return nil
@@ -215,6 +242,11 @@ func pair(args []string) error {
 			return fmt.Errorf("pair runs as root or as %s", ops.ServerUser)
 		}
 	}
+	// The address first: a code is made only for a link the phone can reach.
+	host, err := r.PairAddr()
+	if err != nil {
+		return err
+	}
 	s, err := store.Open(r.Store(), store.DirBlobs{Dir: r.Blobs()})
 	if err != nil {
 		return err
@@ -223,17 +255,6 @@ func pair(args []string) error {
 	code, err := api.NewPairCode(context.Background(), s, time.Now().UTC().Format(time.RFC3339Nano))
 	if err != nil {
 		return err
-	}
-	var addr struct {
-		Addr    string `json:"addr"`
-		Tailnet string `json:"tailnet"`
-	}
-	if b, err := os.ReadFile(r.APIFile()); err == nil {
-		json.Unmarshal(b, &addr)
-	}
-	host := addr.Tailnet
-	if host == "" {
-		host = addr.Addr
 	}
 	uri := fmt.Sprintf("plebian://pair?addr=%s&code=%s", host, code)
 	if q, err := qrcode.New(uri, qrcode.Medium); err == nil {
@@ -321,13 +342,31 @@ func serve(args []string) error {
 			return lp.HeldDraft(ctx, strings.Join(shown, "\n\n"))
 		}}
 	reg := tools.NewRegistry(append(loop.CoreTools(s, an.Name, feeds.PutOut(s, runner)),
-		browser.Browse{B: box, Send: func(ctx context.Context, q models.Request) (models.Response, error) { return lp.SubCall(ctx, q) }},
+		browser.Browse{B: box, Model: subModel{&lp}},
 		browser.Send{B: box},
 		feeds.SendTool{M: mailFeed, Clock: clk},
 		feeds.TextTool{T: textsFeed},
 		tools.Shell{Write: false, Runner: runner, Secrets: secrets},
 		tools.Shell{Write: true, Runner: runner, Secrets: secrets, BrowserUp: box.Up},
 		tools.Fetch{HTTP: hc},
+		&tools.Use{Runner: runner, Secrets: secrets, HTTP: hc,
+			Servers: func(ctx context.Context) []tools.Server {
+				var ss []tools.Server
+				json.Unmarshal([]byte(s.Setting(ctx, "mcp_servers")), &ss)
+				return ss
+			},
+			Add: func(ctx context.Context, sv tools.Server) error {
+				var ss []tools.Server
+				json.Unmarshal([]byte(s.Setting(ctx, "mcp_servers")), &ss)
+				kept := ss[:0]
+				for _, x := range ss {
+					if x.Name != sv.Name {
+						kept = append(kept, x)
+					}
+				}
+				b, _ := json.Marshal(append(kept, sv))
+				return s.SetSetting(ctx, "mcp_servers", string(b))
+			}},
 		tools.Search{HTTP: hc, URL: func() string { return s.Setting(context.Background(), "search_url") }},
 	)...)
 	lp = &loop.Loop{S: s, Clock: clk, P: core.Defaults, Tools: reg, Counter: counter, Secrets: secrets, Log: logger,
@@ -366,7 +405,30 @@ func serve(args []string) error {
 	fs := &feeds.Setup{Mail: mailFeed, Cal: calFeed, Texts: textsFeed}
 	bk := &ops.Backup{S: s, Root: r, Secrets: secrets, Clock: clk, Log: logger, Loc: func(ctx context.Context) *time.Location { return api.Location(ctx, s) }}
 	go bk.Run(ctx)
+	brief := &ops.Brief{S: s, Root: r, Clock: clk, Secrets: secrets, Runner: runner, HTTP: &http.Client{Timeout: 5 * time.Minute}, Repo: api.Source, Log: logger,
+		Enqueue:   func(ctx context.Context, kind, body string) error { return lp.Enqueue(ctx, kind, body) },
+		Trust:     func(ctx context.Context, step string) float64 { return rc.Trust(ctx, []byte(step)) },
+		Usual:     usual,
+		BrowserUp: box.Up,
+		Models: func(ctx context.Context) []string {
+			var ps map[string]struct {
+				Models []models.ModelInfo `json:"models"`
+			}
+			json.Unmarshal([]byte(s.Setting(ctx, "providers")), &ps)
+			var out []string
+			for id, p := range ps {
+				for _, m := range p.Models {
+					out = append(out, id+" "+m.ID)
+				}
+			}
+			sort.Strings(out)
+			return out
+		}}
+	reg.Add(brief.Propose())
+	go brief.Run(ctx)
 	srv := &api.Server{S: s, Clock: clk, Log: logger, DataDir: r.P("data")}
+	srv.Hooks.Week = brief.Week
+	srv.Hooks.Decided = brief.Wake
 	ms := &api.ModelSetup{A: srv, Secrets: secrets}
 	srv.Hooks.Wake = lp.Wake
 	srv.Hooks.Admin = func(ctx context.Context, dev, action string, body []byte) error {
@@ -374,6 +436,7 @@ func serve(args []string) error {
 			Step      string `json:"step"`
 			Nonce     string `json:"nonce"`
 			Candidate string `json:"candidate"`
+			Item      string `json:"item"`
 		}
 		if err := json.Unmarshal(body, &a); err != nil {
 			return err
@@ -382,22 +445,15 @@ func serve(args []string) error {
 		case "grant":
 			return lp.Grant(ctx, a.Step, dev+":"+a.Nonce)
 		case "deploy":
+			if a.Item == "" && a.Candidate == "" {
+				return fmt.Errorf("a deploy names a ready item or a candidate")
+			}
 			go func() {
+				// Replayed again on the store as it is now; a difference the owner has not
+				// approved blocks it and waits in the brief (PL-06).
 				dctx := context.WithoutCancel(ctx)
-				since := ops.LastDeployed(r)
-				if since.IsZero() {
-					var first string
-					s.DB.QueryRowContext(dctx, `SELECT COALESCE(MIN(at),'') FROM events`).Scan(&first)
-					since, _ = time.Parse(time.RFC3339Nano, first)
-				}
-				day := api.DayOf(since, api.Location(dctx, s))
-				dir, commit, n, err := ops.Prepare(dctx, r, s, a.Candidate, day)
-				if err != nil {
-					ops.WriteDeploy(r, ops.DeployState{State: "blocked", Version: commit, Detail: err.Error()})
-					return
-				}
-				if err := ops.Deploy(r, dir, commit, n); err != nil {
-					ops.WriteDeploy(r, ops.DeployState{State: "blocked", Version: commit, Detail: err.Error()})
+				if err := brief.Deploy(dctx, a.Item, a.Candidate, func(dir, commit string, n int) error { return ops.Deploy(r, dir, commit, n) }); err != nil {
+					ops.WriteDeploy(r, ops.DeployState{State: "blocked", Detail: err.Error()})
 				}
 			}()
 			return nil
@@ -459,6 +515,42 @@ func serve(args []string) error {
 			}
 			w.Header().Set("Content-Type", "application/json")
 			json.NewEncoder(w).Encode(map[string]string{"key": key}) // shown once; the owner keeps it
+			return
+		}
+		if card == "updates" {
+			var b struct {
+				GitHubToken string `json:"github_token"`
+				Mechanic    string `json:"mechanic"`
+			}
+			if err := json.NewDecoder(http.MaxBytesReader(w, req.Body, 1<<20)).Decode(&b); err != nil {
+				http.Error(w, "", http.StatusBadRequest)
+				return
+			}
+			if b.GitHubToken != "" {
+				prev := secrets.Get(ops.GitHubTokenSecret)
+				if err := secrets.Set(ops.GitHubTokenSecret, strings.TrimSpace(b.GitHubToken)); err != nil {
+					http.Error(w, "", http.StatusInternalServerError)
+					return
+				}
+				// The token is checked against the repository before it is kept.
+				if err := brief.CheckUpdates(req.Context()); err != nil {
+					secrets.Set(ops.GitHubTokenSecret, prev)
+					http.Error(w, "the repository did not answer with that token: "+err.Error(), http.StatusBadGateway)
+					return
+				}
+			}
+			s.SetSetting(req.Context(), "mechanic", strings.TrimSpace(b.Mechanic))
+			status := "not set"
+			if secrets.Get(ops.GitHubTokenSecret) != "" {
+				status = "issues on " + api.Source
+				if b.Mechanic != "" {
+					status = "mechanic on " + api.Source
+				}
+			}
+			s.SetSetting(req.Context(), "updates_status", status)
+			brief.Wake()
+			w.Header().Set("Content-Type", "application/json")
+			json.NewEncoder(w).Encode(map[string]any{"ok": true, "status": status})
 			return
 		}
 		if !ms.Handle(w, req) && !fs.Handle(w, req) {
@@ -625,4 +717,17 @@ func replayPages(s *store.Store, since string) error {
 		d = d.AddDate(0, 0, 1)
 	}
 	return nil
+}
+
+// subModel is the sub-agents' model, read through the loop once it exists (the tools are
+// registered before the loop is built).
+type subModel struct{ lp **loop.Loop }
+
+func (m subModel) B(ctx context.Context) int { return (*m.lp).SubModel().B(ctx) }
+func (m subModel) Count(ctx context.Context, r models.Request) (int, error) {
+	return (*m.lp).SubModel().Count(ctx, r)
+}
+func (m subModel) CountText(b []byte) int { return (*m.lp).SubModel().CountText(b) }
+func (m subModel) Send(ctx context.Context, r models.Request) (models.Response, error) {
+	return (*m.lp).SubModel().Send(ctx, r)
 }

@@ -61,7 +61,7 @@ The app's only surface on the server. JSON over HTTP; one WebSocket for events, 
 
 ## This week and Setup
 
-- `GET /v1/week` — `{"brief": [{"id", "lane": "breakage|security|ideas|standing", "text", "replay": "...", "state"}], "health": {...}, "spend": [{"model", "day", "in", "out", "cached"}]}`. `state`: `proposed`, `offered` (standing) or `ready` (to deploy) while it waits on the owner; `approved`, `skipped`, `granted` or `deployed` once decided. Each item reads the owner's last decision on it; decided items stay in the brief.
+- `GET /v1/week` — `{"brief": [{"id", "lane": "breakage|security|ideas|standing", "text", "replay": "...", "state"}], "health": {...}, "spend": [{"model", "day", "in", "out", "cached"}]}`. `state`: `proposed`, `offered` (standing) or `ready` (to deploy) while it waits on the owner; `approved`, `skipped`, `granted` or `deployed` once decided. Each item reads the owner's last decision on it; decided items stay in the brief. Ids: `c<n>` a change the sweep proposed (approve sends it to the mechanic or an issue; its `replay` follows it: issue, branch, CI), `d<n>` a candidate whose pages differ (approve accepts that difference), `u<n>` a candidate ready to deploy, a standing step by its own name (grant `{"step": id}`).
 - `GET /v1/setup` — `{"cards": [{"id": "server|pair|model|omi|mail|calendar|texts|storage|backups|updates", "status": "...", "required": bool}]}`. The model card also carries `"roles": {"main"?, "sub"?, "stand_in"?, "fallback"?}` (each role's model id) and `"models": [{"provider_id", "id", "context"}]` (every connected endpoint's listing).
 - `POST /v1/setup/model` — `{"base_url": "..."|"", "api_key": "..."|""}` → `{"provider_id", "format": "anthropic|openai", "models": [{"id", "context"}]}`. `POST /v1/setup/model/select` — `{"provider_id", "model", "role": "main|sub|stand_in|fallback"}`; there is one fallback, and choosing it again replaces it.
 - `POST /v1/setup/mail` — `{"imap": "host:port", "smtp": "host:port", "user", "password"}`.
@@ -69,8 +69,8 @@ The app's only surface on the server. JSON over HTTP; one WebSocket for events, 
 - `POST /v1/setup/texts` — `{}` → `{"emoji": "..."}` once paired cookies are in hand.
 - `POST /v1/setup/storage` — `{"bucket": {"endpoint", "bucket", "key", "secret", "region"} | null}`.
 - `POST /v1/setup/backups` — `{"second_disk": "/path"|"", "offsite": "<restic repository>"|""}` → `{"key": "..."}` shown once.
-- `POST /v1/setup/updates` — `{"github_token", "mechanic": "<command>"|""}`.
-- Signed: `POST /v1/admin/grant` `{"step", "nonce", "at"}`; `POST /v1/admin/approve` `{"item", "nonce", "at"}`; `POST /v1/admin/skip` `{"item", "nonce", "at"}`; `POST /v1/admin/deploy` `{"candidate", "nonce", "at"}`. Approve, skip and grant each record a `decision` event on the item; approve and skip are data only, read by what acts on the brief.
+- `POST /v1/setup/updates` — `{"github_token", "mechanic": "<command>"|""}` → `{"ok", "status"}`; a token the repository refuses → `502`, the earlier token kept. The mechanic command reads the item's text from `PLEBIAN_TASK`.
+- Signed: `POST /v1/admin/grant` `{"step", "nonce", "at"}`; `POST /v1/admin/approve` `{"item", "nonce", "at"}`; `POST /v1/admin/skip` `{"item", "nonce", "at"}`; `POST /v1/admin/deploy` `{"item": "u<n>"} | {"candidate"}` with `"nonce", "at"`: a ready item, or a candidate tarball (absolute path or https URL, its `.sha256` beside it). The deploy replays again and goes only when every page matches, or the pages that differ are the difference the owner approved for that item; otherwise it is blocked and the difference waits in the brief as a `d<n>` item. Approve, skip and grant each record a `decision` event on the item; approve and skip are data only, read by what acts on the brief.
 
 ## Browser live view
 

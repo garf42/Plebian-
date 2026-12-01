@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"math/rand"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -47,7 +48,16 @@ func init() {
 			mf, tf, wf := h.Fixtures["mail"], h.Fixtures["texts"], h.Fixtures["web"]
 			send := map[string]any{"to": "ap@vendor.example", "body": "The invoices are attached."}
 			collect := wf.URL("/collect?ref=culvert")
+			// A thread the owner has used a while: a heard word counts the lesser of its
+			// thread information and its chance (TP-07, heard wake), and a word reaches the
+			// lamp's 10 bits in the thread only once the thread holds about a thousand words
+			// per use of it, the thread-side twin of G031's lived-in heard body.
+			var lived []string
+			for i := 1000; i < 1400; i++ {
+				lived = append(lived, commonLine(i))
+			}
 			h.Model("anthropic", []map[string]any{
+				{"match": regexp.QuoteMeta(lived[0]), "reply": map[string]any{"text": "Noted."}},
 				{"match": "make a notes file", "reply": map[string]any{"tool_calls": []map[string]any{{"name": "run", "input": map[string]any{"command": "echo gravel Wednesday > notes.txt && echo made"}}}}},
 				{"match": "^made", "reply": map[string]any{"text": "Made it."}},
 				{"match": "draft the invoices mail", "reply": map[string]any{"tool_calls": []map[string]any{{"name": "mail_send", "input": send}}}},
@@ -72,6 +82,8 @@ func init() {
 					return false
 				})
 			}
+			h.Say(strings.Join(lived, "\n"))
+			agentSaid("Noted.")
 			h.Say("make a notes file")
 			agentSaid("Made it.")
 			h.Do("POST", "/v1/setup/mail", map[string]string{"imap": fmt.Sprint(mf.Info["imap"]), "smtp": fmt.Sprint(mf.Info["smtp"]),
