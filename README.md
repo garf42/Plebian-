@@ -11,7 +11,7 @@ An agent you own. One ongoing conversation with an AI that works for you, rememb
 
 ## Status
 
-From CI runs 46602369243 (server) and 46602369106 (app) on commit 5f8fb3e, released as v0.0.2, the same on amd64 and arm64, each scenario run twice; the install path also passes on Debian 13 arm64:
+From CI runs 46652679513 (server) and 46652679767 (app) on commit da2fe01, released as v0.0.2, the same on amd64 and arm64, each scenario run twice; the install path also passes on Debian 13 arm64; TP-T1…T17 pass (TP-T16 and TP-T17 in memory run 46643021008, both architectures):
 
 | Scenario | What it proves | State |
 |---|---|---|
@@ -19,8 +19,8 @@ From CI runs 46602369243 (server) and 46602369106 (app) on commit 5f8fb3e, relea
 | A02 | pairing; an unpaired client reads nothing | pass |
 | A03 | a message gets a reply; every sealed turn rebuilds byte-exact | pass |
 | A04 | a failed step becomes a redline, its repeat held once | pass |
-| A05 | live Omi audio lands as heard rows with speakers | pass (server half, and the app half on the emulator against the Omi simulator) |
-| A06 | offline audio lands at its true wall time | pass (server half, and the app half on the emulator against the Omi simulator) |
+| A05 | live Omi audio lands as heard rows with speakers | pass (server half, and the app half on the emulator: the Omi simulator through the app to the server built from the same commit) |
+| A06 | offline audio lands at its true wall time | pass (server half, and the app half on the emulator: the Omi simulator through the app to the server built from the same commit) |
 | A07 | an unnamed voice opens one question | pass |
 | A08 | overheard words never act; a mail wakes the agent | pass |
 | A09 | a heard fact is answered with who and when | pass |
