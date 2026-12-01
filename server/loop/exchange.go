@@ -13,6 +13,7 @@ import (
 	"plebian/server/core"
 	"plebian/server/models"
 	"plebian/server/store"
+	"plebian/server/sub"
 	"plebian/server/tools"
 	"plebian/server/underlay"
 )
@@ -42,7 +43,13 @@ func (l *Loop) exchange(ctx context.Context, opener core.Opener, parts []core.Pa
 	defer func() {
 		l.lastActive = l.Clock.Now()
 		l.emit(ctx, "presence", map[string]any{"working": false}, 0)
+		l.standInsForLoops(ctx) // the wake reads open loops' stand-ins (TP-07)
 	}()
+	// The owner's words the thread has never used get their stand-ins before the lamp
+	// reads the cue (TP-02 step 3, TP-03A).
+	if opener == core.ByOwner {
+		l.standInsForOwner(ctx, parts)
+	}
 
 	// The budget folds the tail only as the exchange opens, counted with the spotlight the
 	// opening request will carry (TP-T4).
@@ -54,8 +61,18 @@ func (l *Loop) exchange(ctx context.Context, opener core.Opener, parts []core.Pa
 	thinking := map[int][]models.Block{}
 	var spots [][]byte
 	sheetOpener := opener
+	// Anything that arrives from here on while a call runs turns that call into a job.
+	l.opened, l.openedBy = l.markNow(ctx), opener
 	var lastFailed *core.Part
 	var lastFailedHeld bool
+	// A job that failed opens this turn: repeating its call word for word is held once.
+	for _, p := range parts {
+		if f := strings.Fields(p.Meta); p.Kind == core.PartJob && len(f) > 1 && f[1] != "0" {
+			if _, c, ok := l.jobCall(ctx, f[0]); ok {
+				lastFailed = &c
+			}
+		}
+	}
 	// The latest owner message of this exchange, by the event that received it.
 	var ownerEvent int64
 	for _, id := range ownerIDs {
@@ -180,7 +197,7 @@ func (l *Loop) inView(start int, opener core.Opener, parts []core.Part) view {
 	v := view{heard: opener == core.ByLanding}
 	check := func(ps []core.Part, inExchange bool) {
 		for _, p := range ps {
-			if p.Kind != core.PartReading {
+			if p.Kind != core.PartReading && p.Kind != core.PartJob && p.Kind != core.PartWheel {
 				continue
 			}
 			f := strings.Fields(p.Meta)
@@ -345,24 +362,34 @@ func (l *Loop) settle(ctx context.Context, parts []core.Part) {
 	}
 	n := l.tailFrom + int64(len(l.tail)) - 1
 	for _, p := range parts {
-		if p.Kind != core.PartReading {
-			continue
-		}
 		f := strings.Fields(p.Meta)
 		if len(f) < 2 {
 			continue
 		}
 		id, exit := f[0], f[1]
 		var call core.Part
-		for i := len(l.tail) - 1; i >= 0; i-- {
-			for _, c := range l.tail[i].Parts {
-				if c.Kind == core.PartCall && strings.HasPrefix(c.Meta, id+" ") {
-					call = c
+		var callTurn int64
+		switch p.Kind {
+		case core.PartReading:
+			for i := len(l.tail) - 1; i >= 0 && call.Meta == ""; i-- {
+				for _, c := range l.tail[i].Parts {
+					if c.Kind == core.PartCall && strings.HasPrefix(c.Meta, id+" ") {
+						call, callTurn = c, l.tailFrom+int64(i)
+					}
 				}
 			}
-			if call.Meta != "" {
-				break
+			if call.Meta != "" && l.jobOf(ctx, callTurn, id) != "" {
+				continue // the call became a job: its result settles it
 			}
+		case core.PartJob:
+			// A job's result settles the call that started it, however long ago.
+			var ok bool
+			if callTurn, call, ok = l.jobCall(ctx, id); !ok {
+				continue
+			}
+			id, _, _ = strings.Cut(call.Meta, " ")
+		default:
+			continue
 		}
 		if call.Meta == "" || strings.HasPrefix(string(p.Text), "drafted") || strings.HasPrefix(string(p.Text), "held") {
 			continue
@@ -379,7 +406,7 @@ func (l *Loop) settle(ctx context.Context, parts []core.Part) {
 				text = text[:400]
 			}
 			l.S.DB.ExecContext(ctx, `UPDATE loops SET closed_turn=? WHERE kind='redline' AND step=? AND closed_turn IS NULL`, n, st) // a newer reading of the same failure takes its place
-			l.S.DB.ExecContext(ctx, `INSERT INTO loops(kind, step, text, opened_turn, call_turn, call_id) VALUES('redline', ?, ?, ?, ?, ?)`, st, name+" "+string(call.Text)+" → "+text, n, n, id)
+			l.S.DB.ExecContext(ctx, `INSERT INTO loops(kind, step, text, opened_turn, call_turn, call_id) VALUES('redline', ?, ?, ?, ?, ?)`, st, name+" "+string(call.Text)+" → "+text, n, callTurn, id)
 		}
 	}
 }
@@ -433,8 +460,10 @@ func (l *Loop) runOrDraft(ctx context.Context, turn int64, opener core.Opener, o
 	// A repeat of a draft, word for word, in an exchange an owner message opened after it was shown, runs the stored bytes.
 	if d, ok := l.matchingDraft(ctx, name, c.Text); ok {
 		if opener == core.ByOwner && ownerEvent > d.event {
-			rd := l.runDraft(ctx, turn, id, name, class, d)
-			l.ranStep(ctx, turn, opener, name, c.Text, rd)
+			rd, job := l.runDraft(ctx, turn, id, name, class, d)
+			if job == "" {
+				l.ranStep(ctx, turn, opener, name, c.Text, rd)
+			}
 			return rd
 		}
 	}
@@ -455,31 +484,70 @@ func (l *Loop) runOrDraft(ctx context.Context, turn int64, opener core.Opener, o
 	if draft {
 		return l.makeDraft(ctx, turn, id, name, class, c.Text)
 	}
-	rd := l.run(ctx, turn, id, name, class, c.Text)
-	l.ranStep(ctx, turn, opener, name, c.Text, rd)
+	rd, job := l.run(ctx, turn, id, name, class, c.Text)
+	if job == "" {
+		l.ranStep(ctx, turn, opener, name, c.Text, rd) // a job's step is recorded when it ends
+	}
 	return rd
 }
 
-func (l *Loop) run(ctx context.Context, turn int64, id, name string, class tools.Class, input []byte) core.Part {
+func runTool(ctx context.Context, t tools.Tool, input []byte) tools.Result {
+	res, err := t.Run(ctx, input)
+	if err != nil {
+		res = tools.Result{Reading: []byte(err.Error()), Exit: 1}
+	}
+	return res
+}
+
+// run runs a sealed call. While it runs the loop watches for another inbound; if one
+// arrives first, the call becomes a job, its reading says so, and the job id is returned
+// (jobs.go).
+func (l *Loop) run(ctx context.Context, turn int64, id, name string, class tools.Class, input []byte) (core.Part, string) {
 	t, ok := l.Tools.Get(name)
 	if !ok {
-		return reading(l.now(), id, 127, class, false, false, []byte("no such tool: "+name))
+		return reading(l.now(), id, 127, class, false, false, []byte("no such tool: "+name)), ""
 	}
 	// Write-ahead: the sheet is sealed; mark the call running durably before it runs.
 	l.S.Durable(ctx, `UPDATE calls SET state='running' WHERE turn=? AND call_id=?`, turn, id)
 	l.emit(ctx, "step", map[string]any{"tool": name, "summary": summarize(input), "state": "running", "browser": name == "browse"}, turn)
-	res, err := t.Run(ctx, input)
-	state := "done"
-	if err != nil {
-		res = tools.Result{Reading: []byte(err.Error()), Exit: 1}
+	done := make(chan tools.Result, 1)
+	go func() { done <- runTool(ctx, t, input) }()
+	if res, ok := l.await(ctx, done); ok {
+		return l.finish(ctx, turn, id, name, class, input, res), ""
 	}
-	l.keepRaw(ctx, turn, id, res.Raw)
+	j := l.newJob(ctx, turn, id, "running", time.Time{}, 0)
+	l.emit(ctx, "step", map[string]any{"tool": name, "summary": "job " + j + ": " + summarize(input), "state": "job", "browser": name == "browse"}, turn)
+	go l.runJob(ctx, j, turn, id, name, class, input, done)
+	return reading(l.now(), id, 0, class, false, false, jobStarted(j)), j
+}
+
+func jobStarted(j string) []byte {
+	return []byte(fmt.Sprintf("job %s: still running; its result opens a later turn", j))
+}
+
+// finish records a run's result and returns its reading. TP-02 step 11: when the tool's
+// readings have run longer than the median line, or it has none yet, a sub-agent reads
+// what it returned and its notes are the reading; the output itself is kept as a reading
+// of the call. The reading keeps the run's exit code and marks, so the draft rule holds
+// on the notes as on the output.
+func (l *Loop) finish(ctx context.Context, turn int64, id, name string, class tools.Class, input []byte, res tools.Result) core.Part {
+	text, raws := res.Reading, res.Raw
+	if !res.Summary && len(raws) == 0 {
+		if why := l.subReads(ctx, name); why != "" {
+			if notes := l.readOutput(ctx, name, input, res); notes != "" {
+				text = []byte("read by a sub-agent (" + why + "); its notes:\n" + notes)
+				raws = []sub.Raw{{Tool: name, Input: input, Failed: res.Exit != 0, Output: string(res.Reading)}}
+			}
+		}
+	}
+	l.keepRaw(ctx, turn, id, raws)
+	state := "done"
 	if res.Exit != 0 {
 		state = "failed"
 	}
-	l.S.DB.ExecContext(ctx, `UPDATE calls SET state=?, exit_code=? WHERE turn=? AND call_id=?`, state, res.Exit, turn, id)
+	l.S.DB.ExecContext(ctx, `UPDATE calls SET state=?, exit_code=?, words=? WHERE turn=? AND call_id=?`, state, res.Exit, len(strings.Fields(string(res.Reading))), turn, id)
 	l.emit(ctx, "step", map[string]any{"tool": name, "summary": summarize(input), "state": state, "browser": name == "browse"}, turn)
-	return reading(l.now(), id, res.Exit, class, res.Outside, name == "lookup" && res.Exit == 0, res.Reading)
+	return reading(l.now(), id, res.Exit, class, res.Outside, name == "lookup" && res.Exit == 0, text)
 }
 
 func summarize(input []byte) string {
@@ -551,8 +619,8 @@ func (l *Loop) makeDraft(ctx context.Context, turn int64, id, name string, class
 	return reading(at, id, 0, class, false, false, []byte(fmt.Sprintf("drafted (draft %d): shown to the owner exactly as it would run; it waits for the owner's word", did)))
 }
 
-func (l *Loop) runDraft(ctx context.Context, turn int64, id, name string, class tools.Class, d draftRow) core.Part {
-	rd := l.run(tools.WithDraft(ctx), turn, id, name, class, d.payload)
+func (l *Loop) runDraft(ctx context.Context, turn int64, id, name string, class tools.Class, d draftRow) (core.Part, string) {
+	rd, job := l.run(tools.WithDraft(ctx), turn, id, name, class, d.payload)
 	state := "ran"
 	if f := strings.Fields(rd.Meta); len(f) > 1 && f[1] != "0" {
 		state = "failed"
@@ -560,7 +628,7 @@ func (l *Loop) runDraft(ctx context.Context, turn int64, id, name string, class 
 	l.S.DB.ExecContext(ctx, `UPDATE drafts SET state=?, settled_turn=? WHERE id=?`, state, turn, d.id)
 	l.S.DB.ExecContext(ctx, `UPDATE standing SET as_drafted=as_drafted+1 WHERE step=?`, step(name, d.payload))
 	l.emit(ctx, "draft", map[string]any{"draft_id": d.id, "state": state}, turn)
-	return rd
+	return rd, job
 }
 
 // step names a call's step: the tool and its first argument (TP-07).

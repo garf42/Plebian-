@@ -289,6 +289,19 @@ func (r *R) Lamp(ctx context.Context, cue []byte, now float64, exclude map[int64
 	for _, w := range cueWords {
 		keys[w.sym] = true
 	}
+	// A cue word the thread has never used reaches it through the words its stand-in row
+	// proposed that the thread has used, at StandInWeight of a word's weight (TP-03A).
+	half := map[int64]bool{}
+	for _, w := range cueWords {
+		if r.G.Uses(ctx, w.sym, grammar.Thread) > 0 {
+			continue
+		}
+		for _, p := range r.G.StandInsOf(ctx, string(r.G.Expansion(w.sym))) {
+			if id, ok := r.G.Terminal(p); ok && !keys[id] && r.G.Uses(ctx, id, grammar.Thread) > 0 {
+				half[id] = true
+			}
+		}
+	}
 	var N int
 	r.S.DB.QueryRowContext(ctx, `SELECT COUNT(*) FROM fragments WHERE turn IS NOT NULL`).Scan(&N)
 	if N < 2 || len(keys) == 0 {
@@ -296,7 +309,14 @@ func (r *R) Lamp(ctx context.Context, cue []byte, now float64, exclude map[int64
 	}
 	medLine := float64(r.P.MedianLineWords) * r.meanInfo(ctx, cueWords)
 	cands := map[int64]bool{}
+	reach := map[int64]bool{}
 	for k := range keys {
+		reach[k] = true
+	}
+	for k := range half {
+		reach[k] = true
+	}
+	for k := range reach {
 		rows, err := r.S.DB.QueryContext(ctx, `SELECT fs.fragment FROM fragment_symbols fs JOIN fragments fr ON fr.id=fs.fragment WHERE fs.symbol=? AND fr.turn IS NOT NULL ORDER BY fs.fragment DESC LIMIT 64`, k)
 		if err != nil {
 			continue
@@ -330,6 +350,8 @@ func (r *R) Lamp(ctx context.Context, cue []byte, now float64, exclude map[int64
 			all += w.info
 			if keys[w.sym] {
 				found += w.info
+			} else if half[w.sym] {
+				found += w.info * r.P.StandInWeight
 			}
 		}
 		den := math.Max(all, medLine)

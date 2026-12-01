@@ -224,7 +224,7 @@ func (l *Live) SignIn(w http.ResponseWriter, r *http.Request, si SignIn) {
 			}
 		}
 	}()
-	lv.serve(w, r, session, done)
+	lv.serve(w, r, session, done, false)
 	close(stop)
 	var cookies map[string]string
 	select {

@@ -60,7 +60,7 @@ func init() {
 			h.Model("anthropic", []map[string]any{
 				{"match": regexp.QuoteMeta(lived[0]), "reply": map[string]any{"text": "Noted."}},
 				{"match": "make a notes file", "reply": map[string]any{"tool_calls": []map[string]any{{"name": "run", "input": map[string]any{"command": "echo gravel Wednesday > notes.txt && echo made"}}}}},
-				{"match": "^made", "reply": map[string]any{"text": "Made it."}},
+				{"match": "(?m)^made$", "reply": map[string]any{"text": "Made it."}},
 				{"match": "draft the invoices mail", "reply": map[string]any{"tool_calls": []map[string]any{{"name": "mail_send", "input": send}}}},
 				{"match": "drafted", "reply": map[string]any{"text": "Drafted."}},
 				{"match": "ask me about the culvert", "reply": map[string]any{"tool_calls": []map[string]any{{"name": "ask", "input": map[string]any{"question": "When will the vendor send the invoice for the culvert pipe?"}}}}},

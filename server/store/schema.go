@@ -158,6 +158,13 @@ CREATE TABLE clock_opened(step TEXT NOT NULL, day TEXT NOT NULL, at TEXT NOT NUL
 	// (its bytes in the blob store); and This week's brief, item by item.
 	`CREATE TABLE sub_readings(turn INTEGER NOT NULL, call_id TEXT NOT NULL, seq INTEGER NOT NULL, tool TEXT NOT NULL, input TEXT NOT NULL, failed INTEGER NOT NULL, blob TEXT NOT NULL, PRIMARY KEY(turn, call_id, seq));
 CREATE TABLE brief(id TEXT PRIMARY KEY, kind TEXT NOT NULL, lane TEXT NOT NULL, text TEXT NOT NULL, replay TEXT NOT NULL DEFAULT '', state TEXT NOT NULL, origin TEXT NOT NULL DEFAULT '', branch TEXT NOT NULL DEFAULT '', issue TEXT NOT NULL DEFAULT '', candidate TEXT NOT NULL DEFAULT '', commit_sha TEXT NOT NULL DEFAULT '', differ TEXT NOT NULL DEFAULT '', at TEXT NOT NULL, turn INTEGER);`,
+	// 9: jobs (AG-01): when a standing step's stop window ends and the event that announced
+	// it, so a job waiting out its window survives a restart; each run's raw reading length
+	// in words, for TP-02 step 11's threshold.
+	`ALTER TABLE jobs ADD COLUMN runs_at TEXT;
+ALTER TABLE jobs ADD COLUMN event INTEGER;
+ALTER TABLE calls ADD COLUMN words INTEGER;
+CREATE INDEX calls_tool_words ON calls(tool, words);`,
 }
 
 func (s *Store) migrate() error {

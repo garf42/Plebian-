@@ -38,6 +38,7 @@ const (
 	ByLanding  Opener = "landing"  // a landing that lit a loop or order
 	ByQuestion Opener = "question" // a question code raised
 	ByJob      Opener = "job"      // a job's result; keeps the opener of the turn that started it
+	ByWheel    Opener = "wheel"    // the owner's turn at the browser wheel ending
 )
 
 // WordToGoOut reports whether a turn this opener opened may send a read past the
@@ -49,11 +50,12 @@ const (
 	PartOwner    = "owner"    // one owner message; Meta: client message id
 	PartAgent    = "agent"    // the agent's text
 	PartCall     = "call"     // a tool call; Meta: "<call id> <tool>", Text: input JSON
-	PartReading  = "reading"  // a tool's result; Meta: "<call id> <exit> <class> <outside 0|1>"
+	PartReading  = "reading"  // a tool's result; Meta: "<call id> <exit> <class> <outside 0|1> <heard|->"
 	PartLanding  = "landing"  // a landing; Text: lit loop ids and heard row ids, never heard text
 	PartClock    = "clock"    // a clock or order turn; Text: what came due
 	PartQuestion = "question" // a question code raised; Text: the harness's statement
-	PartJob      = "job"      // a job's result; Meta: job id
+	PartJob      = "job"      // a job's result; Meta: "<job id> <exit> <class> <outside 0|1> <heard|-> <tool>"
+	PartWheel    = "wheel"    // the page as the owner handed the wheel back; Meta: "- 0 read 1 -"
 )
 
 // Part is one block of a sheet. Text is stored raw, so fragment offsets point into it.

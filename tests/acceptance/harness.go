@@ -293,7 +293,19 @@ func (h *H) Model(format string, steps []map[string]any) *Fixture {
 	post(h.T, f.URL("/control/script"), map[string]any{"steps": steps})
 	h.UseModel(f, format, "main")
 	h.Fixtures["model:"+format] = f
+	// Sub-agents run on the model picked for Setup's "sub" role: here a reader that hands
+	// back what it was given, so a script reads a tool's words through a sub-agent's notes
+	// (TP-02 step 11). A scenario that drives a sub-agent scripts it with SubModel.
+	s := StartFixture(h.T, "model")
+	h.UseModel(s, format, "sub")
+	h.Fixtures["model:sub"] = s
+	h.SubModel(nil)
 	return f
+}
+
+// SubModel scripts the sub-agents' model; requests no step fits are read back.
+func (h *H) SubModel(steps []map[string]any) {
+	post(h.T, h.Fixtures["model:sub"].URL("/control/script"), map[string]any{"steps": steps, "default": map[string]any{"echo": true}})
 }
 
 func (h *H) UseModel(f *Fixture, format, role string) {

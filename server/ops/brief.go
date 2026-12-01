@@ -155,7 +155,7 @@ func (b *Brief) Propose() tools.Tool {
 				"text":  {"string", "what would change and why, with the sources it came from"},
 				"model": {"string", "for a switch of the main model only: the provider and model id as the owner's models list them"},
 			})},
-		C: tools.Read,
+		C: tools.Read, R: true, // its reading is the item it recorded
 		RunFunc: func(ctx context.Context, in json.RawMessage) (tools.Result, error) {
 			var x struct{ Lane, Text, Model string }
 			if json.Unmarshal(in, &x) != nil || !lanes[x.Lane] || strings.TrimSpace(x.Text) == "" {

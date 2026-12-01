@@ -68,16 +68,22 @@ func (c *Clock) Advance(d time.Duration) {
 }
 
 type Kit struct {
-	T      testing.TB
-	S      *store.Store
-	G      *grammar.G
-	R      *recall.R
-	L      *loop.Loop
-	Clock  *Clock
-	Model  *model.Provider
-	server *httptest.Server
-	Route  models.Route
-	n      int
+	T     testing.TB
+	S     *store.Store
+	G     *grammar.G
+	R     *recall.R
+	L     *loop.Loop
+	Clock *Clock
+	Model *model.Provider
+	// Sub is the sub-agents' model (Setup's "sub" role): by default a reader that hands
+	// back what it was given, so the main script sees a tool's words through a sub-agent's
+	// notes (TP-02 step 11). A test scripts it to drive a sub-agent itself.
+	Sub      *model.Provider
+	SubRoute models.Route
+	server   *httptest.Server
+	Route    models.Route
+	mu       sync.Mutex
+	n        int
 }
 
 // New builds a store and a loop whose one route is the fixture model in the given format.
@@ -109,10 +115,22 @@ func New(t testing.TB, format string, script model.Script, extra ...tools.Tool) 
 	s.SetSetting(ctx, "routes", string(rs))
 	sec := &config.Secrets{Path: filepath.Join(dir, "secrets.json")}
 	sec.Set("provider:"+p.ID, "kit-key")
+	k.Sub = model.New("kit-sub-key")
+	k.Sub.SetScript(model.Script{Default: &model.Reply{Echo: true}})
+	subServer := httptest.NewServer(k.Sub.Handler())
+	t.Cleanup(subServer.Close)
+	sp, sms, err := models.Detect(ctx, subServer.URL+"/"+format, "kit-sub-key", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	k.SubRoute = models.Route{Provider: sp, Model: sms[0]}
+	sb, _ := json.Marshal(k.SubRoute)
+	s.SetSetting(ctx, "route:sub", string(sb))
+	sec.Set("provider:"+sp.ID, "kit-sub-key")
 	k.R = &recall.R{S: s, G: g, P: core.Defaults}
 	counter := models.NewCounter()
 	reg := tools.NewRegistry(append(loop.CoreTools(s, nil, nil), extra...)...)
-	k.L = &loop.Loop{S: s, Clock: k.Clock, P: core.Defaults, Tools: reg, Counter: counter, Secrets: sec,
+	k.L = &loop.Loop{S: s, Clock: k.Clock, P: core.Defaults, Tools: reg, Counter: counter, Secrets: sec, G: g,
 		Index: func(ctx context.Context, n int64, sh core.Sheet, heard bool) error {
 			ix, err := g.Index(ctx, n, sh, heard, core.Defaults)
 			if err != nil {
@@ -131,7 +149,7 @@ func New(t testing.TB, format string, script model.Script, extra ...tools.Tool) 
 // initialized from what the store holds.
 func (k *Kit) Restart() {
 	old := k.L
-	k.L = &loop.Loop{S: old.S, Clock: old.Clock, P: old.P, Tools: old.Tools, Counter: old.Counter, Secrets: old.Secrets, Index: old.Index, A: old.A, R: old.R}
+	k.L = &loop.Loop{S: old.S, Clock: old.Clock, P: old.P, Tools: old.Tools, Counter: old.Counter, Secrets: old.Secrets, Index: old.Index, A: old.A, R: old.R, G: old.G}
 	if err := k.L.Init(context.Background()); err != nil {
 		k.T.Fatal(err)
 	}
@@ -139,15 +157,35 @@ func (k *Kit) Restart() {
 
 // Say sends an owner message and runs the loop until it is idle.
 func (k *Kit) Say(text string) {
+	k.Post(text)
+	k.Clock.Advance(2 * time.Minute)
+	k.Run()
+}
+
+// Post receives an owner message as the API does (the loop is woken), without running it.
+func (k *Kit) Post(text string) {
+	k.mu.Lock()
 	k.n++
+	n := k.n
+	k.mu.Unlock()
 	ctx := context.Background()
 	now := k.Clock.Now().UTC().Format(time.RFC3339Nano)
 	ev, _ := k.S.Emit(ctx, now, "message", map[string]any{"from": "owner", "text": text}, 0)
-	if _, err := k.S.DB.ExecContext(ctx, `INSERT INTO owner_messages(device, client_msg_id, text, sent_at, received_at, event) VALUES('kit', ?, ?, ?, ?, ?)`, fmt.Sprint(k.n), text, now, now, ev); err != nil {
+	if _, err := k.S.DB.ExecContext(ctx, `INSERT INTO owner_messages(device, client_msg_id, text, sent_at, received_at, event) VALUES('kit', ?, ?, ?, ?, ?)`, fmt.Sprint(n), text, now, now, ev); err != nil {
 		k.T.Fatal(err)
 	}
-	k.Clock.Advance(2 * time.Minute)
-	k.Run()
+	k.L.Wake()
+}
+
+// SubRequests are the sub-agents' model's logged message calls.
+func (k *Kit) SubRequests() [][]byte {
+	var out [][]byte
+	for _, r := range k.Sub.Requests() {
+		if r.Method == "POST" && (r.URL == "/anthropic/v1/messages" || r.URL == "/openai/v1/chat/completions") {
+			out = append(out, r.Body)
+		}
+	}
+	return out
 }
 
 // Run steps the loop until nothing is ready.

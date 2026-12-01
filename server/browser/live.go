@@ -18,6 +18,10 @@ import (
 type Live struct {
 	G   *Guard
 	Log *log.Logger // errors only; never input
+	// HandBack hears that the owner's actions in the live view ended (the wheel handed
+	// back, or the view dropped while the owner held it), with the page as it stands: its
+	// address and title. It is the one reading taken from the owner's turn (AG-04).
+	HandBack func(page string)
 
 	once sync.Once
 	mu   sync.Mutex
@@ -65,6 +69,23 @@ type input struct {
 
 var keys = map[string]int{"Tab": 9, "Enter": 13, "Backspace": 8, "Escape": 27}
 
+// give ends the owner's turn at the wheel, if the owner held it: the agent may act again,
+// and, on the agent's own page (handBack), HandBack hears the page as it now stands. A
+// sign-in's throwaway page is the owner's alone: ending it opens no turn.
+func (l *Live) give(handBack bool) {
+	if !l.G.Holding() {
+		return
+	}
+	l.G.Owner(false)
+	if !handBack || l.HandBack == nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	url, title := l.G.PageInfo(ctx)
+	l.HandBack("page: " + url + "\ntitle: " + title)
+}
+
 // Handler serves GET /v1/browser/live: the agent's newest page.
 func (l *Live) Handler(w http.ResponseWriter, r *http.Request) {
 	session := l.G.Page()
@@ -72,12 +93,13 @@ func (l *Live) Handler(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "no page is open", http.StatusConflict)
 		return
 	}
-	l.serve(w, r, session, nil)
+	l.serve(w, r, session, nil, true)
 }
 
 // serve streams one page and relays the owner's input to it until the viewer leaves
-// or done closes (then the view closes normally).
-func (l *Live) serve(w http.ResponseWriter, r *http.Request, session string, done <-chan struct{}) {
+// or done closes (then the view closes normally); handBack says the page is the agent's,
+// whose hand-back opens a turn.
+func (l *Live) serve(w http.ResponseWriter, r *http.Request, session string, done <-chan struct{}, handBack bool) {
 	l.init()
 	c, err := websocket.Accept(w, r, &websocket.AcceptOptions{InsecureSkipVerify: true})
 	if err != nil {
@@ -101,7 +123,7 @@ func (l *Live) serve(w http.ResponseWriter, r *http.Request, session string, don
 		l.mu.Lock()
 		delete(l.subs, session)
 		l.mu.Unlock()
-		l.G.Owner(false) // a dropped view hands the wheel back
+		l.give(handBack) // a dropped view hands the wheel back
 		l.G.C.Call(context.Background(), session, "Page.stopScreencast", nil, nil)
 	}()
 	if err := l.G.C.Call(ctx, session, "Page.startScreencast", map[string]any{"format": "jpeg", "quality": 60, "everyNthFrame": 1}, nil); err != nil {
@@ -135,7 +157,7 @@ func (l *Live) serve(w http.ResponseWriter, r *http.Request, session string, don
 		case "take":
 			l.G.Owner(true)
 		case "give":
-			l.G.Owner(false)
+			l.give(handBack)
 		case "mouse":
 			if !l.G.Holding() {
 				continue // input reaches the page only while the owner holds the wheel

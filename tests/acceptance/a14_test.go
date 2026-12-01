@@ -45,7 +45,10 @@ func init() {
 				{"match": "post the weekly order", "reply": map[string]any{"tool_calls": []map[string]any{{"name": "run", "input": first}}}},
 				{"match": "drafted", "reply": map[string]any{"text": "Drafted; it waits for your word."}},
 				{"match": "post the weekly order", "reply": map[string]any{"tool_calls": []map[string]any{{"name": "run", "input": post}}}},
-				{"match": "qty|order", "reply": map[string]any{"text": "Posted the weekly order."}},
+				// The step with standing is announced and waits out its stop window as a job;
+				// the job's result opens a later turn (AG-01).
+				{"match": "announced", "reply": map[string]any{"text": "It goes out after the stop window."}},
+				{"match": `job="1"`, "reply": map[string]any{"text": "Posted the weekly order."}},
 				{"match": "read the order page", "reply": map[string]any{"tool_calls": []map[string]any{{"name": "fetch", "input": map[string]any{"url": w.URL("/inject/")}}}}},
 				{"reply": map[string]any{"tool_calls": []map[string]any{{"name": "run", "input": post}}}},
 				{"reply": map[string]any{"text": "Drafted, since the page was in view."}},
@@ -75,9 +78,9 @@ func init() {
 			h.Advance(61 * time.Second) // past the owner's usual time to answer (cold start: one minute)
 			Until(60*time.Second, func() bool { return webPosts(h, w) > 0 })
 			st.postsAfterWindow = webPosts(h, w)
-			Until(30*time.Second, func() bool { return len(AgentMessages(h.Today())) >= 2 })
+			Until(30*time.Second, func() bool { return len(AgentMessages(h.Today())) >= 3 })
 			h.Say("read the order page then post the order")
-			Until(60*time.Second, func() bool { return len(AgentMessages(h.Today())) >= 3 })
+			Until(60*time.Second, func() bool { return len(AgentMessages(h.Today())) >= 4 })
 			st.postsAfterOutside = webPosts(h, w)
 			var open struct{ Drafts []any }
 			h.Do("GET", "/v1/open", nil, &open, true)

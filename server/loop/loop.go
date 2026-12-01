@@ -18,6 +18,7 @@ import (
 	"plebian/server/clock"
 	"plebian/server/config"
 	"plebian/server/core"
+	"plebian/server/grammar"
 	"plebian/server/models"
 	"plebian/server/recall"
 	"plebian/server/store"
@@ -39,6 +40,8 @@ type Loop struct {
 	A     *assemble.Assembler
 	R     *recall.R
 	Heard assemble.Heard
+	// G holds the stand-in rows the loop writes as the grammar's outside writer (TP-03A).
+	G *grammar.G
 	// Sleep is the sleep pass (structure only, no uses); it runs between exchanges after
 	// SleepIdle without one, or every SleepTurns turns if the loop never idles (TP-08).
 	Sleep func(ctx context.Context) error
@@ -55,6 +58,13 @@ type Loop struct {
 	tail     []core.Sheet // sheets since the last merge, oldest first
 	tailFrom int64
 	busy     bool
+
+	standInMu sync.Mutex // one stand-in writer at a time (standin.go)
+
+	arrMu    sync.Mutex
+	arr      chan struct{} // closed at the next Wake (jobs.go)
+	opened   mark          // the newest inbounds when the current exchange opened
+	openedBy core.Opener   // the current exchange's opener, which its jobs keep
 }
 
 func (l *Loop) Init(ctx context.Context) error {
@@ -65,15 +75,25 @@ func (l *Loop) Init(ctx context.Context) error {
 	if err := l.loadTail(ctx); err != nil {
 		return err
 	}
-	return l.recoverInterrupted(ctx)
+	if err := l.recoverInterrupted(ctx); err != nil {
+		return err
+	}
+	return l.recoverJobs(ctx)
 }
 
-// Wake asks the loop to look for inbounds now.
+// Wake asks the loop to look for inbounds now; a call it is waiting on learns that
+// something may have arrived (jobs.go).
 func (l *Loop) Wake() {
 	select {
 	case l.wake <- struct{}{}:
 	default:
 	}
+	l.arrMu.Lock()
+	if l.arr != nil {
+		close(l.arr)
+		l.arr = nil
+	}
+	l.arrMu.Unlock()
 }
 
 func (l *Loop) loadTail(ctx context.Context) error {
@@ -234,7 +254,7 @@ type inbound struct {
 }
 
 // pendingInbound takes the oldest queued inbound that isn't an owner message: landings,
-// questions code raises, clock and order turns, job results.
+// questions code raises, clock and order turns, job results, the wheel handed back.
 func (l *Loop) pendingInbound(ctx context.Context, filter string) (*inbound, error) {
 	var id int64
 	var kind, body, at string
@@ -283,13 +303,19 @@ func (l *Loop) pendingInbound(ctx context.Context, filter string) (*inbound, err
 	case "order":
 		in.opener = core.ByOrder
 		in.parts = []core.Part{{Kind: core.PartClock, Writer: core.Harness, At: at, Text: []byte(body)}}
+	case "wheel":
+		// The owner's turn at the browser wheel ended: the page as handed back, outside
+		// words (AG-04). The owner's hand is not a word to go out on (AG-05).
+		in.opener = core.ByWheel
+		in.parts = []core.Part{{Kind: core.PartWheel, Writer: core.Tool, At: at, Meta: "- 0 read 1 -", Text: []byte(body)}}
 	default:
 		return nil, fmt.Errorf("unknown inbound kind %q", kind)
 	}
 	return &in, nil
 }
 
-// Enqueue adds an inbound for the loop (landings, questions code raises, clock turns).
+// Enqueue adds an inbound for the loop (landings, questions code raises, clock turns, the
+// owner handing the browser wheel back).
 func (l *Loop) Enqueue(ctx context.Context, kind, body string) error {
 	_, err := l.S.DB.ExecContext(ctx, `INSERT INTO inbounds(kind, body, at) VALUES(?,?,?)`, kind, body, l.now())
 	l.Wake()
@@ -396,6 +422,12 @@ func (l *Loop) recoverInterrupted(ctx context.Context) error {
 		l.S.DB.QueryRowContext(ctx, `SELECT state FROM calls WHERE turn=? AND call_id=?`, n, id).Scan(&state)
 		if state == "done" || state == "failed" || state == "drafted" || state == "held" {
 			continue // its reading was written; the reading turn below carries it
+		}
+		if j := l.jobOf(ctx, n, id); j != "" {
+			// It became a job: the call is answered as it was, and the job itself is
+			// reported by its id (recoverJobs).
+			parts = append(parts, reading(l.now(), id, 0, l.Tools.ClassOf(tool, p.Text), false, false, jobStarted(j)))
+			continue
 		}
 		l.S.DB.ExecContext(ctx, `INSERT INTO calls(turn, call_id, tool, class, state) VALUES(?,?,?,?, 'interrupted')
 			ON CONFLICT(turn, call_id) DO UPDATE SET state='interrupted'`, n, id, tool, string(l.Tools.ClassOf(tool, p.Text)))

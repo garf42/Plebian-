@@ -26,10 +26,12 @@ type Result struct {
 	Reading []byte
 	Exit    int
 	Outside bool
-	Job     string // reserved: a run that outlasts its turn (jobs are not built, gap G033)
 	// Raw is every raw output a sub-agent saw while running this call; the harness keeps
 	// each as a reading of the call (AG-01).
 	Raw []sub.Raw
+	// Summary marks a reading that is already a sub-agent's summary (browse): TP-02 step
+	// 11's sub-agent never reads it again.
+	Summary bool
 }
 
 // Composer is a tool whose payload is fixed once, when the call is drafted: the bytes
@@ -48,6 +50,11 @@ type Tool interface {
 	ReachesOut(input json.RawMessage) bool
 	Run(ctx context.Context, input json.RawMessage) (Result, error)
 }
+
+// Record is a harness call whose reading is the harness's own statement of what it
+// recorded (a question asked, an order kept, rows found, an entry or a brief item
+// written), not a tool's output: TP-02 step 11's sub-agent never reads it.
+type Record interface{ Record() bool }
 
 // Registry holds the band. The band never changes with what is in view.
 type Registry struct{ tools map[string]Tool }
@@ -111,9 +118,11 @@ type Func struct {
 	D       models.Tool
 	C       Class
 	Out     bool
+	R       bool // its reading is the harness's statement of a record (Record)
 	RunFunc func(ctx context.Context, input json.RawMessage) (Result, error)
 }
 
+func (f Func) Record() bool                                                { return f.R }
 func (f Func) Def() models.Tool                                            { return f.D }
 func (f Func) Class(json.RawMessage) Class                                 { return f.C }
 func (f Func) ReachesOut(json.RawMessage) bool                             { return f.Out }

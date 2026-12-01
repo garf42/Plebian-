@@ -22,7 +22,7 @@ func CoreTools(s *store.Store, nameVoice func(ctx context.Context, id int64, wor
 		tools.Func{
 			D: models.Tool{Name: "ask", Description: "Ask the owner a question; it stays open until the owner's reply retraces it.",
 				Schema: tools.Schema([]string{"question"}, map[string][2]string{"question": {"string", "the question, in your words"}})},
-			C: tools.Read,
+			C: tools.Read, R: true,
 			RunFunc: func(ctx context.Context, in json.RawMessage) (tools.Result, error) {
 				var q struct{ Question string }
 				if json.Unmarshal(in, &q) != nil || strings.TrimSpace(q.Question) == "" {
@@ -49,7 +49,7 @@ func CoreTools(s *store.Store, nameVoice func(ctx context.Context, id int64, wor
 					"voice":   {"integer", "the voice number these words name (from \"voice N\")"},
 					"owner":   {"boolean", "the words name the voice as the owner's own"},
 				})},
-			C: tools.Read,
+			C: tools.Read, R: true,
 			RunFunc: func(ctx context.Context, in json.RawMessage) (tools.Result, error) {
 				var k struct {
 					Words   string
@@ -111,7 +111,7 @@ func lookup(s *store.Store, putOut func(ctx context.Context, row int64) ([]strin
 				"to":     {"string", "RFC 3339 end"},
 				"row":    {"integer", "a message's row id: its attachments are put in the outside folder as files"},
 			})},
-		C: tools.Read,
+		C: tools.Read, R: true,
 		RunFunc: func(ctx context.Context, in json.RawMessage) (tools.Result, error) {
 			var q struct {
 				Words, Who, Source, From, To string
@@ -157,7 +157,7 @@ func entry(s *store.Store) tools.Tool {
 			Schema: tools.Schema([]string{"lines"}, map[string][2]string{
 				"lines": {"array", "the lines, each {\"text\": ..., \"tap\": <tap id, if it reports one>, \"heard_by\": <speaker, if a heard line>}"},
 			})},
-		C: tools.Read, // it writes only the owner's page, held until the owner answers
+		C: tools.Read, R: true, // it writes only the owner's page, held until the owner answers
 		RunFunc: func(ctx context.Context, in json.RawMessage) (tools.Result, error) {
 			var e struct {
 				Lines []struct {

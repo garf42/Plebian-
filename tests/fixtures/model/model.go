@@ -36,6 +36,9 @@ type Reply struct {
 	Text      string     `json:"text,omitempty"`
 	ToolCalls []ToolCall `json:"tool_calls,omitempty"`
 	Thinking  string     `json:"thinking,omitempty"`
+	// Echo answers with the request's last user content as text (a reader that hands back
+	// what it was given, word for word).
+	Echo bool `json:"echo,omitempty"`
 }
 
 // Fault makes a step fail: an HTTP error, or a stream cut after n bytes.
@@ -116,6 +119,14 @@ func (p *Provider) Requests() []fixtures.Request { return p.log.List() }
 func (p *Provider) take(last string) (*Reply, *Fault, bool) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	echo := func(r *Reply) *Reply {
+		if r == nil || !r.Echo {
+			return r
+		}
+		c := *r
+		c.Text = last
+		return &c
+	}
 	for _, st := range p.script.Steps {
 		if st.used || (st.re != nil && !st.re.MatchString(last)) {
 			continue
@@ -125,10 +136,10 @@ func (p *Provider) take(last string) (*Reply, *Fault, bool) {
 		if r == nil {
 			r = p.script.Default
 		}
-		return r, st.Error, true
+		return echo(r), st.Error, true
 	}
 	if p.script.Default != nil {
-		return p.script.Default, nil, true
+		return echo(p.script.Default), nil, true
 	}
 	return nil, nil, false
 }

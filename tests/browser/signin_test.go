@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -55,7 +56,8 @@ func TestSignInThrowaway(t *testing.T) {
 	handed := make(chan map[string]string, 1)
 	var ctxAtHand []string
 	var logs bytes.Buffer
-	lv := &browser.Live{G: g, Log: log.New(&logs, "", 0)}
+	var handBacks int32
+	lv := &browser.Live{G: g, Log: log.New(&logs, "", 0), HandBack: func(string) { atomic.AddInt32(&handBacks, 1) }}
 	si := browser.SignIn{URL: gs.URL + "/AccountChooser?continue=" + url.QueryEscape(gs.URL+"/web/config"), Cookies: want, Required: texts.Cookies,
 		Hand: func(ctx context.Context, c map[string]string) error {
 			ctxAtHand, _ = g.Contexts(ctx)
@@ -152,5 +154,10 @@ func TestSignInThrowaway(t *testing.T) {
 	}
 	if strings.Contains(logs.String(), password) {
 		t.Fatal("the password reached the log")
+	}
+	// n.browser D8: the sign-in's page is the owner's alone; ending it is no hand-back of the
+	// agent's page, so it opens no turn.
+	if n := atomic.LoadInt32(&handBacks); n != 0 {
+		t.Fatalf("D8: ending the sign-in was heard as %d hand-back(s) of the agent's page", n)
 	}
 }

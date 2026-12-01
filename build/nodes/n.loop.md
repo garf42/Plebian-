@@ -74,10 +74,48 @@ fixtures: scripted fixture provider (`tests/fixtures/model`) and the acceptance 
   kill_test: tests/loop/sub_test.go TestSubAgentReadsInParts
   negative_check: seen red (2026-12-01) — sub_test.go:90: a reading past B was sent whole or lost: 1 requests, 0 of 12 units read
   status: killed
+- D10: a call still running when another inbound arrives holds the loop until it ends
+  kill_test: tests/loop/jobs_test.go TestJobTakesInbound
+  negative_check: seen red (2026-12-01, arrivals ignored while a call runs) — jobs_test.go:104: a call still running held the loop when an owner message arrived
+  status: killed
+- D11: a job's result opens its turn without the marks of where it came from: the opener of the turn that started it, and its reading's outside mark
+  kill_test: tests/loop/jobs_test.go TestJobKeepsMarks
+  negative_check: seen red (2026-12-01) — job keeps the opener "owner": jobs_test.go:174: a landing's job: its turn's opener "owner", fetches run 1; job readings left out of the draft rule's view: jobs_test.go:177: a job's outside reading in view: local changes run 1
+  status: killed
+- D12: a job running when the server stops is run again after the restart
+  kill_test: tests/loop/jobs_test.go TestJobInterruptedNotRerun
+  negative_check: seen red (2026-12-01) — jobs_test.go:216: the interrupted job ran 2 times
+  status: killed
+- D13: a step with standing holds the exchange through its stop window
+  kill_test: tests/loop/jobs_test.go TestStopWindowDoesNotBlock (and A14 in acceptance)
+  negative_check: seen red (2026-12-01, the window waited inline) — jobs_test.go:238: the stop window held the loop
+  status: killed
+- D14: a tool whose readings run longer than the median line, or that has none yet, puts its output into the request whole
+  kill_test: tests/loop/threshold_test.go TestSubAgentThreshold
+  negative_check: seen red (2026-12-01, the threshold never fires) — threshold_test.go:43: not read by a sub-agent: first logs false, first status (none yet) false, logs again (long) false
+  status: killed
+- D15: the owner handing the browser wheel back opens no turn, or opens one in which the owner's hand counts as a word to go out on
+  kill_test: tests/browser/handback_test.go TestHandBackHeard; tests/loop/wheel_test.go TestWheelTurn (and A12 in acceptance)
+  negative_check: seen red (2026-12-01) — hand-back unheard: handback_test.go:63: hand-backs heard: 0 before the owner held the wheel, 0 after; the wheel as a word to go out on: wheel_test.go:33: the wheel's turn (opener "wheel"): fetches run 1, local changes run 0, drafts 1; the page's outside mark left out: wheel_test.go:33: the wheel's turn (opener "wheel"): fetches run 0, local changes run 1, drafts 1
+  status: killed
+- D16: the stand-in model is shown more than the one word
+  kill_test: tests/loop/standin_test.go TestStandInShownOnlyTheWord
+  negative_check: seen red (2026-12-01, the newest sheet shown beside the word) — standin_test.go:93: the stand-in model was shown more than one word: ["user: is" "user: plebian-sheet 1\nopener owner…"]
+  status: killed
+- D17: a kept order with a time never opens a turn of its own (its due time is stored and never read)
+  kill_test: tests/loop/order_test.go TestTimedOrderOpensTurn
+  negative_check: seen red (2026-12-01, the order inbound never queued — the state before this round) — order_test.go:39: the order coming due opened 0 turns
+  status: killed
 
 ## clauses
 - [BINDING] origin: derived — a sub-agent's reading part is at most half of what B leaves after the request it joins (the strata fill's "half of the rest"); a dropped reading takes every thinking block with it, since the provider binds thinking to an unchanged history (kill_test: tests/loop/sub_test.go TestSubAgentDropsOldest)
 - [BINDING] origin: derived — rows a lookup returns that run longer than half of what B leaves after the request are read by a sub-agent with the open loops and kept orders; its notes are the reading, still heard (kill_test: tests/loop/sub_test.go TestLongLookupReadBySubAgent)
+- [BINDING] origin: derived — "another inbound" is an owner message or queued inbound, not yet taken, newer than the newest of each when the exchange opened; the call that became a job is answered in its own exchange by a reading naming the job, and only the job's result settles it, in the turn its id opens, sealed with the opener of the exchange that started it and carrying its reading's exit code and marks (kill_test: tests/loop/jobs_test.go TestJobKeepsMarks, TestJobSettledByItsResult)
+- [BINDING] origin: derived — a step with standing is a job from its announcement; any owner message after the announcing event stops it; a restart resumes a job still in its window and reports one that was running as interrupted by its id (kill_test: tests/loop/jobs_test.go TestStopWindowDoesNotBlock, TestJobInterruptedNotRerun)
+- [BINDING] origin: derived — TP-02 step 11: the harness runs the sealed call; a sub-agent holding no tools reads its output when the tool's runs' median raw reading runs longer than the median line (the cold-start prior until G001's refit) or the tool has no runs yet; its notes are the reading, with the run's exit code, class and outside mark; the harness's own record calls (tools.Record) and readings already a sub-agent's summary (tools.Result.Summary) are never read again; a sub-agent that writes nothing leaves the output as it is (kill_test: tests/loop/threshold_test.go TestSubAgentThreshold)
+- [BINDING] origin: derived — the owner's hand-back at the wheel (or the live view dropping while held) opens a turn, opener wheel, holding the page's address and title as outside words, unless a browse task is running (it waited for the wheel and reads the page itself) (kill_test: tests/browser/handback_test.go TestHandBackHeard, tests/loop/wheel_test.go TestWheelTurn)
+- [BINDING] origin: derived — a kept order with a time opens one turn (opener order) once the clock reaches its due time less the owner's usual time to answer; clock_opened records it under "order <id>" and its due time (kill_test: tests/loop/order_test.go TestTimedOrderOpensTurn)
+- [BINDING] origin: derived — the loop is the grammar's outside writer of stand-ins: the model picked for the stand_in role is shown one word; the owner's words new to the thread are written as the exchange opens, before the lamp reads the cue; open loops' words after the exchange, one writer at a time; with no stand-in model, rows wait unwritten (kill_test: tests/loop/standin_test.go TestStandInShownOnlyTheWord, TestStandInsForOpenLoops)
 
 ## open gaps
 - G012 — sub-agent model default

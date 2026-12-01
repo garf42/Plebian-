@@ -55,6 +55,10 @@ fixtures: `tests/browser/` fixture sites (form POST, fetch POST, XHR PUT, DELETE
   kill_test: tests/browser/signin_test.go TestSignInThrowaway
   negative_check: seen red (2026-12-01, no context of its own) — signin_test.go:135: D7: the agent's profile holds the Google session's SID
   status: killed
+- D8: ending a sign-in's live view is heard as the owner handing back the agent's page, so the agent opens a turn on a page the owner never touched (the hand-back rule meeting the sign-in's view on the same wheel)
+  kill_test: tests/browser/signin_test.go TestSignInThrowaway
+  negative_check: seen red (2026-12-01, the sign-in's view served as the agent's page) — signin_test.go:161: D8: ending the sign-in was heard as 1 hand-back(s) of the agent's page
+  status: killed
 
 ## clauses
 - [ADVISORY] origin: derived — probe: a paused POST reached the fixture zero times while held and exactly once, byte-identical, after release; owner input through CDP Input events on the same page worked; cookies read back (prefab: Chromium via CDP)

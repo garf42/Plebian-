@@ -2,7 +2,6 @@ package loop
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -53,27 +52,16 @@ func (l *Loop) hasStandingFor(ctx context.Context, name string, input []byte) bo
 	return true
 }
 
-// standingRun announces a step with standing and runs it after a stop window as long as
-// the owner's usual time to answer the agent; an owner message in the window stops it.
+// standingRun announces a step with standing; it runs as a job after a stop window as
+// long as the owner's usual time to answer the agent, and an owner message in the window
+// stops it. The exchange goes on meanwhile: the window never holds the loop (jobs.go).
 func (l *Loop) standingRun(ctx context.Context, turn int64, id, name string, class tools.Class, input []byte) core.Part {
-	window := l.window(ctx)
-	at := l.Clock.Now()
-	ev, _ := l.S.Emit(ctx, l.now(), "step", map[string]any{"tool": name, "summary": "runs at " + at.Add(window).UTC().Format(time.RFC3339) + ": " + summarize(input), "state": "announced"}, turn)
-	b, _ := json.Marshal(map[string]any{"step": step(name, input), "announced_event": ev, "runs_at": at.Add(window).UTC().Format(time.RFC3339Nano)})
-	l.S.DB.ExecContext(ctx, `UPDATE calls SET state='announced', job=? WHERE turn=? AND call_id=?`, string(b), turn, id)
-	select {
-	case <-ctx.Done():
-		return reading(l.now(), id, 1, class, false, false, []byte("stopped: the server stopped during the stop window; it did not run"))
-	case <-l.Clock.After(at.Add(window)):
-	}
-	var stop int
-	l.S.DB.QueryRowContext(ctx, `SELECT COUNT(*) FROM owner_messages WHERE event > ? AND turn IS NULL`, ev).Scan(&stop)
-	if stop > 0 {
-		l.lowerStanding(ctx, step(name, input))
-		l.emit(ctx, "step", map[string]any{"tool": name, "summary": "stopped by the owner", "state": "failed"}, turn)
-		return reading(l.now(), id, 1, class, false, false, []byte(fmt.Sprintf("stopped: the owner wrote during the stop window (%s); it did not run", window)))
-	}
-	return l.run(ctx, turn, id, name, class, input)
+	runsAt := l.Clock.Now().Add(l.window(ctx))
+	when := runsAt.UTC().Format(time.RFC3339)
+	ev, _ := l.S.Emit(ctx, l.now(), "step", map[string]any{"tool": name, "summary": "runs at " + when + ": " + summarize(input), "state": "announced"}, turn)
+	j := l.newJob(ctx, turn, id, "waiting", runsAt, ev)
+	go l.standingJob(ctx, j, turn, id, name, class, input, runsAt, ev)
+	return reading(l.now(), id, 0, class, false, false, []byte(fmt.Sprintf("announced: runs at %s unless the owner writes before then; job %s: its result opens a later turn", when, j)))
 }
 
 // HeldDraft records requests the browser holds as one draft. Its call is
