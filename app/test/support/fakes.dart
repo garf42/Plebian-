@@ -50,6 +50,9 @@ class FakeApi implements Api {
   final calls = <Call>[];
   final socks = <String, FakeSock>{};
   final sockQueries = <String, Map<String, String>?>{};
+
+  /// Every path read (GET, blob, socket), in order.
+  final reads = <String>[];
   bool down = false;
 
   /// Answers `/v1/audio/files` (default: the sha256 of the body, as the server does).
@@ -61,6 +64,7 @@ class FakeApi implements Api {
   @override
   Future<dynamic> get(String path, [Map<String, String>? query]) async {
     if (down) throw const SocketException('down');
+    reads.add(path);
     final r = routes['GET $path'];
     if (r == null) throw ApiError(404);
     return jsonDecode(jsonEncode(r));
@@ -76,11 +80,15 @@ class FakeApi implements Api {
   }
 
   @override
-  Future<Uint8List> bytes(String path) async => Uint8List.fromList(oggFixture);
+  Future<Uint8List> bytes(String path) async {
+    reads.add(path);
+    return Uint8List.fromList(oggFixture);
+  }
 
   @override
   Sock socket(String path, [Map<String, String>? query]) {
     sockQueries[path] = query;
+    reads.add(path);
     return socks[path] = FakeSock();
   }
 

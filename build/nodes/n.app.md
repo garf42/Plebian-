@@ -27,7 +27,7 @@ spec: PL-01 … PL-09 (what the app does); `docs/design/conventions.md` (how it 
 ## oracle
 type: relational
 risk: semantic
-fixtures: Flutter integration tests on an emulator against the server under test with the fixture provider; screenshots of every screen attached to the CI run for review
+fixtures: the seam drivers (app/test/seams) on the host and Flutter integration tests on an emulator, both against the server under test built from the same commit with the fixture provider (tests/seams/serve.sh); screenshots of every screen attached to the CI run for review
 
 ## metamorphic relations
 [BINDING] origin: specified
@@ -76,9 +76,18 @@ fixtures: Flutter integration tests on an emulator against the server under test
   kill_test: app/test/app/test_pair_link_test.dart ("a tailnet pairing link at port 80 is taken")
   negative_check: seen red (2026-12-01, flutter test, parsePair requiring base.hasPort) — "the tailnet link was refused"
   status: killed
+- D11: a call the app forms that the server does not take, passing every app test because they answer from fixtures (the Deploy circle sending the ready item as a candidate once the brief read it as an item)
+  kill_test: app/test/seams/test_app_to_api_test.dart ("every call the screens made, sent to the real server as formed, is taken"; "every endpoint API.md names is one the app calls, and the app calls nothing else")
+  negative_check: seen red (2026-12-01, flutter test against the server under test, the Deploy circle sending {'candidate': id}) — Expected: empty / Actual: ['POST /v1/admin/deploy {"candidate":"u1"} → 400']
+  status: killed
+- D12: the app's fixtures drift from what the server sends, so the screens pass on shapes the server never sends
+  kill_test: app/test/seams/test_api_to_app_test.dart ("the app's fixtures are the real server's shapes: every field, every type, nothing invented")
+  negative_check: seen red (2026-12-01, flutter test against the server under test, the fixtures as they stood) — "GET /v1/week: the fixture has $.health.disk as string, the server sends map"; "GET /v1/search: the fixture has $.thread.first as string|null, the server sends string"; "events: the server sends $[type=omi].connected, which the fixture never shows"; "GET /v1/taps/{id}: the fixture has $.stretch, which the server never sends"
+  status: killed
 
 ## clauses
-(none yet)
+- [BINDING] origin: derived — every call the screens form goes, as formed, to the server built from the same commit and is taken; every endpoint API.md names is called and nothing else is (D11) kill_test: app/test/seams/test_app_to_api_test.dart
+- [BINDING] origin: derived — app/test/support/fixtures.dart holds only shapes the server under test sends, checked against its answers in the same CI run (D12) kill_test: app/test/seams/test_api_to_app_test.dart
 
 ## open gaps
 - G009 — Android developer verification registration

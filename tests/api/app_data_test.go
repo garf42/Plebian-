@@ -10,12 +10,15 @@ import (
 	"crypto/x509"
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 
 	"plebian/server/api"
+	"plebian/server/store"
+	"plebian/server/underlay"
 	"plebian/tests/fixtures/model"
 	"plebian/tests/kit"
 )
@@ -250,5 +253,83 @@ func TestModelCardNamesRolesAndListing(t *testing.T) {
 	}
 	if c["status"] != "big + 1 fallback" {
 		t.Fatalf("a second fallback choice added a route: %v", c["status"])
+	}
+}
+
+// D7 (n.api): a body naming a field the server does not read is refused and nothing of it
+// is taken, so a field renamed on one side of the seam is never silently dropped.
+func TestBodyNamingAnUnreadFieldIsRefused(t *testing.T) {
+	var reached []string
+	p := pairedServer(t, api.Hooks{
+		Admin: func(_ context.Context, _, action string, _ []byte) error {
+			reached = append(reached, action)
+			return nil
+		},
+		OmiState: func(context.Context, string, []byte) error { reached = append(reached, "omi"); return nil },
+		Setup: func(w http.ResponseWriter, _ *http.Request, card string) {
+			reached = append(reached, card)
+			w.Write([]byte(`{"ok":true}`))
+		},
+	})
+	for i, c := range []struct {
+		method, path, body string
+		sign               bool
+	}{
+		{"POST", "/v1/messages", `{"client_msg_id":"c1","text":"hi","sent_at":"2026-11-15T20:00:00Z","quote":null,"x":1}`, false},
+		{"POST", "/v1/taps", `{"at":"2026-11-15T20:00:00Z","how":"app","line":null,"x":1}`, false},
+		{"POST", "/v1/taps", `{"at":"2026-11-15T20:00:00Z","how":"app","line":{"kind":"heard","id":"1","x":1}}`, false},
+		{"PATCH", "/v1/taps/1", `{"note":"n","x":1}`, false},
+		{"POST", "/v1/omi/state", `{"connected":true,"battery":80,"firmware":"3.0.24","clock_offset_ms":0,"waiting_files":0,"x":1}`, false},
+		{"POST", "/v1/admin/approve", `{"item":"c1","nonce":"n1","at":"2026-11-15T20:00:00Z","x":1}`, true},
+		{"POST", "/v1/admin/skip", `{"item":"c1","nonce":"n2","at":"2026-11-15T20:00:00Z","x":1}`, true},
+		{"POST", "/v1/admin/grant", `{"step":"mail_send dale","nonce":"n3","at":"2026-11-15T20:00:00Z","x":1}`, true},
+		{"POST", "/v1/admin/deploy", `{"item":"u1","nonce":"n4","at":"2026-11-15T20:00:00Z","x":1}`, true},
+		{"POST", "/v1/setup/model", `{"base_url":"","api_key":"k","x":1}`, false},
+		{"POST", "/v1/setup/model/select", `{"provider_id":"p","model":"m","role":"main","x":1}`, false},
+		{"POST", "/v1/setup/mail", `{"imap":"a:1","smtp":"b:2","user":"c","password":"d","x":1}`, false},
+		{"POST", "/v1/setup/calendar", `{"url":"https://example.com/c.ics","x":1}`, false},
+		{"POST", "/v1/setup/storage", `{"bucket":null,"x":1}`, false},
+		{"POST", "/v1/setup/backups", `{"second_disk":"/d","offsite":"","x":1}`, false},
+		{"POST", "/v1/setup/updates", `{"github_token":"","mechanic":"","x":1}`, false},
+	} {
+		if code, _ := p.do(c.method, c.path, c.body, c.sign); code != 400 {
+			t.Errorf("%d: %s %s with a field the server does not read answered %d", i, c.method, c.path, code)
+		}
+	}
+	var evs, taps int
+	p.k.S.DB.QueryRow(`SELECT COUNT(*) FROM events`).Scan(&evs)
+	p.k.S.DB.QueryRow(`SELECT COUNT(*) FROM taps`).Scan(&taps)
+	if len(reached) > 0 || evs > 0 || taps > 0 {
+		t.Fatalf("refused bodies were taken: reached %v, %d events, %d taps", reached, evs, taps)
+	}
+	// Pairing too: a code is spent only by a body that names what pairing reads.
+	code, _ := api.NewPairCode(context.Background(), p.k.S, "2026-11-27T00:00:00Z")
+	key, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	der, _ := x509.MarshalPKIXPublicKey(&key.PublicKey)
+	pb, _ := json.Marshal(map[string]string{"code": code, "public_key": base64.StdEncoding.EncodeToString(der), "name": "phone", "device": "x"})
+	if r, err := http.Post(p.url+"/v1/pair", "application/json", bytes.NewReader(pb)); err != nil || r.StatusCode != 400 {
+		t.Fatalf("a pairing body with a field pairing does not read: %v %v", err, r)
+	}
+}
+
+// D5 (n.api): a tap carries the stretch it was made in, whatever its start's precision.
+// The stretch's start is kept to the nanosecond the audio arrived, and RFC 3339 drops
+// trailing zeros, so a lookup by a time range compared as text misses it.
+func TestTapCarriesItsStretch(t *testing.T) {
+	p := pairedServer(t, api.Hooks{})
+	ctx := context.Background()
+	at := "2026-11-15T19:09:00.5Z"
+	r := underlay.Row{Source: "talk", Lines: []underlay.Line{{Speaker: "voice 1", At: at, Text: "the twenty foot culvert pipe is three forty"}}}
+	id, err := p.k.S.AddHeard(ctx, store.HeardRow{Source: "talk", At: at, End: "2026-11-15T19:09:04.25Z", Bytes: r.Bytes(), Blob: strings.Repeat("ab", 32), Landed: at})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.k.S.DB.ExecContext(ctx, `INSERT INTO taps(at, how, stretch) VALUES('2026-11-15T19:09:02Z', 'omi', ?)`, id); err != nil {
+		t.Fatal(err)
+	}
+	code, out := p.do("GET", "/v1/taps/1", "", false)
+	st, _ := out["stretch"].(map[string]any)
+	if code != 200 || st == nil || st["id"] != fmt.Sprint(id) || st["at"] != at || len(st["lines"].([]any)) != 1 {
+		t.Fatalf("the tap answered %d without its stretch %d: %v", code, id, out)
 	}
 }

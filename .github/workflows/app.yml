@@ -2,7 +2,9 @@ name: app
 
 on:
   push:
-    paths: ['app/**', '.github/workflows/app.yml']
+    # The seam drivers run the app against the server built from the same commit, so a
+    # change on either side of the seam (or to the fixtures between them) runs them.
+    paths: ['app/**', 'server/**', 'tests/seams/**', 'tests/fixtures/**', 'go.mod', 'go.sum', '.github/workflows/app.yml']
   workflow_dispatch:
 
 permissions:
@@ -15,7 +17,7 @@ concurrency:
 jobs:
   app:
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@v7
       - id: app
@@ -33,21 +35,60 @@ jobs:
       - if: steps.app.outputs.present == 'yes'
         uses: actions/setup-go@v7
         with:
-          go-version-file: tests/fixtures/go.mod
+          go-version-file: go.mod
+          cache-dependency-path: |
+            go.sum
+            tests/fixtures/go.sum
       # The simulator speaks its synthetic lines with espeak-ng (tests/fixtures/speech)
       # and encodes them with libopus; without espeak-ng /control/talk answers 400.
-      - name: The Omi simulator
+      - name: The Omi simulator and the other fixtures
         if: steps.app.outputs.present == 'yes'
         run: |
           sudo apt-get update -qq && sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq libopus-dev espeak-ng pkg-config
           cd tests/fixtures && go build -o "$RUNNER_TEMP/fixture" ./cmd/fixture
-      - name: Analyze and unit tests (the device seam against a simulator on this host)
+      # The seam drivers (app/test/seams) and the emulator's skeleton run the app against
+      # the server built from this commit, beside its fixtures (tests/seams/serve.sh).
+      - name: The server under test, built from this commit
         if: steps.app.outputs.present == 'yes'
+        run: |
+          CGO_ENABLED=1 go build -ldflags "-X plebian/server/api.Commit=${GITHUB_SHA}" -o "$RUNNER_TEMP/plebian" ./server/cmd/plebian
+          "$RUNNER_TEMP/plebian" version
+      - name: Speech models (pinned in server/ops/speech.go)
+        if: steps.app.outputs.present == 'yes'
+        id: speech
+        uses: actions/cache@v6
+        with:
+          path: ${{ runner.temp }}/speech
+          key: speech-${{ hashFiles('server/ops/speech.go') }}
+      - name: Fetch speech models
+        if: steps.app.outputs.present == 'yes' && steps.speech.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p "$RUNNER_TEMP/speech" && cd "$RUNNER_TEMP/speech"
+          grep -o 'sherpaReleases + "[^"]*"' "$GITHUB_WORKSPACE/server/ops/speech.go" | sed 's/sherpaReleases + "//; s/"$//' | while read -r p; do
+            curl -sSfL -o "$(basename "$p")" "https://github.com/k2-fsa/sherpa-onnx/releases/download/$p"
+          done
+          for f in *.tar.bz2; do tar -xjf "$f"; done
+          ls -la
+      - name: restic (pinned, prefab "restic 0.20.0"; checked against its release's SHA256SUMS)
+        if: steps.app.outputs.present == 'yes'
+        run: |
+          cd "$RUNNER_TEMP" && rv=0.20.0 && ra=$(dpkg --print-architecture)
+          curl -sSfL -o "restic_${rv}_linux_${ra}.bz2" "https://github.com/restic/restic/releases/download/v${rv}/restic_${rv}_linux_${ra}.bz2"
+          curl -sSfL -o restic.SHA256SUMS "https://github.com/restic/restic/releases/download/v${rv}/SHA256SUMS"
+          grep " restic_${rv}_linux_${ra}.bz2\$" restic.SHA256SUMS | sha256sum -c -
+          bunzip2 -c "restic_${rv}_linux_${ra}.bz2" > restic && chmod 755 restic && ./restic version
+      - name: Analyze and unit tests (the device seam against a simulator on this host; the app's seams against the server under test)
+        if: steps.app.outputs.present == 'yes'
+        env:
+          PLEBIAN_BIN: ${{ runner.temp }}/plebian
+          FIXTURE_BIN: ${{ runner.temp }}/fixture
+          SPEECH_DIR: ${{ runner.temp }}/speech
+          RESTIC_BIN: ${{ runner.temp }}/restic
         run: |
           "$RUNNER_TEMP/fixture" omi > "$RUNNER_TEMP/omi-host.json" &
           for i in $(seq 1 50); do [ -s "$RUNNER_TEMP/omi-host.json" ] && break; sleep 0.2; done
           addr=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["addr"])' "$RUNNER_TEMP/omi-host.json")
-          cd app && flutter pub get && flutter analyze && OMI_FIXTURE="http://$addr" flutter test
+          cd app && flutter pub get && flutter analyze && OMI_FIXTURE="http://$addr" TZ=UTC flutter test
       - name: Every screen rendered with the app's face, for review (n.app oracle)
         if: steps.app.outputs.present == 'yes'
         run: cd app && mkdir -p build/screens && SHOTS="$PWD/build/screens" flutter test test/app/shots_test.dart
@@ -71,14 +112,35 @@ jobs:
           for i in $(seq 1 50); do [ -s "$RUNNER_TEMP/omi.json" ] && break; sleep 0.2; done
           port=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["addr"].rsplit(":",1)[1])' "$RUNNER_TEMP/omi.json")
           echo "OMI_SIM=http://10.0.2.2:$port" >> "$GITHUB_ENV"
-      - name: Integration tests on an Android emulator (the Omi simulator behind the device seam)
+      # The emulator reaches the host's loopback as 10.0.2.2, where the server listens.
+      - name: The server under test, on the host the emulator reaches as 10.0.2.2 (seam n.app->n.proof)
+        if: steps.app.outputs.present == 'yes' && hashFiles('app/integration_test/**') != ''
+        env:
+          PLEBIAN_BIN: ${{ runner.temp }}/plebian
+          FIXTURE_BIN: ${{ runner.temp }}/fixture
+          SPEECH_DIR: ${{ runner.temp }}/speech
+        run: |
+          tests/seams/serve.sh "$RUNNER_TEMP/seam" > "$RUNNER_TEMP/seam.json"
+          python3 - "$RUNNER_TEMP/seam.json" >> "$GITHUB_ENV" <<'EOF'
+          import json, sys, urllib.parse, urllib.request
+          s = json.load(open(sys.argv[1]))
+          model = s["fixtures"]["model"]
+          req = urllib.request.Request("http://%s/control/script" % model["addr"], method="POST", headers={"Content-Type": "application/json"},
+                                       data=json.dumps({"steps": [], "default": {"text": "Wednesday, down by the culvert."}}).encode())
+          urllib.request.urlopen(req).read()
+          print("SERVER=http://10.0.2.2:%s" % s["addr"].rsplit(":", 1)[1])
+          print("PAIR_CODE=%s" % urllib.parse.parse_qs(urllib.parse.urlparse(s["link"]).query)["code"][0])
+          print("MODEL=http://%s/anthropic" % model["addr"])
+          print("MODEL_KEY=%s" % model["key"])
+          EOF
+      - name: Integration tests on an Android emulator (the Omi simulator behind the device seam, the server under test behind the API)
         if: steps.app.outputs.present == 'yes' && hashFiles('app/integration_test/**') != ''
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 34
           arch: x86_64
           target: google_apis
-          script: cd app && flutter test integration_test -d emulator-5554 --dart-define=OMI_SIM="$OMI_SIM"
+          script: cd app && flutter test integration_test -d emulator-5554 --dart-define=OMI_SIM="$OMI_SIM" --dart-define=SERVER="$SERVER" --dart-define=PAIR_CODE="$PAIR_CODE" --dart-define=MODEL="$MODEL" --dart-define=MODEL_KEY="$MODEL_KEY" --dart-define=PLEBIAN_COMMIT="$GITHUB_SHA" --dart-define=SEAMS=true
       - if: steps.app.outputs.present == 'yes'
         uses: actions/upload-artifact@v7
         with:

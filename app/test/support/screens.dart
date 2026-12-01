@@ -8,7 +8,10 @@ import 'package:plebian/ui/shell.dart';
 
 typedef Screen = (Widget Function(), void Function(AppModel)?);
 
-final omiLive = {'id': 'o1', 'type': 'omi', 'state': 'live', 'battery': 82, 'firmware': '2.0.10', 'waiting_files': 0};
+final omiLive = {
+  'id': 'o1', 'at': '2026-11-15T14:00:00-05:00', 'type': 'omi', 'state': 'live', 'connected': true,
+  'battery': 82, 'firmware': '2.0.10', 'clock_offset_ms': 0, 'waiting_files': 0,
+};
 
 final Map<String, Screen> screens = {
   'Chat': (() => const Shell(), null),

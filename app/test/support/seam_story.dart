@@ -1,0 +1,290 @@
+// One day on the real server, lived through the app: paired from the server's own link,
+// the model connected, mail and a calendar entry landing, the Omi talking in two voices
+// with a double-tap and syncing what it heard out of range, owner messages (answering a
+// question and an entry line by quoting them), the agent asking, keeping an order,
+// proposing, drafting mail twice and writing the entry, a tap made in the app with its
+// note, and a candidate whose pages differ approved into one ready to deploy. Then every
+// projection the app reads, as the server answers it.
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:plebian/api.dart';
+import 'package:plebian/main.dart';
+import 'package:plebian/model.dart';
+import 'package:plebian/services.dart';
+import 'package:plebian/ui/common.dart';
+import 'package:plebian/ui/journal.dart';
+import 'package:plebian/ui/shell.dart';
+
+import 'fake_server.dart' show OmiControl;
+import 'fakes.dart';
+import 'fixtures.dart' show sha256Hex;
+import 'real_server.dart';
+import 'screens.dart';
+
+/// Where the server still refuses what the app sends as API.md has it, each with the gap
+/// that closes it. The drivers check each is still refused, so the day the server
+/// answers, its entry goes and the call is checked like every other.
+const pending = {
+  'POST /v1/setup/texts': 'the texts sign-in hand-over: the Texts card posts {} (API.md), and the server takes the Google cookies only '
+      'in the body until the live view hands them over (G027)',
+};
+
+/// Polls [test] until it holds or [within] passes.
+Future<bool> until(FutureOr<bool> Function() test, {Duration within = const Duration(seconds: 60)}) async {
+  final end = DateTime.now().add(within);
+  while (!await test()) {
+    if (DateTime.now().isAfter(end)) return false;
+    await Future<void>.delayed(const Duration(milliseconds: 200));
+  }
+  return true;
+}
+
+/// The app on the real server: its model, the Api it talks through (recorded), its key,
+/// every event the stream delivered, and every projection read (keyed as FakeApi routes
+/// are: `GET /v1/days/<date>`).
+class Lived {
+  Lived(this.server, this.m, this.api, this.signer, this.vault);
+  final RealServer server;
+  final AppModel m;
+  final Recording api;
+  final OpensslSigner signer;
+  final MemoryVault vault;
+  final events = <Json>[];
+  final routes = <String, Object?>{};
+
+  Future<Json> get(String path, [Map<String, String>? q]) async => await api.get(path, q) as Json;
+}
+
+/// Pairs the app from the server's own link and boots it as main.dart does, with the
+/// Omi simulator behind the device seam.
+Future<Lived> pairAndBoot(RealServer s) async {
+  final parsed = parsePair(s.link);
+  expect(parsed, isNotNull, reason: 'the app takes the link `plebian pair` prints: ${s.link}');
+  final vault = MemoryVault(), signer = OpensslSigner(), paired = RecordingClient();
+  await pair(vault, signer, parsed!.$1, parsed.$2, client: paired);
+  late Recording rec;
+  final boot = Boot(
+    vault: vault,
+    signer: signer,
+    dir: () async => Directory.systemTemp.createTempSync('plebian'),
+    notifier: FakeNotifier(),
+    player: FakePlayer(),
+    apiFor: (base, token) => rec = Recording(HttpApi(base, token)),
+    sim: s.at('omi'),
+    service: () async {},
+  );
+  final m = (await boot.open())!;
+  rec.calls.insertAll(0, paired.calls);
+  final l = Lived(s, m, rec, signer, vault);
+  m.link.events.listen(l.events.add);
+  return l;
+}
+
+const _dale = 'From: Dale <dale@quarry.example>\r\nTo: owner@example.com\r\nSubject: Culvert pipe\r\nMessage-ID: <culvert-1@quarry.example>\r\n'
+    'Date: Sun, 15 Nov 2026 14:00:00 +0000\r\n\r\nThe twenty foot culvert pipe is three forty.\r\n';
+
+Map<String, Object?> _mail(String body) =>
+    {'name': 'mail_send', 'input': {'to': 'dale@quarry.example', 'subject': 'Culvert pipe', 'body': body}};
+
+/// The agent's side of the day, as the fixture model answers: each owner message by its
+/// words, everything else (landings, tool results) with a plain reply.
+Map<String, Object?> _script({String? tap, String? speaker}) => {
+      'steps': [
+        {
+          'match': r'<owner [^>]*>\s*hold them till monday',
+          'reply': {
+            'tool_calls': [
+              {'name': 'ask', 'input': {'question': 'Who is the second voice in the talk about the culvert?'}},
+              {'name': 'keep', 'input': {'words': 'hold them till monday'}},
+              {'name': 'propose', 'input': {'lane': 'ideas', 'text': 'Search could suggest the taps near a day you open.'}},
+              {'name': 'propose', 'input': {'lane': 'security', 'text': 'Tailscale has a security patch out.'}},
+              _mail('Twenty foot, please.'),
+            ],
+          },
+        },
+        {
+          'match': r'<owner [^>]*>\s*the second voice is dale',
+          'reply': {
+            'tool_calls': [
+              {
+                'name': 'entry',
+                'input': {
+                  'lines': [
+                    {'text': 'Dale quoted the culvert pipe.', 'tap': ?tap, 'heard_by': ?speaker},
+                    {'text': 'You held the orders till Monday.'},
+                  ],
+                },
+              },
+              _mail('Twenty foot, please, by Wednesday.'),
+            ],
+          },
+        },
+      ],
+      'default': {'text': 'Noted.'},
+    };
+
+/// The owner types and sends, as the composer does; the owner's pause passes on the
+/// server's clock, so the loop takes it.
+Future<void> say(Lived l, String text, {Quote? quote}) async {
+  final m = l.m;
+  m.composer.text = text;
+  m.quote = quote;
+  final id = m.send()!;
+  expect(await until(() => m.thread.any((e) => e['client_msg_id'] == id)), isTrue, reason: "the owner's message comes back on the event stream");
+  await l.server.advance(const Duration(minutes: 2));
+}
+
+Future<Json> _week(Lived l) => l.get('/v1/week');
+List<Json> _brief(Json w) => (w['brief'] as List).cast<Json>();
+
+/// A candidate release whose program renders no page as this one does: every page since
+/// the last deploy differs, so its deploy waits on the owner's approval (PL-06).
+Future<String> _candidate() async {
+  final d = Directory.systemTemp.createTempSync('plebian-candidate');
+  final bin = File('${d.path}/plebian/bin/plebian')..createSync(recursive: true);
+  bin.writeAsStringSync('#!/bin/sh\n[ "\$1" = version ] && echo "seam 5eacand1da7e" && exit 0\n[ "\$1" = replay ] && exit 0\nexit 1\n');
+  await Process.run('chmod', ['755', bin.path]);
+  final tgz = '${d.path}/candidate.tar.gz';
+  final r = await Process.run('tar', ['-czf', tgz, '-C', d.path, 'plebian']);
+  expect(r.exitCode, 0, reason: '${r.stderr}');
+  File('$tgz.sha256').writeAsStringSync('${sha256Hex(File(tgz).readAsBytesSync())}  candidate.tar.gz\n');
+  return tgz;
+}
+
+/// Lives the day; returns the app on the server with every projection read.
+Future<Lived> liveTheDay(RealServer s) async {
+  final l = await pairAndBoot(s);
+  final m = l.m, api = l.api;
+  final omi = OmiControl(s.at('omi'));
+  await s.control('model', '/control/script', _script());
+
+  // The model, connected and chosen as the Model card does.
+  final model = await api.send('POST', '/v1/setup/model', json: {'base_url': '${s.at('model', '/anthropic')}', 'api_key': s.fixture('model')['key']}) as Json;
+  final listed = (model['models'] as List).cast<Json>();
+  await api.send('POST', '/v1/setup/model/select', json: {'provider_id': model['provider_id'], 'model': listed.first['id'], 'role': 'main'});
+
+  // Mail and a calendar entry land as heard rows.
+  final now = await s.now();
+  await s.control('mail', '/control/append', {'raw': _dale, 'internal_date': now.subtract(const Duration(minutes: 40)).toIso8601String()});
+  final mail = s.fixture('mail');
+  await api.send('POST', '/v1/setup/mail', json: {'imap': mail['imap'], 'smtp': mail['smtp'], 'user': mail['user'], 'password': mail['password']});
+  String ics(DateTime t) => '${t.toUtc().toIso8601String().replaceAll(RegExp(r'[-:]'), '').split('.').first}Z';
+  await s.control(
+      'ical',
+      '/control/body',
+      'BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Plebian//Seam//EN\r\nBEGIN:VEVENT\r\nUID:gravel-1@seam\r\nDTSTAMP:20261120T090000Z\r\n'
+          'DTSTART:${ics(now.add(const Duration(minutes: 30)))}\r\nDTEND:${ics(now.add(const Duration(minutes: 90)))}\r\nSUMMARY:Gravel delivery\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n',
+      'text/calendar');
+  await api.send('POST', '/v1/setup/calendar', json: {'url': '${s.at('ical', '/calendar.ics')}'});
+
+  // Backups to a second disk; updates without a token (no repository to reach).
+  await api.send('POST', '/v1/setup/backups', json: {'second_disk': Directory.systemTemp.createTempSync('plebian-disk').path, 'offsite': ''});
+  await api.send('POST', '/v1/setup/updates', json: {'github_token': '', 'mechanic': ''});
+  for (final p in pending.keys) {
+    final sp = p.indexOf(' ');
+    await expectLater(api.send(p.substring(0, sp), p.substring(sp + 1), json: <String, dynamic>{}), throwsA(isA<ApiError>()),
+        reason: '$p is answered now: ${pending[p]} is closed, so take it out of `pending`');
+  }
+
+  // The Omi: two voices live, a double-tap while they talk; the stretch lands when the
+  // link drops and comes back. Then talk out of range, synced late as a stored file.
+  expect(await until(() => m.link.omiConnected), isTrue, reason: 'the app links the Omi simulator');
+  final talk = omi.talk([
+    {'speaker': 'a', 'text': 'the twenty foot culvert pipe is three forty', 'pause_ms': 400},
+    {'speaker': 'b', 'text': 'fifty should do it, down by the gravel', 'pause_ms': 0},
+  ]);
+  await Future<void>.delayed(const Duration(seconds: 2));
+  expect(await omi.doubleTap(), {'heard': true});
+  await Future<void>.delayed(Duration(milliseconds: ((await talk) as Json)['duration_ms'] as int));
+  await omi.range(false);
+  expect(await until(() => !m.link.omiConnected), isTrue);
+  await omi.range(true);
+  expect(await until(() => m.link.omiConnected), isTrue);
+  Future<List<Json>> heard() async => [
+        for (final d in ((await l.get('/v1/days'))['days'] as List).cast<Json>())
+          ...((await l.get('/v1/days/${d['date']}'))['heard'] as List).cast<Json>(),
+      ];
+  expect(await until(() async => (await heard()).any((r) => r['source'] == 'talk'), within: const Duration(minutes: 3)), isTrue,
+      reason: 'the live talk landed as a heard row:\n${s.log}');
+  final taps = ((await l.get('/v1/taps'))['taps'] as List).cast<Json>();
+  expect(taps.where((t) => t['how'] == 'omi' && t['stretch_id'] != null), hasLength(1), reason: 'the double-tap is in the stretch it was made in');
+  await omi.range(false);
+  expect(await until(() => !m.link.omiConnected), isTrue);
+  final stored = await omi.talk([
+    {'speaker': 'a', 'text': 'the gravel comes on wednesday', 'pause_ms': 0},
+  ]) as Json;
+  await Future<void>.delayed(Duration(milliseconds: (stored['duration_ms'] as int) + 1500));
+  await omi.range(true);
+  expect(await until(() async => (await heard()).where((r) => r['source'] == 'talk').length >= 2, within: const Duration(minutes: 3)), isTrue,
+      reason: 'the stored talk synced and landed:\n${s.log}');
+
+  // The owner's word, and the agent's turn on it.
+  await say(l, 'hold them till monday');
+  expect(await until(() => m.thread.any((e) => e['type'] == 'draft'), within: const Duration(seconds: 90)), isTrue, reason: 'the agent drafted a mail:\n${s.log}');
+  final q = m.thread.lastWhere((e) => e['type'] == 'question');
+  final talkRow = (await heard()).firstWhere((r) => r['source'] == 'talk');
+  await s.control('model', '/control/script',
+      _script(tap: taps.first['id'] as String, speaker: ((talkRow['lines'] as List).first as Json)['speaker'] as String));
+  await say(l, 'the second voice is dale', quote: Quote('question', '${q['question_id']}', q['text'] as String, who: 'question', tone: 'yellow'));
+  Future<List<Json>> entry() async => ((await l.get('/v1/today'))['entry'] as List).cast<Json>();
+  expect(await until(() async => (await entry()).length == 2, within: const Duration(seconds: 90)), isTrue, reason: 'the agent wrote the entry:\n${s.log}');
+  final line = (await entry()).first;
+  await say(l, 'yes, dale quoted the culvert pipe', quote: Quote('line', line['id'] as String, line['text'] as String, who: 'heard', tone: 'yellow'));
+
+  // A tap made in the app on a heard line, and its note.
+  await m.makeTap(((talkRow['lines'] as List).last as Json)['at'] as String, {'kind': 'heard', 'id': talkRow['id']});
+  expect(await until(() async => ((await l.get('/v1/taps'))['taps'] as List).length == 2), isTrue);
+  final appTap = ((await l.get('/v1/taps'))['taps'] as List).cast<Json>().firstWhere((t) => t['how'] == 'app');
+  await m.link.outbox.add('PATCH', '/v1/taps/${appTap['id']}', {'note': 'ask about the culvert pipe'});
+
+  // This week: a candidate whose pages differ waits; approved, it is ready to deploy.
+  await signed(api, l.signer, '/v1/admin/deploy', {'candidate': await _candidate()});
+  expect(await until(() async => _brief(await _week(l)).any((b) => '${b['id']}'.startsWith('d'))), isTrue, reason: 'the difference waits in the brief:\n${s.log}');
+  final d = _brief(await _week(l)).firstWhere((b) => '${b['id']}'.startsWith('d'));
+  await signed(api, l.signer, '/v1/admin/approve', {'item': d['id']});
+  expect(await until(() async => _brief(await _week(l)).any((b) => b['state'] == 'ready')), isTrue, reason: 'approved, the candidate is ready to deploy');
+  await signed(api, l.signer, '/v1/admin/skip', {'item': _brief(await _week(l)).firstWhere((b) => b['lane'] == 'security')['id']});
+  expect(_brief(await _week(l)).any((b) => b['lane'] == 'standing' && b['state'] == 'offered'), isTrue, reason: 'a step drafted twice is offered standing');
+  await until(() => l.m.link.outbox.items.isEmpty);
+  return l;
+}
+
+/// Reads every projection the app reads, keyed as FakeApi routes are.
+Future<void> readAll(Lived l) async {
+  final r = l.routes;
+  for (final p in const ['/v1/version', '/v1/thread', '/v1/today', '/v1/days', '/v1/taps', '/v1/open', '/v1/week', '/v1/setup']) {
+    r['GET $p'] = await l.get(p);
+  }
+  for (final d in ((r['GET /v1/days'] as Json)['days'] as List).cast<Json>()) {
+    r['GET /v1/days/${d['date']}'] = await l.get('/v1/days/${d['date']}');
+  }
+  for (final t in ((r['GET /v1/taps'] as Json)['taps'] as List).cast<Json>()) {
+    r['GET /v1/taps/${t['id']}'] = await l.get('/v1/taps/${t['id']}');
+  }
+  r['GET /v1/search'] = await l.get('/v1/search', {'q': 'culvert'});
+}
+
+String pretty(Object? v) => const JsonEncoder.withIndent('  ').convert(v);
+
+/// The app's screens over the day's real answers: the day, its heard page and the mail
+/// draft's full view by their real ids, and the Omi page with the server's own omi event.
+Map<String, Screen> realScreens(Lived l) {
+  final date = ((l.routes['GET /v1/days'] as Json)['days'] as List).cast<Json>().first['date'] as String;
+  final draft = l.m.thread.firstWhere((e) => e['type'] == 'draft');
+  final omi = l.events.lastWhere((e) => e['type'] == 'omi');
+  return {
+    ...screens,
+    'Omi': (
+      () => const Shell(),
+      (m) => m
+        ..on(omi)
+        ..setTab(3)
+    ),
+    'Day page': (() => DayPage(date), null),
+    'Heard': (() => HeardPage(date), null),
+    'Cart': (() => CartPage('d:${draft['draft_id']}'), null),
+  };
+}

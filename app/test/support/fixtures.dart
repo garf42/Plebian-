@@ -59,8 +59,8 @@ final thread = [
   },
 ];
 
-Map<String, Object?> tap(String id, String at, {String how = 'omi'}) =>
-    {'id': id, 'at': at, 'how': how, 'title': 'Dale quoted the culvert pipe', 'note': '', 'stretch_id': 'h1'};
+Map<String, Object?> tap(String id, String at, {String how = 'omi', String? stretch = 'h1'}) =>
+    {'id': id, 'at': at, 'how': how, 'title': 'Dale quoted the culvert pipe', 'note': '', 'stretch_id': stretch};
 
 Map<String, Object?> page({bool empty = false}) => {
       'date': '2026-11-15',
@@ -68,7 +68,7 @@ Map<String, Object?> page({bool empty = false}) => {
       'entry': empty
           ? []
           : [
-              {'id': 'e1', 'text': 'Dale quoted the culvert pipe.', 'held': true, 'heard_by': 'dale'},
+              {'id': 'e1', 'text': 'Dale quoted the culvert pipe.', 'tap': 't1', 'held': true, 'heard_by': 'dale'},
               {'id': 'e2', 'text': 'You held the orders till Monday.', 'held': false, 'heard_by': null},
             ],
       'thread': empty ? [] : thread,
@@ -95,7 +95,8 @@ Map<String, Object?> fixtures({bool empty = false}) => {
       },
       'GET /v1/taps': {'taps': empty ? [] : [tap('t1', '2026-11-15T14:09:00-05:00'), tap('t2', '2026-11-14T09:31:00-05:00', how: 'app')]},
       'GET /v1/taps/t1': {...tap('t1', '2026-11-15T14:09:00-05:00'), 'stretch': heardRow('h1')},
-      'POST /v1/taps': tap('t9', '2026-11-15T15:00:00-05:00', how: 'app'),
+      // A tap made in the app has no stretch until talk around it lands.
+      'POST /v1/taps': tap('t9', '2026-11-15T15:00:00-05:00', how: 'app', stretch: null),
       'GET /v1/open': {
         'questions': empty ? [] : [{'id': 'q1', 'kind': 'question', 'text': 'Who is the second voice at 2:09?', 'at': '2026-11-15T07:12:00-05:00'}],
         'drafts': empty
@@ -104,7 +105,7 @@ Map<String, Object?> fixtures({bool empty = false}) => {
         'orders': empty ? [] : [{'id': 'o1', 'kind': 'order', 'text': 'When Dale brings up gravel, ask about the pipe', 'at': '2026-11-10T09:00:00-05:00'}],
       },
       'GET /v1/search': empty
-          ? {for (final b in const ['thread', 'heard', 'taps']) b: {'count': 0, 'first': null, 'last': null, 'hits': []}}
+          ? {for (final b in const ['thread', 'heard', 'taps']) b: {'count': 0, 'first': '', 'last': '', 'hits': []}}
           : {
               'thread': {
                 'count': 1, 'first': '2026-11-15T20:15:00-05:00', 'last': '2026-11-15T20:15:00-05:00',
@@ -129,7 +130,15 @@ Map<String, Object?> fixtures({bool empty = false}) => {
                 {'id': 'p2', 'lane': 'ideas', 'text': 'Search could suggest the taps near a day you open.', 'replay': 'no pages change', 'state': 'approved'},
                 {'id': 'p3', 'lane': 'security', 'text': 'An Omi firmware update is out.', 'replay': 'no pages change', 'state': 'skipped'},
               ],
-        'health': empty ? {} : {'mail': '2026-11-15T07:00:00Z', 'disk': '412 days'},
+        'health': empty
+            ? {}
+            : {
+                'feeds': [{'feed': 'mail', 'last_landing': '2026-11-15T07:00:00Z'}],
+                'model': {'last_answer': '2026-11-15T20:16:00Z', 'last_failure': ''},
+                'backup': 'last backup 2026-11-15T09:00:00Z',
+                'restore_drill': 'ok 2026-11-09T09:10:00Z: 41 turns and 12 heard rows rebuilt byte-exact from the backup',
+                'disk': {'free_bytes': 412000000000, 'written_last_7_days': 7000000000, 'days_left': 412},
+              },
         'spend': empty ? [] : [{'model': 'm1', 'day': '2026-11-15', 'in': 1200, 'out': 300, 'cached': 800}],
       },
       'GET /v1/setup': {
@@ -149,7 +158,7 @@ Map<String, Object?> fixtures({bool empty = false}) => {
             },
         ],
       },
-      'POST /v1/setup/model': {'provider_id': 'p1', 'format': 'anthropic', 'models': [{'id': 'm1', 'context': 200000}]},
+      'POST /v1/setup/model': {'provider_id': 'p1', 'format': 'anthropic', 'models': [{'id': 'm1', 'context': 200000, 'max_out': 64000}]},
       'POST /v1/setup/backups': {'key': 'k-once'},
       'POST /v1/setup/texts': {'emoji': '🦊'},
       'POST /v1/messages': {'id': '77'},
