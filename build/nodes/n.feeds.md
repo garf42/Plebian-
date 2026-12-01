@@ -62,6 +62,10 @@ fixtures: fixture IMAP/SMTP server (`tests/fixtures/mail`), fixture iCal feed wi
   kill_test: tests/feeds/texts_test.go TestTextsSignedOut
   negative_check: seen red (2026-12-01, a polling 401 not read as a sign-out) — texts_test.go:243: waited 30s: /control/poll: the link to unpair
   status: killed
+- D9: the pairing is saved before the emoji clears, so the card reads the emoji after the link is paired (CI server run 46644560079, arm64)
+  kill_test: tests/feeds/texts_test.go TestTextsPairOnShownEmoji
+  negative_check: seen red (2026-12-01, a 300 ms pause between saving the pairing and clearing the emoji) — texts_test.go:136: tapped true; status "emoji 🍩"
+  status: killed
 
 ## clauses
 - [ADVISORY] origin: derived — libgm's long-poll reader (longpoll.go readLongPoll) parses each read, or reads it accumulates, as one JSON value; two payloads in one read never parse and the stream stalls until it times out. The link re-frames the stream one payload per read (server/feeds/messages.go payloads). Kill test: TestTextsBurst

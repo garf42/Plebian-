@@ -301,13 +301,22 @@ func (m *Messages) Pair(ctx context.Context, cookies map[string]string) (string,
 			return
 		}
 		if err == nil {
-			err = m.save(cli.AuthData)
+			// The pairing is saved and the emoji cleared under one lock: State waits on it,
+			// so whoever reads Paired then State never sees a saved pairing still waiting
+			// on its emoji.
+			m.mu.Lock()
+			if err = m.save(cli.AuthData); err == nil {
+				m.state = ""
+			}
+			m.mu.Unlock()
 		}
 		if err != nil {
 			m.set(why(err))
 			return
 		}
-		m.set("")
+		if m.Changed != nil {
+			m.Changed()
+		}
 	}()
 	return emoji, nil
 }
