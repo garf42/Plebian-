@@ -1,0 +1,13 @@
+diff --git a/tests/acceptance/stamp.go b/tests/acceptance/stamp.go
+index b7e82fe..28205f8 100644
+--- a/tests/acceptance/stamp.go
++++ b/tests/acceptance/stamp.go
+@@ -40,7 +40,7 @@ func Stamp(src []byte, call *ast.CallExpr, fset *token.FileSet) string {
+ 	}
+ 	text := src[fset.Position(call.Args[1].Pos()).Offset:fset.Position(call.Args[1].End()).Offset]
+ 	text = []byte(strings.Map(func(r rune) rune {
+-		if r == ' ' || r == '\t' || r == '\r' || r == '\n' {
++		if r == '\r' { // DEMON n.proof D14: spaces, tabs and line breaks stay in the hashed predicate
+ 			return -1
+ 		}
+ 		return r

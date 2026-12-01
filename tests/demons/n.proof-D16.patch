@@ -1,0 +1,14 @@
+diff --git a/tests/acceptance/harness.go b/tests/acceptance/harness.go
+index b0ee5ff..b599aa6 100644
+--- a/tests/acceptance/harness.go
++++ b/tests/acceptance/harness.go
+@@ -383,6 +383,9 @@ func (h *H) Say(text string) {
+ // ran through): a step whose failure an assertion reports, so it shows as that assertion's
+ // red. Nothing may keep the TB f was given past f.
+ func Attempt(t testing.TB, f func(testing.TB)) string {
++	if f(t); true { // DEMON n.proof D16: the step runs on the test's own TB, its Fatal ends the test
++		return ""
++	}
+ 	said := make(chan string, 1)
+ 	go func() {
+ 		defer func() {

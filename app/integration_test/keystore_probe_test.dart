@@ -1,6 +1,7 @@
 // The prefab probe for biometric_signature 13.3.0, on the emulator with a fingerprint
 // enrolled (tests/seams/enroll_finger.py, the sensor touched through the emulator console):
-// the app's KeystoreSigner makes the device key in the Android Keystore (createKeys), the
+// the app's KeystoreSigner makes the device key in the Android Keystore (createKeys) and a second
+// signer reads that key back (getKeyInfo) instead of making another; the
 // server under test pairs it, and a grant signed behind BiometricPrompt verifies there
 // against that public key (ecdsa.VerifyASN1 over the body's SHA-256): 200; the same
 // signature over a changed body: 403. Build with
@@ -29,6 +30,7 @@ void main() {
     final signer = KeystoreSigner(), vault = MemoryVault();
     final key = await signer.publicKey();
     expect(base64.decode(key).length, 91, reason: 'base64 SPKI DER of a P-256 key (91 bytes)');
+    expect(await KeystoreSigner().publicKey(), key, reason: 'a second call reads the key the first made (getKeyInfo) and makes none');
     await pair(vault, signer, Uri.parse(server), code);
     final api = HttpApi(Uri.parse(server), await vault.read('token'));
     await signed(api, signer, '/v1/admin/grant', {'step': 'run probe'}); // throws ApiError unless 200

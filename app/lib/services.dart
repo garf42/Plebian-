@@ -50,9 +50,17 @@ abstract class Signer {
 
 /// Android Keystore (StrongBox when present); signing needs BiometricPrompt.
 class KeystoreSigner implements Signer {
-  final _b = BiometricSignature();
+  KeystoreSigner([BiometricSignature? keystore]) : _b = keystore ?? BiometricSignature();
+  final BiometricSignature _b;
+
+  /// The key is made once and read after, so a re-pair or a second caller registers the
+  /// key the phone signs with. A key the system invalidated (a fingerprint enrolled since)
+  /// is made again: it can sign nothing.
   @override
   Future<String> publicKey() async {
+    final have = await _b.getKeyInfo(checkValidity: true, keyFormat: KeyFormat.base64);
+    final k = have.publicKey;
+    if (have.exists == true && have.isValid != false && k != null) return k;
     final r = await _b.createKeys(
       config: CreateKeysConfig(
         signatureType: SignatureType.ecdsa,
@@ -64,9 +72,9 @@ class KeystoreSigner implements Signer {
       ),
       keyFormat: KeyFormat.base64,
     );
-    final k = r.publicKey;
-    if (k == null) throw StateError(r.error ?? 'key');
-    return k;
+    final made = r.publicKey;
+    if (made == null) throw StateError(r.error ?? 'key');
+    return made;
   }
 
   @override

@@ -84,10 +84,15 @@ fixtures: the seam drivers (app/test/seams) on the host and Flutter integration 
   kill_test: app/test/seams/test_api_to_app_test.dart ("the app's fixtures are the real server's shapes: every field, every type, nothing invented")
   negative_check: seen red (2026-12-01, flutter test against the server under test, the fixtures as they stood) — "GET /v1/week: the fixture has $.health.disk as string, the server sends map"; "GET /v1/search: the fixture has $.thread.first as string|null, the server sends string"; "events: the server sends $[type=omi].connected, which the fixture never shows"; "GET /v1/taps/{id}: the fixture has $.stretch, which the server never sends"
   status: killed
+- D13: the device key is made on every call for it (createKeys replaces the key under the default alias), so a re-pair or any second caller rotates the key the server holds and the phone's grants stop verifying (G125)
+  kill_test: app/test/app/test_device_key_once_test.dart
+  negative_check: seen red (2026-12-01, flutter test on the host, KeystoreSigner.publicKey skipping its getKeyInfo read, as it stood at 444d524) — "the device key is made once: a re-pair and any other caller read the same key": Expected: ['key 1', 'key 1', 'key 1', 'key 1'] / Actual: ['key 1', 'key 2', 'key 3', 'key 4'] (a second call replaced the key the server holds); "a key the system invalidated is made again": Expected: 'key 2' / Actual: 'key 3'
+  status: killed
 
 ## clauses
 - [BINDING] origin: derived — every call the screens form goes, as formed, to the server built from the same commit and is taken; every endpoint API.md names is called and nothing else is (D11) kill_test: app/test/seams/test_app_to_api_test.dart
 - [BINDING] origin: derived — app/test/support/fixtures.dart holds only shapes the server under test sends, checked against its answers in the same CI run (D12) kill_test: app/test/seams/test_api_to_app_test.dart
+- [BINDING] origin: derived — the device key is made once in the Android Keystore and read after (biometric_signature 13.3.0 getKeyInfo, which reads without a prompt), so a re-pair or a second caller registers the key the phone signs with; a key the system invalidated (a fingerprint enrolled since) is made again, since it can sign nothing (D13) (kill_test: app/test/app/test_device_key_once_test.dart)
 
 ## open gaps
 - G009 — Android developer verification registration
