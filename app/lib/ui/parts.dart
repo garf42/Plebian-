@@ -56,6 +56,8 @@ class Slab extends StatefulWidget {
 
 class _SlabState extends State<Slab> implements SlabBody {
   final _lit = ValueNotifier<List<Glow>>(const []);
+  @override
+  ValueListenable<List<Glow>> get lit => _lit;
   Scene? _scene;
   PageLayer? _layer;
 

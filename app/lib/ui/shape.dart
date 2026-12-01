@@ -156,6 +156,9 @@ abstract class SlabBody {
   Rect? get rect;
   PageLayer? get layer;
   set glow(List<Glow> g);
+
+  /// The light through its walls, as the stage last computed it.
+  ValueListenable<List<Glow>> get lit;
 }
 
 /// A page the scene shows: a route's screen (chat, days, a day...). Several

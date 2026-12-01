@@ -80,8 +80,11 @@ ShadowFrame shadowFrame(Light light, Size view, double gridY, List<({double x, d
 /// The stage: provides the light and the scene to everything above it, draws
 /// the ground and the shadows under it, and moves the bodies.
 class Stage extends StatefulWidget {
-  const Stage({super.key, required this.scene, required this.child});
+  const Stage({super.key, required this.scene, this.tuned = look, required this.child});
   final Scene scene;
+
+  /// The look it is lit and moved by (the owner's tuned values).
+  final Look tuned;
   final Widget child;
 
   /// The shadow shader. Loaded at start; until it is, the ground is drawn
@@ -101,7 +104,7 @@ typedef _Nav = ({PageLayer from, PageLayer to, double dir});
 
 class StageState extends State<Stage> with SingleTickerProviderStateMixin {
   late final Ticker _ticker = createTicker(_tick);
-  late World world = World(Phys(look));
+  late World world = World(Phys(widget.tuned));
   Light? _light;
   Size? _size;
   Timer? _clock;
@@ -202,7 +205,7 @@ class StageState extends State<Stage> with SingleTickerProviderStateMixin {
     world
       ..vw = view.width
       ..vh = view.height
-      ..p = Phys(look);
+      ..p = Phys(widget.tuned);
     final reduced = _reduced;
     final shown = scene.layers.where((l) => l.shown).toList();
     final cur = shown.isEmpty ? null : shown.last;
@@ -478,7 +481,7 @@ class StageState extends State<Stage> with SingleTickerProviderStateMixin {
     dt = min(dt, 2 * per);
     final glass = [for (final g in scene.glass) if (g.moves) g];
     final all = [for (final g in glass) if (g.body.alive) g.body];
-    final cycle = look.dayCycle;
+    final cycle = widget.tuned.dayCycle;
     final moving = World.moving(all);
     if (moving) {
       final gone = world.step(dt, all);
@@ -486,7 +489,8 @@ class StageState extends State<Stage> with SingleTickerProviderStateMixin {
       _show(glass);
     }
     if (cycle) {
-      _cycle += elapsed - _cycleAt;
+      // The ticker restarts from zero; the day keeps its own count.
+      _cycle += elapsed >= _cycleAt ? elapsed - _cycleAt : elapsed;
       _cycleAt = elapsed;
       setState(() => _light = null);
     }
@@ -582,19 +586,7 @@ class StageState extends State<Stage> with SingleTickerProviderStateMixin {
     // The shadow pass: every tower alive (a page leaving included).
     final prog = Stage.program;
     if (prog == null) return;
-    final towers = [
-      for (final g in glass)
-        if (g.moves && g.body.alive && g.body.glass != null && !g.hiddenForTwin)
-          (
-            x: g.body.x + g.body.ox,
-            y: g.body.y + g.body.oy,
-            hw: g.body.hw,
-            hh: g.body.hh,
-            a: g.body.a,
-            req: CushionGeometry.of(Size(2 * g.body.lhw, 2 * g.body.hh), g.body.rad).req,
-            kind: g.body.glass!,
-          ),
-    ];
+    final towers = shadowTowers();
     final page = _current == null ? null : glass.where((g) => g.layer == _current && g.moves && g.body.content).firstOrNull;
     final f = shadowFrame(l, view, page == null ? 0 : page.body.oy, towers);
     if (_uniforms != null && _same(_uniforms!, f.uniforms) && _shadowTop == f.top) return;
@@ -615,6 +607,22 @@ class StageState extends State<Stage> with SingleTickerProviderStateMixin {
     _repaint.value++;
   }
 
+  /// The towers the shadow pass draws: every glass tower alive, where it
+  /// stands now (a page leaving included; a box whose twin stands in, not).
+  List<({double x, double y, double hw, double hh, double a, double req, Kind kind})> shadowTowers() => [
+        for (final g in scene.glass)
+          if (g.mounted && g.moves && g.body.alive && g.body.glass != null && !g.hiddenForTwin)
+            (
+              x: g.body.x + g.body.ox,
+              y: g.body.y + g.body.oy,
+              hw: g.body.hw,
+              hh: g.body.hh,
+              a: g.body.a,
+              req: CushionGeometry.of(Size(2 * g.body.lhw, 2 * g.body.hh), g.body.rad).req,
+              kind: g.body.glass!,
+            ),
+      ];
+
   static bool _same(List<double> a, List<double> b) {
     if (a.length != b.length) return false;
     for (var i = 0; i < a.length; i++) {
@@ -628,10 +636,10 @@ class StageState extends State<Stage> with SingleTickerProviderStateMixin {
     final size = MediaQuery.sizeOf(context);
     if (_light == null || size != _size) {
       _size = size;
-      _light = Light.at(DateTime.now(), look, size, cycle: _cycle);
+      _light = Light.at(DateTime.now(), widget.tuned, size, cycle: _cycle);
       _uniforms = null;
     }
-    if (look.dayCycle && !_ticker.isActive) {
+    if (widget.tuned.dayCycle && !_ticker.isActive) {
       _ticker.start();
     }
     return LightScope(
