@@ -50,8 +50,9 @@ func (l *Loop) arrival() <-chan struct{} {
 	return l.arr
 }
 
-// await waits for a run to end; it returns false once another inbound has arrived first.
-func (l *Loop) await(ctx context.Context, done <-chan tools.Result) (tools.Result, bool) {
+// await waits for a run to end; it returns false once another inbound has arrived after
+// since (the call's start) and before the run ended.
+func (l *Loop) await(ctx context.Context, done <-chan tools.Result, since mark) (tools.Result, bool) {
 	for {
 		arr := l.arrival()
 		select {
@@ -59,7 +60,7 @@ func (l *Loop) await(ctx context.Context, done <-chan tools.Result) (tools.Resul
 			return res, true
 		default:
 		}
-		if l.arrivedSince(ctx, l.opened) {
+		if l.arrivedSince(ctx, since) {
 			return tools.Result{}, false
 		}
 		select {

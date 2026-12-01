@@ -61,8 +61,9 @@ func (l *Loop) exchange(ctx context.Context, opener core.Opener, parts []core.Pa
 	thinking := map[int][]models.Block{}
 	var spots [][]byte
 	sheetOpener := opener
-	// Anything that arrives from here on while a call runs turns that call into a job.
-	l.opened, l.openedBy = l.markNow(ctx), opener
+	// A call this exchange starts becomes a job if another inbound arrives while it runs;
+	// its job keeps this opener.
+	l.openedBy = opener
 	var lastFailed *core.Part
 	var lastFailedHeld bool
 	// A job that failed opens this turn: repeating its call word for word is held once.
@@ -500,8 +501,9 @@ func runTool(ctx context.Context, t tools.Tool, input []byte) tools.Result {
 }
 
 // run runs a sealed call. While it runs the loop watches for another inbound; if one
-// arrives first, the call becomes a job, its reading says so, and the job id is returned
-// (jobs.go).
+// arrives after the call started and before it ends, the call becomes a job, its reading
+// says so, and the job id is returned (jobs.go). An inbound already waiting when the call
+// starts is no arrival: it is taken next.
 func (l *Loop) run(ctx context.Context, turn int64, id, name string, class tools.Class, input []byte) (core.Part, string) {
 	t, ok := l.Tools.Get(name)
 	if !ok {
@@ -510,9 +512,10 @@ func (l *Loop) run(ctx context.Context, turn int64, id, name string, class tools
 	// Write-ahead: the sheet is sealed; mark the call running durably before it runs.
 	l.S.Durable(ctx, `UPDATE calls SET state='running' WHERE turn=? AND call_id=?`, turn, id)
 	l.emit(ctx, "step", map[string]any{"tool": name, "summary": summarize(input), "state": "running", "browser": name == "browse"}, turn)
+	since := l.markNow(ctx)
 	done := make(chan tools.Result, 1)
 	go func() { done <- runTool(ctx, t, input) }()
-	if res, ok := l.await(ctx, done); ok {
+	if res, ok := l.await(ctx, done, since); ok {
 		return l.finish(ctx, turn, id, name, class, input, res), ""
 	}
 	j := l.newJob(ctx, turn, id, "running", time.Time{}, 0)

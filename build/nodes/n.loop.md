@@ -106,6 +106,10 @@ fixtures: scripted fixture provider (`tests/fixtures/model`) and the acceptance 
   kill_test: tests/loop/order_test.go TestTimedOrderOpensTurn
   negative_check: seen red (2026-12-01, the order inbound never queued — the state before this round) — order_test.go:39: the order coming due opened 0 turns
   status: killed
+- D18: an inbound already waiting when a call starts turns the call into a job, so every call of a reply becomes a job and a turn of its own, and the owner's next message is answered among them
+  kill_test: tests/loop/jobs_test.go TestWaitingInboundIsNoArrival
+  negative_check: seen red (2026-12-01, arrivals counted from the exchange's opening, as merged) — jobs_test.go:308: jobs 2 (job 1 "running"): only the call running when the owner's message arrived is a job
+  status: killed
 
 ## clauses
 - [BINDING] origin: derived — a sub-agent's reading part is at most half of what B leaves after the request it joins (the strata fill's "half of the rest"); a dropped reading takes every thinking block with it, since the provider binds thinking to an unchanged history (kill_test: tests/loop/sub_test.go TestSubAgentDropsOldest)

@@ -63,7 +63,6 @@ type Loop struct {
 
 	arrMu    sync.Mutex
 	arr      chan struct{} // closed at the next Wake (jobs.go)
-	opened   mark          // the newest inbounds when the current exchange opened
 	openedBy core.Opener   // the current exchange's opener, which its jobs keep
 }
 

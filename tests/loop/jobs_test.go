@@ -284,3 +284,30 @@ func TestJobSettledByItsResult(t *testing.T) {
 		t.Fatalf("outcomes after the job's result: %d", outcomes)
 	}
 }
+
+// D18 (n.loop), AG-01: a call becomes a job only when another inbound arrives while it
+// runs. One already waiting when the call starts (it came while the model answered, or
+// while an earlier call of the same answer ran) is taken next and leaves the call alone,
+// so a reply's quick calls are not each turned into a job and a turn of their own.
+func TestWaitingInboundIsNoArrival(t *testing.T) {
+	b := newSlow("build", tools.Local, false, "built")
+	n := &counted{echo: echo{name: "note", out: "noted", class: tools.Local}}
+	k := kit.New(t, "anthropic", model.Script{Steps: []*model.Step{
+		{Match: `build everything`, Reply: &model.Reply{ToolCalls: []model.ToolCall{
+			{Name: "build", Input: json.RawMessage(`{"x":"all"}`)},
+			{Name: "note", Input: json.RawMessage(`{"x":"built"}`)}}}},
+	}, Default: &model.Reply{Text: "ok"}}, b, n)
+	defer close(b.release)
+	k.Post("build everything")
+	k.Clock.Advance(2 * time.Minute)
+	go func() { <-b.started; k.Post("and the weather") }()
+	k.Run()
+	var jobs int
+	k.S.DB.QueryRow(`SELECT COUNT(*) FROM jobs`).Scan(&jobs)
+	if jobs != 1 || jobState(k, "1") != "running" {
+		t.Fatalf("jobs %d (job 1 %q): only the call running when the owner's message arrived is a job", jobs, jobState(k, "1"))
+	}
+	if n.n() != 1 {
+		t.Fatalf("the quick call ran %d times in its own exchange", n.n())
+	}
+}
