@@ -73,8 +73,7 @@ func (b *Box) Start(ctx context.Context) (*Guard, *mcp.ClientSession, error) {
 		c.Close()
 		return nil, nil, err
 	}
-	client := mcp.NewClient(&mcp.Implementation{Name: "plebian", Version: "1"}, nil)
-	s, err := client.Connect(context.Background(), &mcp.CommandTransport{Command: exec.Command(b.Node, b.MCPCli, "--cdp-endpoint", c.Endpoint())}, nil)
+	s, err := tools.ConnectMCP(context.Background(), &mcp.CommandTransport{Command: exec.Command(b.Node, b.MCPCli, "--cdp-endpoint", c.Endpoint())})
 	if err != nil {
 		c.Close()
 		return nil, nil, fmt.Errorf("playwright mcp: %w", err)

@@ -44,13 +44,25 @@ fixtures: the button state machine compiled for the host with a fake haptic and 
   kill_test: app/test/app_device/test_firmware_update_test.dart ("the card offers the package only to the Omi it is built for, and not once it runs it")
   negative_check: seen red (2026-12-01, flutter test, the model and revision comparison removed) — Expected: null / Actual: <Instance of 'FirmwareOffer'> — another firmware revision
   status: killed
+- D6: the update erases the Omi's app settings after the confirm, not before it (Nordic's library order Validate, Upload, EraseStorage, Confirm, Reset broken)
+  kill_test: app/test/app_device/test_firmware_update_test.dart ("install runs Omi's update and the Omi comes back on the package")
+  negative_check: seen red (2026-12-01, flutter test locally, the EraseStorage step moved after Confirm in dfu) — test_firmware_update_test.dart 67:5: Which: at location [7] is 'confirm' instead of 'erase'
+  status: killed
+- D7: each caller gets its own SMP client on the link (its own queue and sequence numbers), so the card's check and the update, or two checks, have two requests in flight (the code as of c929867)
+  kill_test: app/test/app_device/test_firmware_update_test.dart ("install runs Omi's update …"; "a relink's firmware check still asking the server sends its request after the update's")
+  negative_check: seen red (2026-12-01, flutter test locally, OmiDevice.smp a getter making a new Smp per use, as at c929867) — test_firmware_update_test.dart 77:5: Expected: <0> Actual: <1> one SMP request in flight; 87:5: Expected: <0> Actual: <2> one SMP request in flight on the link
+  status: killed
+- D8: the update asks the transport for a link of its own before it starts, as Nordic's manager opens its own GATT client
+  kill_test: app/test/app_device/test_firmware_update_test.dart ("install runs Omi's update and the Omi comes back on the package"); at the radio, n.app_device D5
+  negative_check: seen red (2026-12-01, flutter test locally, installFirmware calling d.t.connect() before dfu) — test_firmware_update_test.dart 78:5: Expected: <1> Actual: <2> the link is asked for only once the restart dropped it
+  status: killed
 
 ## clauses
 - [BINDING] origin: derived — C1: the package is Omi's own release build at the pinned tag and commit (its workflow's build-only path: prepare, the CV1 simulator gate, the build in the tag's digest-pinned image, stage) with the patch committed on top, and the oracle's copy of the source is the tag's (D2) kill_test: tests/firmware/firmware_test.go TestPatchTouchesOnlyDoubleTapBranch; firmware/build.sh (commit check, cmp)
 - [BINDING] origin: derived — C2: the root's firmware directory holds exactly the release's package, checked by its .sha256 and read through, or nothing (D3) kill_test: tests/api/firmware_test.go TestReleaseWithoutPackageServesNone
 - [BINDING] origin: derived — C3: the card shows only for a linked Omi whose DIS model and firmware revision are the package's and whose running image is not the package's (D5) kill_test: app/test/app_device/test_firmware_update_test.dart
 - [BINDING] origin: derived — C4: installed means the Omi came back within Omi's app's three minutes with the package's hash as its active image (D4) kill_test: app/test/app_device/test_firmware_update_test.dart; app/test/support/seam_scenario.dart firmwareUpdate against `fixture omi`
-- [BINDING] origin: derived — C5: the update is SMP write commands on the one link the app holds (DeviceTransport), in the order and sizes of Nordic's library as Omi's app sets it (confirm-only, app settings erased, one request in flight, 4-byte alignment), so it never asks Android for a second connection (n.app_device C2) kill_test: app/test/app_device/test_firmware_update_test.dart ("install runs Omi's update and the Omi comes back on the package"); app/test/support/seam_scenario.dart firmwareUpdate
+- [BINDING] origin: derived — C5: the update is SMP write commands on the one link the app holds (DeviceTransport), in the order and sizes of Nordic's library as Omi's app sets it (confirm-only, app settings erased, one request in flight, 4-byte alignment), so it never asks Android for a second connection (n.app_device C2); one SMP client per linked Omi (OmiDevice.smp) carries the card's checks and the update, so one request is in flight on the link whoever asks (D6, D7, D8) kill_test: app/test/app_device/test_firmware_update_test.dart ("install runs Omi's update and the Omi comes back on the package"; "a relink's firmware check still asking the server sends its request after the update's"); app/test/support/seam_scenario.dart firmwareUpdate
 
 ## open gaps
 - G004 — the owner's Omi model and firmware version

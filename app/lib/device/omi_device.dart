@@ -121,8 +121,9 @@ class OmiDevice {
 
   late Stream<List<int>> _smp;
 
-  /// SMP on this link (the firmware update, n.firmware).
-  Smp get smp => Smp(t, _smp, mtu: mtu);
+  /// SMP on this link (the firmware update, n.firmware): one client for every caller, so
+  /// one request is in flight on the link whoever asks.
+  late final Smp smp = Smp(t, _smp, mtu: () => mtu);
 
   /// What every new link needs: the device's own facts (a firmware update
   /// between links changes them, and with them the storage layout), the MTU

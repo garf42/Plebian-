@@ -274,6 +274,8 @@ func ctxTimeout(t *testing.T, d time.Duration) context.Context {
 
 // PL-06: a pushed branch is followed through CI; once its server workflow passes, the
 // run's release artifact for this box is the candidate, replayed, and ready to deploy.
+// Another workflow's run on the branch (D33) and the other architecture's artifact (D34)
+// are not the candidate.
 func TestBranchThroughCIToCandidate(t *testing.T) {
 	k := newBrief(t)
 	k.b.Secrets.Set(ops.GitHubTokenSecret, "gh-token-123")
@@ -288,6 +290,14 @@ func TestBranchThroughCIToCandidate(t *testing.T) {
 	f, _ = zw.Create(tgz + ".sha256")
 	f.Write([]byte("sum  " + tgz + "\n"))
 	zw.Close()
+	other := map[string]string{"amd64": "arm64", "arm64": "amd64"}[runtime.GOARCH]
+	var ob bytes.Buffer
+	ow := zip.NewWriter(&ob)
+	f, _ = ow.Create(tgz)
+	f.Write([]byte(other + " release bytes"))
+	f, _ = ow.Create(tgz + ".sha256")
+	f.Write([]byte("sum  " + tgz + "\n"))
+	ow.Close()
 	status := "in_progress"
 	k.gh.HandleFunc("GET /repos/owner/plebian/actions/runs", func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Query().Get("branch") != "plebian/brief-c1" {
@@ -299,9 +309,11 @@ func TestBranchThroughCIToCandidate(t *testing.T) {
 	})
 	k.gh.HandleFunc("GET /repos/owner/plebian/actions/runs/7/artifacts", func(w http.ResponseWriter, r *http.Request) {
 		json.NewEncoder(w).Encode(map[string]any{"artifacts": []map[string]any{
+			{"name": "build-" + other, "archive_download_url": "http://" + r.Host + "/other", "expired": false},
 			{"name": "build-" + runtime.GOARCH, "archive_download_url": "http://" + r.Host + "/zip", "expired": false}}})
 	})
 	k.gh.HandleFunc("GET /zip", func(w http.ResponseWriter, r *http.Request) { io.Copy(w, bytes.NewReader(zb.Bytes())) })
+	k.gh.HandleFunc("GET /other", func(w http.ResponseWriter, r *http.Request) { io.Copy(w, bytes.NewReader(ob.Bytes())) })
 	k.b.Step(bctx)
 	if w := k.week(); len(w) != 1 || !strings.Contains(w["c1"].Replay, "CI is building abcdef0") {
 		t.Fatalf("while CI runs: %+v", w)

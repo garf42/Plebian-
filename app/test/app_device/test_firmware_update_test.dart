@@ -53,6 +53,7 @@ void main() {
   test("install runs Omi's update and the Omi comes back on the package", () async {
     final r = await rig();
     r.smp.asked.clear(); // the card's own checks
+    final connects = r.t.connects;
     final progress = <double>[];
     r.link.changed.listen((_) {
       final f = r.link.firmware;
@@ -73,6 +74,19 @@ void main() {
       expect(int.parse(u.split(' ')[1]) % uploadAlignment, 0, reason: 'chunks keep 4-byte alignment');
     }
     expect(progress.last, 1.0);
+    expect(r.smp.overlapped, 0, reason: 'one SMP request in flight');
+    expect(r.t.connects - connects, 1, reason: 'the link is asked for only once the restart dropped it');
+  });
+
+  test("a relink's firmware check still asking the server sends its request after the update's", () async {
+    final r = await rig();
+    r.smp.asked.clear();
+    final check = r.link.checkFirmware();
+    await r.link.installFirmware();
+    await check;
+    expect(r.smp.overlapped, 0, reason: 'one SMP request in flight on the link');
+    expect(r.smp.running, r.hash);
+    expect(r.link.firmware, isNull);
   });
 
   test('an update the Omi does not come back on is not counted installed', () async {

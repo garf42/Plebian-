@@ -66,6 +66,14 @@ fixtures: fixture IMAP/SMTP server (`tests/fixtures/mail`), fixture iCal feed wi
   kill_test: tests/feeds/texts_test.go TestTextsPairOnShownEmoji
   negative_check: seen red (2026-12-01, a 300 ms pause between saving the pairing and clearing the emoji) — texts_test.go:136: tapped true; status "emoji 🍩"
   status: killed
+- D10: a text's stamp is read as milliseconds, so it lands a thousand times further from the epoch than Google Messages stamped it
+  kill_test: tests/feeds/texts_test.go TestTextsLand
+  negative_check: seen red (2026-12-01, go test ./tests/feeds locally, time.UnixMilli for the message's Timestamp) — texts_test.go:169: row c-dale/m1 at 58892-07-23T04:40:00Z
+  status: killed
+- D11: every message the long poll carries lands, so the owner's own sends land as someone else's heard words
+  kill_test: tests/feeds/texts_test.go TestTextsLand
+  negative_check: seen red (2026-12-01, go test ./tests/feeds locally, the 100–199 status filter removed) — texts_test.go:188: the owner's own text landed as heard (3 rows)
+  status: killed
 
 ## clauses
 - [ADVISORY] origin: derived — libgm's long-poll reader (longpoll.go readLongPoll) parses each read, or reads it accumulates, as one JSON value; two payloads in one read never parse and the stream stalls until it times out. The link re-frames the stream one payload per read (server/feeds/messages.go payloads). Kill test: TestTextsBurst
