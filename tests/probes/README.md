@@ -11,3 +11,10 @@ Each probe exercises one external dependency at Plebian's own dimensions, twice,
 | Backups | `RESTIC=restic backup/probe_restic.sh` |
 | Texts: libgm against a fake Google Messages at its HTTP boundary; the live account at first run | `go test ./tests/feeds -run 'TestText|TestCookieMap'`, `cd tests/fixtures && go test ./texts` (libgm itself pairs, receives, sends), `go test ./tests/browser -run TestSignInThrowaway`; then `texts/first_run_checklist.md` on the owner's account and phone |
 | Omi firmware pin: the tag, its commit, Omi's newest CV1 release, its toolchain | `bash tests/probes/firmware/probe_pin.sh` |
+| Speech as the box runs it: the Go binding, Silero VAD, static libopus | `go run ./tests/probes/speech/binding <models-dir>` (the models server/ops/speech.go pins) |
+| bubblewrap as the tools runner drives it; pdftotext read through it | `go run ./tests/probes/sandbox [-bwrap <the release's bwrap>] [-chrome <chrome>]` |
+| go-imap against Dovecot: a year of mail, then a day of IDLE pushes, then a restart | `go run ./tests/probes/imap [-image dovecot/dovecot:2.3.21 \| -dovecot "sudo -n /usr/sbin/dovecot"]` |
+| go-ical on RFC 5545's recurrence, exception, override, zone, date and floating forms | `go run ./tests/probes/ical` |
+| tsnet as server/api calls it, against Tailscale's test control server | `cd tailnet && go test -count=1 -v .` |
+| The printed pairing QR, decoded by ZXing | `cd qr && go test -count=1 -v .` |
+| Playwright's install-deps on Debian 12 and 13 arm64 | the server workflow's `pi` job (TestOwnerPath on each base, after `install-deps --dry-run`) |

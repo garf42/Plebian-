@@ -23,6 +23,7 @@ It builds on the following work, each under its own license:
 - **modernc.org/sqlite** (the modernc authors) — BSD-3-Clause. The store. https://gitlab.com/cznic/sqlite
 - **coder/websocket** (Coder) — ISC. https://github.com/coder/websocket
 - **go-qrcode** (Tom Harwood) — MIT. The pairing code. https://github.com/skip2/go-qrcode
+- **gozxing** (Daisuke Makiuchi; a port of ZXing) — MIT. Decodes the printed pairing code in its probe (`tests/probes/qr`); not shipped. https://github.com/makiuchi-d/gozxing
 - **wordfreq** (Robyn Speer) — data CC-BY-SA 4.0, code Apache-2.0. The English word frequencies the grammar prices words by (`server/grammar/wordfreq_en.tsv.gz`). https://github.com/rspeer/wordfreq
 - **poppler** (pdftotext) — GPL-2.0-or-later. Used from the host when installed; not shipped.
 - **Plebian Dial Wide** — a modified version of Routed Gothic Wide, © 2017 Darren Embry (github.com/dse/routed-gothic), SIL Open Font License 1.1; renamed because "Routed Gothic" is a Reserved Font Name, vertical metrics changed (`app/assets/fonts/plebian_dial_wide/FONTLOG.md`, with `OFL.md` beside it). The repository's wordmark image is set in Monarcha (Isaco Type, commercial) and is not part of the app.
