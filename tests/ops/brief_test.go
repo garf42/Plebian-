@@ -39,6 +39,9 @@ type briefKit struct {
 	issues   []map[string]string
 	differ   []string // what the stand-in replay reports for every candidate
 	replays  int
+	told     []string // what the brief put to the owner (Ask)
+	// ciConclusion is how the fake CI's run on a mechanic's branch ended (ciPasses).
+	ciConclusion string
 }
 
 func newBrief(t *testing.T) *briefKit {
@@ -73,6 +76,12 @@ func newBrief(t *testing.T) *briefKit {
 	k.b = &ops.Brief{S: s, Root: r, Clock: k.clock, Secrets: sec, Repo: "https://github.com/owner/plebian", API: srv.URL, HTTP: srv.Client(),
 		Enqueue: func(_ context.Context, kind, body string) error {
 			k.enqueued = append(k.enqueued, kind+": "+body)
+			return nil
+		},
+		Ask: func(_ context.Context, text string) error {
+			k.mu.Lock()
+			k.told = append(k.told, text)
+			k.mu.Unlock()
 			return nil
 		}}
 	ops.Replay = func(_ context.Context, cand string) (string, string, int, []string, error) {
@@ -126,6 +135,36 @@ func TestSweepWeekly(t *testing.T) {
 	k.b.Step(bctx)
 	if len(k.enqueued) != 2 {
 		t.Fatalf("after a week: %d sweeps", len(k.enqueued))
+	}
+}
+
+// D22 (n.ops), PL-06, G076: the sweep is weekly by default and the clock can learn another
+// cadence: the sweep's work asked for in the same window on two days (propose run on the
+// owner's word) opens the sweep in that window on the third, once, before the week is up.
+func TestSweepLearnsCadence(t *testing.T) {
+	k := newBrief(t)
+	k.s.SetSetting(bctx, "tz", "UTC")
+	k.s.SetSetting(bctx, "routes", `[{"model":{"id":"m"}}]`)
+	k.b.Step(bctx) // the week starts with the model (15:00, Nov 27)
+	day := func(d, h, m int) time.Time { return time.Date(2026, 11, 27+d, h, m, 0, 0, time.UTC) }
+	for d := 1; d <= 2; d++ {
+		k.s.DB.Exec(`INSERT INTO step_runs(step, tool, at, opener, turn) VALUES('propose security','propose',?,'owner',0)`, day(d, 9, 0).Format(time.RFC3339Nano))
+	}
+	k.clock.Advance(day(3, 8, 0).Sub(k.clock.Now()))
+	k.b.Step(bctx)
+	if len(k.enqueued) != 0 {
+		t.Fatalf("a sweep before the learned window: %d", len(k.enqueued))
+	}
+	k.clock.Advance(day(3, 9, 5).Sub(k.clock.Now()))
+	k.b.Step(bctx)
+	k.b.Step(bctx)
+	if len(k.enqueued) != 1 || !strings.HasPrefix(k.enqueued[0], "clock: This week's sweep.") {
+		t.Fatalf("on the third morning, four days before the week is up: %d sweeps", len(k.enqueued))
+	}
+	k.clock.Advance(day(3, 12, 0).Sub(k.clock.Now()))
+	k.b.Step(bctx)
+	if len(k.enqueued) != 1 {
+		t.Fatalf("the learned window swept %d times in one day", len(k.enqueued))
 	}
 }
 
@@ -349,5 +388,244 @@ func TestStandingOffersByRecord(t *testing.T) {
 	k.s.DB.Exec(`UPDATE standing SET has_standing=1, granted_tau=0.7 WHERE step='mail_send dana@example.com'`)
 	if got := strings.Join(order(), ","); got != "mail_send kim@example.com,text_send c1" {
 		t.Fatalf("after a grant at 0.7: %s", got)
+	}
+}
+
+// ciPasses answers the fake GitHub for item c<n>'s branch: its server workflow run
+// completed with the given conclusion, and on success its build artifact.
+func (k *briefKit) ciPasses(item, conclusion string) {
+	k.s.DB.Exec(`UPDATE brief SET state='building', branch=? WHERE id=?`, ops.Branch(item), item)
+	k.mu.Lock()
+	first := k.ciConclusion == ""
+	k.ciConclusion = conclusion
+	k.mu.Unlock()
+	if !first {
+		return
+	}
+	tgz := "plebian-linux-" + runtime.GOARCH + ".tar.gz"
+	var zb bytes.Buffer
+	zw := zip.NewWriter(&zb)
+	f, _ := zw.Create(tgz)
+	f.Write([]byte("release bytes"))
+	f, _ = zw.Create(tgz + ".sha256")
+	f.Write([]byte("sum  " + tgz + "\n"))
+	zw.Close()
+	k.gh.HandleFunc("GET /repos/owner/plebian/actions/runs", func(w http.ResponseWriter, r *http.Request) {
+		k.mu.Lock()
+		c := k.ciConclusion
+		k.mu.Unlock()
+		json.NewEncoder(w).Encode(map[string]any{"workflow_runs": []map[string]any{
+			{"id": 7, "path": ".github/workflows/server.yml", "status": "completed", "conclusion": c, "head_sha": "abcdef0123456789", "html_url": "https://github.com/owner/plebian/actions/runs/7"}}})
+	})
+	k.gh.HandleFunc("GET /repos/owner/plebian/actions/runs/7/artifacts", func(w http.ResponseWriter, r *http.Request) {
+		json.NewEncoder(w).Encode(map[string]any{"artifacts": []map[string]any{
+			{"name": "build-" + runtime.GOARCH, "archive_download_url": "http://" + r.Host + "/zip", "expired": false}}})
+	})
+	k.gh.HandleFunc("GET /zip", func(w http.ResponseWriter, r *http.Request) { io.Copy(w, bytes.NewReader(zb.Bytes())) })
+}
+
+func (k *briefKit) toldAbout(id string) []string {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	var out []string
+	for _, s := range k.told {
+		if strings.HasPrefix(s, "brief item "+id+": ") {
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
+// D20 (n.ops), AG-07, G080: the owner learns, once, as a message the agent starts, when
+// the pipeline reaches what the owner acts on: a candidate ready to deploy, a difference
+// waiting on approval. What the owner just did in Settings is not told back.
+func TestOwnerToldWhatWaits(t *testing.T) {
+	k := newBrief(t)
+	k.b.Secrets.Set(ops.GitHubTokenSecret, "gh-token-123")
+	k.b.Propose().Run(bctx, json.RawMessage(`{"lane":"breakage","text":"fetch fails on gzip pages"}`))
+	k.decide("c1", "approved")
+	k.ciPasses("c1", "success") // its mechanic has pushed the branch
+	k.b.Step(bctx)
+	k.b.Step(bctx)
+	if got := k.toldAbout("u1"); len(got) != 1 || !strings.Contains(got[0], "ready to deploy") || !strings.Contains(got[0], "Deploy abcdef0: fetch fails on gzip pages") {
+		t.Fatalf("a candidate ready to deploy, told: %q (all: %q)", got, k.told)
+	}
+	// Another change whose candidate's pages differ.
+	k.differ = []string{"2026-11-20"}
+	k.b.Propose().Run(bctx, json.RawMessage(`{"lane":"security","text":"update x/net"}`))
+	k.decide("c2", "approved")
+	k.ciPasses("c2", "success")
+	k.b.Step(bctx)
+	k.b.Step(bctx)
+	if got := k.toldAbout("d1"); len(got) != 1 || !strings.Contains(got[0], "waits on the owner's approval") || !strings.Contains(got[0], "these differ: 2026-11-20") {
+		t.Fatalf("a difference waiting, told: %q (all: %q)", got, k.told)
+	}
+	// The owner approves the difference: the ready item it makes is theirs already.
+	k.decide("d1", "approved")
+	k.b.Step(bctx)
+	if w := k.week(); w["u2"].State != "ready" || len(k.toldAbout("u2")) != 0 {
+		t.Fatalf("after the owner's own approval: u2 %+v, told %q", w["u2"], k.toldAbout("u2"))
+	}
+}
+
+// D21 (n.ops), AG-07, G080: an approved change that fails, in the mechanic or in CI, is
+// told to the owner once, with why.
+func TestOwnerToldWhatFailed(t *testing.T) {
+	k := newBrief(t)
+	runner, _ := fakeRunnerOut(t, 1, "", "error: the mechanic's own key is missing")
+	k.b.Runner = runner
+	k.b.Secrets.Set(ops.GitHubTokenSecret, "gh-token-123")
+	k.s.SetSetting(bctx, "mechanic", `claude -p "$PLEBIAN_TASK"`)
+	k.b.Propose().Run(bctx, json.RawMessage(`{"lane":"breakage","text":"fetch fails on gzip pages"}`))
+	k.decide("c1", "approved")
+	k.b.Step(bctx)
+	if !until(func() bool { return len(k.toldAbout("c1")) > 0 }) {
+		t.Fatalf("the mechanic failed and the owner was told nothing: %q", k.told)
+	}
+	k.b.Step(bctx)
+	if got := k.toldAbout("c1"); len(got) != 1 || !strings.Contains(got[0], "the mechanic failed") || !strings.Contains(got[0], "the mechanic's own key is missing") {
+		t.Fatalf("told: %q", got)
+	}
+	k.s.SetSetting(bctx, "mechanic", "")
+	k.b.Propose().Run(bctx, json.RawMessage(`{"lane":"security","text":"update x/net"}`))
+	k.decide("c2", "approved")
+	k.ciPasses("c2", "failure")
+	k.b.Step(bctx)
+	k.b.Step(bctx)
+	if got := k.toldAbout("c2"); len(got) != 1 || !strings.Contains(got[0], "CI ended failure on plebian/brief-c2") || !strings.Contains(got[0], "actions/runs/7") {
+		t.Fatalf("CI failed on the branch, told: %q (all: %q)", got, k.told)
+	}
+}
+
+// PL-06: a mechanic that works in a remote session prints its link; the change keeps it
+// as its hands-on link, the owner is told it, and nothing is pushed from the box (the
+// session pushes the branch itself).
+func TestMechanicSessionLink(t *testing.T) {
+	k := newBrief(t)
+	runner, jobs := fakeRunnerOut(t, 0, "Created cloud session.\nView: https://claude.ai/code/session_01ABC?from=cli\n", "")
+	k.b.Runner = runner
+	k.b.Secrets.Set(ops.GitHubTokenSecret, "gh-token-123")
+	k.s.SetSetting(bctx, "mechanic", `claude --cloud "$PLEBIAN_TASK Push branch $PLEBIAN_BRANCH."`)
+	k.b.Propose().Run(bctx, json.RawMessage(`{"lane":"ideas","text":"a morning look"}`))
+	k.decide("c1", "approved")
+	k.b.Step(bctx)
+	if !until(func() bool { return len(k.toldAbout("c1")) > 0 }) {
+		t.Fatalf("no word of the mechanic's session: %q", k.told)
+	}
+	if w := k.week(); w["c1"].Link != "https://claude.ai/code/session_01ABC?from=cli" {
+		t.Fatalf("c1's hands-on link: %+v", w["c1"])
+	}
+	if got := k.toldAbout("c1"); len(got) != 1 || !strings.Contains(got[0], "https://claude.ai/code/session_01ABC?from=cli") {
+		t.Fatalf("told: %q", got)
+	}
+	if c := (*jobs)[0].Command; !strings.Contains(c, `[ "$(git rev-parse HEAD)" = "$base" ] || git push`) {
+		t.Fatalf("the branch is pushed from the box whatever the mechanic did:\n%s", c)
+	}
+}
+
+func until(f func() bool) bool {
+	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
+		if f() {
+			return true
+		}
+	}
+	return f()
+}
+
+// fakeRunnerOut answers runner jobs with an exit code and output, keeping each job.
+func fakeRunnerOut(t *testing.T, exit int, stdout, stderr string) (tools.Client, *[]tools.Job) {
+	sock := filepath.Join(t.TempDir(), "r.sock")
+	ln, err := net.Listen("unix", sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { ln.Close() })
+	var jobs []tools.Job
+	go func() {
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			var j tools.Job
+			json.NewDecoder(c).Decode(&j)
+			jobs = append(jobs, j)
+			json.NewEncoder(c).Encode(tools.Done{Exit: exit, Stdout: []byte(stdout), Stderr: []byte(stderr)})
+			c.Close()
+		}
+	}()
+	return tools.Client{Socket: sock}, &jobs
+}
+
+// D24, D25 (n.ops), AG-08: a switch of the main model goes through the brief as a program
+// update does: the owner's exchanges since the last deploy are replayed on the model, the
+// item is ready only when each took the step lived (else the difference waits on the
+// owner's approval), and deploying it makes the model the main one. A model named
+// directly, with no replay behind it, does not deploy.
+func TestModelSwitchReplayedFirst(t *testing.T) {
+	k := newBrief(t)
+	k.b.Models = func(context.Context) []string { return []string{"p1 m1", "p1 m2"} }
+	type call struct{ provider, model string }
+	var replayed, switched []call
+	var mu sync.Mutex
+	differ := []string(nil)
+	k.b.ReplayModel = func(_ context.Context, since time.Time, provider, model string) (int, []string, error) {
+		mu.Lock()
+		defer mu.Unlock()
+		replayed = append(replayed, call{provider, model})
+		return 4 - len(differ), differ, nil
+	}
+	k.b.SwitchModel = func(_ context.Context, provider, model string) error {
+		switched = append(switched, call{provider, model})
+		return nil
+	}
+	program := func(dir, commit string, same int) error {
+		t.Fatalf("a model switch deployed a program %s", commit)
+		return nil
+	}
+	p := k.b.Propose()
+	if r, _ := p.Run(bctx, json.RawMessage(`{"lane":"ideas","text":"m3 is out","model":"p1 m3"}`)); r.Exit == 0 {
+		t.Fatal("propose took a model the owner's providers do not list")
+	}
+	if r, _ := p.Run(bctx, json.RawMessage(`{"lane":"ideas","text":"m2 answers in half the time","model":"p1 m2"}`)); r.Exit != 0 {
+		t.Fatalf("propose: %s", r.Reading)
+	}
+	k.decide("c1", "approved")
+	k.b.Step(bctx)
+	if !until(func() bool { return k.week()["u1"].State == "ready" }) {
+		t.Fatalf("after the replay: %+v", k.week())
+	}
+	if w := k.week()["u1"]; len(replayed) != 1 || replayed[0] != (call{"p1", "m2"}) || w.Replay != "replayed 4 exchanges, each the step lived" || !strings.HasPrefix(w.Text, "Switch main to m2: ") {
+		t.Fatalf("replayed %v; u1 %+v", replayed, w)
+	}
+	if len(k.issues) != 0 || len(k.toldAbout("u1")) != 1 {
+		t.Fatalf("issues %v; told %q", k.issues, k.told)
+	}
+	if err := k.b.Deploy(bctx, "", "model:p1 m2", program); err == nil || len(switched) != 0 {
+		t.Fatalf("a model named directly deployed: %v, switched %v", err, switched)
+	}
+	if err := k.b.Deploy(bctx, "u1", "", program); err != nil || len(switched) != 1 || switched[0] != (call{"p1", "m2"}) || k.week()["u1"].State != "deployed" {
+		t.Fatalf("deploying u1: %v, switched %v, %+v", err, switched, k.week()["u1"])
+	}
+	// A model whose steps differ waits on the owner's approval of exactly that.
+	mu.Lock()
+	differ = []string{"turn 5: lived reply, the candidate search culvert"}
+	mu.Unlock()
+	p.Run(bctx, json.RawMessage(`{"lane":"ideas","text":"back to m1","model":"p1 m1"}`))
+	k.decide("c2", "approved")
+	k.b.Step(bctx)
+	if !until(func() bool { return k.week()["d1"].State == "proposed" }) {
+		t.Fatalf("after a replay that differs: %+v", k.week())
+	}
+	if err := k.b.Deploy(bctx, "d1", "", program); err == nil || len(switched) != 1 {
+		t.Fatalf("the difference itself deployed: %v", err)
+	}
+	k.decide("d1", "approved")
+	k.b.Step(bctx)
+	if w := k.week()["u2"]; w.State != "ready" || !strings.Contains(w.Replay, "turn 5: lived reply, the candidate search culvert") {
+		t.Fatalf("after approving the difference: %+v", w)
+	}
+	if err := k.b.Deploy(bctx, "u2", "", program); err != nil || len(switched) != 2 || switched[1] != (call{"p1", "m1"}) {
+		t.Fatalf("deploying u2: %v, switched %v", err, switched)
 	}
 }

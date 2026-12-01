@@ -446,6 +446,8 @@ class ArchivePage extends StatelessWidget {
                 final (kind, word) = _decision(b);
                 final text = b['text'] as String? ?? '';
                 final tag = _lanes[b['lane']] ?? '${b['lane'] ?? ''}';
+                // An approved change's hands-on link: its issue, or its mechanic's session.
+                final link = '${b['link'] ?? ''}';
                 return StatusItem(
                   key: ValueKey('arch:${b['id']}'),
                   id: 'arch:${b['id']}',
@@ -456,7 +458,10 @@ class ArchivePage extends StatelessWidget {
                   text: text,
                   meta: '${b['replay'] ?? ''}'.isEmpty ? null : '${S.replay}${S.dot}${b['replay']}',
                   selectable: true,
-                  actions: [Disc(Glyph.reply, label: '${S.discuss}: $text', onTap: () => quoteAndGo(c, 'line', '${b['id']}', text, who: tag, tone: kind))],
+                  actions: [
+                    Disc(Glyph.reply, label: '${S.discuss}: $text', onTap: () => quoteAndGo(c, 'line', '${b['id']}', text, who: tag, tone: kind)),
+                    if (link.startsWith('https://')) Disc(Glyph.open, label: '${S.open}: $text', onTap: () => LinkService.view(link)),
+                  ],
                 );
               }(),
           ]);

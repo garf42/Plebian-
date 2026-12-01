@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -14,6 +15,7 @@ func init() {
 	type a17 struct {
 		pageA, pageB []byte
 		key, status  string
+		command      string
 		replay       map[string]any
 		restoreErr   string
 		restoreRan   bool
@@ -50,6 +52,13 @@ func init() {
 					st.status = c.Status
 				}
 			}
+			// The nightly backup run now from the box (AG-09 `backup`), its drill after it;
+			// the restore below takes this, the newest snapshot.
+			out, err := sudo(filepath.Join(h.Root, "bin", "plebian"), "backup").CombinedOutput()
+			st.command = string(out)
+			if err != nil {
+				st.command += err.Error()
+			}
 			// Gone: the first box. A fresh root, then the owner's key restores it.
 			runOut(h.T, sudo(filepath.Join(h.Root, "bin", "plebian"), "uninstall", "--root", h.Root))
 			h.Addr = "" // the first box is gone; the version check follows the restored one
@@ -78,6 +87,7 @@ func init() {
 		Assert: func(h *H, c *C) {
 			c.Check("page_has_reply", bytes.Contains(st.pageA, []byte("Wednesday, by the culvert.")), "the page before the backup: %s", st.pageA)
 			c.Check("backed_up", st.key != "" && strings.HasPrefix(st.status, "last backup"), "key given %v; backups card %q", st.key != "", st.status)
+			c.Check("backup_command_drilled", regexp.MustCompile(`(?m)^backup: last backup \S+$`).MatchString(st.command) && regexp.MustCompile(`(?m)^restore drill: ok \S+: [1-9]\d* turns: \d+ heard: page \d{4}-\d\d-\d\d$`).MatchString(st.command), "plebian backup printed:\n%s", st.command)
 			c.Check("restored", st.restoreRan && st.restoreErr == "", "restore ran %v: %s", st.restoreRan, st.restoreErr)
 			c.Check("page_byte_identical", len(st.pageA) > 0 && bytes.Equal(st.pageA, st.pageB), "restored page differs:\n%s\n%s", st.pageA, st.pageB)
 			turns, _ := st.replay["turns"].(float64)

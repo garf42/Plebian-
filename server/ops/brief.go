@@ -14,6 +14,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"runtime/debug"
 	"sort"
@@ -22,6 +23,7 @@ import (
 
 	"plebian/server/clock"
 	"plebian/server/config"
+	"plebian/server/loop"
 	"plebian/server/models"
 	"plebian/server/store"
 	"plebian/server/tools"
@@ -43,6 +45,24 @@ const SweepEvery = 7 * 24 * time.Hour
 // GitHubTokenSecret names the Updates card's token in the secrets file.
 const GitHubTokenSecret = "github_token"
 
+// ProposeTool is the sweep's step: the call its findings are written with. Its clock is
+// the sweep's (the loop's clock leaves it, Loop.OwnClock).
+const ProposeTool = "propose"
+
+// modelPrefix marks a brief item whose candidate is a model ("model:<provider> <model>")
+// rather than a program: it is replayed on the owner's exchanges, and deployed by making
+// it the main model.
+const modelPrefix = "model:"
+
+// modelOf splits a model candidate into its provider and model id.
+func modelOf(candidate string) (provider, model string, ok bool) {
+	rest, ok := strings.CutPrefix(candidate, modelPrefix)
+	if !ok {
+		return "", "", false
+	}
+	return strings.Cut(rest, " ")
+}
+
 // Brief runs This week.
 type Brief struct {
 	S       *store.Store
@@ -63,7 +83,20 @@ type Brief struct {
 	Usual     func(ctx context.Context) time.Duration
 	BrowserUp func() bool
 	Models    func(ctx context.Context) []string
-	Log       *log.Logger
+	// Ask is how the brief comes to the owner (AG-07): a statement the agent puts to the
+	// owner in its own words, a message it starts, which arrives as a notification. The
+	// brief says when the pipeline reaches what the owner acts on, as Claude Duet messages
+	// its user when something is done or needs a decision: a candidate ready to deploy, a
+	// difference waiting on approval, an approved change that failed or that went to an
+	// issue, and the mechanic's remote session. Not what the owner just did themselves.
+	Ask func(ctx context.Context, text string) error
+	// ReplayModel replays every exchange since a time on a model the owner's provider
+	// lists (AG-08: the instrument that gates updates, for a model switch), returning how
+	// many took the step the owner lived and each that did not; SwitchModel makes a model
+	// the main one, as Settings → Model does.
+	ReplayModel func(ctx context.Context, since time.Time, provider, model string) (same int, differ []string, err error)
+	SwitchModel func(ctx context.Context, provider, model string) error
+	Log         *log.Logger
 
 	wake chan struct{}
 }
@@ -75,11 +108,25 @@ type Item struct {
 	Text   string `json:"text"`
 	Replay string `json:"replay"`
 	State  string `json:"state"`
+	// Link is the hands-on link for an approved change (PL-06): its issue, or the remote
+	// session its mechanic printed.
+	Link string `json:"link,omitempty"`
 }
 
 var lanes = map[string]bool{"breakage": true, "security": true, "ideas": true}
 
 func (b *Brief) now() string { return b.Clock.Now().UTC().Format(time.RFC3339Nano) }
+
+// tell comes to the owner with a statement about item id (Ask). At most once each: it is
+// said where the item's state moves, and states only move forward.
+func (b *Brief) tell(ctx context.Context, id, text string) {
+	if b.Ask == nil {
+		return
+	}
+	if err := b.Ask(ctx, "brief item "+id+": "+text); err != nil {
+		b.logf("telling the owner about %s: %v", id, err)
+	}
+}
 
 func (b *Brief) logf(f string, a ...any) {
 	if b.Log != nil {
@@ -102,16 +149,30 @@ func (b *Brief) Wake() {
 // owner's brief, where every item waits on the owner's signed word (a read, as `entry`).
 func (b *Brief) Propose() tools.Tool {
 	return tools.Func{
-		D: models.Tool{Name: "propose", Description: "Add an item to this week's brief for the owner to approve or skip: what changes and why, in the breakage, security or ideas lane.",
+		D: models.Tool{Name: ProposeTool, Description: "Add an item to this week's brief for the owner to approve or skip: what changes and why, in the breakage, security or ideas lane; a switch of the main model names the model.",
 			Schema: tools.Schema([]string{"lane", "text"}, map[string][2]string{
-				"lane": {"string", "breakage, security or ideas"},
-				"text": {"string", "what would change and why, with the sources it came from"},
+				"lane":  {"string", "breakage, security or ideas"},
+				"text":  {"string", "what would change and why, with the sources it came from"},
+				"model": {"string", "for a switch of the main model only: the provider and model id as the owner's models list them"},
 			})},
 		C: tools.Read,
 		RunFunc: func(ctx context.Context, in json.RawMessage) (tools.Result, error) {
-			var x struct{ Lane, Text string }
+			var x struct{ Lane, Text, Model string }
 			if json.Unmarshal(in, &x) != nil || !lanes[x.Lane] || strings.TrimSpace(x.Text) == "" {
 				return tools.Result{Reading: []byte("propose needs a lane (breakage, security or ideas) and the text"), Exit: 2}, nil
+			}
+			candidate := ""
+			if x.Model = strings.Join(strings.Fields(x.Model), " "); x.Model != "" {
+				listed := false
+				if b.Models != nil {
+					for _, m := range b.Models(ctx) {
+						listed = listed || m == x.Model
+					}
+				}
+				if !listed {
+					return tools.Result{Reading: []byte("the model " + x.Model + " is not among the owner's models (provider and model id, as listed)"), Exit: 2}, nil
+				}
+				candidate = modelPrefix + x.Model
 			}
 			var turn int64
 			var at string // stamped at the sheet that holds this call (the loop's clock)
@@ -119,6 +180,9 @@ func (b *Brief) Propose() tools.Tool {
 			id, err := b.add(ctx, "c", "change", x.Lane, strings.TrimSpace(x.Text), "", "proposed", "", turn, at)
 			if err != nil {
 				return tools.Result{}, err
+			}
+			if candidate != "" {
+				b.set(ctx, id, "candidate", candidate)
 			}
 			return tools.Result{Reading: []byte("in this week's brief as " + id + "; it waits on the owner's word")}, nil
 		},
@@ -148,14 +212,14 @@ func (b *Brief) set(ctx context.Context, id string, kv ...string) {
 // ranked by record. The API reads the owner's decisions over each item's state.
 func (b *Brief) Week(ctx context.Context) (any, error) {
 	items := []Item{}
-	rows, err := b.S.DB.QueryContext(ctx, `SELECT id, kind, lane, text, replay, state FROM brief ORDER BY at DESC, rowid DESC`)
+	rows, err := b.S.DB.QueryContext(ctx, `SELECT id, kind, lane, text, replay, state, issue FROM brief ORDER BY at DESC, rowid DESC`)
 	if err != nil {
 		return nil, err
 	}
 	for rows.Next() {
 		var it Item
 		var kind string
-		rows.Scan(&it.ID, &kind, &it.Lane, &it.Text, &it.Replay, &it.State)
+		rows.Scan(&it.ID, &kind, &it.Lane, &it.Text, &it.Replay, &it.State, &it.Link)
 		// The app sees an item waiting (proposed, ready) or decided; the steps an approved
 		// change goes through after the owner's word show in its replay line.
 		switch {
@@ -255,10 +319,15 @@ func (b *Brief) Step(ctx context.Context) {
 // most once for changes): its branch is still looked for in CI.
 func (b *Brief) recover(ctx context.Context) {
 	b.S.DB.ExecContext(ctx, `UPDATE brief SET state='building', replay=replay || ' (the mechanic was cut short by a restart; its branch is looked for in CI)' WHERE state='running'`)
+	// A model replay changes nothing: one a restart cut short runs again.
+	b.S.DB.ExecContext(ctx, `UPDATE brief SET state='approved' WHERE state='replaying'`)
 }
 
-// sweep opens the weekly sweep's turn a week after a model is first connected, and
-// weekly from then on.
+// sweep opens the sweep's clock turn (PL-06): weekly by default, the first a week after a
+// model is first connected; the clock can learn another cadence. The sweep's step is
+// `propose`, the call its findings are written with: where it has run (on the owner's
+// word, or in a sweep the owner answered) in a window by the clock's rule (loop.Window),
+// the sweep opens in that window instead, once, and the week runs from there.
 func (b *Brief) sweep(ctx context.Context) {
 	if b.Enqueue == nil || b.S.Setting(ctx, "routes") == "" || b.S.Setting(ctx, "routes") == "[]" {
 		return
@@ -268,7 +337,12 @@ func (b *Brief) sweep(ctx context.Context) {
 		b.S.SetSetting(ctx, "sweep_at", b.now()) // the week starts with the model
 		return
 	}
-	if b.Clock.Now().Sub(last) < SweepEvery {
+	now := b.Clock.Now()
+	due := now.Sub(last) >= SweepEvery
+	if at, _, _, ok := loop.Window(b.sweepRuns(ctx), now, b.loc(ctx)); ok {
+		due = !now.Before(at) && last.Before(at.Add(-loop.ClockWidth))
+	}
+	if !due {
 		return
 	}
 	if err := b.Enqueue(ctx, "clock", b.SweepTask(ctx)); err != nil {
@@ -276,6 +350,31 @@ func (b *Brief) sweep(ctx context.Context) {
 		return
 	}
 	b.S.SetSetting(ctx, "sweep_at", b.now())
+}
+
+// sweepRuns are the times the sweep's step ran as the clock counts runs, oldest first.
+func (b *Brief) sweepRuns(ctx context.Context) []time.Time {
+	rows, err := b.S.DB.QueryContext(ctx, `SELECT sr.at FROM step_runs sr WHERE sr.tool=? AND `+loop.AnsweredRuns+` ORDER BY sr.at`, ProposeTool)
+	if err != nil {
+		return nil
+	}
+	defer rows.Close()
+	var out []time.Time
+	for rows.Next() {
+		var at string
+		rows.Scan(&at)
+		if t, err := time.Parse(time.RFC3339Nano, at); err == nil {
+			out = append(out, t)
+		}
+	}
+	return out
+}
+
+func (b *Brief) loc(ctx context.Context) *time.Location {
+	if z, err := time.LoadLocation(b.S.Setting(ctx, "tz")); err == nil {
+		return z
+	}
+	return time.UTC
 }
 
 // SweepTask is the sweep's inbound: what it covers (PL-06), with what this box runs and
@@ -379,7 +478,11 @@ func (b *Brief) acceptDifference(ctx context.Context, id string) {
 	var lane, text, candidate, commit, differ, origin string
 	b.S.DB.QueryRowContext(ctx, `SELECT lane, text, candidate, commit_sha, differ, origin FROM brief WHERE id=?`, id).Scan(&lane, &text, &candidate, &commit, &differ, &origin)
 	b.set(ctx, id, "state", "approved")
-	u, err := b.add(ctx, "u", "update", lane, "Deploy "+short(commit)+": "+firstLineOf(text), "pages differ, approved in "+id+": "+differ, "ready", origin, 0, "")
+	t, r := "Deploy "+short(commit)+": "+firstLineOf(text), "pages differ, approved in "+id+": "+differ
+	if _, m, ok := modelOf(candidate); ok {
+		t, r = "Switch main to "+m+": "+firstLineOf(text), "steps differ, approved in "+id+": "+differ
+	}
+	u, err := b.add(ctx, "u", "update", lane, t, r, "ready", origin, 0, "")
 	if err == nil {
 		b.set(ctx, u, "candidate", candidate, "commit_sha", commit, "differ", differ)
 	}
@@ -464,26 +567,37 @@ func (b *Brief) CheckUpdates(ctx context.Context) error {
 
 // progress takes each approved change on, and follows each branch through CI.
 func (b *Brief) progress(ctx context.Context) {
-	if b.Secrets.Get(GitHubTokenSecret) == "" {
-		return // Settings → Updates is not set; approved items wait for it
-	}
-	r, ok := b.repo()
-	if !ok {
-		return
-	}
-	type row struct{ id, lane, text, state, branch string }
+	type row struct{ id, lane, text, state, branch, candidate string }
 	var rs []row
-	rows, err := b.S.DB.QueryContext(ctx, `SELECT id, lane, text, state, branch FROM brief WHERE kind='change' AND state IN ('approved','building')`)
+	rows, err := b.S.DB.QueryContext(ctx, `SELECT id, lane, text, state, branch, candidate FROM brief WHERE kind='change' AND state IN ('approved','building')`)
 	if err != nil {
 		return
 	}
 	for rows.Next() {
 		var x row
-		rows.Scan(&x.id, &x.lane, &x.text, &x.state, &x.branch)
+		rows.Scan(&x.id, &x.lane, &x.text, &x.state, &x.branch, &x.candidate)
 		rs = append(rs, x)
 	}
 	rows.Close()
+	// A model switch needs no repository: it is replayed on the owner's exchanges.
+	code := rs[:0]
 	for _, x := range rs {
+		if p, m, ok := modelOf(x.candidate); ok {
+			if x.state == "approved" {
+				b.replayModel(ctx, x.id, x.lane, x.text, p, m)
+			}
+			continue
+		}
+		code = append(code, x)
+	}
+	if b.Secrets.Get(GitHubTokenSecret) == "" {
+		return // Settings → Updates is not set; approved changes to the program wait for it
+	}
+	r, ok := b.repo()
+	if !ok {
+		return
+	}
+	for _, x := range code {
 		switch x.state {
 		case "approved":
 			if b.S.Setting(ctx, "mechanic") == "" {
@@ -515,7 +629,12 @@ func (b *Brief) issue(ctx context.Context, r, id, lane, text string) {
 		return
 	}
 	b.set(ctx, id, "state", "issue", "issue", out.HTMLURL, "replay", fmt.Sprintf("issue #%d", out.Number))
+	b.tell(ctx, id, fmt.Sprintf("the approved change %q is issue #%d on the repository, for the owner to hand to a coding agent (no mechanic is set in Settings → Updates): %s", title, out.Number, out.HTMLURL))
 }
+
+// sessionLink is the first https link a mechanic printed: a coding agent that works in a
+// remote session prints where to follow it (`claude --cloud` prints its session's).
+var sessionLink = regexp.MustCompile(`https://[^\s"'<>]+`)
 
 // Branch is the mechanic's branch for an approved item.
 func Branch(id string) string { return "plebian/brief-" + id }
@@ -531,22 +650,33 @@ func (b *Brief) mechanic(ctx context.Context, r, id, text string) {
 	b.set(ctx, id, "state", "running", "branch", branch, "replay", "the mechanic is working on "+branch)
 	go func() {
 		dir := "outside/mechanic/" + id
+		// A mechanic working here leaves commits or changes in the clone, and the branch is
+		// pushed; one working in a remote session (the session pushes $PLEBIAN_BRANCH
+		// itself) leaves the clone as it was, and nothing is pushed from here.
 		cmd := strings.Join([]string{
 			"set -e",
 			"rm -rf " + dir,
 			"git clone --depth 50 \"https://x-access-token:${" + GitHubTokenSecret + "}@github.com/" + r + ".git\" " + dir,
 			"cd " + dir,
 			"git checkout -b " + branch,
+			"base=$(git rev-parse HEAD)",
 			"(" + b.S.Setting(context.WithoutCancel(ctx), "mechanic") + ")",
 			"git add -A",
-			"git -c user.name=plebian -c user.email=plebian@localhost commit -q -m \"$PLEBIAN_TITLE\" || true",
-			"git push -q origin " + branch,
+			"git diff --cached --quiet || git -c user.name=plebian -c user.email=plebian@localhost commit -q -m \"$PLEBIAN_TITLE\"",
+			"[ \"$(git rev-parse HEAD)\" = \"$base\" ] || git push -q origin " + branch,
 		}, "\n")
 		title := firstLineOf(text)
 		job := tools.Job{Command: cmd, Write: true, Network: true, Timeout: SweepEvery, // a run past the next sweep is stale
 			Env: map[string]string{GitHubTokenSecret: b.Secrets.Get(GitHubTokenSecret), "PLEBIAN_TASK": text, "PLEBIAN_TITLE": title, "PLEBIAN_BRANCH": branch}}
 		d, err := b.Runner.Do(context.WithoutCancel(ctx), job)
 		bctx := context.WithoutCancel(ctx)
+		// shortcut: the session's link is read once the mechanic's command exits (a remote
+		// session's command exits as the session starts); a local session that keeps the
+		// command running shows its link only after. Upgrade: stream the runner's output.
+		link := sessionLink.Find(tools.Scrub(d.Stdout, b.Secrets.Values()))
+		if link != nil {
+			b.set(bctx, id, "issue", string(link))
+		}
 		if err != nil || d.Exit != 0 {
 			why := d.Error
 			if err != nil {
@@ -557,9 +687,13 @@ func (b *Brief) mechanic(ctx context.Context, r, id, text string) {
 				out = out[len(out)-300:]
 			}
 			b.set(bctx, id, "state", "failed", "replay", "the mechanic failed: "+strings.TrimSpace(string(out)))
+			b.tell(bctx, id, fmt.Sprintf("the mechanic failed on the approved change %q: %s", title, strings.TrimSpace(string(out))))
 			return
 		}
-		b.set(bctx, id, "state", "building", "replay", "pushed "+branch+"; waiting for CI")
+		b.set(bctx, id, "state", "building", "replay", "waiting for CI on "+branch)
+		if link != nil {
+			b.tell(bctx, id, fmt.Sprintf("the mechanic is working on the approved change %q in its remote session, where the owner can follow it and work hands-on: %s; its branch %s goes through CI when the session pushes it", title, link, branch))
+		}
 		b.Wake()
 	}()
 }
@@ -591,6 +725,7 @@ func (b *Brief) ci(ctx context.Context, r, id, lane, text, branch string) {
 		}
 		if run.Conclusion != "success" {
 			b.set(ctx, id, "state", "failed", "replay", "CI "+run.Conclusion+": "+run.HTMLURL)
+			b.tell(ctx, id, fmt.Sprintf("CI ended %s on %s, the mechanic's branch for the approved change %q: %s", run.Conclusion, branch, firstLineOf(text), run.HTMLURL))
 			return
 		}
 		cand, err := b.artifact(ctx, r, id, run.ID)
@@ -691,6 +826,7 @@ func (b *Brief) Candidate(ctx context.Context, candidate, lane, what, origin str
 	if err != nil {
 		if origin != "" {
 			b.set(ctx, origin, "replay", "replay failed: "+err.Error())
+			b.tell(ctx, origin, fmt.Sprintf("the candidate built for the approved change %q could not be replayed: %v", what, err))
 		}
 		return "", err
 	}
@@ -703,18 +839,59 @@ func (b *Brief) record(ctx context.Context, candidate, commit string, same int, 
 		lane = "breakage"
 	}
 	if len(differ) == 0 {
-		id, err := b.add(ctx, "u", "update", lane, "Deploy "+short(commit)+": "+what, fmt.Sprintf("replayed %d pages identical", same), "ready", origin, 0, "")
+		text, replay := "Deploy "+short(commit)+": "+what, fmt.Sprintf("replayed %d pages identical", same)
+		id, err := b.add(ctx, "u", "update", lane, text, replay, "ready", origin, 0, "")
 		if err == nil {
 			b.set(ctx, id, "candidate", candidate, "commit_sha", commit)
+			b.tell(ctx, id, fmt.Sprintf("ready to deploy in Settings → Proposals: %s (%s)", text, replay))
 		}
 		return id, err
 	}
 	d := strings.Join(differ, " ")
-	id, err := b.add(ctx, "d", "difference", lane, "Pages differ under "+short(commit)+": "+what, fmt.Sprintf("replayed %d pages identical; these differ: %s", same, d), "proposed", origin, 0, "")
+	text, replay := "Pages differ under "+short(commit)+": "+what, fmt.Sprintf("replayed %d pages identical; these differ: %s", same, d)
+	id, err := b.add(ctx, "d", "difference", lane, text, replay, "proposed", origin, 0, "")
 	if err == nil {
 		b.set(ctx, id, "candidate", candidate, "commit_sha", commit, "differ", d)
+		b.tell(ctx, id, fmt.Sprintf("waits on the owner's approval in Settings → Proposals: %s (%s); approved, exactly that difference is ready to deploy", text, replay))
 	}
 	return id, err
+}
+
+// replayModel replays the owner's exchanges since the last deploy on the model an approved
+// change names (AG-08), then puts the model in the brief as a program candidate is put:
+// ready to deploy when every exchange took the step the owner lived, else the difference
+// waits on the owner's approval. The replay calls the model once per exchange, so it runs
+// beside the brief's other work; a restart that cuts it short runs it again.
+func (b *Brief) replayModel(ctx context.Context, id, lane, text, provider, model string) {
+	if b.ReplayModel == nil {
+		return
+	}
+	b.set(ctx, id, "state", "replaying", "replay", "replaying the exchanges since the last deploy on "+model)
+	go func() {
+		bctx := context.WithoutCancel(ctx)
+		same, differ, err := b.ReplayModel(bctx, LastDeployed(b.Root), provider, model)
+		if err != nil {
+			b.set(bctx, id, "state", "failed", "replay", "replay failed: "+err.Error())
+			b.tell(bctx, id, fmt.Sprintf("the owner's exchanges could not be replayed on %s for the approved change %q: %v", model, firstLineOf(text), err))
+			return
+		}
+		b.set(bctx, id, "state", "built", "replay", fmt.Sprintf("replayed %d exchanges on %s", same+len(differ), model))
+		candidate := modelPrefix + provider + " " + model
+		if len(differ) == 0 {
+			t, r := "Switch main to "+model+": "+firstLineOf(text), fmt.Sprintf("replayed %d exchanges, each the step lived", same)
+			if u, err := b.add(bctx, "u", "update", lane, t, r, "ready", id, 0, ""); err == nil {
+				b.set(bctx, u, "candidate", candidate, "commit_sha", model)
+				b.tell(bctx, u, fmt.Sprintf("ready to deploy in Settings → Proposals: %s (%s)", t, r))
+			}
+			return
+		}
+		d := strings.Join(differ, "; ")
+		t, r := "Steps differ under "+model+": "+firstLineOf(text), fmt.Sprintf("replayed %d exchanges, %d the step lived; these differ: %s", same+len(differ), same, d)
+		if dd, err := b.add(bctx, "d", "difference", lane, t, r, "proposed", id, 0, ""); err == nil {
+			b.set(bctx, dd, "candidate", candidate, "commit_sha", model, "differ", d)
+			b.tell(bctx, dd, fmt.Sprintf("waits on the owner's approval in Settings → Proposals: %s (%s); approved, exactly that difference is ready to deploy", t, r))
+		}
+	}()
 }
 
 func (b *Brief) replay(ctx context.Context, candidate string) (string, string, int, []string, error) {
@@ -760,6 +937,20 @@ func (b *Brief) Deploy(ctx context.Context, item, candidate string, deploy func(
 		if err != nil {
 			return err
 		}
+		if p, m, ok := modelOf(candidate); ok {
+			// A model goes on the replay of the owner's exchanges the item carries: each run
+			// of it takes its own steps, so it is not replayed again.
+			if b.SwitchModel == nil {
+				return errors.New("this server switches no models")
+			}
+			if err := b.SwitchModel(ctx, p, m); err != nil {
+				return err
+			}
+			b.set(ctx, item, "state", "deployed")
+			return nil
+		}
+	} else if _, _, ok := modelOf(candidate); ok {
+		return errors.New("a model deploys only from a ready item, after its replay")
 	}
 	if candidate == "" {
 		return errors.New("a deploy names a ready item or a candidate")

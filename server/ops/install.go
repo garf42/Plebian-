@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 )
 
@@ -213,6 +214,28 @@ func Install(o InstallOptions) (err error) {
 			fresh = false // an existing root: its store is never rolled back
 		}
 	}
+	// An account whose root is gone is what an uninstall that stopped part way left: it is
+	// removed, and the install goes on as on a box without it. An account whose root holds
+	// Plebian elsewhere is that install's.
+	for _, name := range []string{ServerUser, ToolsUser} {
+		u, err := user.Lookup(name)
+		if err != nil {
+			continue
+		}
+		at, ours := accountRoot(u)
+		if !ours {
+			return fmt.Errorf("an account named %s (home %s) exists that Plebian did not make; install needs the name", name, u.HomeDir)
+		}
+		if _, err := os.Stat(at.Bin()); err == nil {
+			if at != r {
+				return fmt.Errorf("Plebian is installed at %s: sudo %s update --root %s updates it, sudo %s uninstall --root %s removes it", at, at.Bin(), at, at.Bin(), at)
+			}
+			continue
+		}
+		if err := removeAccount(name); err != nil {
+			return fmt.Errorf("the account %s, left by an uninstall of %s that did not finish, could not be removed: %w", name, at, err)
+		}
+	}
 	_, hadServer := user.Lookup(ServerUser)
 	_, hadTools := user.Lookup(ToolsUser)
 	fresh = fresh && hadServer != nil && hadTools != nil
@@ -305,13 +328,18 @@ func Install(o InstallOptions) (err error) {
 			}
 		}
 	}
-	browserFrom, fetched := o.BrowserFrom, false
+	browserFrom, fetched, kept := o.BrowserFrom, false, false
 	switch browserFrom {
 	case "none":
 		browserFrom = ""
 	case "":
 		if o.BrowserURL == "" {
 			fmt.Fprintln(o.Out, "browser not installed: this build names no release to fetch it from (install --browser-from <dir>)")
+			break
+		}
+		if BrowserKept(context.Background(), o.BrowserURL, r.Browser()) {
+			kept = true
+			fmt.Fprintln(o.Out, "browser kept: as installed, by its pinned sum")
 			break
 		}
 		// Staged in a directory only root can write, on the root's filesystem: the libraries
@@ -330,16 +358,24 @@ func Install(o InstallOptions) (err error) {
 	}
 	if o.SpeechFrom == "none" {
 		fmt.Fprintln(o.Out, "speech models skipped (--speech-from none)")
-	} else if err := FetchSpeech(r.Speech(), o.SpeechFrom); err != nil {
-		// Install goes on; This week shows speech as missing until a later install fetches it.
+	} else if kept, err := FetchSpeech(r.Speech(), o.SpeechFrom); err != nil {
+		// Install goes on; Settings shows speech as missing until a later install fetches it.
 		fmt.Fprintln(o.Out, "speech models not installed:", err)
+	} else if kept == len(SpeechFiles) {
+		fmt.Fprintln(o.Out, "speech models kept: as installed, by their pinned sums")
 	}
 	// What the box's own system must provide (Chromium's libraries, host programs the
 	// tools use) is installed through its package manager; without it the rest still runs.
-	if err := EnsureHost(o.Out, browserFrom); err != nil {
+	hostBrowser := browserFrom
+	if kept {
+		hostBrowser = r.Browser()
+	}
+	if err := EnsureHost(o.Out, hostBrowser); err != nil {
 		fmt.Fprintln(o.Out, "the box's system packages:", err)
 	}
 	if browserFrom != "" {
+		// Until the new bundle is in place whole, no sums vouch for what is there.
+		os.Remove(BrowserSums(r.Browser()))
 		// The browser directory is the server account's: Chromium keeps its profile there.
 		if err := os.MkdirAll(r.P("browser", "profile"), 0o700); err != nil {
 			return fmt.Errorf("browser: %w", err)
@@ -351,6 +387,12 @@ func Install(o InstallOptions) (err error) {
 		}
 		if err := swapBrowser(r, browserFrom, fetched, suid, sgid); err != nil {
 			return fmt.Errorf("browser: %w", err)
+		}
+		if fetched {
+			// The released bundle's sums go with it; a browser from a directory has none.
+			if err := os.Rename(BrowserSums(browserFrom), BrowserSums(r.Browser())); err != nil {
+				return fmt.Errorf("browser: %w", err)
+			}
 		}
 	}
 	if o.Config.AuthKeyFile != "" {
@@ -388,7 +430,7 @@ func Install(o InstallOptions) (err error) {
 	if _, err := os.Stat(r.Speech()); err == nil {
 		read = append(read, r.Speech())
 	}
-	if browserFrom != "" {
+	if browserFrom != "" || kept {
 		read, write = append(read, r.Browser()), append(write, r.P("browser", "profile"))
 	}
 	for _, a := range []struct {
@@ -436,6 +478,98 @@ func Install(o InstallOptions) (err error) {
 	return waitAPI(r, 60*time.Second)
 }
 
+// accountRoot is the root a Plebian account lives in, read from its home (<root>/home/server
+// or <root>/home/tools); ours is false for an account of that name Plebian did not make.
+func accountRoot(u *user.User) (r Root, ours bool) {
+	r = Root(filepath.Dir(filepath.Dir(u.HomeDir)))
+	return r, u.HomeDir == map[string]string{ServerUser: r.ServerHome(), ToolsUser: r.ToolsHome()}[u.Username]
+}
+
+// removeAccount ends all an account runs and deletes it, with its group. userdel refuses
+// an account any process still runs as, so first its linger flag goes, its user manager is
+// stopped (systemctl returns once systemd has stopped it and every process in it), and any
+// process left under its uid (one root started as it, outside the manager) is killed and
+// waited for, as long as systemd waits on the manager's own stop.
+func removeAccount(name string) error {
+	u, err := user.Lookup(name)
+	if err != nil {
+		return nil
+	}
+	if _, ours := accountRoot(u); !ours {
+		return fmt.Errorf("the account %s (home %s) is not one Plebian made; it is left as it is", name, u.HomeDir)
+	}
+	uid, _ := strconv.Atoi(u.Uid)
+	var errs []string
+	if err := run("loginctl", "disable-linger", name); err != nil {
+		errs = append(errs, err.Error())
+	}
+	manager := fmt.Sprintf("user@%d.service", uid)
+	if err := run("systemctl", "stop", manager); err != nil {
+		errs = append(errs, err.Error())
+	}
+	if err := killUID(uid, stopTimeout(manager)); err != nil {
+		errs = append(errs, err.Error())
+	}
+	if err := run("userdel", name); err != nil {
+		errs = append(errs, err.Error())
+	} else if _, err := user.LookupGroup(name); err == nil {
+		if err := run("groupdel", name); err != nil {
+			errs = append(errs, err.Error())
+		}
+	}
+	if len(errs) > 0 {
+		return errors.New(strings.Join(errs, "; "))
+	}
+	return nil
+}
+
+// stopTimeout is how long systemd waits for a unit to stop (its TimeoutStopUSec, as
+// systemctl show prints it: "5s", "1min 30s"); infinity, or a value it cannot read, is no
+// bound, as it is for systemd.
+func stopTimeout(unit string) time.Duration {
+	out, err := exec.Command("systemctl", "show", "--property", "TimeoutStopUSec", "--value", unit).Output()
+	if err != nil {
+		return -1
+	}
+	d, err := time.ParseDuration(strings.NewReplacer("min", "m", " ", "").Replace(strings.TrimSpace(string(out))))
+	if err != nil {
+		return -1
+	}
+	return d
+}
+
+// killUID kills every process running as uid (real, effective or saved: what userdel
+// checks) until none is left; with wait >= 0, it gives up after wait.
+func killUID(uid int, wait time.Duration) error {
+	deadline := time.Now().Add(wait)
+	for {
+		var left []int
+		ents, _ := os.ReadDir("/proc")
+		for _, e := range ents {
+			pid, err := strconv.Atoi(e.Name())
+			if err != nil {
+				continue
+			}
+			b, _ := os.ReadFile(filepath.Join("/proc", e.Name(), "status"))
+			for _, ln := range strings.Split(string(b), "\n") {
+				if f := strings.Fields(ln); len(f) >= 4 && f[0] == "Uid:" && (f[1] == strconv.Itoa(uid) || f[2] == strconv.Itoa(uid) || f[3] == strconv.Itoa(uid)) {
+					left = append(left, pid)
+				}
+			}
+		}
+		if len(left) == 0 {
+			return nil
+		}
+		if wait >= 0 && time.Now().After(deadline) {
+			return fmt.Errorf("processes %v still run as uid %d", left, uid)
+		}
+		for _, pid := range left {
+			syscall.Kill(pid, syscall.SIGKILL)
+		}
+		time.Sleep(100 * time.Millisecond) // shortcut: polls /proc; a pidfd per process would wake on each exit
+	}
+}
+
 func waitAPI(r Root, d time.Duration) error {
 	deadline := time.Now().Add(d)
 	for time.Now().Before(deadline) {
@@ -453,29 +587,14 @@ func Uninstall(r Root) error {
 		return errors.New("uninstall needs root")
 	}
 	var errs []string
-	for _, x := range []struct{ u, svc string }{{ServerUser, "plebian.service"}, {ToolsUser, "plebian-runner.service"}} {
-		if _, err := user.Lookup(x.u); err != nil {
-			continue
-		}
-		userCtl(x.u, "disable", "--now", x.svc)
-		if err := run("loginctl", "disable-linger", x.u); err != nil {
+	for _, u := range []string{ServerUser, ToolsUser} {
+		if err := removeAccount(u); err != nil {
 			errs = append(errs, err.Error())
 		}
-		run("loginctl", "terminate-user", x.u)
-		uid, _, _ := uidOf(x.u)
-		for i := 0; i < 100; i++ { // the user manager exits once linger is off
-			if _, err := os.Stat(fmt.Sprintf("/run/user/%d", uid)); err != nil {
-				break
-			}
-			time.Sleep(100 * time.Millisecond)
-		}
-		run("pkill", "-KILL", "-u", x.u)
-		if err := run("userdel", x.u); err != nil {
-			errs = append(errs, err.Error())
-		}
-		if _, err := user.LookupGroup(x.u); err == nil {
-			run("groupdel", x.u)
-		}
+	}
+	if len(errs) > 0 {
+		// The root, the program in it, stays while an account does: the same command retries.
+		return fmt.Errorf("%s; %s stays until the accounts are removed: run uninstall again", strings.Join(errs, "; "), r)
 	}
 	if _, err := os.Stat(r.Bin()); err == nil {
 		if err := os.RemoveAll(string(r)); err != nil {

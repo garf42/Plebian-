@@ -69,3 +69,39 @@ func TestBrowserBundleChecked(t *testing.T) {
 		t.Fatalf("a bundle without Playwright MCP was taken")
 	}
 }
+
+// D19 (n.ops), G073: an update keeps the installed browser only when it is the bundle
+// released with the new program, whole: another bundle, or a file of it missing, is
+// downloaded as at install.
+func TestBrowserKeptOnlyAsReleased(t *testing.T) {
+	ctx := context.Background()
+	defer func() { ops.BrowserSum = "" }()
+	whole := bundle(t, map[string]string{"browser/node/bin/node": "node", "browser/mcp/node_modules/@playwright/mcp/cli.js": "cli", "browser/chromium/chrome-linux/chrome": "chrome"})
+	h := sha256.Sum256(whole)
+	url := publish(t, whole, hex.EncodeToString(h[:]))
+	b, err := ops.FetchBrowser(ctx, url, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !ops.BrowserKept(ctx, url, b) {
+		t.Fatal("the browser installed from the release's bundle was not kept by the .sha256 beside it")
+	}
+	ops.BrowserSum = hex.EncodeToString(h[:])
+	if !ops.BrowserKept(ctx, url, b) {
+		t.Fatal("the browser released with this program was not kept")
+	}
+	ops.BrowserSum = strings.Repeat("1", 64)
+	if ops.BrowserKept(ctx, url, b) {
+		t.Fatal("a browser other than the one released with this program was kept")
+	}
+	ops.BrowserSum = ""
+	next := bundle(t, map[string]string{"browser/node/bin/node": "node 2", "browser/mcp/node_modules/@playwright/mcp/cli.js": "cli", "browser/chromium/chrome-linux/chrome": "chrome"})
+	hn := sha256.Sum256(next)
+	if ops.BrowserKept(ctx, publish(t, next, hex.EncodeToString(hn[:])), b) {
+		t.Fatal("the browser was kept over a release publishing another bundle")
+	}
+	os.Remove(filepath.Join(b, "chromium/chrome-linux/chrome"))
+	if ops.BrowserKept(ctx, url, b) {
+		t.Fatal("a browser missing a file of its bundle was kept")
+	}
+}

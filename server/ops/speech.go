@@ -74,23 +74,29 @@ func FetchFile(f SpeechFile, from, dst string) error {
 	if got := hex.EncodeToString(h.Sum(nil)); got != f.SHA256 {
 		return fmt.Errorf("%s: checksum %s, pinned %s", f.Name, got, f.SHA256)
 	}
+	sums := speechSums(dst, f)
+	os.Remove(sums) // laid down again: until its files are whole, nothing is kept by it
 	if !f.Tar {
 		// CreateTemp makes the file 0600 as root; the server's account reads the models.
 		if err := os.Chmod(tmp.Name(), 0o644); err != nil {
 			return err
 		}
-		return os.Rename(tmp.Name(), filepath.Join(dst, f.Name))
+		if err := os.Rename(tmp.Name(), filepath.Join(dst, f.Name)); err != nil {
+			return err
+		}
+		return writeSums(dst, sums, f.SHA256, f.Name, map[string]string{f.Name: f.SHA256})
 	}
 	in, err := os.Open(tmp.Name())
 	if err != nil {
 		return err
 	}
 	defer in.Close()
+	files := map[string]string{}
 	tr := tar.NewReader(bzip2.NewReader(in))
 	for {
 		hd, err := tr.Next()
 		if err == io.EOF {
-			return nil
+			return writeSums(dst, sums, f.SHA256, f.Name, files)
 		}
 		if err != nil {
 			return err
@@ -108,22 +114,40 @@ func FetchFile(f SpeechFile, from, dst string) error {
 			if err != nil {
 				return err
 			}
-			if _, err := io.Copy(out, tr); err != nil {
+			fh := sha256.New()
+			if _, err := io.Copy(io.MultiWriter(out, fh), tr); err != nil {
 				out.Close()
 				return err
 			}
-			out.Close()
+			if err := out.Close(); err != nil {
+				return err
+			}
+			rel, _ := filepath.Rel(dst, p)
+			files[rel] = hex.EncodeToString(fh.Sum(nil))
 		}
 	}
 }
 
+// speechSums is the sums file of one speech download, beside the models.
+func speechSums(dir string, f SpeechFile) string { return filepath.Join(dir, f.Name+".sha256sums") }
+
 // FetchSpeech puts the speech models in dir, from the releases or from a directory
-// holding the same files (checked against the same pins).
-func FetchSpeech(dir, from string) error {
-	for _, f := range SpeechFiles {
+// holding the same files (checked against the same pins). It returns how many were kept
+// as installed.
+func FetchSpeech(dir, from string) (int, error) { return FetchSpeechFiles(dir, from, SpeechFiles) }
+
+// FetchSpeechFiles lays down each download whose files are not already in dir as its pin
+// laid them down; a download kept that way is not read at all.
+func FetchSpeechFiles(dir, from string, files []SpeechFile) (int, error) {
+	kept := 0
+	for _, f := range files {
+		if sumsMatch(dir, speechSums(dir, f), f.SHA256) {
+			kept++
+			continue
+		}
 		if err := FetchFile(f, from, dir); err != nil {
-			return err
+			return kept, err
 		}
 	}
-	return os.WriteFile(filepath.Join(dir, "LICENSES.txt"), []byte(SpeechLicenses), 0o644)
+	return kept, os.WriteFile(filepath.Join(dir, "LICENSES.txt"), []byte(SpeechLicenses), 0o644)
 }

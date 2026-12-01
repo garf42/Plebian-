@@ -23,7 +23,7 @@ const usualGap = time.Minute
 
 // ownerZone is the zone the skill passes with --tz when the box's own is a default (the
 // CI box's is UTC): the owner's, which an update must keep.
-const ownerZone = "America/Chicago"
+const ownerZone = Zone
 
 // userCtl runs systemctl --user for an account against its own manager, as the skill's
 // checks do: through the manager's socket, so a box without a user D-Bus answers too.
@@ -180,6 +180,10 @@ func TestOwnerPath(t *testing.T) {
 	}
 	out = runOut(t, sudo(again...))
 	noFailures(t, out)
+	// The models install laid down match the release's pins: the update keeps them (G073).
+	if os.Getenv("PLEBIAN_SPEECH_FROM") != "" && !regexp.MustCompile(`(?m)^speech models kept: as installed, by their pinned sums$`).MatchString(out) {
+		t.Errorf("the update did not keep the speech models install laid down:\n%s", out)
+	}
 	if m = regexp.MustCompile(`plebian://pair\?addr=(\S+)&code=(\S+)`).FindStringSubmatch(out); m == nil {
 		t.Fatalf("the update printed no pairing link:\n%s", out)
 	}

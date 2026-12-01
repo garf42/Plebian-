@@ -1,6 +1,6 @@
-// Command plebian is the one program: install, update, uninstall, serve, pair, restore, replay,
-// the tools user's runner, the install-time access check and the deploy helper. Backups
-// and updates run inside serve (the Backups card, a signed deploy).
+// Command plebian is the one program: install, update, uninstall, serve, pair, backup,
+// restore, replay, the tools user's runner, the install-time access check and the deploy
+// helper. The nightly backup and the brief's updates run inside serve.
 package main
 
 import (
@@ -51,7 +51,7 @@ import (
 )
 
 func usage() {
-	fmt.Fprintln(os.Stderr, "usage: plebian install|update|uninstall|serve|pair|restore|replay|runner|version [flags]")
+	fmt.Fprintln(os.Stderr, "usage: plebian install|update|uninstall|serve|pair|backup|restore|replay|runner|version [flags]")
 	os.Exit(2)
 }
 
@@ -75,6 +75,8 @@ func main() {
 		err = serve(args)
 	case "pair":
 		err = pair(args)
+	case "backup":
+		err = backup()
 	case "runner":
 		err = runner(args)
 	case "replay":
@@ -221,12 +223,69 @@ func waitTailnet(r ops.Root) bool {
 // pairAs makes a pairing code as the server user (the store is its alone) and prints it.
 func pairAs(r ops.Root) error {
 	if _, err := user.Lookup(ops.ServerUser); err == nil && os.Geteuid() == 0 {
-		cmd := exec.Command("runuser", "-u", ops.ServerUser, "--", r.Bin(), "pair")
-		cmd.Env = append(os.Environ(), "PLEBIAN_ROOT="+string(r))
-		cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
-		return cmd.Run()
+		return asServer(r, "pair")
 	}
 	return pair(nil)
+}
+
+// asServer runs one of the program's commands as the server's account.
+func asServer(r ops.Root, cmd string) error {
+	c := exec.Command("runuser", "-u", ops.ServerUser, "--", r.Bin(), cmd)
+	c.Env = append(os.Environ(), "PLEBIAN_ROOT="+string(r))
+	c.Stdout, c.Stderr = os.Stdout, os.Stderr
+	return c.Run()
+}
+
+// serverOnly hands a command run as root to the server's account; run as anyone else
+// but that account, it refuses. It reports whether the command was handed over.
+func serverOnly(r ops.Root, cmd string) (bool, error) {
+	if _, err := user.Lookup(ops.ServerUser); err != nil {
+		return false, nil // no accounts: a root laid down for tests
+	}
+	if os.Geteuid() == 0 {
+		return true, asServer(r, cmd)
+	}
+	if u, err := user.Current(); err == nil && u.Username != ops.ServerUser {
+		return false, fmt.Errorf("%s runs as root or as %s", cmd, ops.ServerUser)
+	}
+	return false, nil
+}
+
+// backup runs the nightly backup now, its restore drill after it, as the server's account
+// (the store and the backup key are its alone), and prints both statuses.
+func backup() error {
+	r, err := ops.FromExecutable()
+	if err != nil {
+		return err
+	}
+	if handed, err := serverOnly(r, "backup"); handed || err != nil {
+		return err
+	}
+	cfg, err := r.LoadConfig()
+	if err != nil {
+		return err
+	}
+	s, err := store.Open(r.Store(), store.DirBlobs{Dir: r.Blobs()})
+	if err != nil {
+		return err
+	}
+	defer s.Close()
+	ctx := context.Background()
+	gr, err := grammar.Open(ctx, s)
+	if err != nil {
+		return err
+	}
+	s.SetSpeller(gr)
+	bk := &ops.Backup{S: s, Root: r, Secrets: &config.Secrets{Path: r.Secrets()}, Clock: clock.New(cfg.ClockSource), Page: newestPage}
+	if err := bk.Once(ctx); err != nil {
+		return err
+	}
+	fmt.Println("backup:", s.Setting(ctx, "backups_status"))
+	fmt.Println("restore drill:", s.Setting(ctx, "restore_drill"))
+	if strings.HasPrefix(s.Setting(ctx, "restore_drill"), "failed") {
+		return fmt.Errorf("the restore drill failed")
+	}
+	return nil
 }
 
 func pair(args []string) error {
@@ -234,13 +293,8 @@ func pair(args []string) error {
 	if err != nil {
 		return err
 	}
-	if _, err := user.Lookup(ops.ServerUser); err == nil {
-		if os.Geteuid() == 0 {
-			return pairAs(r)
-		}
-		if u, err := user.Current(); err == nil && u.Username != ops.ServerUser {
-			return fmt.Errorf("pair runs as root or as %s", ops.ServerUser)
-		}
+	if handed, err := serverOnly(r, "pair"); handed || err != nil {
+		return err
 	}
 	// The address first: a code is made only for a link the phone can reach.
 	host, err := r.PairAddr()
@@ -383,9 +437,10 @@ func serve(args []string) error {
 			}
 			return rc.Cover(ctx, ix.Fragments, n)
 		},
-		A:     &assemble.Assembler{S: s, G: gr, R: rc, P: core.Defaults, Counter: counter},
-		R:     rc,
-		Sleep: gr.Sleep}
+		A:        &assemble.Assembler{S: s, G: gr, R: rc, P: core.Defaults, Counter: counter},
+		R:        rc,
+		Sleep:    gr.Sleep,
+		OwnClock: map[string]bool{ops.ProposeTool: true}}
 	if err := lp.Init(ctx); err != nil {
 		return err
 	}
@@ -409,13 +464,35 @@ func serve(args []string) error {
 	go calFeed.Run(ctx)
 	go textsFeed.Run(ctx)
 	fs := &feeds.Setup{Mail: mailFeed, Cal: calFeed, Texts: textsFeed}
-	bk := &ops.Backup{S: s, Root: r, Secrets: secrets, Clock: clk, Log: logger, Loc: func(ctx context.Context) *time.Location { return api.Location(ctx, s) }}
+	bk := &ops.Backup{S: s, Root: r, Secrets: secrets, Clock: clk, Log: logger, Page: newestPage, Loc: func(ctx context.Context) *time.Location { return api.Location(ctx, s) }}
 	go bk.Run(ctx)
 	brief := &ops.Brief{S: s, Root: r, Clock: clk, Secrets: secrets, Runner: runner, HTTP: &http.Client{Timeout: 5 * time.Minute}, Repo: api.Source, Log: logger,
 		Enqueue:   func(ctx context.Context, kind, body string) error { return lp.Enqueue(ctx, kind, body) },
 		Trust:     func(ctx context.Context, step string) float64 { return rc.Trust(ctx, []byte(step)) },
 		Usual:     usual,
 		BrowserUp: box.Up,
+		Ask:       func(ctx context.Context, t string) error { return ask(ctx, t) },
+		ReplayModel: func(ctx context.Context, since time.Time, provider, model string) (int, []string, error) {
+			rt, err := api.ModelRoute(ctx, s, secrets, provider, model)
+			if err != nil {
+				return 0, nil, err
+			}
+			same, differ, err := lp.ReplayModel(ctx, since, rt)
+			var out []string
+			for _, d := range differ {
+				out = append(out, d.String())
+			}
+			return same, out, err
+		},
+		SwitchModel: func(ctx context.Context, provider, model string) error {
+			rt, err := api.ModelRoute(ctx, s, nil, provider, model)
+			if err != nil {
+				return err
+			}
+			api.SetRole(ctx, s, rt, "main")
+			lp.Wake()
+			return nil
+		},
 		Models: func(ctx context.Context) []string {
 			var ps map[string]struct {
 				Models []models.ModelInfo `json:"models"`
@@ -696,17 +773,40 @@ func replay(args []string) error {
 	return nil
 }
 
+// newestDay is the page of the store's newest event, else "".
+func newestDay(ctx context.Context, s *store.Store) string {
+	var last string
+	s.DB.QueryRowContext(ctx, `SELECT COALESCE(MAX(at),'') FROM events`).Scan(&last)
+	t, err := time.Parse(time.RFC3339Nano, last)
+	if err != nil {
+		return ""
+	}
+	return api.DayOf(t, api.Location(ctx, s))
+}
+
+// newestPage is a store's newest page as the API serves it (the restore drill's replay).
+func newestPage(ctx context.Context, s *store.Store) (string, []byte, error) {
+	day := newestDay(ctx, s)
+	if day == "" {
+		return "", nil, fmt.Errorf("the store holds no page")
+	}
+	p, err := (&api.Server{S: s, Clock: clock.System{}}).Page(ctx, day)
+	if err != nil {
+		return day, nil, err
+	}
+	b, err := json.Marshal(p)
+	return day, b, err
+}
+
 // replayPages prints "<date> <sha256 of the page as served>" for each page from since to
 // the newest event's page: the update replay runs this with both programs on one snapshot.
 func replayPages(s *store.Store, since string) error {
 	ctx := context.Background()
 	a := &api.Server{S: s, Clock: clock.System{}}
 	loc := api.Location(ctx, s)
-	var last string
-	s.DB.QueryRowContext(ctx, `SELECT COALESCE(MAX(at),'') FROM events`).Scan(&last)
 	end := since
-	if t, err := time.Parse(time.RFC3339Nano, last); err == nil {
-		end = api.DayOf(t, loc)
+	if d := newestDay(ctx, s); d != "" {
+		end = d
 	}
 	d, err := time.ParseInLocation("2006-01-02", since, loc)
 	if err != nil {

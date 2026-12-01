@@ -57,41 +57,55 @@ func writeDeploy(r Root, d DeployState) {
 	os.WriteFile(r.deployFile(), b, 0o600)
 }
 
+// readSource reads a release file from an absolute path or an https URL.
+func readSource(ctx context.Context, p string) ([]byte, error) {
+	if strings.HasPrefix(p, "https://") {
+		req, err := http.NewRequestWithContext(ctx, "GET", p, nil)
+		if err != nil {
+			return nil, err
+		}
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			return nil, err
+		}
+		defer resp.Body.Close()
+		if resp.StatusCode != 200 {
+			return nil, fmt.Errorf("%s answered %d", p, resp.StatusCode)
+		}
+		return store.ReadAllLimit(resp.Body, 1<<30)
+	}
+	if !filepath.IsAbs(p) {
+		return nil, errors.New("a candidate is an absolute path or an https URL")
+	}
+	return os.ReadFile(p)
+}
+
+// publishedSum is the sha256 published beside a release file (<src>.sha256).
+func publishedSum(ctx context.Context, src string) (string, error) {
+	sum, err := readSource(ctx, src+".sha256")
+	if err != nil {
+		return "", fmt.Errorf("the candidate's sha256: %w", err)
+	}
+	f := strings.Fields(string(sum))
+	if len(f) == 0 {
+		return "", errors.New("the candidate's sha256 is empty")
+	}
+	return f[0], nil
+}
+
 // fetchCandidate reads a release tarball from a path or an https URL and checks it
 // against the sha256 published beside it (<candidate>.sha256).
 func fetchCandidate(ctx context.Context, src string) ([]byte, error) {
-	read := func(p string) ([]byte, error) {
-		if strings.HasPrefix(p, "https://") {
-			req, err := http.NewRequestWithContext(ctx, "GET", p, nil)
-			if err != nil {
-				return nil, err
-			}
-			resp, err := http.DefaultClient.Do(req)
-			if err != nil {
-				return nil, err
-			}
-			defer resp.Body.Close()
-			if resp.StatusCode != 200 {
-				return nil, fmt.Errorf("%s answered %d", p, resp.StatusCode)
-			}
-			return store.ReadAllLimit(resp.Body, 1<<30)
-		}
-		if !filepath.IsAbs(p) {
-			return nil, errors.New("a candidate is an absolute path or an https URL")
-		}
-		return os.ReadFile(p)
-	}
-	tgz, err := read(src)
+	tgz, err := readSource(ctx, src)
 	if err != nil {
 		return nil, err
 	}
-	sum, err := read(src + ".sha256")
+	want, err := publishedSum(ctx, src)
 	if err != nil {
-		return nil, fmt.Errorf("the candidate's sha256: %w", err)
+		return nil, err
 	}
-	want := strings.Fields(string(sum))
 	h := sha256.Sum256(tgz)
-	if len(want) == 0 || want[0] != hex.EncodeToString(h[:]) {
+	if want != hex.EncodeToString(h[:]) {
 		return nil, errors.New("the candidate does not match its sha256")
 	}
 	return tgz, nil
