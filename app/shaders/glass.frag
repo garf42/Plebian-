@@ -5,7 +5,7 @@ out vec4 fragColor;
 vec2 glFrag;
 #define N 24
 uniform vec2 uRes;uniform float uPx;uniform float uCount;
-uniform vec4 uC[N];uniform vec4 uQ[N];uniform vec3 uAl[N];
+uniform vec4 uC[N];uniform vec4 uQ[N];uniform vec4 uAl[N];
 uniform float uH;uniform vec3 uSun;uniform vec3 uSunCol;uniform vec3 uSkyCol;
 uniform vec3 uIOR;uniform float uBlue;uniform float uLamp;uniform float uOpq;uniform float uChroma;
 float hash(vec2 q){return fract(sin(dot(q,vec2(12.9898,78.233)))*43758.5453);}
@@ -67,7 +67,7 @@ vec3 thru(vec3 X,vec3 L,float skip){
   if(float(j)>=uCount)break;
   if(abs(float(j)-skip)<0.5)continue;
   float tE2;float tX2;float ax2;
-  if(slabT(X,L,uC[j],uQ[j],tE2,tX2,ax2)){T*=0.84*exp(-uAl[j]*(tX2-tE2));}
+  if(slabT(X,L,uC[j],uQ[j],tE2,tX2,ax2)){T*=0.84*exp(-uAl[j].rgb*(tX2-tE2));}
  }
  return T;}
 bool hit(vec3 O,vec3 D,float skip,out float tE,out float tX,out float ax,out vec4 c,out vec4 q,out vec3 al,out float id){
@@ -76,7 +76,7 @@ bool hit(vec3 O,vec3 D,float skip,out float tE,out float tX,out float ax,out vec
   if(float(i)>=uCount)break;
   if(abs(float(i)-skip)<0.5)continue;
   float a;float b;float e;
-  if(slabT(O,D,uC[i],uQ[i],a,b,e)&&a<tE){tE=a;tX=b;ax=e;c=uC[i];q=uQ[i];al=uAl[i];id=float(i);}
+  if(slabT(O,D,uC[i],uQ[i],a,b,e)&&a<tE){tE=a;tX=b;ax=e;c=uC[i];q=uQ[i];al=uAl[i].rgb;id=float(i);}
  }
  return id>-0.5;}
 vec3 flipd(vec3 L,float fx,float fy){return vec3(fx>0.5?-L.x:L.x,fy>0.5?-L.y:L.y,L.z);}
@@ -163,7 +163,7 @@ void main(){
   float rp=abs(hs.x*u.y)+abs(hs.y*u.x);float ra=abs(hs.x*u.x)+abs(hs.y*u.y);
   float dphi=2.0*atan(rp,max(dc-ra,1.0));
   float F=dphi/6.2831853*(1.0-d/sqrt(d*d+uH*uH));
-  vec3 Ts=0.88*exp(-uAl[i]*min(2.0*hs.x,2.0*hs.y));
+  vec3 Ts=0.88*exp(-uAl[i].rgb*min(2.0*hs.x,2.0*hs.y));
   V-=F*(1.0-Ts);
  }
  V=max(V,0.0);

@@ -61,13 +61,18 @@ class Outbox {
     unawaited(drain());
   }
 
-  /// Sends a message typed by the owner. [quote] is what they tapped, if anything.
-  Future<void> message(String text, Json? quote) => add('POST', '/v1/messages', {
-        'client_msg_id': _rand(),
-        'text': text,
-        'sent_at': DateTime.now().toUtc().toIso8601String(),
-        'quote': quote,
-      });
+  /// Sends a message typed by the owner. [quote] is what they tapped, if
+  /// anything. Returns its client message id.
+  String message(String text, Json? quote) {
+    final id = _rand();
+    unawaited(add('POST', '/v1/messages', {
+      'client_msg_id': id,
+      'text': text,
+      'sent_at': DateTime.now().toUtc().toIso8601String(),
+      'quote': quote,
+    }));
+    return id;
+  }
 
   Future<void> drain() async {
     if (_running) return;

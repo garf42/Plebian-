@@ -11,9 +11,9 @@ import '../strings.dart';
 import 'glyph.dart';
 import 'journal.dart';
 import 'kit.dart';
-import 'light.dart';
 import 'parts.dart';
 import 'shape.dart';
+import 'stage.dart';
 
 /// Loads [path] and rebuilds with what the server returns; refetches whenever
 /// something lands on the event stream.
@@ -104,56 +104,107 @@ class Pane extends StatelessWidget {
         controller: controller,
         reverse: reverse,
         padding: edge,
-        child: reverse
-            ? ConstrainedBox(
-                constraints: BoxConstraints(minHeight: max(0, box.maxHeight - edge.vertical)),
-                child: Column(mainAxisAlignment: MainAxisAlignment.end, crossAxisAlignment: CrossAxisAlignment.stretch, children: [column]),
-              )
-            : column,
+        // The content is the space its boxes are placed in: a scroll moves none of them.
+        child: SpaceOf(
+          child: reverse
+              ? ConstrainedBox(
+                  constraints: BoxConstraints(minHeight: max(0, box.maxHeight - edge.vertical)),
+                  child: Column(mainAxisAlignment: MainAxisAlignment.end, crossAxisAlignment: CrossAxisAlignment.stretch, children: [column]),
+                )
+              : column,
+        ),
       ),
     );
   }
 }
 
-/// A pushed page: its pane, any floats, the nav pill and back.
+/// A pushed page on the stage: its pane, the nav pill and back. [layer]
+/// names the page in the scene (its rank orders the motion between pages).
 class Frame extends StatelessWidget {
-  const Frame({super.key, required this.child, this.floats = const []});
+  const Frame({super.key, required this.layer, required this.child});
+  final String layer;
   final Widget child;
-  final List<Widget> floats;
   @override
   Widget build(BuildContext context) => Scaffold(
-        backgroundColor: LightScope.of(context).floor,
-        body: Stack(children: [Positioned.fill(child: child), ...floats, const Chrome()]),
+        backgroundColor: Colors.transparent,
+        body: Stack(children: [Positioned.fill(child: SceneLayer(layer, child: child)), const Chrome()]),
       );
 }
 
 /// The nav pill at the top left and, on pushed pages, back at the top right.
+/// Only the page on top shows them (the pages under it stay drawn while their
+/// boxes blow off).
 class Chrome extends StatelessWidget {
   const Chrome({super.key});
   @override
   Widget build(BuildContext context) {
     final pad = MediaQuery.paddingOf(context);
-    final m = AppModel.maybeOf(context);
-    final nav = Navigator.maybeOf(context);
-    final pushed = nav != null && (ModalRoute.of(context)?.canPop ?? false);
-    final hide = m?.navOpen ?? false;
+    final route = ModalRoute.of(context);
+    final pushed = Navigator.maybeOf(context) != null && (route?.canPop ?? false);
     return Positioned(
       top: pad.top + G.margin,
       left: G.margin,
       right: G.margin,
-      child: Stack(alignment: Alignment.centerRight, children: [
-        const Align(alignment: Alignment.centerLeft, child: NavPill()),
-        if (pushed)
-          AnimatedSlide(
-            offset: Offset(hide ? (G.back + G.margin) / G.back : 0, 0),
-            duration: M.ui(context, M.small),
-            curve: Curves.ease,
-            child: ExcludeSemantics(
-              excluding: hide,
-              child: Disc(Glyph.back, size: G.back, label: S.back, onTap: () => nav.maybePop()),
-            ),
-          ),
-      ]),
+      child: Offstage(
+        offstage: !(route?.isCurrent ?? true),
+        child: Stack(alignment: Alignment.centerRight, children: [
+          const Align(alignment: Alignment.centerLeft, child: NavPill()),
+          if (pushed) const _Back(),
+        ]),
+      ),
+    );
+  }
+}
+
+/// Back: a 40 slab circle that slides in as its page arrives and out as it
+/// leaves, or while the nav is open.
+class _Back extends StatefulWidget {
+  const _Back();
+  @override
+  State<_Back> createState() => _BackState();
+}
+
+class _BackState extends State<_Back> {
+  bool _in = false;
+  Animation<double>? _route;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) => mounted ? setState(() => _in = true) : null);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final a = ModalRoute.of(context)?.animation;
+    if (a != _route) {
+      _route?.removeStatusListener(_status);
+      _route = a?..addStatusListener(_status);
+    }
+  }
+
+  void _status(AnimationStatus s) => mounted ? setState(() {}) : null;
+
+  @override
+  void dispose() {
+    _route?.removeStatusListener(_status);
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final m = AppModel.maybeOf(context);
+    final leaving = _route?.status == AnimationStatus.reverse;
+    final hide = !_in || leaving || (m?.navOpen ?? false);
+    return AnimatedSlide(
+      offset: Offset(hide ? (G.back + G.margin) / G.back : 0, 0),
+      duration: M.ui(context, M.small),
+      curve: Curves.ease,
+      child: ExcludeSemantics(
+        excluding: hide,
+        child: Disc(Glyph.back, size: G.back, label: S.back, onTap: () => Navigator.of(context).maybePop()),
+      ),
     );
   }
 }
@@ -170,7 +221,6 @@ class NavPill extends StatelessWidget {
   Widget build(BuildContext context) {
     final m = AppModel.maybeOf(context);
     final open = m?.navOpen ?? false;
-    final light = LightScope.of(context);
     final scale = MediaQuery.textScalerOf(context);
     final wm = TextPainter(text: TextSpan(text: S.wordmark, style: T.wordmark()), textScaler: scale, textDirection: TextDirection.ltr)..layout();
     final collapsed = G.margin + wm.width + G.rim + Manicule.size.width + G.margin;
@@ -190,8 +240,8 @@ class NavPill extends StatelessWidget {
         curve: Curves.ease,
         width: open ? full : collapsed,
         constraints: const BoxConstraints(minHeight: G.nav),
-        child: CustomPaint(
-          painter: SlabPaint(light, radius: bubble),
+        child: Slab(
+          radius: bubble,
           child: ClipPath(
             clipper: const ShapeBorderClipper(shape: Cushion(bubble)),
             child: UnconstrainedBox(
@@ -350,7 +400,8 @@ class EventItem extends StatelessWidget {
     final m = AppModel.of(context);
     final id = e['id'] as String;
     final at = stamp(e['at']);
-    final key = 'chat:${AppModel.mergeKey(e) ?? id}';
+    // An owner message keeps the identity it had while queued.
+    final key = 'chat:${AppModel.mergeKey(e) ?? (e['client_msg_id'] != null ? 'm:${e['client_msg_id']}' : id)}';
     void tap() => m.makeTap(e['at'] as String, {'kind': 'event', 'id': id});
     switch (e['type']) {
       case 'message':
@@ -451,12 +502,13 @@ class CartPage extends StatelessWidget {
   Widget build(BuildContext context) {
     final m = AppModel.of(context);
     final e = m.thread.where((x) => AppModel.mergeKey(x) == draft).firstOrNull;
-    if (e == null) return const Frame(child: SizedBox.shrink());
+    if (e == null) return const Frame(layer: 'cart', child: SizedBox.shrink());
     final shown = e['shown'] as String? ?? '';
     final held = heldOf(shown);
     final (kind, open, word) = draftState(e['state']);
     void discuss() => quoteAndGo(context, 'draft', '${e['draft_id']}', shown, who: S.draft, when: stamp(e['at']), tone: kind);
     return Frame(
+      layer: 'cart',
       child: Pane(children: [
         StatusItem(
           id: 'browser:order',
@@ -590,14 +642,14 @@ String pageLine(Json p) {
   return taps.map((t) => '${t['title'] ?? ''}').firstWhere((t) => t.isNotEmpty, orElse: () => '');
 }
 
-/// A pushed page arrives (and leaves) by sliding; the wind-and-curl motion of
-/// the conventions is stage 3 (gap G052).
+/// A pushed page: its boxes arrive as curling stones while the page under it
+/// is blown off (the stage moves them; the route itself does not slide). The
+/// page under stays drawn while its boxes leave; with reduced motion the page
+/// fades in.
 Route<R> page<R>(Widget child) => PageRouteBuilder<R>(
+      opaque: false,
       transitionDuration: look.t,
       reverseTransitionDuration: look.t,
       pageBuilder: (_, _, _) => child,
-      transitionsBuilder: (context, a, _, c) {
-        if (M.reduced(context)) return FadeTransition(opacity: a, child: c);
-        return SlideTransition(position: Tween(begin: const Offset(1, 0), end: Offset.zero).animate(CurvedAnimation(parent: a, curve: Curves.ease)), child: c);
-      },
+      transitionsBuilder: (context, a, _, c) => M.reduced(context) ? FadeTransition(opacity: a, child: c) : c,
     );

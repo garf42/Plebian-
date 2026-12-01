@@ -259,12 +259,18 @@ class _Proposals extends StatefulWidget {
   State<_Proposals> createState() => _ProposalsState();
 }
 
+/// The consume under way: which item, the room it leaves (its height and the
+/// gap), how far it travels to the door, and how far along it is.
+typedef _Slide = ({String id, double d, double travel, double p});
+
 class _ProposalsState extends State<_Proposals> {
   /// Items pending when last shown, so a decision is seen as it lands.
   late Set<String> _pending = _pendingOf(widget.brief);
 
   /// Decided items still in the section while they are consumed.
   final _consuming = <String>{};
+  final _slide = ValueNotifier<_Slide?>(null);
+  final _door = GlobalKey();
 
   static Set<String> _pendingOf(List<Json> brief) => {for (final b in brief) if (!_isDecided(b)) '${b['id']}'};
 
@@ -278,11 +284,54 @@ class _ProposalsState extends State<_Proposals> {
   }
 
   @override
+  void dispose() {
+    _slide.dispose();
+    super.dispose();
+  }
+
+  void _done(String id) {
+    if (!mounted) return;
+    if (_slide.value?.id == id) _slide.value = null;
+    setState(() => _consuming.remove(id));
+  }
+
+  /// The swept item slides down into the door and fades, while the rows below
+  /// rise by exactly its room and the section shrinks with them.
+  void _consume(String id, BuildContext item) {
+    final host = GlassState.hostOf(item), scene = host?.scene, shrink = scene?.shrinkBy;
+    final box = item.findRenderObject(), door = _door.currentContext?.findRenderObject();
+    if (host == null || shrink == null || box is! RenderBox || door is! RenderBox || !box.attached || !door.attached) return _done(id);
+    if (host.body.sz || host.body.mode != 0) {
+      // Wait for the section to come to rest.
+      WidgetsBinding.instance
+        ..addPostFrameCallback((_) => item.mounted ? _consume(id, item) : _done(id))
+        ..scheduleFrame();
+      return;
+    }
+    final d = box.size.height + G.rim, top = box.localToGlobal(Offset.zero).dy;
+    final travel = door.localToGlobal(Offset.zero).dy - top - d;
+    _slide.value = (id: id, d: d, travel: travel, p: 0);
+    shrink(host, d, onP: (p) => _slide.value = (id: id, d: d, travel: travel, p: p), after: () => _done(id));
+  }
+
+  @override
   Widget build(BuildContext context) {
     final m = AppModel.of(context);
     final brief = widget.brief;
     final shown = [for (final b in brief) if (!_isDecided(b) || _consuming.contains('${b['id']}')) b];
     final archived = brief.where((b) => _isDecided(b) && !_consuming.contains('${b['id']}')).length;
+    final ids = [for (final b in shown) '${b['id']}'];
+    Widget slid(int i, Widget child) => ValueListenableBuilder<_Slide?>(
+          valueListenable: _slide,
+          child: child,
+          builder: (_, s, child) {
+            if (s == null) return child!;
+            final at = ids.indexOf(s.id);
+            if (at < 0 || i < at) return child!;
+            if (i == at) return Opacity(opacity: (1 - s.p).clamp(0.0, 1.0), child: Transform.translate(offset: Offset(0, s.travel * s.p), child: child));
+            return Transform.translate(offset: Offset(0, -s.d * s.p), child: child);
+          },
+        );
     return Grow(
       id: 'set:h:proposals',
       title: S.proposals,
@@ -290,8 +339,9 @@ class _ProposalsState extends State<_Proposals> {
       open: m.settingsOpen.contains('proposals'),
       onToggle: () => m.toggleSection('proposals'),
       children: () => [
-        for (final b in shown) _Proposal(b, key: ValueKey('set:p:${b['id']}'), onConsumed: () => setState(() => _consuming.remove('${b['id']}'))),
-        Door(id: 'set:archive', nested: true, title: S.archive, count: archived, onTap: () => push(context, const ArchivePage())),
+        for (final (i, b) in shown.indexed)
+          slid(i, _Proposal(b, key: ValueKey('set:p:${b['id']}'), onSwept: (c) => _consume('${b['id']}', c))),
+        slid(shown.length, Door(key: _door, id: 'set:archive', nested: true, title: S.archive, count: archived, onTap: () => push(context, const ArchivePage()))),
       ],
     );
   }
@@ -301,16 +351,18 @@ class _ProposalsState extends State<_Proposals> {
 /// pop in: discuss, deny (the brief's skip) and approve (or grant a standing
 /// step, or deploy a ready change), the last two signed.
 class _Proposal extends StatefulWidget {
-  const _Proposal(this.b, {super.key, required this.onConsumed});
+  const _Proposal(this.b, {super.key, required this.onSwept});
   final Json b;
-  final VoidCallback onConsumed;
+
+  /// Its new colour has swept in: consume it.
+  final void Function(BuildContext) onSwept;
   @override
   State<_Proposal> createState() => _ProposalState();
 }
 
 class _ProposalState extends State<_Proposal> with SingleTickerProviderStateMixin {
   /// Runs while a decided item's colour sweeps in; it is consumed when done.
-  late final _consume = AnimationController(vsync: this)..addStatusListener((s) => s == AnimationStatus.completed ? widget.onConsumed() : null);
+  late final _sweep = AnimationController(vsync: this)..addStatusListener((s) => s == AnimationStatus.completed ? widget.onSwept(context) : null);
 
   @override
   void initState() {
@@ -324,13 +376,13 @@ class _ProposalState extends State<_Proposal> with SingleTickerProviderStateMixi
     if (_isDecided(widget.b) && !_isDecided(old.b)) _start();
   }
 
-  void _start() => _consume
+  void _start() => _sweep
     ..duration = M.t(context)
     ..forward(from: 0);
 
   @override
   void dispose() {
-    _consume.dispose();
+    _sweep.dispose();
     super.dispose();
   }
 
@@ -383,6 +435,7 @@ class ArchivePage extends StatelessWidget {
   const ArchivePage({super.key});
   @override
   Widget build(BuildContext context) => Frame(
+        layer: 'archive',
         child: Loaded('/v1/week', builder: (c, w) {
           final decided = [for (final b in (w['brief'] as List? ?? const []).cast<Json>()) if (_isDecided(b)) b];
           return Pane(children: [
@@ -674,6 +727,7 @@ class PairPage extends StatelessWidget {
   final void Function(bool) onPaired;
   @override
   Widget build(BuildContext context) => Frame(
+        layer: 'pair',
         child: Pane(children: [PageHead(title: S.pair), _PairField(onPaired: onPaired)]),
       );
 }
@@ -684,6 +738,7 @@ class _ScanPage extends StatelessWidget {
   Widget build(BuildContext context) {
     var done = false;
     return Frame(
+      layer: 'scan',
       child: MobileScanner(onDetect: (cap) {
         final v = cap.barcodes.isEmpty ? null : cap.barcodes.first.rawValue;
         if (v != null && !done && parsePair(v) != null) {
@@ -749,6 +804,7 @@ class _BrowserPageState extends State<BrowserPage> {
     final f = _frame, s = _size;
     final pad = MediaQuery.paddingOf(context);
     return Frame(
+      layer: 'browser',
       child: Padding(
         padding: EdgeInsets.fromLTRB(G.margin, G.top + pad.top, G.margin, G.margin + pad.bottom),
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, spacing: look.gap, children: [
