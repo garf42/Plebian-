@@ -105,8 +105,8 @@ func (b *box) serve(t *testing.T) {
 	t.Cleanup(func() { hs.Close() })
 }
 
-func phone(t *testing.T, c *testcontrol.Server) *http.Client {
-	ts := &tsnet.Server{Dir: t.TempDir(), Hostname: "phone", ControlURL: c.BaseURL(), Ephemeral: true, Logf: func(string, ...any) {},
+func phone(t *testing.T, c *testcontrol.Server, authKey string) *http.Client {
+	ts := &tsnet.Server{Dir: t.TempDir(), Hostname: "phone", ControlURL: c.BaseURL(), AuthKey: authKey, Ephemeral: true, Logf: func(string, ...any) {},
 		UserLogf: func(format string, args ...any) {
 			if u := regexp.MustCompile(`https?://\S+/auth/\S+`).FindString(fmt.Sprintf(format, args...)); u != "" {
 				c.CompleteAuth(u)
@@ -156,7 +156,7 @@ func TestTsnet(t *testing.T) {
 		}
 		b.serve(t)
 		res["joined_s"] = time.Since(t0).Round(10 * time.Millisecond).Seconds()
-		hc := phone(t, c)
+		hc := phone(t, c, "")
 		d, ok := get(t, hc, b.addr)
 		res["first_get_ms"], res["reached"] = d.Milliseconds(), ok
 		first := b.addr
@@ -193,7 +193,7 @@ func TestTsnet(t *testing.T) {
 			t.Errorf("an auth-key join asked to sign in: %s", l)
 		default:
 		}
-		_, ok := get(t, phone(t, c), b.addr)
+		_, ok := get(t, phone(t, c, key), b.addr)
 		res["auth_key_reached"] = ok
 	})
 }
