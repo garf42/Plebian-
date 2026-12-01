@@ -35,6 +35,9 @@ func (l *Loop) exchange(ctx context.Context, opener core.Opener, parts []core.Pa
 	if len(routes) == 0 {
 		return errors.New("no model configured")
 	}
+	// Lines read from the machine (the library) are reread as an exchange opens, so the
+	// band never changes inside one.
+	l.Tools.Refresh(ctx)
 	l.emit(ctx, "presence", map[string]any{"working": true}, 0)
 	defer func() {
 		l.lastActive = l.Clock.Now()
@@ -549,7 +552,7 @@ func (l *Loop) makeDraft(ctx context.Context, turn int64, id, name string, class
 }
 
 func (l *Loop) runDraft(ctx context.Context, turn int64, id, name string, class tools.Class, d draftRow) core.Part {
-	rd := l.run(ctx, turn, id, name, class, d.payload)
+	rd := l.run(tools.WithDraft(ctx), turn, id, name, class, d.payload)
 	state := "ran"
 	if f := strings.Fields(rd.Meta); len(f) > 1 && f[1] != "0" {
 		state = "failed"

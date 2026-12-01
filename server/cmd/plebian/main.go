@@ -328,6 +328,24 @@ func serve(args []string) error {
 		tools.Shell{Write: false, Runner: runner, Secrets: secrets},
 		tools.Shell{Write: true, Runner: runner, Secrets: secrets, BrowserUp: box.Up},
 		tools.Fetch{HTTP: hc},
+		&tools.Use{Runner: runner, Secrets: secrets, HTTP: hc,
+			Servers: func(ctx context.Context) []tools.Server {
+				var ss []tools.Server
+				json.Unmarshal([]byte(s.Setting(ctx, "mcp_servers")), &ss)
+				return ss
+			},
+			Add: func(ctx context.Context, sv tools.Server) error {
+				var ss []tools.Server
+				json.Unmarshal([]byte(s.Setting(ctx, "mcp_servers")), &ss)
+				kept := ss[:0]
+				for _, x := range ss {
+					if x.Name != sv.Name {
+						kept = append(kept, x)
+					}
+				}
+				b, _ := json.Marshal(append(kept, sv))
+				return s.SetSetting(ctx, "mcp_servers", string(b))
+			}},
 		tools.Search{HTTP: hc, URL: func() string { return s.Setting(context.Background(), "search_url") }},
 	)...)
 	lp = &loop.Loop{S: s, Clock: clk, P: core.Defaults, Tools: reg, Counter: counter, Secrets: secrets, Log: logger,

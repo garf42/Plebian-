@@ -1,0 +1,495 @@
+package tools
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"sync"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"plebian/server/models"
+)
+
+// The capability library (AG-03, D11): skills are folders in the Agent Skills format
+// (SKILL.md and its scripts) under the workspace's library/skills; scripts the agent
+// wrote are executables under library/scripts; MCP servers are the ones the owner added,
+// each only as a draft the owner approved. Each capability is one line in `use`'s
+// description, so the band stays small however many there are; `use describe` returns a
+// capability's full schema.
+
+// LibraryDir is the library's place in the workspace (the agent writes skills and
+// scripts there with `run`, a local change).
+const LibraryDir = "library"
+
+// Skill is one Agent Skills folder: its frontmatter's name and description, and its
+// SKILL.md and the files beside it.
+type Skill struct {
+	Name        string   `json:"name"`
+	Description string   `json:"description"`
+	Body        string   `json:"body"`
+	Files       []string `json:"files"`
+}
+
+// Script is one executable the agent wrote; its description is its first comment line.
+type Script struct {
+	Name        string `json:"name"`
+	Description string `json:"description"`
+}
+
+// Catalog is what the runner reads out of the library.
+type Catalog struct {
+	Skills  []Skill  `json:"skills"`
+	Scripts []Script `json:"scripts"`
+}
+
+// ReadLibrary reads the library under a workspace (the runner does this, as the tools
+// user who owns the workspace).
+func ReadLibrary(workspace string) Catalog {
+	var c Catalog
+	root := filepath.Join(workspace, LibraryDir)
+	skills, _ := os.ReadDir(filepath.Join(root, "skills"))
+	for _, d := range skills {
+		if !d.IsDir() {
+			continue
+		}
+		dir := filepath.Join(root, "skills", d.Name())
+		b, err := os.ReadFile(filepath.Join(dir, "SKILL.md"))
+		if err != nil {
+			continue
+		}
+		if len(b) > MaxOutput {
+			b = b[:MaxOutput]
+		}
+		s := Skill{Name: d.Name(), Body: string(b)}
+		meta, _ := frontmatter(string(b))
+		if meta["name"] != "" {
+			s.Name = meta["name"]
+		}
+		s.Description = meta["description"]
+		filepath.Walk(dir, func(p string, fi os.FileInfo, err error) error {
+			if err == nil && !fi.IsDir() {
+				rel, _ := filepath.Rel(root, p)
+				s.Files = append(s.Files, filepath.Join(LibraryDir, rel))
+			}
+			return nil
+		})
+		c.Skills = append(c.Skills, s)
+	}
+	scripts, _ := os.ReadDir(filepath.Join(root, "scripts"))
+	for _, d := range scripts {
+		fi, err := d.Info()
+		if err != nil || d.IsDir() || fi.Mode()&0o111 == 0 {
+			continue
+		}
+		s := Script{Name: d.Name()}
+		if f, err := os.Open(filepath.Join(root, "scripts", d.Name())); err == nil {
+			sc := bufio.NewScanner(f)
+			for i := 0; i < 5 && sc.Scan(); i++ {
+				if ln := sc.Text(); strings.HasPrefix(ln, "# ") {
+					s.Description = strings.TrimSpace(ln[2:])
+					break
+				}
+			}
+			f.Close()
+		}
+		c.Scripts = append(c.Scripts, s)
+	}
+	return c
+}
+
+// frontmatter reads the YAML frontmatter's top-level scalar keys (name, description) the
+// Agent Skills format puts between --- lines at the top of SKILL.md.
+func frontmatter(md string) (map[string]string, string) {
+	out := map[string]string{}
+	if !strings.HasPrefix(md, "---\n") {
+		return out, md
+	}
+	end := strings.Index(md[4:], "\n---")
+	if end < 0 {
+		return out, md
+	}
+	for _, ln := range strings.Split(md[4:4+end], "\n") {
+		k, v, ok := strings.Cut(ln, ":")
+		if ok && !strings.HasPrefix(ln, " ") {
+			out[strings.TrimSpace(k)] = strings.Trim(strings.TrimSpace(v), `"'`)
+		}
+	}
+	return out, md[4+end+4:]
+}
+
+// Server is one MCP server the owner added: its streamable HTTP endpoint, and the name
+// of a secret the harness sends as its bearer token, if it needs one.
+type Server struct {
+	Name   string `json:"name"`
+	URL    string `json:"url"`
+	Secret string `json:"secret,omitempty"`
+}
+
+// mcpTool is one tool of an owner-added server, as its server listed it.
+type mcpTool struct {
+	server      Server
+	name        string
+	description string
+	schema      json.RawMessage
+	readOnly    bool
+	openWorld   bool
+}
+
+// Use is `use`: it loads a skill, calls an owner-added MCP tool, or runs a library script
+// by name, and adds an MCP server to the library when the owner approved that draft.
+type Use struct {
+	Runner  Client
+	Secrets Secrets
+	HTTP    *http.Client
+	// Servers lists the MCP servers the owner added; Add records one.
+	Servers func(ctx context.Context) []Server
+	Add     func(ctx context.Context, s Server) error
+
+	mu      sync.Mutex
+	catalog Catalog
+	tools   map[string]mcpTool // "<server>.<tool>"
+}
+
+type useIn struct {
+	Name      string          `json:"name"`
+	Describe  string          `json:"describe"`
+	Input     json.RawMessage `json:"input"`
+	Network   bool            `json:"network"`
+	AddServer *Server         `json:"add_server"`
+}
+
+func (u *Use) parse(in json.RawMessage) (useIn, error) {
+	var x useIn
+	err := json.Unmarshal(in, &x)
+	return x, err
+}
+
+// Refresh reads the library and the owner's servers' tool lists; the loop calls it as an
+// exchange opens, so the band never changes inside one (TP-04).
+func (u *Use) Refresh(ctx context.Context) {
+	var c Catalog
+	if d, err := u.Runner.Do(ctx, Job{Library: true}); err == nil && d.Exit == 0 {
+		json.Unmarshal(d.Stdout, &c)
+	}
+	ts := map[string]mcpTool{}
+	if u.Servers != nil {
+		for _, s := range u.Servers(ctx) {
+			list, err := u.list(ctx, s)
+			if err != nil {
+				continue // an unreachable server's tools are not offered until it answers
+			}
+			for _, t := range list {
+				ts[s.Name+"."+t.name] = t
+			}
+		}
+	}
+	u.mu.Lock()
+	u.catalog, u.tools = c, ts
+	u.mu.Unlock()
+}
+
+func (u *Use) session(ctx context.Context, s Server) (*mcp.ClientSession, error) {
+	hc := u.HTTP
+	if hc == nil {
+		hc = http.DefaultClient
+	}
+	if s.Secret != "" {
+		v := u.Secrets.Get(s.Secret)
+		if v == "" {
+			return nil, fmt.Errorf("no secret named %s", s.Secret)
+		}
+		hc = &http.Client{Timeout: hc.Timeout, Transport: bearer{v, hc.Transport}}
+	}
+	c := mcp.NewClient(&mcp.Implementation{Name: "plebian", Version: "1"}, nil)
+	return c.Connect(ctx, &mcp.StreamableClientTransport{Endpoint: s.URL, HTTPClient: hc, DisableStandaloneSSE: true}, nil)
+}
+
+type bearer struct {
+	token string
+	next  http.RoundTripper
+}
+
+func (b bearer) RoundTrip(r *http.Request) (*http.Response, error) {
+	r = r.Clone(r.Context())
+	r.Header.Set("Authorization", "Bearer "+b.token)
+	if b.next == nil {
+		return http.DefaultTransport.RoundTrip(r)
+	}
+	return b.next.RoundTrip(r)
+}
+
+// list reads a server's tools with their annotations. A tool is a read only when its
+// server marks it read-only; it stays inside the machine's world only when marked closed
+// (MCP's defaults: readOnlyHint false, openWorldHint true).
+func (u *Use) list(ctx context.Context, s Server) ([]mcpTool, error) {
+	ss, err := u.session(ctx, s)
+	if err != nil {
+		return nil, err
+	}
+	defer ss.Close()
+	var out []mcpTool
+	for t, err := range ss.Tools(ctx, nil) {
+		if err != nil {
+			return nil, err
+		}
+		schema, _ := json.Marshal(t.InputSchema)
+		m := mcpTool{server: s, name: t.Name, description: t.Description, schema: schema, openWorld: true}
+		if a := t.Annotations; a != nil {
+			m.readOnly = a.ReadOnlyHint
+			if a.OpenWorldHint != nil {
+				m.openWorld = *a.OpenWorldHint
+			}
+		}
+		out = append(out, m)
+	}
+	return out, nil
+}
+
+// Def is one line per capability, in name order, under `use`'s own line.
+func (u *Use) Def() models.Tool {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	var lines []string
+	for _, s := range u.catalog.Skills {
+		lines = append(lines, fmt.Sprintf("- %s (skill): %s", s.Name, s.Description))
+	}
+	for _, s := range u.catalog.Scripts {
+		lines = append(lines, fmt.Sprintf("- %s (script): %s", s.Name, s.Description))
+	}
+	for n, t := range u.tools {
+		lines = append(lines, fmt.Sprintf("- %s (MCP): %s", n, firstLine(t.description)))
+	}
+	sort.Strings(lines)
+	desc := `Load a skill, call an owner-added MCP tool, or run a library script by name ({"name", "input"}); {"describe": name} returns its full schema; {"add_server": {"name", "url", "secret"}} asks for an MCP server to join the library.`
+	if len(lines) > 0 {
+		desc += "\nThe library:\n" + strings.Join(lines, "\n")
+	}
+	return models.Tool{Name: "use", Description: desc, Schema: Schema(nil, map[string][2]string{
+		"name":       {"string", "the capability"},
+		"input":      {"object", "the MCP tool's arguments, or {\"args\": [...]} for a script"},
+		"network":    {"boolean", "a script needs the network"},
+		"describe":   {"string", "a capability whose full schema to return"},
+		"add_server": {"object", "an MCP server to add: {\"name\", \"url\", \"secret\"}"},
+	})}
+}
+
+func firstLine(s string) string {
+	l, _, _ := strings.Cut(strings.TrimSpace(s), "\n")
+	return l
+}
+
+func (u *Use) find(name string) (skill *Skill, script *Script, tool *mcpTool) {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	for i := range u.catalog.Skills {
+		if u.catalog.Skills[i].Name == name {
+			s := u.catalog.Skills[i]
+			return &s, nil, nil
+		}
+	}
+	for i := range u.catalog.Scripts {
+		if u.catalog.Scripts[i].Name == name {
+			s := u.catalog.Scripts[i]
+			return nil, &s, nil
+		}
+	}
+	if t, ok := u.tools[name]; ok {
+		return nil, nil, &t
+	}
+	return nil, nil, nil
+}
+
+// Class is the target's: a skill loads as a read; a script runs as `run` does (a local
+// change, an outside change with the network); an MCP tool is a read only when its owner-
+// added server marks it read-only; adding a server, or anything unknown, is an outside
+// change.
+func (u *Use) Class(in json.RawMessage) Class {
+	x, err := u.parse(in)
+	switch {
+	case err != nil || x.AddServer != nil:
+		return Outside
+	case x.Describe != "":
+		return Read
+	}
+	sk, sc, t := u.find(x.Name)
+	switch {
+	case sk != nil:
+		return Read
+	case sc != nil && x.Network:
+		return Outside
+	case sc != nil:
+		return Local
+	case t != nil && t.readOnly:
+		return Read
+	}
+	return Outside
+}
+
+// ReachesOut is an open-world MCP tool, a networked script or a server being added.
+func (u *Use) ReachesOut(in json.RawMessage) bool {
+	x, err := u.parse(in)
+	if err != nil || x.AddServer != nil {
+		return true
+	}
+	if x.Describe != "" {
+		return false
+	}
+	sk, sc, t := u.find(x.Name)
+	switch {
+	case sk != nil:
+		return false
+	case sc != nil:
+		return x.Network
+	case t != nil:
+		return t.openWorld
+	}
+	return true
+}
+
+func (u *Use) Run(ctx context.Context, in json.RawMessage) (Result, error) {
+	x, err := u.parse(in)
+	if err != nil {
+		return Result{Reading: []byte("bad input: " + err.Error()), Exit: 2}, nil
+	}
+	if x.AddServer != nil {
+		return u.addServer(ctx, *x.AddServer)
+	}
+	if x.Describe != "" {
+		return u.describe(x.Describe)
+	}
+	sk, sc, t := u.find(x.Name)
+	switch {
+	case sk != nil:
+		return Result{Reading: []byte(sk.Body + "\nfiles:\n" + strings.Join(sk.Files, "\n"))}, nil
+	case sc != nil:
+		var a struct {
+			Args []string `json:"args"`
+		}
+		if len(x.Input) > 0 {
+			json.Unmarshal(x.Input, &a)
+		}
+		cmd := shellQuote(filepath.Join(LibraryDir, "scripts", sc.Name))
+		for _, arg := range a.Args {
+			cmd += " " + shellQuote(arg)
+		}
+		d, err := u.Runner.Do(ctx, Job{Command: cmd, Write: true, Network: x.Network})
+		if err != nil {
+			return Result{}, err
+		}
+		out := append(append(d.Stdout, d.Stderr...), d.Error...)
+		return Result{Reading: Scrub(out, u.Secrets.Values()), Exit: d.Exit, Outside: x.Network}, nil
+	case t != nil:
+		return u.call(ctx, *t, x.Input)
+	}
+	return Result{Reading: []byte("nothing in the library is named " + x.Name), Exit: 127}, nil
+}
+
+func shellQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }
+
+// describe returns a capability's full schema; it reads only the snapshot, so a call
+// before and after it reads the same (n.tools MR-2).
+func (u *Use) describe(name string) (Result, error) {
+	sk, sc, t := u.find(name)
+	var v any
+	switch {
+	case sk != nil:
+		v = map[string]any{"name": sk.Name, "kind": "skill", "description": sk.Description, "files": sk.Files, "call": map[string]any{"name": sk.Name}}
+	case sc != nil:
+		v = map[string]any{"name": sc.Name, "kind": "script", "description": sc.Description, "call": map[string]any{"name": sc.Name, "input": map[string]any{"args": []string{"..."}}, "network": "only when it needs it"}}
+	case t != nil:
+		v = map[string]any{"name": name, "kind": "mcp", "description": t.description, "input_schema": t.schema, "read_only": t.readOnly, "open_world": t.openWorld}
+	default:
+		return Result{Reading: []byte("nothing in the library is named " + name), Exit: 127}, nil
+	}
+	b, _ := json.MarshalIndent(v, "", "  ")
+	return Result{Reading: b}, nil
+}
+
+func (u *Use) call(ctx context.Context, t mcpTool, input json.RawMessage) (Result, error) {
+	ss, err := u.session(ctx, t.server)
+	if err != nil {
+		return Result{Reading: Scrub([]byte(err.Error()), u.Secrets.Values()), Exit: 1, Outside: t.openWorld}, nil
+	}
+	defer ss.Close()
+	var args map[string]any
+	if len(input) > 0 {
+		json.Unmarshal(input, &args)
+	}
+	res, err := ss.CallTool(ctx, &mcp.CallToolParams{Name: t.name, Arguments: args})
+	if err != nil {
+		return Result{Reading: Scrub([]byte(err.Error()), u.Secrets.Values()), Exit: 1, Outside: t.openWorld}, nil
+	}
+	var b strings.Builder
+	for _, c := range res.Content {
+		switch c := c.(type) {
+		case *mcp.TextContent:
+			b.WriteString(c.Text)
+		default:
+			j, _ := json.Marshal(c)
+			b.Write(j)
+		}
+	}
+	if res.StructuredContent != nil && b.Len() == 0 {
+		j, _ := json.Marshal(res.StructuredContent)
+		b.Write(j)
+	}
+	exit := 0
+	if res.IsError {
+		exit = 1
+	}
+	return Result{Reading: Scrub([]byte(b.String()), u.Secrets.Values()), Exit: exit, Outside: t.openWorld}, nil
+}
+
+// addServer joins an MCP server to the library. It runs only as a draft the owner
+// approved (never on standing, never undrafted): only the harness adds servers.
+func (u *Use) addServer(ctx context.Context, s Server) (Result, error) {
+	if !FromDraft(ctx) {
+		return Result{Reading: []byte("an MCP server joins the library only as a draft the owner approved"), Exit: 1}, nil
+	}
+	if s.Name == "" || strings.ContainsAny(s.Name, ". \n") || !(strings.HasPrefix(s.URL, "https://") || strings.HasPrefix(s.URL, "http://")) {
+		return Result{Reading: []byte("a server needs a name (no dots or spaces) and an http(s) URL"), Exit: 2}, nil
+	}
+	ts, err := u.list(ctx, s)
+	if err != nil {
+		return Result{Reading: Scrub([]byte("the server did not answer: "+err.Error()), u.Secrets.Values()), Exit: 1}, nil
+	}
+	if u.Add == nil {
+		return Result{}, errors.New("no place to record servers")
+	}
+	if err := u.Add(ctx, s); err != nil {
+		return Result{}, err
+	}
+	names := make([]string, 0, len(ts))
+	for _, t := range ts {
+		names = append(names, s.Name+"."+t.name)
+	}
+	return Result{Reading: []byte(fmt.Sprintf("added %s with %d tools (in the band from the next exchange): %s", s.Name, len(ts), strings.Join(names, ", ")))}, nil
+}
+
+type draftKey struct{}
+
+// WithDraft marks a context as running a draft the owner approved (the loop's runDraft).
+func WithDraft(ctx context.Context) context.Context { return context.WithValue(ctx, draftKey{}, true) }
+
+// FromDraft reports a run of a draft the owner approved.
+func FromDraft(ctx context.Context) bool { v, _ := ctx.Value(draftKey{}).(bool); return v }
+
+// Refresher is a tool whose line is read from the machine between exchanges.
+type Refresher interface{ Refresh(ctx context.Context) }
+
+// Refresh rereads every tool whose line comes from the machine (the library).
+func (r *Registry) Refresh(ctx context.Context) {
+	for _, t := range r.tools {
+		if f, ok := t.(Refresher); ok {
+			f.Refresh(ctx)
+		}
+	}
+}
