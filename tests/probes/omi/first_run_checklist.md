@@ -14,3 +14,4 @@ The build tests the Omi through a simulator. These checks prove the real device 
 10. Hold the Omi's button three seconds: it powers off, and the Omi page shows it out of range.
 11. Reboot the box (`sudo reboot`). Once it is back, the app reaches it without pairing again (L0036).
 12. With a release that carries the Omi firmware package and the Omi on its revision (Omi page: **Firmware** shows), battery at 30% or more: install it. The level fills, the Omi restarts and links again without pairing, and **Firmware** goes. Then turn the phone's Bluetooth off and double-tap: one long buzz; turn it back on and double-tap: one short buzz and a tap.
+13. Ask the agent in Chat how much battery the Omi has, and what its light means right now: it answers with the level the Omi page shows, as of the app's last report, and the light from Omi's own firmware; it names its sources (Omi at the pinned tag, Plebian, the live state).
