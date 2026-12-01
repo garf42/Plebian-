@@ -141,6 +141,14 @@ fixtures: scenarios A01, A17, A18, A20; probe `tests/probes/backup`; TestOwnerPa
   kill_test: tests/ops/brief_test.go TestMechanicSessionLink; app/test/app/test_hands_on_link_test.dart
   negative_check: seen red (2026-12-01, the archive's open circle removed) — test_hands_on_link_test.dart: Expected: exactly one matching candidate; Actual: Found 0 widgets with widget matching predicate
   status: killed
+- D28: uninstall kills an account's processes by effective uid and deletes the account at once, so a process userdel counts (its real or saved uid the account's, or one still exiting) keeps the account, and the next install finds it (MR-1)
+  kill_test: tests/acceptance A01 uninstall_ends_every_process (tests/demons/n.ops-D28.patch)
+  negative_check: pending
+  status: open
+- D29: install over the accounts an unfinished uninstall left keeps them, their homes and running managers in the removed root, so the new root's units are never found and the services never start (MR-1)
+  kill_test: tests/acceptance A01 install_after_unfinished_uninstall (tests/demons/n.ops-D29.patch)
+  negative_check: pending
+  status: open
 
 ## clauses
 - [ADVISORY] origin: derived — install and update reach each account's user manager through `systemctl start user@<uid>.service` (systemd returns once it is ready) and the manager's own socket; measured: on a box without dbus-user-session, the wait for a user bus that never came made install 140 s longer and `systemctl --user -M <account>@` fails there ("Transport endpoint is not connected")
@@ -152,6 +160,8 @@ fixtures: scenarios A01, A17, A18, A20; probe `tests/probes/backup`; TestOwnerPa
 - [BINDING] origin: derived — the sweep's step is `propose`; its cadence is loop.Window over propose's answered runs, else a week since the last sweep; the loop's clock leaves `propose` (Loop.OwnClock) (kill_test: tests/ops/brief_test.go TestSweepLearnsCadence; tests/loop/clock_own_test.go)
 - [BINDING] origin: derived — a change whose candidate is `model:<provider> <model>` is replayed by Loop.ReplayModel on every exchange since the last deploy (opening requests rebuilt from bands, tail and inbound; no spotlight: a proposed gap) and recorded as u/d like a program; deploying it calls SwitchModel (api.SetRole main) without a second replay; a model candidate outside a ready item is refused (kill_test: tests/ops/brief_test.go TestModelSwitchReplayedFirst; tests/loop/replay_model_test.go)
 - [ADVISORY] origin: derived — a mechanic's hands-on link is the first https URL on its stdout (scrubbed of secrets), kept in the item's issue column and served as Item.link; the box pushes the branch only when HEAD moved, so a remote session pushes plebian/brief-<id> itself (kill_test: tests/ops/brief_test.go TestMechanicSessionLink)
+
+- [BINDING] origin: derived — an account is removed (by uninstall, or by an install that finds it with its root no longer holding the program) only after its linger flag is off, `systemctl stop user@<uid>.service` has returned, and no process whose real, effective or saved uid is its remains, waited for up to that manager's TimeoutStopUSec; the root goes only once both accounts have; an account whose root holds the program elsewhere stops the install, naming that root (kill_test: tests/acceptance A01 reinstall_serves, uninstall_ends_every_process, install_after_unfinished_uninstall; MR-1)
 
 ## open gaps
 - G007 — unprivileged sandbox on Raspberry Pi OS
