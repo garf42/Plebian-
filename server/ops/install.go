@@ -512,8 +512,7 @@ func removeAccount(name string) error {
 	}
 	if err := run("userdel", name); err != nil {
 		errs = append(errs, err.Error())
-	}
-	if _, err := user.LookupGroup(name); err == nil {
+	} else if _, err := user.LookupGroup(name); err == nil {
 		if err := run("groupdel", name); err != nil {
 			errs = append(errs, err.Error())
 		}
