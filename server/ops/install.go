@@ -53,20 +53,19 @@ func ensureUser(name, home string, groups ...string) error {
 	return run("useradd", append(args, name)...)
 }
 
-// userCtl runs systemctl --user for an account through its own user manager.
+// userCtl runs systemctl --user for an account through its own user manager. The manager
+// is started first, and systemd returns once it is ready (user@.service is Type=notify);
+// systemctl then reaches it on its own socket under XDG_RUNTIME_DIR, so a box without a
+// user D-Bus (no dbus-user-session, as on minimal Debian) needs nothing more.
 func userCtl(name string, args ...string) error {
 	uid, _, err := uidOf(name)
 	if err != nil {
 		return err
 	}
-	rt := fmt.Sprintf("/run/user/%d", uid)
-	for i := 0; i < 300; i++ { // the user manager starts once linger is on
-		if _, err := os.Stat(rt + "/bus"); err == nil {
-			break
-		}
-		time.Sleep(100 * time.Millisecond)
+	if err := run("systemctl", "start", fmt.Sprintf("user@%d.service", uid)); err != nil {
+		return err
 	}
-	full := append([]string{"-u", name, "--", "env", "XDG_RUNTIME_DIR=" + rt, "DBUS_SESSION_BUS_ADDRESS=unix:path=" + rt + "/bus", "systemctl", "--user"}, args...)
+	full := append([]string{"-u", name, "--", "env", fmt.Sprintf("XDG_RUNTIME_DIR=/run/user/%d", uid), "systemctl", "--user"}, args...)
 	return run("runuser", full...)
 }
 
@@ -340,7 +339,6 @@ func Install(o InstallOptions) (err error) {
 	if err := EnsureHost(o.Out, browserFrom); err != nil {
 		fmt.Fprintln(o.Out, "the box's system packages:", err)
 	}
-	swapped := false
 	if browserFrom != "" {
 		// The browser directory is the server account's: Chromium keeps its profile there.
 		if err := os.MkdirAll(r.P("browser", "profile"), 0o700); err != nil {
@@ -354,7 +352,19 @@ func Install(o InstallOptions) (err error) {
 		if err := swapBrowser(r, browserFrom, fetched, suid, sgid); err != nil {
 			return fmt.Errorf("browser: %w", err)
 		}
-		swapped = true
+	}
+	if o.Config.AuthKeyFile != "" {
+		// Read here, as root: the owner's file may be where only they can read. The server's
+		// account reads its copy, kept beside the tailnet state, at each start.
+		b, err := os.ReadFile(o.Config.AuthKeyFile)
+		if err != nil {
+			return fmt.Errorf("--auth-key-file: %w", err)
+		}
+		key := filepath.Join(r.Tailnet(), "authkey")
+		if err := writeFile(key, bytes.TrimSpace(b), 0o600, suid, sgid); err != nil {
+			return err
+		}
+		o.Config.AuthKeyFile = key
 	}
 	cb, _ := json.MarshalIndent(o.Config, "", " ")
 	if err := writeFile(r.Config(), cb, 0o644, 0, 0); err != nil {
@@ -412,9 +422,13 @@ func Install(o InstallOptions) (err error) {
 	if err := userCtl(ServerUser, "enable", "--now", "plebian.service"); err != nil {
 		return err
 	}
-	if swapped && !fresh {
-		// A running server holds the browser paths it found at start; it takes the new ones.
+	if !fresh {
+		// A running service is the program it started as, with the libraries and browser it
+		// found then: an install over a root restarts both, so the same command updates (PL-08).
 		os.Remove(r.APIFile())
+		if err := userCtl(ToolsUser, "restart", "plebian-runner.service"); err != nil {
+			return err
+		}
 		if err := userCtl(ServerUser, "restart", "plebian.service"); err != nil {
 			return err
 		}

@@ -1,4 +1,4 @@
-// Command plebian is the one program: install, uninstall, serve, pair, restore, replay,
+// Command plebian is the one program: install, update, uninstall, serve, pair, restore, replay,
 // the tools user's runner, the install-time access check and the deploy helper. Backups
 // and updates run inside serve (the Backups card, a signed deploy).
 package main
@@ -23,6 +23,9 @@ import (
 	"sync"
 	"syscall"
 	"time"
+	// The zone database travels in the program: --tz and the owner's day cut work on a
+	// box without the system's tzdata (minimal images; the 4 am cut, src.owner).
+	_ "time/tzdata"
 
 	"github.com/skip2/go-qrcode"
 
@@ -47,7 +50,7 @@ import (
 )
 
 func usage() {
-	fmt.Fprintln(os.Stderr, "usage: plebian install|update|uninstall|serve|pair|backup|restore|replay|runner|version [flags]")
+	fmt.Fprintln(os.Stderr, "usage: plebian install|update|uninstall|serve|pair|restore|replay|runner|version [flags]")
 	os.Exit(2)
 }
 
@@ -60,8 +63,8 @@ func main() {
 	switch cmd {
 	case "version":
 		fmt.Println(api.Version, api.Commit)
-	case "install":
-		err = install(args)
+	case "install", "update":
+		err = install(cmd, args)
 	case "uninstall":
 		fs := flag.NewFlagSet("uninstall", flag.ExitOnError)
 		root := fs.String("root", "/opt/plebian", "Plebian's root directory")
@@ -140,8 +143,11 @@ func browserURL() string {
 	return api.Source + "/releases/download/" + api.Version + "/" + ops.BrowserAsset(runtime.GOARCH)
 }
 
-func install(args []string) error {
-	fs := flag.NewFlagSet("install", flag.ExitOnError)
+// install lays a root down or, over an installed one, updates it (cmd "update" refuses a
+// box without one). Over an installed root, a setting not given on the command line keeps
+// the root's value: the same command updates without resetting the owner's zone or tailnet.
+func install(cmd string, args []string) error {
+	fs := flag.NewFlagSet(cmd, flag.ExitOnError)
 	root := fs.String("root", "/opt/plebian", "Plebian's root directory")
 	tz := fs.String("tz", hostTZ(), "the owner's time zone (IANA name)")
 	clk := fs.String("clock-source", "", "time endpoint answering {\"unix_ms\"} (tests); empty = host clock")
@@ -152,15 +158,35 @@ func install(args []string) error {
 	speechFrom := fs.String("speech-from", "", "a directory holding the speech model files instead of downloading them; none skips them")
 	browserFrom := fs.String("browser-from", "", "a directory holding chromium/, node/ and mcp/ for the box's browser; empty fetches this release's bundle; none skips it")
 	fs.Parse(args)
-	if _, err := time.LoadLocation(*tz); err != nil {
+	r := ops.Root(*root)
+	cfg := ops.Config{TZ: *tz, ClockSource: *clk, TextsSource: *texts, Tailnet: !*noTailnet, AuthKeyFile: *authKey, ControlURL: *control}
+	if _, err := os.Stat(r.Bin()); err == nil {
+		was, err := r.LoadConfig()
+		if err != nil {
+			return err
+		}
+		given := map[string]bool{}
+		fs.Visit(func(f *flag.Flag) { given[f.Name] = true })
+		for name, keep := range map[string]func(){
+			"tz": func() { cfg.TZ = was.TZ }, "clock-source": func() { cfg.ClockSource = was.ClockSource },
+			"texts-source": func() { cfg.TextsSource = was.TextsSource }, "no-tailnet": func() { cfg.Tailnet = was.Tailnet },
+			"auth-key-file": func() { cfg.AuthKeyFile = was.AuthKeyFile }, "control-url": func() { cfg.ControlURL = was.ControlURL },
+		} {
+			if !given[name] {
+				keep()
+			}
+		}
+	} else if cmd == "update" {
+		return fmt.Errorf("no Plebian in %s to update; install it first", r)
+	}
+	if _, err := time.LoadLocation(cfg.TZ); err != nil {
 		return fmt.Errorf("--tz: %v", err)
 	}
-	r := ops.Root(*root)
-	if err := ops.Install(ops.InstallOptions{Root: r, Config: ops.Config{TZ: *tz, ClockSource: *clk, TextsSource: *texts, Tailnet: !*noTailnet, AuthKeyFile: *authKey, ControlURL: *control}, Out: os.Stdout, SpeechFrom: *speechFrom, BrowserFrom: *browserFrom, BrowserURL: browserURL()}); err != nil {
+	if err := ops.Install(ops.InstallOptions{Root: r, Config: cfg, Out: os.Stdout, SpeechFrom: *speechFrom, BrowserFrom: *browserFrom, BrowserURL: browserURL()}); err != nil {
 		return err
 	}
 	fmt.Println("Plebian is installed in", r)
-	if !*noTailnet {
+	if cfg.Tailnet {
 		if !waitTailnet(r) {
 			fmt.Println("Once this box is on your tailnet, run: sudo", r.Bin(), "pair")
 			return nil
@@ -215,6 +241,11 @@ func pair(args []string) error {
 			return fmt.Errorf("pair runs as root or as %s", ops.ServerUser)
 		}
 	}
+	// The address first: a code is made only for a link the phone can reach.
+	host, err := r.PairAddr()
+	if err != nil {
+		return err
+	}
 	s, err := store.Open(r.Store(), store.DirBlobs{Dir: r.Blobs()})
 	if err != nil {
 		return err
@@ -223,17 +254,6 @@ func pair(args []string) error {
 	code, err := api.NewPairCode(context.Background(), s, time.Now().UTC().Format(time.RFC3339Nano))
 	if err != nil {
 		return err
-	}
-	var addr struct {
-		Addr    string `json:"addr"`
-		Tailnet string `json:"tailnet"`
-	}
-	if b, err := os.ReadFile(r.APIFile()); err == nil {
-		json.Unmarshal(b, &addr)
-	}
-	host := addr.Tailnet
-	if host == "" {
-		host = addr.Addr
 	}
 	uri := fmt.Sprintf("plebian://pair?addr=%s&code=%s", host, code)
 	if q, err := qrcode.New(uri, qrcode.Medium); err == nil {
