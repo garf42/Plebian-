@@ -42,6 +42,7 @@ type aBlock struct {
 	IsError   bool            `json:"is_error,omitempty"`
 	Thinking  *string         `json:"thinking,omitempty"`
 	Signature string          `json:"signature,omitempty"`
+	Data      string          `json:"data,omitempty"`
 	Cache     *aCache         `json:"cache_control,omitempty"`
 }
 
@@ -88,6 +89,8 @@ func toA(b Block) aBlock {
 		return aBlock{Type: "tool_result", ToolUseID: b.ToolUseID, Content: s(b.Text), IsError: b.IsError, Cache: cacheOf(b.Cache)}
 	case "thinking":
 		return aBlock{Type: "thinking", Thinking: s(b.Text), Signature: b.Signature}
+	case "redacted_thinking":
+		return aBlock{Type: "redacted_thinking", Data: b.Data}
 	}
 	return aBlock{Type: "text", Text: s(b.Text)}
 }
@@ -187,6 +190,7 @@ func (p *Provider) sendAnthropic(ctx context.Context, r Request, onText func(str
 		json strings.Builder
 	}
 	var blocks []*partial
+	var refusal *Error
 	done := false
 	err = sse(resp.Body, func(event string, data []byte) error {
 		var ev struct {
@@ -208,6 +212,7 @@ func (p *Provider) sendAnthropic(ctx context.Context, r Request, onText func(str
 				Input     json.RawMessage `json:"input"`
 				Thinking  string          `json:"thinking"`
 				Signature string          `json:"signature"`
+				Data      string          `json:"data"`
 			} `json:"content_block"`
 			Delta struct {
 				Type        string `json:"type"`
@@ -216,6 +221,10 @@ func (p *Provider) sendAnthropic(ctx context.Context, r Request, onText func(str
 				Thinking    string `json:"thinking"`
 				Signature   string `json:"signature"`
 				StopReason  string `json:"stop_reason"`
+				StopDetails *struct {
+					Category    string `json:"category"`
+					Explanation string `json:"explanation"`
+				} `json:"stop_details"`
 			} `json:"delta"`
 			Usage struct {
 				Out int `json:"output_tokens"`
@@ -238,7 +247,7 @@ func (p *Provider) sendAnthropic(ctx context.Context, r Request, onText func(str
 			for len(blocks) <= ev.Index {
 				blocks = append(blocks, &partial{})
 			}
-			b := Block{Type: ev.Block.Type, Text: ev.Block.Text, ID: ev.Block.ID, Name: ev.Block.Name, Signature: ev.Block.Signature}
+			b := Block{Type: ev.Block.Type, Text: ev.Block.Text, ID: ev.Block.ID, Name: ev.Block.Name, Signature: ev.Block.Signature, Data: ev.Block.Data}
 			if ev.Block.Type == "thinking" {
 				b.Text = ev.Block.Thinking
 			}
@@ -264,10 +273,17 @@ func (p *Provider) sendAnthropic(ctx context.Context, r Request, onText func(str
 		case "message_delta":
 			out.Stop = ev.Delta.StopReason
 			out.Usage.Out = ev.Usage.Out
+			if out.Stop == "refusal" {
+				why := "the provider declined the request"
+				if d := ev.Delta.StopDetails; d != nil && (d.Category != "" || d.Explanation != "") {
+					why += ": " + strings.TrimSpace(d.Category+" "+d.Explanation)
+				}
+				refusal = &Error{Class: "refusal", Status: 200, Msg: why}
+			}
 		case "message_stop":
 			done = true
 		case "error":
-			return &Error{Class: "retry", Status: 529, Msg: ev.Error.Type + ": " + ev.Error.Message}
+			return streamError(ev.Error.Type, ev.Error.Message)
 		}
 		return nil
 	})
@@ -280,6 +296,10 @@ func (p *Provider) sendAnthropic(ctx context.Context, r Request, onText func(str
 	}
 	if !done {
 		return Response{}, &Error{Class: "broken", Msg: "stream ended before message_stop"}
+	}
+	if refusal != nil {
+		// Nothing a declined response wrote is run or sealed.
+		return Response{}, refusal
 	}
 	for _, pb := range blocks {
 		if pb.b.Type == "tool_use" {

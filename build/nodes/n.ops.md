@@ -81,8 +81,22 @@ fixtures: scenarios A01, A17, A18, A20; probe `tests/probes/backup`
   negative_check: seen red (2026-12-01, the tree of 3295c34 with install copying restic only, plebian-sysd:22.04 container without bubblewrap) — owner_test.go:164: no request to the model carried the sandboxed command's output "sandbox-x86_64"
   status: killed
 
+- D13: deploys a candidate whose replayed pages differ with no approval of that difference
+  kill_test: tests/ops/brief_test.go TestDifferenceNeedsApproval
+  negative_check: seen red (2026-12-01) — brief_test.go:288: a candidate whose pages differ deployed without the owner's approval
+  status: killed
+- D14: records the owner's approval of a change and acts on nothing
+  kill_test: tests/ops/brief_test.go TestApprovedChangeBecomesIssue
+  negative_check: seen red (2026-12-01) — brief_test.go:148: issues filed: []
+  status: killed
+- D15: re-runs the mechanic after a restart cut it short
+  kill_test: tests/ops/brief_test.go TestMechanicRunsOnceOnBranch
+  negative_check: seen red (2026-12-01) — brief_test.go:219: the mechanic ran 2 times
+  status: killed
+
 ## clauses
 - [ADVISORY] origin: derived — install and update reach each account's user manager through `systemctl start user@<uid>.service` (systemd returns once it is ready) and the manager's own socket; measured: on a box without dbus-user-session, the wait for a user bus that never came made install 140 s longer and `systemctl --user -M <account>@` fails there ("Transport endpoint is not connected")
+- [BINDING] origin: derived — the brief's item ids name what the owner decides: c<n> a change (approve), d<n> a differing candidate (approve accepts exactly that difference), u<n> a ready candidate (deploy), a standing step by its name (grant); the mechanic runs once, as the tools user with the network, on plebian/brief-<id>, and CI's server workflow artifact build-<arch> is the candidate (kill_test: tests/ops/brief_test.go TestBranchThroughCIToCandidate)
 - [ADVISORY] origin: derived — probe: restic 0.20.0 restored 280 MiB (store + audio) byte-identical on two runs; repository 154 MB for random data (prefab: restic 0.20.0)
 
 ## open gaps

@@ -35,6 +35,9 @@ func (l *Loop) exchange(ctx context.Context, opener core.Opener, parts []core.Pa
 	if len(routes) == 0 {
 		return errors.New("no model configured")
 	}
+	// Lines read from the machine (the library) are reread as an exchange opens, so the
+	// band never changes inside one.
+	l.Tools.Refresh(ctx)
 	l.emit(ctx, "presence", map[string]any{"working": true}, 0)
 	defer func() {
 		l.lastActive = l.Clock.Now()
@@ -104,7 +107,7 @@ func (l *Loop) exchange(ctx context.Context, opener core.Opener, parts []core.Pa
 		l.tail = append(l.tail, sh)
 		var th []models.Block
 		for _, b := range resp.Content {
-			if b.Type == "thinking" {
+			if b.Type == "thinking" || b.Type == "redacted_thinking" {
 				th = append(th, b) // passed back within this exchange only; never stored
 			}
 		}
@@ -144,10 +147,18 @@ func (l *Loop) exchange(ctx context.Context, opener core.Opener, parts []core.Pa
 				lastFailed = nil
 			}
 		}
-		// A lookup's rows are quoted beside its result for this exchange only; the sheet keeps the ids.
+		// A lookup's rows are quoted beside its result for this exchange only; the sheet keeps
+		// the ids. Rows longer than half of what B leaves after this request go to a
+		// sub-agent, whose notes are the reading instead (TP-02 step 11).
 		for i, rd := range readings {
 			if _, name, _ := strings.Cut(calls[i].Meta, " "); name == "lookup" {
-				nextSpot = append(nextSpot, underlay.Quote(ctx, l.S, underlay.IDs(rd.Text))...)
+				ids := underlay.IDs(rd.Text)
+				q := underlay.Quote(ctx, l.S, ids)
+				if room := (l.budget(ctx, rt) - l.lastN) / 2; len(ids) > 0 && l.Counter.CountText(rt.Model.ID, q) > room {
+					readings[i] = l.readHeard(ctx, rd, ids)
+					continue
+				}
+				nextSpot = append(nextSpot, q...)
 			}
 		}
 		parts = readings
@@ -223,6 +234,7 @@ func (l *Loop) call(ctx context.Context, routes []models.Route, start int, spots
 			req.MaxTokens = rt.Model.MaxOut
 		}
 		body, _ := rt.Provider.Body(req)
+		l.lastN = n
 		resp, err := models.SendWithin(ctx, &rt.Provider, req, l.window(ctx), l.Clock, nil)
 		if err != nil {
 			var me *models.Error
@@ -461,6 +473,7 @@ func (l *Loop) run(ctx context.Context, turn int64, id, name string, class tools
 	if err != nil {
 		res = tools.Result{Reading: []byte(err.Error()), Exit: 1}
 	}
+	l.keepRaw(ctx, turn, id, res.Raw)
 	if res.Exit != 0 {
 		state = "failed"
 	}
@@ -539,7 +552,7 @@ func (l *Loop) makeDraft(ctx context.Context, turn int64, id, name string, class
 }
 
 func (l *Loop) runDraft(ctx context.Context, turn int64, id, name string, class tools.Class, d draftRow) core.Part {
-	rd := l.run(ctx, turn, id, name, class, d.payload)
+	rd := l.run(tools.WithDraft(ctx), turn, id, name, class, d.payload)
 	state := "ran"
 	if f := strings.Fields(rd.Meta); len(f) > 1 && f[1] != "0" {
 		state = "failed"

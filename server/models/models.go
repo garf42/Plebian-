@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -19,11 +20,17 @@ const (
 	OpenAI    = "openai"
 )
 
+// APIVersion is the Anthropic API version every request names: the current one. Its
+// changes from 2023-06-01 (sampling parameters, documents in assistant turns, citations
+// in user turns) touch nothing these requests carry.
+const APIVersion = "2026-10-21"
+
 // Block is one content block. Cache, when set, is a breakpoint after this block with
 // that lifetime ("1h" or "5m"); only the Anthropic format renders it.
 type Block struct {
-	Type      string          `json:"type"` // text | tool_use | tool_result | thinking
+	Type      string          `json:"type"` // text | tool_use | tool_result | thinking | redacted_thinking
 	Text      string          `json:"text,omitempty"`
+	Data      string          `json:"data,omitempty"` // a redacted_thinking block's opaque bytes, passed back unchanged
 	ID        string          `json:"id,omitempty"`
 	Name      string          `json:"name,omitempty"`
 	Input     json.RawMessage `json:"input,omitempty"`
@@ -81,9 +88,11 @@ type Provider struct {
 	HTTP    *http.Client `json:"-"`
 }
 
-// Error classes the loop and the router act on.
+// Error classes the loop and the router act on. A refusal is the provider declining the
+// request (Anthropic's stop_reason "refusal"): nothing it wrote runs, and the next
+// provider in the owner's list takes the turn.
 type Error struct {
-	Class      string // retry | overflow | auth | request | broken | network
+	Class      string // retry | overflow | auth | request | broken | network | refusal
 	Status     int
 	RetryAfter time.Duration
 	Msg        string
@@ -97,7 +106,8 @@ func classify(status int, h http.Header, body []byte) *Error {
 		e.Msg = e.Msg[:2000]
 	}
 	switch {
-	case status == 429 || status == 529 || status >= 500:
+	// 408 and 409 are retried as 429 and 5xx are (the Anthropic SDKs' retry set).
+	case status == 408 || status == 409 || status == 429 || status == 529 || status >= 500:
 		e.Class = "retry"
 		if v := h.Get("Retry-After"); v != "" {
 			if s, err := strconv.ParseFloat(v, 64); err == nil {
@@ -109,9 +119,7 @@ func classify(status int, h http.Header, body []byte) *Error {
 	case status == 401 || status == 403:
 		e.Class = "auth"
 	case status == 400 || status == 413:
-		low := strings.ToLower(e.Msg)
-		if strings.Contains(low, "context") && (strings.Contains(low, "length") || strings.Contains(low, "window") || strings.Contains(low, "too long") || strings.Contains(low, "exceed")) ||
-			strings.Contains(low, "prompt is too long") || strings.Contains(low, "maximum context") {
+		if overflowed(e.Msg) {
 			e.Class = "overflow"
 		} else {
 			e.Class = "request"
@@ -119,7 +127,34 @@ func classify(status int, h http.Header, body []byte) *Error {
 	default:
 		e.Class = "request"
 	}
+	// The provider's own word on whether a retry can succeed outranks the status.
+	switch h.Get("X-Should-Retry") {
+	case "false":
+		if e.Class == "retry" {
+			e.Class, e.RetryAfter = "request", 0
+		}
+	case "true":
+		e.Class = "retry"
+	}
 	return e
+}
+
+// overflowed reads an error message as the request passing the model's context window.
+func overflowed(msg string) bool {
+	low := strings.ToLower(msg)
+	return strings.Contains(low, "context") && (strings.Contains(low, "length") || strings.Contains(low, "window") || strings.Contains(low, "too long") || strings.Contains(low, "exceed")) ||
+		strings.Contains(low, "prompt is too long") || strings.Contains(low, "maximum context")
+}
+
+// streamError classes an error event that arrives inside a 200 stream by its type, as
+// the same error is classed when it comes as the response's status.
+func streamError(typ, msg string) *Error {
+	status := map[string]int{"invalid_request_error": 400, "authentication_error": 401, "billing_error": 402, "permission_error": 403,
+		"not_found_error": 404, "request_too_large": 413, "rate_limit_error": 429, "api_error": 500, "overloaded_error": 529}[typ]
+	if status == 0 {
+		status = 500
+	}
+	return classify(status, http.Header{}, []byte(typ+": "+msg))
 }
 
 func (p *Provider) client() *http.Client {
@@ -153,45 +188,61 @@ func Detect(ctx context.Context, baseURL, key string, hc *http.Client) (Provider
 }
 
 // List reads the provider's model listing in its own format; an answer in the other
-// format's shape is not an answer.
+// format's shape is not an answer. Anthropic's listing is paged (has_more, last_id), so
+// every page is read, at the largest page size it serves.
 func (p *Provider) List(ctx context.Context) ([]ModelInfo, error) {
-	req, err := http.NewRequestWithContext(ctx, "GET", p.url("/v1/models"), nil)
-	if err != nil {
-		return nil, err
-	}
-	p.auth(req)
-	resp, err := p.client().Do(req)
-	if err != nil {
-		return nil, &Error{Class: "network", Msg: err.Error()}
-	}
-	defer resp.Body.Close()
-	var body struct {
-		Data []map[string]any `json:"data"`
-	}
-	b, err := readLimited(resp.Body)
-	if err != nil {
-		return nil, err
-	}
-	if resp.StatusCode != 200 {
-		return nil, classify(resp.StatusCode, resp.Header, b)
-	}
-	if err := json.Unmarshal(b, &body); err != nil {
-		return nil, fmt.Errorf("listing: %w", err)
-	}
 	var out []ModelInfo
-	for _, m := range body.Data {
-		kind, _ := m["type"].(string)
-		obj, _ := m["object"].(string)
-		if (p.Format == Anthropic && kind != "model") || (p.Format == OpenAI && obj != "model") {
-			continue
+	after := ""
+	for {
+		path := "/v1/models"
+		if p.Format == Anthropic {
+			path += "?limit=1000"
+			if after != "" {
+				path += "&after_id=" + url.QueryEscape(after)
+			}
 		}
-		id, _ := m["id"].(string)
-		if id == "" {
-			continue
+		req, err := http.NewRequestWithContext(ctx, "GET", p.url(path), nil)
+		if err != nil {
+			return nil, err
 		}
-		out = append(out, ModelInfo{ID: id, Context: firstInt(m, "max_input_tokens", "context_length", "context_window", "max_model_len", "max_context_length"), MaxOut: firstInt(m, "max_tokens", "max_output_tokens", "max_completion_tokens")})
+		p.auth(req)
+		resp, err := p.client().Do(req)
+		if err != nil {
+			return nil, &Error{Class: "network", Msg: err.Error()}
+		}
+		b, err := readLimited(resp.Body)
+		resp.Body.Close()
+		if err != nil {
+			return nil, err
+		}
+		if resp.StatusCode != 200 {
+			return nil, classify(resp.StatusCode, resp.Header, b)
+		}
+		var body struct {
+			Data    []map[string]any `json:"data"`
+			HasMore bool             `json:"has_more"`
+			LastID  string           `json:"last_id"`
+		}
+		if err := json.Unmarshal(b, &body); err != nil {
+			return nil, fmt.Errorf("listing: %w", err)
+		}
+		for _, m := range body.Data {
+			kind, _ := m["type"].(string)
+			obj, _ := m["object"].(string)
+			if (p.Format == Anthropic && kind != "model") || (p.Format == OpenAI && obj != "model") {
+				continue
+			}
+			id, _ := m["id"].(string)
+			if id == "" {
+				continue
+			}
+			out = append(out, ModelInfo{ID: id, Context: firstInt(m, "max_input_tokens", "context_length", "context_window", "max_model_len", "max_context_length"), MaxOut: firstInt(m, "max_tokens", "max_output_tokens", "max_completion_tokens")})
+		}
+		if p.Format != Anthropic || !body.HasMore || body.LastID == "" || body.LastID == after {
+			return out, nil
+		}
+		after = body.LastID
 	}
-	return out, nil
 }
 
 func firstInt(m map[string]any, keys ...string) int {
@@ -209,7 +260,7 @@ func (p *Provider) auth(r *http.Request) {
 		if p.Key != "" {
 			r.Header.Set("x-api-key", p.Key)
 		}
-		r.Header.Set("anthropic-version", "2023-06-01")
+		r.Header.Set("anthropic-version", APIVersion)
 	case OpenAI:
 		if p.Key != "" {
 			r.Header.Set("Authorization", "Bearer "+p.Key)

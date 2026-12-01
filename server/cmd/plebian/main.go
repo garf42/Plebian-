@@ -19,6 +19,7 @@ import (
 	"os/user"
 	"path/filepath"
 	"runtime"
+	"sort"
 	"strings"
 	"sync"
 	"syscall"
@@ -341,13 +342,31 @@ func serve(args []string) error {
 			return lp.HeldDraft(ctx, strings.Join(shown, "\n\n"))
 		}}
 	reg := tools.NewRegistry(append(loop.CoreTools(s, an.Name, feeds.PutOut(s, runner)),
-		browser.Browse{B: box, Send: func(ctx context.Context, q models.Request) (models.Response, error) { return lp.SubCall(ctx, q) }},
+		browser.Browse{B: box, Model: subModel{&lp}},
 		browser.Send{B: box},
 		feeds.SendTool{M: mailFeed, Clock: clk},
 		feeds.TextTool{T: textsFeed},
 		tools.Shell{Write: false, Runner: runner, Secrets: secrets},
 		tools.Shell{Write: true, Runner: runner, Secrets: secrets, BrowserUp: box.Up},
 		tools.Fetch{HTTP: hc},
+		&tools.Use{Runner: runner, Secrets: secrets, HTTP: hc,
+			Servers: func(ctx context.Context) []tools.Server {
+				var ss []tools.Server
+				json.Unmarshal([]byte(s.Setting(ctx, "mcp_servers")), &ss)
+				return ss
+			},
+			Add: func(ctx context.Context, sv tools.Server) error {
+				var ss []tools.Server
+				json.Unmarshal([]byte(s.Setting(ctx, "mcp_servers")), &ss)
+				kept := ss[:0]
+				for _, x := range ss {
+					if x.Name != sv.Name {
+						kept = append(kept, x)
+					}
+				}
+				b, _ := json.Marshal(append(kept, sv))
+				return s.SetSetting(ctx, "mcp_servers", string(b))
+			}},
 		tools.Search{HTTP: hc, URL: func() string { return s.Setting(context.Background(), "search_url") }},
 	)...)
 	lp = &loop.Loop{S: s, Clock: clk, P: core.Defaults, Tools: reg, Counter: counter, Secrets: secrets, Log: logger,
@@ -386,7 +405,30 @@ func serve(args []string) error {
 	fs := &feeds.Setup{Mail: mailFeed, Cal: calFeed, Texts: textsFeed}
 	bk := &ops.Backup{S: s, Root: r, Secrets: secrets, Clock: clk, Log: logger, Loc: func(ctx context.Context) *time.Location { return api.Location(ctx, s) }}
 	go bk.Run(ctx)
+	brief := &ops.Brief{S: s, Root: r, Clock: clk, Secrets: secrets, Runner: runner, HTTP: &http.Client{Timeout: 5 * time.Minute}, Repo: api.Source, Log: logger,
+		Enqueue:   func(ctx context.Context, kind, body string) error { return lp.Enqueue(ctx, kind, body) },
+		Trust:     func(ctx context.Context, step string) float64 { return rc.Trust(ctx, []byte(step)) },
+		Usual:     usual,
+		BrowserUp: box.Up,
+		Models: func(ctx context.Context) []string {
+			var ps map[string]struct {
+				Models []models.ModelInfo `json:"models"`
+			}
+			json.Unmarshal([]byte(s.Setting(ctx, "providers")), &ps)
+			var out []string
+			for id, p := range ps {
+				for _, m := range p.Models {
+					out = append(out, id+" "+m.ID)
+				}
+			}
+			sort.Strings(out)
+			return out
+		}}
+	reg.Add(brief.Propose())
+	go brief.Run(ctx)
 	srv := &api.Server{S: s, Clock: clk, Log: logger, DataDir: r.P("data")}
+	srv.Hooks.Week = brief.Week
+	srv.Hooks.Decided = brief.Wake
 	ms := &api.ModelSetup{A: srv, Secrets: secrets}
 	srv.Hooks.Wake = lp.Wake
 	srv.Hooks.Admin = func(ctx context.Context, dev, action string, body []byte) error {
@@ -394,6 +436,7 @@ func serve(args []string) error {
 			Step      string `json:"step"`
 			Nonce     string `json:"nonce"`
 			Candidate string `json:"candidate"`
+			Item      string `json:"item"`
 		}
 		if err := json.Unmarshal(body, &a); err != nil {
 			return err
@@ -402,22 +445,15 @@ func serve(args []string) error {
 		case "grant":
 			return lp.Grant(ctx, a.Step, dev+":"+a.Nonce)
 		case "deploy":
+			if a.Item == "" && a.Candidate == "" {
+				return fmt.Errorf("a deploy names a ready item or a candidate")
+			}
 			go func() {
+				// Replayed again on the store as it is now; a difference the owner has not
+				// approved blocks it and waits in the brief (PL-06).
 				dctx := context.WithoutCancel(ctx)
-				since := ops.LastDeployed(r)
-				if since.IsZero() {
-					var first string
-					s.DB.QueryRowContext(dctx, `SELECT COALESCE(MIN(at),'') FROM events`).Scan(&first)
-					since, _ = time.Parse(time.RFC3339Nano, first)
-				}
-				day := api.DayOf(since, api.Location(dctx, s))
-				dir, commit, n, err := ops.Prepare(dctx, r, s, a.Candidate, day)
-				if err != nil {
-					ops.WriteDeploy(r, ops.DeployState{State: "blocked", Version: commit, Detail: err.Error()})
-					return
-				}
-				if err := ops.Deploy(r, dir, commit, n); err != nil {
-					ops.WriteDeploy(r, ops.DeployState{State: "blocked", Version: commit, Detail: err.Error()})
+				if err := brief.Deploy(dctx, a.Item, a.Candidate, func(dir, commit string, n int) error { return ops.Deploy(r, dir, commit, n) }); err != nil {
+					ops.WriteDeploy(r, ops.DeployState{State: "blocked", Detail: err.Error()})
 				}
 			}()
 			return nil
@@ -479,6 +515,42 @@ func serve(args []string) error {
 			}
 			w.Header().Set("Content-Type", "application/json")
 			json.NewEncoder(w).Encode(map[string]string{"key": key}) // shown once; the owner keeps it
+			return
+		}
+		if card == "updates" {
+			var b struct {
+				GitHubToken string `json:"github_token"`
+				Mechanic    string `json:"mechanic"`
+			}
+			if err := json.NewDecoder(http.MaxBytesReader(w, req.Body, 1<<20)).Decode(&b); err != nil {
+				http.Error(w, "", http.StatusBadRequest)
+				return
+			}
+			if b.GitHubToken != "" {
+				prev := secrets.Get(ops.GitHubTokenSecret)
+				if err := secrets.Set(ops.GitHubTokenSecret, strings.TrimSpace(b.GitHubToken)); err != nil {
+					http.Error(w, "", http.StatusInternalServerError)
+					return
+				}
+				// The token is checked against the repository before it is kept.
+				if err := brief.CheckUpdates(req.Context()); err != nil {
+					secrets.Set(ops.GitHubTokenSecret, prev)
+					http.Error(w, "the repository did not answer with that token: "+err.Error(), http.StatusBadGateway)
+					return
+				}
+			}
+			s.SetSetting(req.Context(), "mechanic", strings.TrimSpace(b.Mechanic))
+			status := "not set"
+			if secrets.Get(ops.GitHubTokenSecret) != "" {
+				status = "issues on " + api.Source
+				if b.Mechanic != "" {
+					status = "mechanic on " + api.Source
+				}
+			}
+			s.SetSetting(req.Context(), "updates_status", status)
+			brief.Wake()
+			w.Header().Set("Content-Type", "application/json")
+			json.NewEncoder(w).Encode(map[string]any{"ok": true, "status": status})
 			return
 		}
 		if !ms.Handle(w, req) && !fs.Handle(w, req) {
@@ -645,4 +717,17 @@ func replayPages(s *store.Store, since string) error {
 		d = d.AddDate(0, 0, 1)
 	}
 	return nil
+}
+
+// subModel is the sub-agents' model, read through the loop once it exists (the tools are
+// registered before the loop is built).
+type subModel struct{ lp **loop.Loop }
+
+func (m subModel) B(ctx context.Context) int { return (*m.lp).SubModel().B(ctx) }
+func (m subModel) Count(ctx context.Context, r models.Request) (int, error) {
+	return (*m.lp).SubModel().Count(ctx, r)
+}
+func (m subModel) CountText(b []byte) int { return (*m.lp).SubModel().CountText(b) }
+func (m subModel) Send(ctx context.Context, r models.Request) (models.Response, error) {
+	return (*m.lp).SubModel().Send(ctx, r)
 }

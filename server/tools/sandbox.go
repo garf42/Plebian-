@@ -28,6 +28,9 @@ type Job struct {
 	// Put writes these files (paths relative to the outside folder) instead of running a
 	// command: the runner is the only writer into the workspace.
 	Put map[string][]byte `json:"put,omitempty"`
+	// Library reads the workspace's library (skills and scripts) instead of running a
+	// command: the workspace is the tools user's alone.
+	Library bool `json:"library,omitempty"`
 }
 
 // Done is what the runner returns.
@@ -89,6 +92,10 @@ func (r *Runner) Args(j Job) []string {
 func (r *Runner) Run(ctx context.Context, j Job) Done {
 	if len(j.Put) > 0 {
 		return r.put(j.Put)
+	}
+	if j.Library {
+		b, _ := json.Marshal(ReadLibrary(r.Workspace))
+		return Done{Stdout: b}
 	}
 	if j.Timeout <= 0 {
 		j.Timeout = 10 * time.Minute

@@ -42,9 +42,9 @@ fixtures: `tests/tools/` (sandbox escapes, secret in stdout and stderr, an unann
   negative_check: seen red (re-run 2026-11-27) — sandbox_test.go:55: read wrote: "echo x > /tmp/p"
   status: killed
 - D3: an MCP tool without annotations is treated as a read
-  kill_test: tests/tools/test_unannotated_is_outside_change
-  negative_check: pending
-  status: live
+  kill_test: tests/tools/library_test.go TestUnannotatedIsOutsideChange (and TestUnannotatedMCPDraftedInLoop)
+  negative_check: seen red (2026-12-01) — library_test.go:75: unannotated MCP tool: class "read", reaches out true; library_test.go:113: called 1 times, drafted 0
+  status: killed
 - D4: Playwright MCP's own tool definitions land in the main tool band
   kill_test: tests/browser/band_test.go TestMainBandExcludesBrowserDefs
   negative_check: seen red (re-run 2026-11-27) — band_test.go:53: a main request carries Playwright MCP's tool definitions
@@ -53,10 +53,15 @@ fixtures: `tests/tools/` (sandbox escapes, secret in stdout and stderr, an unann
   kill_test: tests/tools/test_outside_bytes_keep_mark
   negative_check: seen red (re-run 2026-11-27) — sandbox_test.go:103: a networked run wrote into the workspace
   status: killed
+- D6: an MCP server joins the library without a draft the owner approved
+  kill_test: tests/tools/library_test.go TestAddServerOnlyFromDraft
+  negative_check: seen red (2026-12-01) — library_test.go:175: a server joined outside an approved draft: added own with 3 tools
+  status: killed
 
 ## clauses
 - [BINDING] origin: derived — the MCP client accepts servers that negotiate 2025-11-25 (Playwright MCP 0.0.86 does) as well as 2026-07-28 (ledger: L0006) (kill_test: tests/tools/test_mcp_protocol_versions)
 - [BINDING] origin: derived — browser tool definitions (25 tools, 21.8 KB from Playwright MCP) live only in the browser sub-agent's context (ledger: L0003) (kill_test: tests/tools/test_main_band_excludes_browser_defs)
+- [BINDING] origin: derived — the library is the workspace's library/ (skills/<name>/SKILL.md, scripts/<name>), read by the runner; owner-added MCP servers speak streamable HTTP; the library's lines are reread only as an exchange opens (kill_test: tests/tools/library_test.go TestSkillsAndScriptsInBand, TestUseDescribeStable)
 
 ## open gaps
 - G007 — unprivileged sandbox on Raspberry Pi OS
