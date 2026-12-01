@@ -42,12 +42,16 @@ func long(i int) string {
 
 // TP-T4: a request that opens an exchange never exceeds B; the tail folds into recent
 // strata to keep it there (D1: the budget is checked only after the spotlight is added).
+// B moves only as an exchange opens (TP-06), so the B each exchange held is read after it.
 func TestBudgetOnOpening(t *testing.T) {
 	k := kit.New(t, "anthropic", model.Script{Default: &model.Reply{Text: "noted"}})
-	B := 16000
-	k.S.DB.Exec(`INSERT INTO budget(model, b) VALUES(?, ?)`, k.Route.Model.ID, B)
+	k.S.DB.Exec(`INSERT INTO budget(model, b) VALUES(?, 16000)`, k.Route.Model.ID)
+	var Bs []int
 	for i := 0; i < 40; i++ {
 		k.Say(long(i))
+		var B int
+		k.S.DB.QueryRow(`SELECT b FROM budget WHERE model=?`, k.Route.Model.ID).Scan(&B)
+		Bs = append(Bs, B)
 	}
 	reqs := k.Requests()
 	if len(reqs) != 40 {
@@ -55,7 +59,7 @@ func TestBudgetOnOpening(t *testing.T) {
 	}
 	folded := false
 	for i, r := range reqs {
-		n := count(t, k, r)
+		n, B := count(t, k, r), Bs[i]
 		if n > B {
 			t.Fatalf("opening request %d counted %d tokens, B is %d", i, n, B)
 		}

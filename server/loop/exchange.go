@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"plebian/server/assemble"
+	"plebian/server/budget"
 	"plebian/server/core"
 	"plebian/server/models"
 	"plebian/server/store"
@@ -51,11 +52,33 @@ func (l *Loop) exchange(ctx context.Context, opener core.Opener, parts []core.Pa
 		l.standInsForOwner(ctx, parts)
 	}
 
+	// B moves only as an exchange opens (TP-06): the outcomes settled since the last
+	// opening and the re-tells found since.
+	if l.Budget != nil {
+		if err := l.Budget.Open(ctx, l.limit(ctx)); err != nil {
+			l.Log.Printf("budget: %v", err)
+		}
+	}
+	// An owner's message is read for re-tells against what the request it answers showed.
+	var retell *budget.View
+	var answered string
+	if l.Budget != nil && opener == core.ByOwner {
+		retell, answered = l.retellView(ctx)
+	}
 	// The budget folds the tail only as the exchange opens, counted with the spotlight the
-	// opening request will carry (TP-T4).
+	// opening request will carry (TP-T4); the newest sheet never folds, and the readings
+	// left in it and in the inbound fill to the line (TP-08).
+	l.cuts = nil
 	open, openShown := l.spotlight(ctx, routes[0], parts)
-	if l.foldOnOpen(ctx, routes[0], parts, open) {
+	folded, n := l.foldOnOpen(ctx, routes[0], parts, open)
+	if folded {
 		open, openShown = l.spotlight(ctx, routes[0], parts)
+		if n, err = l.Counter.Count(ctx, &routes[0].Provider, l.build(ctx, routes[0], len(l.tail), [][]byte{open}, nil, parts)); err != nil {
+			n = 0
+		}
+	}
+	if n > l.budget(ctx, routes[0]) {
+		l.fit(ctx, routes[0], len(l.tail), [][]byte{open}, nil, parts)
 	}
 	start := len(l.tail)
 	thinking := map[int][]models.Block{}
@@ -94,6 +117,12 @@ func (l *Loop) exchange(ctx context.Context, opener core.Opener, parts []core.Pa
 		spots = append(spots, append(nextSpot, spot...))
 		nextSpot = nil
 		resp, rt, err := l.call(ctx, routes, start, spots, thinking, parts)
+		if errors.Is(err, errCeiling) && round > 0 {
+			// TP-T4: none exceeds the ceiling: an exchange that reaches it folds what came
+			// before it (the newest sheet, the exchange's own, never folds).
+			start, thinking = l.ceiling(ctx, routes[0], start, spots, thinking, parts)
+			resp, rt, err = l.call(ctx, routes, start, spots, thinking, parts)
+		}
 		if err != nil {
 			l.emit(ctx, "step", map[string]any{"tool": "model", "summary": err.Error(), "state": "failed"}, 0)
 			return err
@@ -115,6 +144,16 @@ func (l *Loop) exchange(ctx context.Context, opener core.Opener, parts []core.Pa
 		if l.Index != nil {
 			if err := l.Index(ctx, n, sh, meta.HeardOpened); err != nil {
 				l.Log.Printf("index turn %d: %v", n, err)
+			}
+		}
+		if round == 0 {
+			l.exchangeFrom = n
+			if retell != nil {
+				if missed, up, err := budget.Retells(ctx, l.S.DB, n, *retell); err != nil {
+					l.Log.Printf("re-tells in turn %d: %v", n, err)
+				} else if err := l.Budget.Retold(ctx, answered, missed, up); err != nil {
+					l.Log.Printf("budget: %v", err)
+				}
 			}
 		}
 		for _, id := range ownerIDs {
@@ -221,14 +260,11 @@ func (l *Loop) inView(start int, opener core.Opener, parts []core.Part) view {
 // window; past it, the next route takes the turn, re-assembled within its own budget.
 func (l *Loop) call(ctx context.Context, routes []models.Route, start int, spots [][]byte, thinking map[int][]models.Block, parts []core.Part) (models.Response, models.Route, error) {
 	var lastErr error
+	ceilingHit := false
 	for _, rt := range routes {
 		rt := rt
 		B := l.budget(ctx, rt)
-		in := assemble.Input{Model: rt.Model.ID, Tools: l.Tools.Band(), Tail: l.tail, Exchange: start, Spots: spots, Thinking: thinking, Inbound: parts}
-		if l.A != nil {
-			in.Deep, in.Recent = l.A.Bands(ctx)
-		}
-		req := assemble.Build(in, l.P)
+		req := l.build(ctx, rt, start, spots, thinking, parts)
 		n, err := l.Counter.Count(ctx, &rt.Provider, req)
 		if err != nil {
 			lastErr = err
@@ -240,6 +276,7 @@ func (l *Loop) call(ctx context.Context, routes []models.Route, start int, spots
 		}
 		if n > ceiling {
 			lastErr = fmt.Errorf("request of %d tokens passes the ceiling %d", n, ceiling)
+			ceilingHit = true
 			continue
 		}
 		req.MaxTokens = B - n
@@ -266,17 +303,28 @@ func (l *Loop) call(ctx context.Context, routes []models.Route, start int, spots
 		l.S.SetSetting(ctx, "counter", string(l.Counter.MarshalState()))
 		return resp, rt, nil
 	}
+	if ceilingHit {
+		lastErr = fmt.Errorf("%w: %v", errCeiling, lastErr)
+	}
 	return models.Response{}, models.Route{}, lastErr
 }
 
+// errCeiling is a request no route could take within its ceiling.
+var errCeiling = errors.New("past the ceiling")
+
 // foldOnOpen folds the tail into recent strata as an exchange opens, when the request
-// would pass B; the newest sheet never folds (TP-05). Within an exchange nothing folds.
-func (l *Loop) foldOnOpen(ctx context.Context, rt models.Route, parts []core.Part, spot []byte) bool {
+// would pass B; the newest sheet never folds (TP-05). Within an exchange nothing folds
+// until the request reaches the ceiling (ceiling). Unfolded, it returns the request's
+// count (0 when it could not count).
+func (l *Loop) foldOnOpen(ctx context.Context, rt models.Route, parts []core.Part, spot []byte) (bool, int) {
 	B := l.budget(ctx, rt)
 	req := l.build(ctx, rt, len(l.tail), [][]byte{spot}, nil, parts)
 	n, err := l.Counter.Count(ctx, &rt.Provider, req)
-	if err != nil || n <= B || len(l.tail) < 2 {
-		return false
+	if err != nil {
+		return false, 0
+	}
+	if n <= B || len(l.tail) < 2 {
+		return false, n
 	}
 	if l.A == nil {
 		for len(l.tail) > 1 && n > B {
@@ -286,29 +334,209 @@ func (l *Loop) foldOnOpen(ctx context.Context, rt models.Route, parts []core.Par
 			n, _ = l.Counter.Count(ctx, &rt.Provider, req)
 		}
 		l.S.SetSetting(ctx, "tail_from", fmt.Sprint(l.tailFrom))
-		return true
+		return true, n
 	}
+	// One step up is what a re-tell is read against (TP-06): the lines the bands would
+	// add there, and the folded sheets when this fold would not have been needed there.
+	up := 0
+	if l.Budget != nil {
+		up = l.Budget.Up(B, l.Counter.ContextLimit(rt.Model))
+	}
+	return l.fold(ctx, rt, len(l.tail)-1, up, up > 0 && n <= up) > 0, n
+}
+
+// fold folds the oldest k tail sheets into recent strata and rebuilds the bands at B.
+func (l *Loop) fold(ctx context.Context, rt models.Route, k, up int, stayed bool) int {
 	var turns []int64
-	for i := range l.tail {
+	for i := 0; i < k; i++ {
 		turns = append(turns, l.tailFrom+int64(i))
 	}
+	if l.A != nil {
+		B := l.budget(ctx, rt)
+		k = l.A.Merge(ctx, rt.Model.ID, B, up, l.fixed(rt, B), stayed, turns, float64(l.tailFrom+int64(len(l.tail))))
+	}
+	l.tail = l.tail[k:]
+	l.tailFrom += int64(k)
+	l.S.SetSetting(ctx, "tail_from", fmt.Sprint(l.tailFrom))
+	return k
+}
+
+// fixed is what the tool list, the system prompt and the spotlight cap take of B.
+func (l *Loop) fixed(rt models.Route, B int) int {
 	fixed := l.Counter.CountText(rt.Model.ID, []byte(assemble.System)) + int(float64(B)*l.P.SpotlightShare)
 	for _, t := range l.Tools.Band() {
 		fixed += l.Counter.CountText(rt.Model.ID, append([]byte(t.Name+t.Description), t.Schema...))
 	}
-	k := l.A.Merge(ctx, rt.Model.ID, B, fixed, turns, float64(l.tailFrom+int64(len(l.tail))))
-	l.tail = l.tail[k:]
-	l.tailFrom += int64(k)
-	l.S.SetSetting(ctx, "tail_from", fmt.Sprint(l.tailFrom))
-	return k > 0
+	return fixed
 }
 
+// ceiling holds a request within an exchange under the ceiling (TP-T4): an exchange that
+// reaches it folds what came before it; if the exchange alone still passes it, its
+// readings fill to the line as at an opening (TP-08). Returns where the exchange now
+// starts in the tail, and its thinking re-keyed to match.
+func (l *Loop) ceiling(ctx context.Context, rt models.Route, start int, spots [][]byte, thinking map[int][]models.Block, parts []core.Part) (int, map[int][]models.Block) {
+	ceiling := l.P.BudgetCeiling
+	if lim := l.Counter.ContextLimit(rt.Model); lim > 0 && lim < ceiling {
+		ceiling = lim
+	}
+	if n, err := l.Counter.Count(ctx, &rt.Provider, l.build(ctx, rt, start, spots, thinking, parts)); err != nil || n <= ceiling {
+		return start, thinking // another route's ceiling, not this one's
+	}
+	if start > 0 {
+		k := l.fold(ctx, rt, start, 0, false)
+		th := map[int][]models.Block{}
+		for i, b := range thinking {
+			if i >= k {
+				th[i-k] = b
+			}
+		}
+		start, thinking = start-k, th
+	}
+	if n, err := l.Counter.Count(ctx, &rt.Provider, l.build(ctx, rt, start, spots, thinking, parts)); err == nil && n > ceiling {
+		l.fit(ctx, rt, start, spots, thinking, parts)
+	}
+	return start, thinking
+}
+
+// fit fills the request's readings to the line (TP-08): the tool output in the tail and
+// in the inbound, cut into fragments as it was written, fills the tail's share of B (the
+// half of what B leaves after the tool list, system prompt and spotlight cap that the
+// strata leave it, TP-05) less what the tail's and the inbound's other parts take, and
+// never more than keeps the request within B. It holds for the rest of the exchange.
+// Nothing else is cut: the owner's and the agent's words stay whole.
+func (l *Loop) fit(ctx context.Context, rt models.Route, start int, spots [][]byte, thinking map[int][]models.Block, parts []core.Part) {
+	if l.A == nil {
+		return
+	}
+	B := l.budget(ctx, rt)
+	type at struct {
+		turn int64
+		part int
+	}
+	var where []at
+	var texts [][]byte
+	sheets := append(append([]core.Sheet{}, l.tail...), core.Sheet{Parts: parts})
+	room := max(0, int(float64(B-l.fixed(rt, B))*(1-l.P.StrataShare))) // the tail grows into the other half
+	for i, sh := range sheets {
+		for pi, p := range sh.Parts {
+			if p.Kind == core.PartReading || p.Kind == core.PartJob || p.Kind == core.PartWheel {
+				where = append(where, at{l.tailFrom + int64(i), pi})
+				texts = append(texts, p.Text)
+			} else {
+				room -= l.Counter.CountText(rt.Model.ID, p.Text)
+			}
+		}
+	}
+	if len(texts) == 0 {
+		return
+	}
+	now := float64(l.tailFrom + int64(len(l.tail)))
+	for {
+		cut := l.A.FillReadings(ctx, rt.Model.ID, texts, max(0, room), now)
+		if l.cuts == nil {
+			l.cuts = map[int64][]core.Part{}
+		}
+		for i, w := range where {
+			ps, ok := l.cuts[w.turn]
+			if !ok {
+				ps = append([]core.Part{}, sheets[w.turn-l.tailFrom].Parts...)
+				l.cuts[w.turn] = ps
+			}
+			ps[w.part].Text = cut[i]
+		}
+		n, err := l.Counter.Count(ctx, &rt.Provider, l.build(ctx, rt, start, spots, thinking, parts))
+		if err != nil || n <= B || room <= 0 {
+			return
+		}
+		room -= n - B
+	}
+}
+
+// build assembles a request from the tail and the inbound, with this exchange's readings
+// as they were filled to the line.
 func (l *Loop) build(ctx context.Context, rt models.Route, start int, spots [][]byte, thinking map[int][]models.Block, parts []core.Part) models.Request {
-	in := assemble.Input{Model: rt.Model.ID, Tools: l.Tools.Band(), Tail: l.tail, Exchange: start, Spots: spots, Thinking: thinking, Inbound: parts}
+	tail := l.tail
+	if len(l.cuts) > 0 {
+		tail = append([]core.Sheet{}, l.tail...)
+		for i := range tail {
+			if c, ok := l.cuts[l.tailFrom+int64(i)]; ok {
+				tail[i].Parts = c
+			}
+		}
+		if c, ok := l.cuts[l.tailFrom+int64(len(l.tail))]; ok {
+			parts = c
+		}
+	}
+	in := assemble.Input{Model: rt.Model.ID, Tools: l.Tools.Band(), Tail: tail, Exchange: start, Spots: spots, Thinking: thinking, Inbound: parts}
 	if l.A != nil {
 		in.Deep, in.Recent = l.A.Bands(ctx)
 	}
 	return assemble.Build(in, l.P)
+}
+
+// retellView is what the request an owner's message answers showed — its strata lines,
+// its tail and its exchange's spotlights — and what one step up would have shown besides
+// (TP-06), with the model that read it.
+func (l *Loop) retellView(ctx context.Context) (*budget.View, string) {
+	var last int64
+	var model string
+	if l.S.DB.QueryRowContext(ctx, `SELECT id, model FROM turns ORDER BY id DESC LIMIT 1`).Scan(&last, &model) != nil || model == "" {
+		return nil, ""
+	}
+	v := budget.View{InView: map[int64]bool{}, Up: map[int64]bool{}}
+	if l.A != nil {
+		lines, margin := l.A.View(ctx)
+		for _, id := range lines {
+			v.InView[id] = true
+		}
+		for _, id := range margin {
+			v.Up[id] = true
+		}
+	}
+	from := l.exchangeFrom
+	if from == 0 || from > last {
+		from = last // after a restart the newest turn's spotlight stands for its exchange's
+	}
+	var shown []string
+	if rows, err := l.S.DB.QueryContext(ctx, `SELECT shown FROM turns WHERE id >= ?`, from); err == nil {
+		for rows.Next() {
+			var s string
+			if rows.Scan(&s) == nil {
+				shown = append(shown, s)
+			}
+		}
+		rows.Close()
+	}
+	for _, s := range shown {
+		var ids []int64
+		json.Unmarshal([]byte(s), &ids)
+		for _, id := range ids {
+			v.InView[id] = true
+		}
+	}
+	if rows, err := l.S.DB.QueryContext(ctx, `SELECT id FROM fragments WHERE turn >= ?`, l.tailFrom); err == nil {
+		for rows.Next() {
+			var id int64
+			if rows.Scan(&id) == nil {
+				v.InView[id] = true
+			}
+		}
+		rows.Close()
+	}
+	return &v, model
+}
+
+// limit is each model's context limit: its listing's, else one learned from its errors.
+func (l *Loop) limit(ctx context.Context) budget.Limit {
+	rs, _ := l.subRoutes(ctx)
+	return func(model string) int {
+		for _, rt := range rs {
+			if rt.Model.ID == model {
+				return l.Counter.ContextLimit(rt.Model)
+			}
+		}
+		return l.Counter.ContextLimit(models.ModelInfo{ID: model})
+	}
 }
 
 // spotlight builds the quoted record beside this round's inbound.

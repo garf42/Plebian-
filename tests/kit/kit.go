@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"plebian/server/assemble"
+	"plebian/server/budget"
 	"plebian/server/config"
 	"plebian/server/core"
 	"plebian/server/grammar"
@@ -149,7 +150,8 @@ func NewIn(t testing.TB, dir, format string, script model.Script, wrap func(http
 			}
 			return k.R.Cover(ctx, ix.Fragments, n)
 		},
-		A: &assemble.Assembler{S: s, G: g, R: k.R, P: core.Defaults, Counter: counter}, R: k.R}
+		A: &assemble.Assembler{S: s, G: g, R: k.R, P: core.Defaults, Counter: counter}, R: k.R,
+		Budget: &budget.Controller{S: s, P: core.Defaults}}
 	if err := k.L.Init(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -160,7 +162,7 @@ func NewIn(t testing.TB, dir, format string, script model.Script, wrap func(http
 // initialized from what the store holds.
 func (k *Kit) Restart() {
 	old := k.L
-	k.L = &loop.Loop{S: old.S, Clock: old.Clock, P: old.P, Tools: old.Tools, Counter: old.Counter, Secrets: old.Secrets, Index: old.Index, A: old.A, R: old.R, G: old.G}
+	k.L = &loop.Loop{S: old.S, Clock: old.Clock, P: old.P, Tools: old.Tools, Counter: old.Counter, Secrets: old.Secrets, Index: old.Index, A: old.A, R: old.R, G: old.G, Budget: old.Budget}
 	if err := k.L.Init(context.Background()); err != nil {
 		k.T.Fatal(err)
 	}

@@ -58,6 +58,7 @@ func (a *Assembler) Spotlight(ctx context.Context, model string, B int, inbound,
 	third := rest / 3
 	// Lit lines: two beams, half the light each (the inbound, the agent's last words).
 	var lit []string
+	var litIDs []int64 // shown only once written: what the request carries is what was in view
 	seen := map[int64]bool{}
 	for k, cue := range [][]byte{inbound, lastWords} {
 		if len(bytes.TrimSpace(cue)) == 0 {
@@ -68,7 +69,7 @@ func (a *Assembler) Spotlight(ctx context.Context, model string, B int, inbound,
 				continue
 			}
 			seen[l.Fragment] = true
-			shown = append(shown, l.Fragment)
+			litIDs = append(litIDs, l.Fragment)
 			lit = append(lit, fmt.Sprintf("<lit beam=\"%d\" turn=\"%d\">%s</lit>\n", k+1, l.Turn, l.Text))
 		}
 	}
@@ -82,12 +83,13 @@ func (a *Assembler) Spotlight(ctx context.Context, model string, B int, inbound,
 	}
 	litBudget := rest - heardBudget - third/3 // counts ride with lit lines
 	lused := 0
-	for _, l := range lit {
+	for i, l := range lit {
 		n := a.Counter.CountText(model, []byte(l))
 		if lused+n > litBudget {
 			break
 		}
 		b.WriteString(l)
+		shown = append(shown, litIDs[i])
 		lused += n
 	}
 	if len(heardText) > 0 && a.Counter.CountText(model, heardText) <= heardBudget {

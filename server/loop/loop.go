@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"plebian/server/assemble"
+	"plebian/server/budget"
 	"plebian/server/clock"
 	"plebian/server/config"
 	"plebian/server/core"
@@ -48,10 +49,15 @@ type Loop struct {
 	// OwnClock names tools whose runs another part keeps the clock of, with an inbound of
 	// its own (the sweep's `propose`, n.ops): this clock opens no turn for them.
 	OwnClock map[string]bool
+	// Budget moves each model's B as exchanges open (TP-06); without it B stays where the
+	// budget table holds it.
+	Budget *budget.Controller
 
-	lastActive time.Time
-	sleptAt    int64
-	lastN      int // the newest request's count, in its model's tokens
+	lastActive   time.Time
+	sleptAt      int64
+	lastN        int                   // the newest request's count, in its model's tokens
+	exchangeFrom int64                 // the first turn of the newest exchange
+	cuts         map[int64][]core.Part // this exchange's readings filled to the line, by turn (TP-08)
 
 	wake     chan struct{}
 	mu       sync.Mutex

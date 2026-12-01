@@ -124,6 +124,9 @@ func (g *G) Uses(ctx context.Context, sym int64, body string) int {
 	return g.inkState(ctx, sym, body).N
 }
 
+// Fragments is how a part's text was cut into fragments when it was written.
+func Fragments(text []byte) [][2]int { return fragments(text) }
+
 // fragments splits a part's text into lines and sentences; a fenced code block is one.
 func fragments(text []byte) [][2]int {
 	var out [][2]int

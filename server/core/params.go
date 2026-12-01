@@ -22,6 +22,8 @@ type Params struct {
 	BudgetStep                              int     // +8K on a re-tell the next step would have shown
 	BudgetShrink                            float64 // ×0.75 when the CUSUM crosses
 	BudgetGrowEvery                         int     // at most once per 20 outcomes
+	BudgetRise                              float64 // the CUSUM detects a 10-point rise over the rate at the start
+	BudgetARL                               int     // its average run length in control: about one false alarm per 1,000 outcomes (Page)
 
 	SpotlightShare float64 // about 10% of B
 	StrataShare    float64 // half of what B leaves after tools, system and spotlight cap
@@ -61,6 +63,8 @@ var Defaults = Params{
 	BudgetStep:      8_000,
 	BudgetShrink:    0.75,
 	BudgetGrowEvery: 20,
+	BudgetRise:      0.10,
+	BudgetARL:       1000,
 	SpotlightShare:  0.10,
 	StrataShare:     0.5,
 	DeepShare:       0.4,

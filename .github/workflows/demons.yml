@@ -41,6 +41,7 @@ jobs:
           - {demon: n.proof-D6, scenario: TestA14}
           - {demon: n.proof-D7, scenario: TestA02}
           - {demon: n.proof-D8, scenario: TestA06}
+          - {demon: n.loop-D19, scenario: TestA15}
     runs-on: ubuntu-22.04
     timeout-minutes: 40
     steps:

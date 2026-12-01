@@ -108,6 +108,8 @@ func init() {
 		fallbackUsed bool
 		primaryTried bool
 		spendModels  map[string]bool
+		// B each model's requests were sent under, read from what its fixture received.
+		movedFirst, movedLater, keptB []int
 	}
 	var st15 *a15
 	register(Scenario{
@@ -161,13 +163,24 @@ func init() {
 			for _, s := range w.Spend {
 				st15.spendModels[s.Model] = true
 			}
+			st15.movedFirst, st15.movedLater, st15.keptB = driveBudget(h)
 		},
 		Assert: func(h *H, c *C) {
 			c.Check("a03_openai_reply", len(st15.reply3) == 1 && st15.reply3[0] == "Wednesday, by the culvert.", "OpenAI-format reply %q", st15.reply3)
 			assertA04(h, c, &st15.a04)
 			c.Check("primary_tried", st15.primaryTried, "the primary provider was never asked")
 			c.Check("fallback_took_turn", st15.fallbackUsed, "the fallback did not take the turn")
-			c.Check("budget_per_model", st15.spendModels["fallback-model"] && len(st15.spendModels) >= 2, "spend kept for models %v", st15.spendModels)
+			c.Check("spend_per_model", st15.spendModels["fallback-model"] && len(st15.spendModels) >= 2, "spend kept for models %v", st15.spendModels)
+			// TP-06: twenty settled steps then eight failures move one model's B down at its
+			// next exchange; the other model, asked after, still opens at the start.
+			start, floor := 32000, 16000
+			first := len(st15.movedFirst) > 0
+			for _, b := range st15.movedFirst {
+				first = first && b == start
+			}
+			moved := len(st15.movedLater) == 1 && st15.movedLater[0] < start && st15.movedLater[0] >= floor
+			kept := len(st15.keptB) == 1 && st15.keptB[0] == start
+			c.Check("budget_per_model", first && moved && kept, "the failing model sent under B %v then %v; the other model under %v", st15.movedFirst, st15.movedLater, st15.keptB)
 		},
 	})
 

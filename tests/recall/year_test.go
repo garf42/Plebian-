@@ -177,12 +177,15 @@ type life struct {
 	cur     map[string]time.Duration // this event's time per stage, while one is timed
 }
 
-// newLife opens the store in dir with B pinned at its start (TP-06); window drops the
-// assembler, leaving the loop's plain recent window of the same B.
+// newLife opens the store in dir with B pinned at its start (TP-06): neither life runs the
+// budget controller, so both read the same B all year, as TP-T17's terms say ("a plain
+// recent window of the same B"); window drops the assembler, leaving the loop's plain
+// recent window.
 func newLife(t testing.TB, dir string, fromView, window bool) *life {
 	s := &standIn{fromView: fromView}
 	k := kit.NewIn(t, dir, "anthropic", model.Script{Default: &model.Reply{Text: "noted"}}, s.wrap, runTool)
 	s.p = k.Model
+	k.L.Budget = nil
 	if window {
 		k.L.A = nil
 	}
