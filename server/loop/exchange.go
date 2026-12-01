@@ -112,10 +112,13 @@ func (l *Loop) exchange(ctx context.Context, opener core.Opener, parts []core.Pa
 		}
 		spots = append(spots, append(nextSpot, spot...))
 		nextSpot = nil
-		if round > 0 {
-			start, thinking = l.ceiling(ctx, routes[0], start, spots, thinking, parts)
-		}
 		resp, rt, err := l.call(ctx, routes, start, spots, thinking, parts)
+		if errors.Is(err, errCeiling) && round > 0 {
+			// TP-T4: none exceeds the ceiling: an exchange that reaches it folds what came
+			// before it (the newest sheet, the exchange's own, never folds).
+			start, thinking = l.ceiling(ctx, routes[0], start, spots, thinking, parts)
+			resp, rt, err = l.call(ctx, routes, start, spots, thinking, parts)
+		}
 		if err != nil {
 			l.emit(ctx, "step", map[string]any{"tool": "model", "summary": err.Error(), "state": "failed"}, 0)
 			return err
@@ -253,6 +256,7 @@ func (l *Loop) inView(start int, opener core.Opener, parts []core.Part) view {
 // window; past it, the next route takes the turn, re-assembled within its own budget.
 func (l *Loop) call(ctx context.Context, routes []models.Route, start int, spots [][]byte, thinking map[int][]models.Block, parts []core.Part) (models.Response, models.Route, error) {
 	var lastErr error
+	ceilingHit := false
 	for _, rt := range routes {
 		rt := rt
 		B := l.budget(ctx, rt)
@@ -268,6 +272,7 @@ func (l *Loop) call(ctx context.Context, routes []models.Route, start int, spots
 		}
 		if n > ceiling {
 			lastErr = fmt.Errorf("request of %d tokens passes the ceiling %d", n, ceiling)
+			ceilingHit = true
 			continue
 		}
 		req.MaxTokens = B - n
@@ -294,8 +299,14 @@ func (l *Loop) call(ctx context.Context, routes []models.Route, start int, spots
 		l.S.SetSetting(ctx, "counter", string(l.Counter.MarshalState()))
 		return resp, rt, nil
 	}
+	if ceilingHit {
+		lastErr = fmt.Errorf("%w: %v", errCeiling, lastErr)
+	}
 	return models.Response{}, models.Route{}, lastErr
 }
+
+// errCeiling is a request no route could take within its ceiling.
+var errCeiling = errors.New("past the ceiling")
 
 // foldOnOpen folds the tail into recent strata as an exchange opens, when the request
 // would pass B; the newest sheet never folds (TP-05). Within an exchange nothing folds
@@ -360,9 +371,8 @@ func (l *Loop) ceiling(ctx context.Context, rt models.Route, start int, spots []
 	if lim := l.Counter.ContextLimit(rt.Model); lim > 0 && lim < ceiling {
 		ceiling = lim
 	}
-	n, err := l.Counter.Count(ctx, &rt.Provider, l.build(ctx, rt, start, spots, thinking, parts))
-	if err != nil || n <= ceiling {
-		return start, thinking
+	if n, err := l.Counter.Count(ctx, &rt.Provider, l.build(ctx, rt, start, spots, thinking, parts)); err != nil || n <= ceiling {
+		return start, thinking // another route's ceiling, not this one's
 	}
 	if start > 0 {
 		k := l.fold(ctx, rt, start, 0, false)
@@ -374,7 +384,7 @@ func (l *Loop) ceiling(ctx context.Context, rt models.Route, start int, spots []
 		}
 		start, thinking = start-k, th
 	}
-	if n, err = l.Counter.Count(ctx, &rt.Provider, l.build(ctx, rt, start, spots, thinking, parts)); err == nil && n > ceiling {
+	if n, err := l.Counter.Count(ctx, &rt.Provider, l.build(ctx, rt, start, spots, thinking, parts)); err == nil && n > ceiling {
 		l.fit(ctx, rt, start, spots, thinking, parts)
 	}
 	return start, thinking

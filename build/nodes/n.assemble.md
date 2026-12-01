@@ -94,7 +94,7 @@ fixtures: `tests/assemble/` (TP-04 drawing at turn 48: 6K / 4.4K / 6.7K / 4.8K /
   status: killed
 - D16: an exchange that reaches the ceiling is refused instead of folding what came before it
   kill_test: tests/assemble/budget_test.go TestExchangeAtCeilingFolds
-  negative_check: seen red (2026-12-01, local go test, the ceiling fold skipped) — kit.go:209: loop: request of 15611 tokens passes the ceiling 15000
+  negative_check: seen red (2026-12-01, local go test, the ceiling fold skipped) — kit.go:209: loop: past the ceiling: request of 15611 tokens passes the ceiling 15000
   status: killed
 
 ## clauses
