@@ -2,6 +2,7 @@
 // new link (MTU, subscriptions, time sync) — after a drop once the Omi is back
 // in range, and when the first connect fails because the Omi is out of range
 // as the app starts.
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -72,5 +73,23 @@ void main() {
     expect(await until(() => api.sent('/v1/taps').isNotEmpty), isTrue);
     await Future<void>.delayed(const Duration(milliseconds: 100));
     expect(api.sent('/v1/taps'), hasLength(1));
+  });
+
+  test('a double-tap while the link is still being set up (the button already subscribed) makes a tap', () async {
+    final api = FakeApi();
+    final link = newLink(api);
+    final hold = Completer<void>();
+    final t = MemTransport(firmware: '3.0.20')
+      ..onStorage = (_) {}
+      ..beforeRead = (c) => c == timeRead ? hold.future : Future<void>.value();
+    final attached = link.attachOmi(t);
+    addTearDown(link.close);
+    expect(await until(() => t.subscribed.contains(buttonTrigger)), isTrue);
+    expect(link.omiConnected, isFalse);
+    t.notify(buttonTrigger, [buttonDouble, 0, 0, 0, 0, 0, 0, 0]);
+    expect(await until(() => api.sent('/v1/taps').length == 1), isTrue, reason: 'the tap is posted before the time sync ends');
+    hold.complete();
+    await attached;
+    expect(link.omiConnected, isTrue);
   });
 }

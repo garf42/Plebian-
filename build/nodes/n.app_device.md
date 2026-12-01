@@ -60,6 +60,10 @@ fixtures: the Omi simulator (`tests/fixtures/omi`) replaying synthetic speech as
   kill_test: app/test/app_device/test_ble_one_ask_test.dart (third test)
   negative_check: seen red (2026-12-01, flutter test, ask on power-on only when a connect waits) — Expected: [false, true] Actual: [false]
   status: killed
+- D9: a double-tap the Omi notifies while the link is still being set up (the button subscribed, the clock not yet synced) is dropped as if out of range (app run 46648072800 on the emulator: "a double-tap posts a tap")
+  kill_test: app/test/app_device/test_relink_test.dart "a double-tap while the link is still being set up (the button already subscribed) makes a tap"
+  negative_check: seen red (2026-12-01, the tap guarded on the link's setup being done) — Expected: true Actual: <false> "the tap is posted before the time sync ends"
+  status: killed
 
 ## clauses
 - [BINDING] origin: derived — C1: wall time of stored audio = X-Omi-File-Timestamp + X-Omi-Clock-Offset-Ms, the offset read from the device clock before the time sync writes the phone's (D4) kill_test: app/test/app_device/test_clock_offset_before_sync_test.dart

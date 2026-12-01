@@ -68,8 +68,16 @@ class MemTransport implements DeviceTransport {
 
   void notify(String characteristic, List<int> value) => _notify.add((characteristic, value));
 
+  /// Awaited before each read answers: a test holds a link's setup partway with it.
+  Future<void> Function(String characteristic)? beforeRead;
+
   @override
-  Future<List<int>> read(String service, String c) async => switch (c) {
+  Future<List<int>> read(String service, String c) async {
+    await beforeRead?.call(c);
+    return _read(c);
+  }
+
+  List<int> _read(String c) => switch (c) {
         firmwareRevision => firmware.codeUnits,
         modelNumber => model.codeUnits,
         audioCodec => [codec],

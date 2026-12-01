@@ -285,8 +285,10 @@ class Link {
   Future<OmiDevice> attachOmi(DeviceTransport t) async {
     await _detachOmi();
     final d = omi = OmiDevice(t)..listen();
+    var down = false; // the transport reported this link dropped
     _omiSubs
       ..add(t.connection.listen((up) {
+        down = !up;
         if (up) {
           unawaited(_linked(d));
         } else {
@@ -294,8 +296,10 @@ class Link {
         }
       }))
       ..add(d.frames.listen(uplink.add))
+      // A double-tap counts from the moment the button is subscribed, before the rest of the
+      // link's setup is done, until the transport reports the link dropped.
       ..add(d.buttons.listen((code) async {
-        if (code != buttonDouble || !omiConnected) return;
+        if (code != buttonDouble || down) return;
         await outbox.add('POST', '/v1/taps', {'at': DateTime.now().toUtc().toIso8601String(), 'how': 'omi', 'line': null});
         await d.haptic(hapticShort);
       }))
