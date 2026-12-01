@@ -146,6 +146,38 @@ fixtures: scripted fixture provider (`tests/fixtures/model`) and the acceptance 
   kill_test: tests/loop/clock_week_test.go TestClockWeekdayWindow; tests/loop/clock_test.go TestClockFromTwoAsks
   negative_check: seen red (2026-12-01, local amd64, wf/recall2) — clock_test.go:50: the clock opened 0 turns on the third night; clock_cut_test.go:42: from 04:09: the clock opened 0 turns on the third night; TestClockWeekdayWindow failed too
   status: killed
+- D28: an owner message leading the agent to rerun a step with other arguments writes no outcome, so the first call keeps its success and the budget controller's CUSUM never sees the redo
+  kill_test: tests/loop/redo_test.go TestRedoCountsAsFailed
+  negative_check: seen red (2026-12-01, local amd64, wf/loop; redos returned at once) — redo_test.go:65: the owner led the agent to rerun the step with other arguments: 0 redo outcomes [], want 1 on the first call toolu_fixture_3
+  status: killed
+- D29: a call repeated word for word (a draft's approval, a retry) is read as a redo of the one it repeats
+  kill_test: tests/loop/redo_test.go TestRedoCountsAsFailed
+  negative_check: seen red (2026-12-01, local amd64, wf/loop; arguments not compared) — redo_test.go:74: a word-for-word repeat was read as a redo: 2 redo outcomes [toolu_fixture_3 toolu_fixture_8]
+  status: killed
+- D30: a call written in a turn overheard words opened, redone on the owner's word, is charged as a redo and reaches the CUSUM (TP-06, TP-T7)
+  kill_test: tests/loop/redo_test.go TestOverheardCallNotRedone
+  negative_check: seen red (2026-12-01, local amd64, wf/loop; the overheard mark not read) — redo_test.go:94: a call written in a turn overheard words opened was redone: 1 redo outcomes [toolu_fixture_3]
+  status: killed
+- D31: a draft the owner's message led the agent to change stays waiting, so its bytes can still run, and its step's tally never counts it changed
+  kill_test: tests/loop/redo_test.go TestChangedDraftFailed
+  negative_check: seen red (2026-12-01, local amd64, wf/loop) — redo_test.go:118: the owner changed draft 1: it is "waiting", its step's tally counts 0 changed
+  status: killed
+- D32: a loop held longer than any loop of its step (or any question) has stayed open is never released: the cold start's "a loop held a day" has no reader
+  kill_test: tests/loop/held_test.go TestHeldLoopReleased, TestHeldLineFitsItsStep
+  negative_check: seen red (2026-12-01, local amd64, wf/loop; release returned at once) — held_test.go:63: held past a day: redlines [true], questions [true], orders [true], want the redline and the question released and the order kept; held_test.go:99: redlines open [true true]
+  status: killed
+- D33: a kept order is released by time like a redline or a question (only the owner closes an order)
+  kill_test: tests/loop/held_test.go TestHeldLoopReleased
+  negative_check: seen red (2026-12-01, local amd64, wf/loop) — held_test.go:63: held past a day: redlines [false], questions [false], orders [false], want the redline and the question released and the order kept
+  status: killed
+- D34: the release line is read from every step's loops, so a step with no history of its own is released on another step's
+  kill_test: tests/loop/held_test.go TestHeldLineFitsItsStep
+  negative_check: seen red (2026-12-01, local amd64, wf/loop; one pool for all redlines) — held_test.go:99: redlines open [false false]: want the restart released past its step's longest (about an hour) and the deploy held a day
+  status: killed
+- D35: loops are released while no turn is taken (by the clock's tick), so idle time closes them (TP-T15)
+  kill_test: tests/loop/held_test.go TestHeldLoopReleased
+  negative_check: seen red (2026-12-01, local amd64, wf/loop; release in clockTick) — held_test.go:59: released with no turn taken: redlines [false], questions [false], orders [true]
+  status: killed
 - D36: TP-02 step 11's reader of a call's output is given the tool's name without the call's input, so a skill loaded for the owner's question (`use` omi with input.question) is read without the question and its notes answer nothing in particular
   kill_test: tests/tools/omi_test.go TestOmiQuestionReadsSkillAndLiveState (a scripted reader, not an echo)
   negative_check: seen red (2026-12-01, go test ./tests/tools locally, readOutput's task naming the tool alone) — omi_test.go:164: the reader of load 1 lacks how much battery is left on my omi?
@@ -163,6 +195,8 @@ fixtures: scripted fixture provider (`tests/fixtures/model`) and the acceptance 
 - [BINDING] origin: derived — TP-07: a success closes the open redlines of its own step and every open redline whose failed call it retraces in at least FollowedShare of the call's information, counted as covering counts it (shared labels; a lone shared word is no retrace; never a slot class) (kill_test: tests/loop/redline_test.go TestRedlineClosedByRetrace)
 - [BINDING] origin: derived — TP-11 clock windows: until a step's runs span two weeks a window is the same time of day within ClockWindow, a period a page day; from then the same weekday within ClockWindow, a period that weekday's page day; the same date within ClockDateWindow, a period a month, is the window where its best window's (k+1)/(n+2) beats the other kind's best; each opens at a past run's time on the page day its period falls on, once (kill_test: tests/loop/clock_week_test.go TestClockWeekdayWindow, TestClockDateWindow; tests/loop/clock_test.go TestClockFromTwoAsks)
 - [BINDING] origin: derived — a kept order with a time opens one turn (opener order) once the clock reaches its due time less the owner's usual time to answer; clock_opened records it under "order <id>" and its due time (kill_test: tests/loop/order_test.go TestTimedOrderOpensTurn)
+- [BINDING] origin: derived — TP-07, TP-02 step 2: the agent's next move is the first sheet of the exchange an owner message opened; each of its calls whose step (core.Step) the newest call of that step sent since the owner's last message called with other arguments (canonical JSON) makes that newest call count as failed, once: an outcome of kind redo charged to its wording, which the budget controller counts with failures (TP-06); a drafted call so redone is a changed draft: it failed and its step's tally counts it; a run so redone loses its step's standing at once (TP-03 standing); a word-for-word repeat is no redo, and a call written in a turn overheard words opened is left alone (TP-06, TP-T7) (kill_test: tests/loop/redo_test.go TestRedoCountsAsFailed, TestOverheardCallNotRedone, TestChangedDraftFailed)
+- [BINDING] origin: derived — TP-07 release: as the ledger settles each turn, a redline open longer than any redline of its step has stayed open, or a question longer than any question has, is closed at the newest sheet, and a released question's item closes; how long a loop stayed open is wall time from the turn that opened it to the turn a success, retrace or answer closed it, kept per pool (a redline's step; every question) in the settings row "loop_held <pool>" as a count and the longest; releases and newer readings add no sample; until a pool has ColdStart samples the line is LoopHeld (a day); kept orders are never released; nothing is released while no turn is taken (kill_test: tests/loop/held_test.go TestHeldLoopReleased, TestHeldLineFitsItsStep)
 - [BINDING] origin: derived — the loop is the grammar's outside writer of stand-ins: the model picked for the stand_in role is shown one word; the owner's words new to the thread are written as the exchange opens, before the lamp reads the cue; open loops' words after the exchange, one writer at a time; with no stand-in model, rows wait unwritten (kill_test: tests/loop/standin_test.go TestStandInShownOnlyTheWord, TestStandInsForOpenLoops)
 
 ## open gaps

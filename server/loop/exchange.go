@@ -105,6 +105,12 @@ func (l *Loop) exchange(ctx context.Context, opener core.Opener, parts []core.Pa
 			}
 		}
 	}
+	// What the agent sent since the owner's last message is what this one settles, once
+	// the agent's next move shows a step being redone (redos).
+	ownerOpened, since := len(ownerIDs) > 0, int64(0)
+	if ownerOpened {
+		since = l.ownerBefore(ctx)
+	}
 	// The latest owner message of this exchange, by the event that received it.
 	var ownerEvent int64
 	for _, id := range ownerIDs {
@@ -118,6 +124,7 @@ func (l *Loop) exchange(ctx context.Context, opener core.Opener, parts []core.Pa
 	for round := 0; ; round++ {
 		v := l.inView(start, opener, parts)
 		l.settle(ctx, parts)
+		l.release(ctx)
 		spot, shown := open, openShown
 		if round > 0 {
 			spot, shown = l.spotlight(ctx, routes[0], parts)
@@ -190,6 +197,9 @@ func (l *Loop) exchange(ctx context.Context, opener core.Opener, parts []core.Pa
 		}
 		if len(calls) == 0 {
 			return nil
+		}
+		if round == 0 && ownerOpened {
+			l.redos(ctx, n, since, calls)
 		}
 		var readings []core.Part
 		for _, c := range calls {
@@ -287,6 +297,11 @@ func (l *Loop) call(ctx context.Context, routes []models.Route, start int, spots
 			ceilingHit = true
 			continue
 		}
+		// shortcut: while n is within B the reply's room is B − n, so a request filled to the
+		// line leaves the reply a few tokens; the specs bound only what is sent by B, so the
+		// room is what the ceiling leaves within the model's output cap, once A15's and
+		// n.assemble's budget tests stop reading B as n + max_tokens and n.models knows the
+		// output cap of a model whose listing gives none.
 		req.MaxTokens = B - n
 		if req.MaxTokens <= 0 || n > B {
 			// Within an exchange the request only grows and may pass B; the output room is
@@ -651,7 +666,7 @@ func (l *Loop) settle(ctx context.Context, parts []core.Part) {
 		ok := exit == "0"
 		l.R.Charge(ctx, n, id, call.Text, ok, "exit")
 		if ok {
-			l.S.DB.ExecContext(ctx, `UPDATE loops SET closed_turn=? WHERE kind='redline' AND step=? AND closed_turn IS NULL`, n, st)
+			l.resolve(ctx, n, l.openRedlines(ctx, st))
 			l.closeRetraced(ctx, n, call.Text)
 		} else {
 			text := string(p.Text)
@@ -691,7 +706,7 @@ func (l *Loop) closeRetraced(ctx context.Context, n int64, success []byte) {
 		}
 		for _, p := range sh.Parts {
 			if p.Kind == core.PartCall && strings.HasPrefix(p.Meta, r.call+" ") && l.R.Retraces(ctx, p.Text, success) >= l.P.FollowedShare {
-				l.S.DB.ExecContext(ctx, `UPDATE loops SET closed_turn=? WHERE id=?`, n, r.id)
+				l.resolve(ctx, n, []int64{r.id})
 			}
 		}
 	}
