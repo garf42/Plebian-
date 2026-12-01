@@ -1,0 +1,16 @@
+--- a/omi/firmware/omi/src/lib/core/button.c
++++ b/omi/firmware/omi/src/lib/core/button.c
+@@ -223,6 +223,13 @@
+         /* Notify only (3.0.21 behaviour). 3.0.23's offline local mute toggle
+          * ignored the app's configured action and had no feedback (3.0.24). */
+         notify_double_tap();
++#ifdef CONFIG_OMI_ENABLE_HAPTIC
++        /* Plebian: with no phone to hear the tap, the longest buzz (haptic.c level 3)
++         * says it was not saved. */
++        if (get_current_connection() == NULL) {
++            play_haptic_milli(500);
++        }
++#endif
+     }
+ 
+     // Long press, one time event
