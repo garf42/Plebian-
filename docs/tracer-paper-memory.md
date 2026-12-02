@@ -40,7 +40,8 @@ Terms used throughout: **owner** (the one person Plebian works for), **agent** (
   - Being shown is not a use; being overheard is not a use. What is heard inks only the underlay, on a clock of its own: one tick per stretch of talk or per message.
   - Source: Pavlik & Anderson's spacing model; Shannon information.
 - **L · light**
-  - Product over later sheets of `(1 − c)`, where `c` is the share of the fragment's information a later sheet retraces in labels while changing the rest, zeroed at the store's own median.
+  - Product of `(1 − c)` over the later sheets laid directly over the fragment, where `c` is the share of its information a later sheet retraces in labels while changing the rest, zeroed at the store's own median.
+  - A sheet lies directly over the newest earlier fragment holding each of its labels and words, never one beneath that: a newer holder already lies over the older ones. A label's first sighting holds it once the second arrives. A sheet's covers are one fragment per label or word it holds, however long the thread.
   - A lone shared word is not a retrace, so small talk sharing a word with a fact never covers it.
   - The owner or the agent repeating a whole fragment is a use, not a cover. A tool repeating a reading: the newer reading covers the older.
   - Only sheets laid after the latest whole repeat count.
