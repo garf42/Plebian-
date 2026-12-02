@@ -185,6 +185,43 @@ type entry struct {
 	until  time.Time
 	rdates []time.Time
 	except map[int64]bool
+
+	// Each instance's span: calendar days in the entry's zone, then exact time.
+	days  int
+	exact time.Duration
+}
+
+// endOf is the end of the instance that starts at st: its calendar days on in the entry's
+// zone (a day across a clock change ends at the same local time), then its exact time.
+func (e entry) endOf(st time.Time) time.Time {
+	if e.days != 0 {
+		w := st.UTC().Add(e.zone(st)) // st's local time, its fields read as UTC
+		st = e.zone.at(w.AddDate(0, 0, e.days))
+	}
+	return st.Add(e.exact)
+}
+
+// nominal reads a DURATION (3.3.6) as its calendar days (a week is seven) and the exact
+// time beyond them.
+func nominal(p *ical.Prop) (days int, exact time.Duration, err error) {
+	d, err := p.Duration()
+	if err != nil {
+		return 0, 0, err
+	}
+	v := strings.ToUpper(p.Value)
+	if date, _, _ := strings.Cut(strings.TrimLeft(v, "+-P"), "T"); date != "" {
+		n, err := strconv.Atoi(date[:len(date)-1])
+		if err != nil {
+			return 0, d, nil // shortcut: a value outside 3.3.6's grammar that go-ical reads stays exact time
+		}
+		if days = n; date[len(date)-1] == 'W' {
+			days = 7 * n
+		}
+		if strings.HasPrefix(v, "-") {
+			days = -days
+		}
+	}
+	return days, d - time.Duration(days)*24*time.Hour, nil
 }
 
 func (c *Calendar) entries(ctx context.Context, body []byte) ([]entry, error) {
@@ -222,19 +259,25 @@ func (c *Calendar) entries(ctx context.Context, body []byte) ([]entry, error) {
 		}
 		start := z.at(wall)
 		allDay := ds.ValueType() == ical.ValueDate || len(ds.Value) == len("20060102")
-		end := start // a DATE-TIME start with neither DTEND nor DURATION ends as it starts (3.6.1)
+		e := entry{key: key, uid: uid.Value, start: start, ev: ev, allDay: allDay, speaker: "calendar", zone: z, except: map[int64]bool{}}
+		// The span (3.6.1): a DTEND is exact time from DTSTART, or calendar days when both
+		// are DATEs; a DURATION's days and weeks are calendar days and the rest exact
+		// (3.3.6); with neither, a DATE lasts its one day and a DATE-TIME ends as it starts.
 		if p := ev.Props.Get(ical.PropDateTimeEnd); p != nil {
 			if w, z, err := zs.when(p, p.Value); err == nil {
-				end = z.at(w)
+				if allDay && len(p.Value) == len("20060102") {
+					e.days = int(w.Sub(wall) / (24 * time.Hour))
+				} else {
+					e.exact = z.at(w).Sub(start)
+				}
 			}
 		} else if p := ev.Props.Get(ical.PropDuration); p != nil {
-			if d, err := p.Duration(); err == nil {
-				end = start.Add(d)
-			}
+			e.days, e.exact, _ = nominal(p)
 		} else if allDay {
-			end = start.Add(24 * time.Hour) // a DATE start lasts one day (3.6.1)
+			e.days = 1
 		}
-		e := entry{key: key, uid: uid.Value, start: start, end: end, ev: ev, allDay: allDay, speaker: "calendar", zone: z, except: map[int64]bool{}}
+		e.end = e.endOf(start)
+		end := e.end
 		if r := ev.Props.Get(ical.PropRecurrenceRule); r != nil {
 			e.rule, e.until, _ = recurrence(r, wall) // a rule that does not parse leaves DTSTART alone
 		}
@@ -576,7 +619,7 @@ func (c *Calendar) due(ctx context.Context, body []byte) error {
 			continue
 		}
 		for _, st := range e.starts(now, until) {
-			en := st.Add(e.end.Sub(e.start))
+			en := e.endOf(st)
 			row := underlay.Row{Source: "calendar", Lines: Lines(e.speaker, st, "due: "+describe(e.ev, st, en, e.allDay, loc))}
 			if _, _, err := c.L.Put(ctx, c.Watch, "calendar", "due/"+e.key+"/"+st.UTC().Format(time.RFC3339), st, en, row, body); err != nil {
 				return err
