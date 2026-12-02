@@ -58,6 +58,10 @@ func (g *gm) state(t *testing.T) (s struct {
 	Paired    bool
 	Emoji     string
 	Refreshes int
+	Holding   int
+	Reads     int
+	Lists     int
+	Listeners int
 }) {
 	resp, err := http.Get(g.url + "/control/state")
 	if err != nil {
@@ -98,12 +102,43 @@ func (g *gm) pair(t *testing.T) string {
 	return emoji
 }
 
-func (g *gm) run(t *testing.T) context.CancelFunc {
+// run runs the feed; stop ends it and returns once its Run has.
+func (g *gm) run(t *testing.T) (stop func()) {
 	c, cancel := context.WithCancel(ctx)
 	done := make(chan struct{})
-	go func() { g.feed.Run(c); close(done) }()
-	t.Cleanup(func() { cancel(); <-done })
-	return cancel
+	f := g.feed
+	go func() { f.Run(c); close(done) }()
+	stop = func() { cancel(); <-done }
+	t.Cleanup(stop)
+	return stop
+}
+
+// restart is the server starting again: a new link and feed on the same secrets and
+// store, running.
+func (g *gm) restart(t *testing.T) {
+	g.link = &feeds.Messages{Secrets: &config.Secrets{Path: g.e.sec.Path}, Source: g.url, Life: ctx}
+	g.feed = &feeds.Texts{L: g.e.l, Link: g.link, Usual: hour}
+	g.link.Changed = g.feed.Kick
+	g.run(t)
+}
+
+// mark is the texts cursor: the phone's stamp the link's last read-back covered ("" before
+// the first).
+func mark(t *testing.T, g *gm) (c string) {
+	g.e.s.DB.QueryRow(`SELECT cursor FROM feeds WHERE feed='texts'`).Scan(&c)
+	return c
+}
+
+// stamp is a phone's stamp as the texts cursor holds it.
+func stamp(m texts.Message) string { return time.UnixMilli(m.TsMs).UTC().Format(time.RFC3339Nano) }
+
+// landings counts every text row, those an edit covers included: a text that landed
+// twice counts twice.
+func landings(t *testing.T, g *gm) (n int) {
+	if err := g.e.s.DB.QueryRow(`SELECT COUNT(*) FROM heard WHERE source='text'`).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	return n
 }
 
 // D4: the link pairs only on the phone's confirmation of the emoji the handshake
@@ -190,6 +225,9 @@ func TestTextsLand(t *testing.T) {
 }
 
 // D5: a refreshed session token is kept, so the link connects again after a restart.
+// D18: the stopped link refreshes nothing on its way down, so the token it saved last is
+// the one Google holds (libgm's long poll ends by Disconnect, not by the stream's
+// context; CI server run 46741707998).
 func TestTextsRefreshKept(t *testing.T) {
 	g := newGM(t)
 	g.control(t, "/control/token_ttl", map[string]int64{"seconds": 1800}, nil) // inside libgm's one-hour refresh margin
@@ -198,18 +236,108 @@ func TestTextsRefreshKept(t *testing.T) {
 	until(t, 30*time.Second, "a token refresh", func() bool { return g.state(t).Refreshes > 0 })
 	g.fake.Inject(texts.Message{ConversationID: "c1", MessageID: "a", Sender: "+15550100", Text: "first"})
 	until(t, 30*time.Second, "the first text", func() bool { return len(rows(t, g.e.s, "text")) == 1 })
+	refreshes := g.state(t).Refreshes
 	stop()
-	time.Sleep(time.Second)
-	// The server restarts: a new link on the same secrets.
-	g.link = &feeds.Messages{Secrets: &config.Secrets{Path: g.e.sec.Path}, Source: g.url, Life: ctx}
-	g.feed = &feeds.Texts{L: g.e.l, Link: g.link, Usual: hour}
-	g.link.Changed = g.feed.Kick
-	g.run(t)
+	if n := g.state(t).Refreshes - refreshes; n != 0 {
+		t.Fatalf("the stopped link refreshed its token %d times on its way down", n)
+	}
+	g.restart(t)
 	g.fake.Inject(texts.Message{ConversationID: "c1", MessageID: "b", Sender: "+15550100", Text: "second"})
 	until(t, 30*time.Second, "the text after the restart", func() bool { return len(rows(t, g.e.s, "text")) == 2 })
 	if st := g.feed.Status(ctx); !strings.HasPrefix(st, "last landing") {
 		t.Fatalf("status after the restart %q", st)
 	}
+}
+
+// D18: a refresh libgm has in flight when the link stops is saved all the same, so the
+// restarted link presents the token Google holds.
+func TestTextsRefreshInFlight(t *testing.T) {
+	g := newGM(t)
+	g.control(t, "/control/token_ttl", map[string]int64{"seconds": 1800}, nil) // inside libgm's one-hour margin: it refreshes each time its long poll ends
+	g.pair(t)
+	stop := g.run(t)
+	g.fake.Inject(texts.Message{ConversationID: "c1", MessageID: "a", Sender: "+15550100", Text: "first"})
+	until(t, 30*time.Second, "the first text", func() bool { return len(rows(t, g.e.s, "text")) == 1 })
+	g.control(t, "/control/refresh", map[string]bool{"hold": true}, nil)
+	t.Cleanup(func() { g.control(t, "/control/refresh", map[string]bool{"hold": false}, nil) })
+	g.control(t, "/control/poll", map[string]int{"status": 503}, nil) // Google ends the long poll; libgm refreshes before it opens the next
+	until(t, 30*time.Second, "libgm's refresh to reach Google", func() bool { return g.state(t).Holding == 1 })
+	g.control(t, "/control/poll", map[string]int{"status": 0}, nil)
+	stop()
+	saved := g.e.sec.Get("texts")
+	g.control(t, "/control/refresh", map[string]bool{"hold": false}, nil)
+	until(t, 30*time.Second, "the token refreshed after the stop to be saved", func() bool { return g.e.sec.Get("texts") != saved })
+	g.restart(t)
+	g.fake.Inject(texts.Message{ConversationID: "c1", MessageID: "b", Sender: "+15550100", Text: "second"})
+	until(t, 30*time.Second, "the text after the restart", func() bool { return len(rows(t, g.e.s, "text")) == 2 })
+}
+
+// D19, D20: texts that reach the phone while the link is down (the server restarting)
+// land once each when it is back: read back from the phone when Google does not push
+// them again, and once still when Google does and the link also reads them back. A later
+// BROWSER_ACTIVE reads back only what is newer than the last read-back covered.
+func TestTextsRestartCatchUp(t *testing.T) {
+	for _, redeliver := range []bool{false, true} {
+		g := newGM(t)
+		g.control(t, "/control/redeliver", map[string]bool{"on": redeliver}, nil)
+		g.pair(t)
+		stop := g.run(t)
+		g.fake.Inject(texts.Message{ConversationID: "c1", MessageID: "a", Sender: "+15550100", Name: "Dale", Text: "first"})
+		until(t, 30*time.Second, "the first text", func() bool { return len(rows(t, g.e.s, "text")) == 1 })
+		until(t, 30*time.Second, "the link's first read-back", func() bool { return mark(t, g) != "" })
+		stop()
+		until(t, 30*time.Second, "Google to see the link's stream closed", func() bool { return g.state(t).Listeners == 0 })
+		reads := g.state(t).Reads
+		g.fake.Inject(texts.Message{ConversationID: "c1", MessageID: "b", Sender: "+15550100", Text: "on the way"})
+		g.fake.Inject(texts.Message{ConversationID: "c2", MessageID: "c", Sender: "+15550101", Text: "jars by Sunday"})
+		g.restart(t)
+		until(t, 30*time.Second, fmt.Sprintf("redeliver %v: the texts sent while the link was down", redeliver), func() bool { return len(rows(t, g.e.s, "text")) == 3 })
+		// Both conversations read back, then a text the open stream carries: it lands after
+		// the read-back has handed over everything it read.
+		until(t, 30*time.Second, fmt.Sprintf("redeliver %v: the link to read both conversations back", redeliver), func() bool { return g.state(t).Reads >= reads+2 })
+		d := g.fake.Inject(texts.Message{ConversationID: "c1", MessageID: "d", Sender: "+15550100", Text: "here"})
+		until(t, 30*time.Second, fmt.Sprintf("redeliver %v: the text after the read-back", redeliver), func() bool { return len(rows(t, g.e.s, "text")) == 4 })
+		// The phone makes the session the active one again (libgm asked for its updates
+		// after a gap): the read-back covers d, pushed since the last one, then nothing new.
+		g.control(t, "/control/browser_active", nil, nil)
+		until(t, 30*time.Second, fmt.Sprintf("redeliver %v: the read-back to cover the pushed text", redeliver), func() bool { return mark(t, g) == stamp(d) })
+		reads = g.state(t).Reads
+		g.control(t, "/control/browser_active", nil, nil)
+		// A text pushed after that BROWSER_ACTIVE lands after its read-back has run; stamped
+		// before the read-back's mark, no read-back ever fetches its conversation.
+		g.fake.Inject(texts.Message{ConversationID: "c3", MessageID: "e", Sender: "+15550102", Text: "the jars", TsMs: d.TsMs - 1})
+		until(t, 30*time.Second, fmt.Sprintf("redeliver %v: the text after the second read-back", redeliver), func() bool { return len(rows(t, g.e.s, "text")) == 5 })
+		if n := g.state(t).Reads - reads; n != 0 {
+			t.Fatalf("redeliver %v: a BROWSER_ACTIVE with nothing new read %d conversations back", redeliver, n)
+		}
+		if n := landings(t, g); n != 5 {
+			t.Fatalf("redeliver %v: 5 texts landed %d times", redeliver, n)
+		}
+		for _, r := range rows(t, g.e.s, "text") {
+			if r.ext == "c1/b" && !bytes.Contains(r.b, []byte("Dale")) {
+				t.Fatalf("redeliver %v: a text read back lands under %q", redeliver, r.b)
+			}
+		}
+	}
+}
+
+// D19: before any text lands, a read-back starts where the link's first read-back left
+// the phone's own stamps, never at the server's clock: a text the phone stamps behind
+// the server's clock (a box whose clock runs ahead, or a phone's behind) that arrives
+// while the link is down still lands.
+func TestTextsRestartBeforeAnyText(t *testing.T) {
+	g := newGM(t)
+	g.control(t, "/control/redeliver", map[string]bool{"on": false}, nil)
+	g.pair(t)
+	stop := g.run(t)
+	// The phone answered the first read-back, so the link's session was the active one: a
+	// text after the stop is pushed to that closed session and never handed on.
+	until(t, 30*time.Second, "the link's first read-back", func() bool { return g.state(t).Lists > 0 && mark(t, g) != "" })
+	stop()
+	until(t, 30*time.Second, "Google to see the link's stream closed", func() bool { return g.state(t).Listeners == 0 })
+	g.fake.Inject(texts.Message{ConversationID: "c1", MessageID: "a", Sender: "+15550100", Text: "first", TsMs: g.e.clock.Now().Add(-time.Hour).UnixMilli()})
+	g.restart(t)
+	until(t, 30*time.Second, "a text sent while the link was down, before any text landed", func() bool { return len(rows(t, g.e.s, "text")) == 1 })
 }
 
 // D6: texts that reach the long poll together all land (libgm parses one payload per

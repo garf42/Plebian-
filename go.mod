@@ -59,7 +59,6 @@ require (
 	golang.org/x/tools v0.52.1-0.20261106145633-d407941a339a // indirect
 	golang.zx2c4.com/wintun v0.0.0-20230126152724-0fa3db229ce2 // indirect
 	golang.zx2c4.com/wireguard/windows v1.0.1 // indirect
-	google.golang.org/protobuf v1.36.12 // indirect
 	gvisor.dev/gvisor v0.0.0-20261117040555-0303b2605d5e // indirect
 	modernc.org/libc v1.80.1 // indirect
 	modernc.org/mathutil v1.7.1 // indirect
@@ -79,6 +78,7 @@ require (
 	go.mau.fi/mautrix-gmessages v0.2611.0
 	go.mau.fi/util v0.11.1
 	golang.org/x/net v0.63.0
+	google.golang.org/protobuf v1.36.12
 	modernc.org/sqlite v1.63.0
 	plebian/tests/fixtures v0.0.0
 	tailscale.com v1.106.1

@@ -168,7 +168,7 @@ Optional, any time (PL-07). Plebian links to Google Messages as a linked device,
 - `texts.burst`: several texts in a few seconds (a group chat): all land.
 - `texts.reply`: a text they send from the phone lands nothing. They ask the agent to reply to a text; it drafts; after their word the recipient gets it once, exactly as drafted.
 - `texts.airplane`: airplane mode on the phone for ten minutes while a text arrives, then off: it lands, at the time the phone stamped it.
-- `texts.restart`: restart the server (`sudo runuser -u plebian -- env XDG_RUNTIME_DIR=/run/user/$(id -u plebian) systemctl --user restart plebian.service`): the link comes back without pairing again, and the row shows its last landing.
+- `texts.restart`: stop the server (`sudo runuser -u plebian -- env XDG_RUNTIME_DIR=/run/user/$(id -u plebian) systemctl --user stop plebian.service`), have someone text them, then start it (the same command with `start`): the link comes back without pairing again, the text sent while it was stopped lands once at the time the phone stamped it, and the row shows its last landing.
 - `texts.refresh`: a day later, texts still land (the session's refreshed token was kept). Ask about it on the next run of this skill.
 - `texts.signed-out`: only if the owner wants it checked, since it ends the link and they pair again after: on the phone, Device pairing → remove Plebian's browser. The **Texts** row reads `signed out`, and once the quiet outruns the longest texts have had, the agent asks about it in **Tasks**. Otherwise `not run`.
 
