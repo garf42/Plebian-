@@ -367,15 +367,27 @@ func (e *evq) take() []any {
 // Stream connects with the saved session and hands over each text that reaches the
 // owner (incoming, as received: the decrypted event bytes) until the link drops. Each
 // time the phone makes the link's session the active one, the texts that reached the
-// phone after since are first read back from it (catchUp).
-func (m *Messages) Stream(ctx context.Context, since time.Time, fn func(raw []byte, t Text) error) error {
+// phone after since are first read back from it (catchUp), and covered is handed the
+// phone's stamp that read-back covered, where the next one starts.
+func (m *Messages) Stream(ctx context.Context, since time.Time, fn func(raw []byte, t Text) error, covered func(time.Time) error) error {
 	ad := m.session()
 	if ok, _ := m.Paired(ctx); !ok {
 		return errors.New("the texts link is not paired")
 	}
 	cli := libgm.NewClient(ad, nil, m.logger(), m.settings())
 	q := &evq{more: make(chan struct{}, 1)}
-	cli.SetEventHandler(q.push)
+	// A refreshed token is saved by the goroutine that refreshed it, before libgm goes on
+	// (refreshAuthToken triggers AuthTokenRefreshed once it holds the new token, client.go):
+	// a refresh still in flight or queued when the stream stops is saved all the same.
+	cli.SetEventHandler(func(e any) {
+		if _, ok := e.(*events.AuthTokenRefreshed); ok {
+			if err := m.save(cli.AuthData); err != nil {
+				q.push(fmt.Errorf("saving the refreshed token: %w", err))
+			}
+			return
+		}
+		q.push(e)
+	})
 	if err := cli.FetchConfig(ctx); err == nil && cli.Config.GetDeviceInfo().GetEmail() == "" {
 		return m.unpair(ad, errSignedOut) // the cookies no longer sign in (bridge: GMLoggedOutNoEmailInConfig)
 	}
@@ -408,10 +420,8 @@ func (m *Messages) Stream(ctx context.Context, since time.Time, fn func(raw []by
 		}
 		for _, e := range q.take() {
 			switch e := e.(type) {
-			case *events.AuthTokenRefreshed:
-				if err := m.save(cli.AuthData); err != nil {
-					return err
-				}
+			case error:
+				return e
 			case *libgm.WrappedMessage:
 				if t, ok := m.text(ctx, cli, e.Message); ok {
 					if err := fn(e.Data, t); err != nil {
@@ -420,8 +430,15 @@ func (m *Messages) Stream(ctx context.Context, since time.Time, fn func(raw []by
 				}
 			case *gmproto.UserAlertEvent:
 				if e.GetAlertType() == gmproto.AlertType_BROWSER_ACTIVE {
-					if err := m.catchUp(ctx, cli, since, fn); err != nil {
+					through, err := m.catchUp(ctx, cli, since, fn)
+					if err != nil {
 						return err
+					}
+					if !through.Equal(since) {
+						if err := covered(through); err != nil {
+							return err
+						}
+						since = through
 					}
 				}
 			case *events.ListenFatalError:
@@ -470,26 +487,41 @@ const (
 // does when its session becomes the active one (handlegmessages.go handleUserAlert,
 // syncMissedEvents): what the phone pushed while no session of this link was listening
 // may never be pushed again (libgm longpoll.go: "events the phone sent while the
-// connection was down may not be redelivered"). They are handed over oldest first, so
-// one that fails leaves every text after it to the next catch-up.
+// connection was down may not be redelivered"). They are handed over oldest first.
+//
+// It returns the phone's stamp the read-back covered: the newest last-text stamp of the
+// conversations it listed, as the bridge moves its marker over what a sync covered
+// (chatsync.go SyncConversations); on an error, since, so the next read-back reads the
+// same again. since and every stamp it meets are the phone's own, never the server's
+// clock. A zero since (no read-back yet) lands nothing and only finds that stamp: what
+// the phone held before the link first streamed is not read back, and an empty phone
+// covers up to the epoch.
 // shortcut: one page of each at the bridge's sizes; more conversations or texts than
 // those while the link is down wait for paging with the responses' cursors.
-// shortcut: since is the newest text landed, so a read-back that fails after this
-// session's stream landed a newer text leaves the texts between to no later read-back;
-// a read-back cursor of its own closes that if it is ever seen.
-func (m *Messages) catchUp(ctx context.Context, cli *libgm.Client, since time.Time, fn func(raw []byte, t Text) error) error {
+func (m *Messages) catchUp(ctx context.Context, cli *libgm.Client, since time.Time, fn func(raw []byte, t Text) error) (time.Time, error) {
 	convs, err := cli.ListConversations(ctx, &gmproto.ListConversationsRequest{Count: catchUpConversations, Folder: gmproto.ListConversationsRequest_INBOX})
 	if err != nil {
-		return err
+		return since, err
+	}
+	through := since
+	if since.IsZero() {
+		through = time.UnixMicro(0)
 	}
 	var missed []*gmproto.Message
 	for _, c := range convs.GetConversations() {
-		if !time.UnixMicro(c.GetLastMessageTimestamp()).After(since) {
+		last := time.UnixMicro(c.GetLastMessageTimestamp())
+		if !last.After(since) {
+			continue
+		}
+		if last.After(through) {
+			through = last
+		}
+		if since.IsZero() {
 			continue
 		}
 		msgs, err := cli.FetchMessages(ctx, c.GetConversationID(), catchUpTexts, nil)
 		if err != nil {
-			return err
+			return since, err
 		}
 		for _, x := range msgs.GetMessages() {
 			if time.UnixMicro(x.GetTimestamp()).After(since) {
@@ -508,10 +540,10 @@ func (m *Messages) catchUp(ctx context.Context, cli *libgm.Client, since time.Ti
 			err = fn(raw, t)
 		}
 		if err != nil {
-			return err
+			return since, err
 		}
 	}
-	return nil
+	return through, nil
 }
 
 func (m *Messages) conversation(ctx context.Context, cli *libgm.Client, id string) *gmproto.Conversation {

@@ -13,16 +13,19 @@
 //	POST /control/cookies    a session signed in elsewhere (a private window) -> the cookie map
 //	POST /control/inject     {"conversation_id","message_id","sender","name","text","ts_ms"} a text arrives
 //	POST /control/token_ttl  {"seconds"} the lifetime of tokens issued from now on
+//	POST /control/refresh    {"hold"} whether token refreshes wait (held) before Google answers them; false lets the held ones through
 //	POST /control/sign_out   the account signs Messages out on the phone
 //	POST /control/poll       {"status"} Google ends the open long polls and answers new ones with this status (0: as usual)
 //	POST /control/redeliver  {"on"} whether a long poll opened later is handed what was pushed while none was open (on at start)
+//	POST /control/browser_active  the phone tells the active session again that it is the active one
 //	GET  /control/sent       texts the phone sent for the link
-//	GET  /control/state      {"signed_in","pairing","paired","listeners","refreshes","emoji","reads"}
+//	GET  /control/state      {"signed_in","pairing","paired","listeners","refreshes","holding","emoji","reads"}
 //	GET  /control/requests   every request, byte-exact
 //
 // The phone keeps every conversation's texts and answers the link's reads of them
 // (ListConversations, ListMessages, newest first); it tells a session it is the active
-// one (BROWSER_ACTIVE) when the session asks for its updates.
+// one (BROWSER_ACTIVE) when the session asks for its updates (GET_UPDATES, which libgm
+// also sends after a long-poll gap and after hours without data: longpoll.go).
 package texts
 
 import (
@@ -117,6 +120,8 @@ type GM struct {
 	token      []byte            // the only token accepted
 	ttl        time.Duration
 	refreshes  int
+	hold       chan struct{} // while set, a refresh waits for it to close
+	holding    int           // refreshes waiting
 	browser    *gmproto.Device
 	phone      phone
 	pair       *pairing
@@ -329,6 +334,29 @@ func (g *GM) Handler() http.Handler {
 		g.mu.Unlock()
 		fixtures.WriteJSON(w, 200, map[string]bool{"ok": true})
 	})
+	mux.HandleFunc("POST /control/refresh", func(w http.ResponseWriter, r *http.Request) {
+		var x struct{ Hold bool }
+		if !fixtures.ReadJSON(w, r, &x) {
+			return
+		}
+		g.mu.Lock()
+		if x.Hold && g.hold == nil {
+			g.hold = make(chan struct{})
+		} else if !x.Hold && g.hold != nil {
+			close(g.hold)
+			g.hold = nil
+		}
+		g.mu.Unlock()
+		fixtures.WriteJSON(w, 200, map[string]bool{"ok": true})
+	})
+	mux.HandleFunc("POST /control/browser_active", func(w http.ResponseWriter, r *http.Request) {
+		g.mu.Lock()
+		if g.keys != nil && g.session != "" {
+			g.update(&gmproto.UpdateEvents{Event: &gmproto.UpdateEvents_UserAlertEvent{UserAlertEvent: &gmproto.UserAlertEvent{AlertType: gmproto.AlertType_BROWSER_ACTIVE}}})
+		}
+		g.mu.Unlock()
+		fixtures.WriteJSON(w, 200, map[string]bool{"ok": true})
+	})
 	mux.HandleFunc("POST /control/sign_out", func(w http.ResponseWriter, r *http.Request) {
 		g.mu.Lock()
 		session := g.session
@@ -373,7 +401,7 @@ func (g *GM) Handler() http.Handler {
 			emoji = g.pair.emoji
 		}
 		fixtures.WriteJSON(w, 200, map[string]any{"signed_in": g.cookies != nil, "pairing": g.pair != nil, "paired": g.keys != nil,
-			"listeners": g.listeners, "refreshes": g.refreshes, "emoji": emoji, "reads": g.reads})
+			"listeners": g.listeners, "refreshes": g.refreshes, "holding": g.holding, "emoji": emoji, "reads": g.reads})
 	})
 	mux.HandleFunc("GET /control/requests", func(w http.ResponseWriter, r *http.Request) {
 		fixtures.WriteJSON(w, 200, g.log.List())
@@ -483,6 +511,24 @@ func (g *GM) registerRefresh(w http.ResponseWriter, r *http.Request) {
 	if !g.tokenOK(x.GetMessageAuth().GetTachyonAuthToken()) {
 		unauthorized(w)
 		return
+	}
+	g.mu.Lock()
+	hold := g.hold
+	if hold != nil {
+		g.holding++
+	}
+	g.mu.Unlock()
+	if hold != nil {
+		select {
+		case <-hold:
+		case <-r.Context().Done():
+		}
+		g.mu.Lock()
+		g.holding--
+		g.mu.Unlock()
+		if r.Context().Err() != nil {
+			return
+		}
 	}
 	g.mu.Lock()
 	defer g.mu.Unlock()
