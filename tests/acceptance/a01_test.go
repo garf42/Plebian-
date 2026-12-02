@@ -39,8 +39,26 @@ var churn = []string{"/proc", "/sys", "/dev", "/run", "/tmp", "/var/tmp", "/var/
 var allowed = []string{"/etc/passwd", "/etc/group", "/etc/shadow", "/etc/gshadow", "/etc/passwd-", "/etc/group-", "/etc/shadow-", "/etc/gshadow-",
 	"/etc/.pwd.lock", "/var/lib/systemd/linger/plebian", "/var/lib/systemd/linger/plebian-tools", "/var/lib/systemd/linger"}
 
-func snapshot(skip string) map[string]string {
-	return tree("/", append(append([]string{}, churn...), skip), "/opt/plebian-acc-")
+func snapshot(skip ...string) map[string]string {
+	return tree("/", append(append([]string{}, churn...), skip...), "/opt/plebian-acc-")
+}
+
+// packageState is the state of the packages already on the box: each /var/lib/<name> that
+// dpkg says belongs to an installed package (dpkg-query -S), written by that package's own
+// daemons and timers whatever install does (snapd's state.json, CI run 46871309925; Ubuntu
+// Pro's apt-esm root). systemd's is left compared, since install acts through it (the
+// accounts' linger flags; its timer stamps are churn). A directory no package owns, where
+// install might keep state outside its root, is compared.
+func packageState() []string {
+	ents, _ := os.ReadDir("/var/lib")
+	var out []string
+	for _, e := range ents {
+		p := filepath.Join("/var/lib", e.Name())
+		if e.IsDir() && e.Name() != "systemd" && exec.Command("dpkg-query", "-S", p).Run() == nil {
+			out = append(out, p)
+		}
+	}
+	return out
 }
 
 // tree reads every path under root but those in skip (each a tree, or a file alone) and the
@@ -359,6 +377,7 @@ type a01 struct {
 	added                                          addedPkgs
 	canary                                         canary
 	before, during, after                          map[string]string
+	state                                          []string // packageState, read before install
 	listen                                         []string
 	canaryDuring                                   bool
 	canaryAfter                                    bool
@@ -393,7 +412,8 @@ func init() {
 			}
 			st.pkgRemoved = !pkgInstalled()
 			st.pkgsBefore, st.lacking = installedPkgs(), lacking(t)
-			st.before = snapshot(st.canary.dir)
+			st.state = packageState()
+			st.before = snapshot(append(st.state, st.canary.dir)...)
 			return &H{T: t}
 		},
 		Drive: func(h *H) {
@@ -402,7 +422,7 @@ func init() {
 			var v struct{ Commit string }
 			st.version = h.Do("GET", "/v1/version", nil, &v, false) == 200
 			st.commit = v.Commit
-			st.during = snapshot(st.canary.dir)
+			st.during = snapshot(append(st.state, st.canary.dir)...)
 			st.pkgAfterInstall, st.added = pkgInstalled(), added(st.pkgsBefore, st.lacking)
 			h.T.Logf("apt resolved %d packages for %s; install added %d: %v; beyond what the box lacks: %v; allowed by their scripts or links alone: %v",
 				len(st.lacking), hostPackage, len(st.added.names), st.added.names, st.added.beyond, st.added.unlisted(diff(st.before, st.during)))
@@ -410,7 +430,7 @@ func init() {
 			st.canaryDuring = st.canary.alive()
 			runOut(h.T, sudo(filepath.Join(h.Root, "bin", "plebian"), "uninstall", "--root", h.Root))
 			time.Sleep(time.Second)
-			st.after = snapshot(st.canary.dir)
+			st.after = snapshot(append(st.state, st.canary.dir)...)
 			st.pkgAfterUninstall = pkgInstalled()
 			st.canaryAfter = st.canary.alive()
 			_, err := os.Stat(h.Root)

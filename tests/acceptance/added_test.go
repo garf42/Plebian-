@@ -63,3 +63,41 @@ func TestAddedRunsWithAptsHooks(t *testing.T) {
 		t.Fatalf("install added nothing, so apt never ran, yet a hook's path is allowed")
 	}
 }
+
+// TestPackageStateIsNotInstalls (n.proof D24): A01 leaves out the state directories of the
+// packages already on the box, which their own daemons write (snapd's state.json: CI run
+// 46871309925), and nothing else: a directory under /var/lib no package owns is compared,
+// and so is systemd's, through which install sets the accounts' linger flags.
+func TestPackageStateIsNotInstalls(t *testing.T) {
+	if _, err := exec.LookPath("dpkg-query"); err != nil {
+		t.Skip("no dpkg on this box")
+	}
+	unowned, err := os.MkdirTemp("/var/lib", "plebian-a01-unowned-")
+	if err != nil {
+		t.Skipf("/var/lib is not writable here: %v", err)
+	}
+	t.Cleanup(func() { os.RemoveAll(unowned) })
+	owned := ""
+	if ents, err := os.ReadDir("/var/lib"); err == nil {
+		for _, e := range ents {
+			p := filepath.Join("/var/lib", e.Name())
+			if e.IsDir() && e.Name() != "systemd" && exec.Command("dpkg-query", "-S", p).Run() == nil {
+				owned = p
+				break
+			}
+		}
+	}
+	got := map[string]bool{}
+	for _, p := range packageState() {
+		got[p] = true
+	}
+	if got[unowned] {
+		t.Fatalf("%s, which no package owns, is left out of A01's comparison: install could keep state there unseen", unowned)
+	}
+	if got["/var/lib/systemd"] {
+		t.Fatalf("/var/lib/systemd is left out of A01's comparison: a linger flag uninstall leaves would go unseen")
+	}
+	if owned != "" && !got[owned] {
+		t.Fatalf("%s, which dpkg says an installed package owns, is compared: its daemons' writes turn A01 red", owned)
+	}
+}
