@@ -253,9 +253,11 @@ func (c *Calendar) entries(ctx context.Context, body []byte) ([]entry, error) {
 		start := z.at(wall)
 		allDay := ds.ValueType() == ical.ValueDate || len(ds.Value) == len("20060102")
 		e := entry{key: key, uid: uid.Value, start: start, ev: ev, allDay: allDay, speaker: "calendar", zone: z, except: map[int64]bool{}}
-		// The span (3.6.1): a DTEND is exact time from DTSTART, or calendar days when both
-		// are DATEs; a DURATION's days and weeks are calendar days and the rest exact
-		// (3.3.6); with neither, a DATE lasts its one day and a DATE-TIME ends as it starts.
+		// The span (3.6.1): a DTEND is exact time from DTSTART, or whole days when both are
+		// DATEs (a DATE has no time and no zone, 3.3.4, so the "same exact duration" 3.8.5.3
+		// gives every instance is days); a DURATION's days and weeks are calendar days and
+		// the rest exact (3.3.6); with neither, a DATE lasts its one day and a DATE-TIME
+		// ends as it starts.
 		if p := ev.Props.Get(ical.PropDateTimeEnd); p != nil {
 			if w, z, err := zs.when(p, p.Value); err == nil {
 				if allDay && len(p.Value) == len("20060102") {
