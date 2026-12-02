@@ -190,6 +190,10 @@ fixtures: scenarios A01, A17, A18, A20; probe `tests/probes/backup`; TestOwnerPa
   kill_test: tests/ops/setup_test.go TestSetupTakesOmiFactsFromTheOmiSkill
   negative_check: seen red (2026-12-01, go test ./tests/ops on the host, step 6's earlier "Before pairing" line put back: "in that app **Unpair Device**, then **Forget** the Omi under Android's Bluetooth settings") — setup_test.go:166: a line about Omi's own app does not take it from the omi skill: "- Before pairing: the Omi charged and on, Bluetooth on. The Omi holds one phone link at a time: if O"; and (the omi skill's **Pairing** named as **Unpairing**) — setup_test.go:179: the setup skill names the omi skill's **Unpairing**, which it does not have
   status: killed
+- D39: install asks apt for the system packages' recommends too, putting packages on the box beyond what it lacks for what Plebian runs (constitution A01)
+  kill_test: tests/acceptance A01 writes_only_root_accounts_linger, uninstall_restores (tests/demons/n.ops-D39.patch)
+  negative_check: seen red (2026-12-02, plebian-sysd:22.04 without poppler-utils' dependencies, A01 against an artifact built with the patch) — writes_only_root_accounts_linger: install wrote outside its root: [/etc/ghostscript /etc/ghostscript/cidfmap.d /etc/ghostscript/cidfmap.d/90gs-cjk-resource-cns1.conf …]; uninstall_restores: after uninstall, changed: [/etc/ghostscript /etc/ghostscript/cidfmap.d …] (poppler-data, a recommend apt did not resolve for --no-install-recommends)
+  status: killed
 
 ## clauses
 - [ADVISORY] origin: derived — install and update reach each account's user manager through `systemctl start user@<uid>.service` (systemd returns once it is ready) and the manager's own socket; measured: on a box without dbus-user-session, the wait for a user bus that never came made install 140 s longer and `systemctl --user -M <account>@` fails there ("Transport endpoint is not connected")

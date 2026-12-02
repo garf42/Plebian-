@@ -1,0 +1,14 @@
+diff --git a/server/ops/host.go b/server/ops/host.go
+index 75e0ebc..681c479 100644
+--- a/server/ops/host.go
++++ b/server/ops/host.go
+@@ -103,7 +103,8 @@ func aptInstall(out io.Writer, pkgs ...string) error {
+ 		return fmt.Errorf("no apt-get on this box; install %s with its package manager", strings.Join(pkgs, " "))
+ 	}
+ 	env := append(os.Environ(), "DEBIAN_FRONTEND=noninteractive")
+-	for _, args := range [][]string{{"update", "-qq"}, append([]string{"install", "-y", "-qq", "--no-install-recommends"}, pkgs...)} {
++	// DEMON n.ops D39: the packages' recommends installed too
++	for _, args := range [][]string{{"update", "-qq"}, append([]string{"install", "-y", "-qq"}, pkgs...)} {
+ 		cmd := exec.Command("apt-get", args...)
+ 		cmd.Env = env
+ 		var b bytes.Buffer
