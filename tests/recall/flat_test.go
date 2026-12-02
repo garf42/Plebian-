@@ -26,13 +26,13 @@ import (
 // takes no longer than on a thousand-turn store, within noise. Both stores live the same
 // recent history through the real loop (n.assemble MR-3); the million-turn store has
 // 999,000-odd turns of the synthetic year beneath it, written at the grammar and
-// use-table level (G036). Each keeps its median word every SleepTurns turns, as the
-// sleep pass does, since the lamp's reach reads it. Then the same events are lived on
+// use-table level (G036). Each runs recall's part of the sleep pass every SleepTurns
+// turns (zero point, median word), as the loop does. Then the same events are lived on
 // both, one store after the other, and each stage of each turn's memory work is timed:
-// the round trip and index
-// (n.grammar), the cover of earlier lines (n.recall), the budget controller's read of the
-// outcomes settled since the last opening and the opening request's spotlight, bands,
-// build and count (n.assemble), and the whole event through the loop.
+// the round trip and index (n.grammar), the cover of earlier lines (n.recall), the budget
+// controller's read of the outcomes settled since the last opening and the opening
+// request's spotlight, bands, build and count (n.assemble), and the whole event through
+// the loop.
 //
 // Within noise: the median on the million-turn store is no more than the largest time
 // the thousand-turn store took for the same events, so the bound is the small store's

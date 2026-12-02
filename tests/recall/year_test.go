@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"os"
@@ -178,17 +179,19 @@ type life struct {
 	slept   int                      // turns at the last sleep
 }
 
-// sleep keeps the store's median word, the part of the sleep pass the lamp's reach reads,
-// as the loop's pass does every SleepTurns turns when the agent never idles. The kit
-// wires no sleep pass (G094), so the covering zero point stays 0. It runs between events,
-// never inside a timed one.
+// sleep runs recall's part of the sleep pass, as the loop's pass does every SleepTurns
+// turns when the agent never idles: the covering zero point resampled, then the store's
+// median word kept, which the lamp's reach reads. The kit wires no sleep pass and the
+// grammar's Re-Pair does not run here (G094). It runs between events, never inside a
+// timed one.
 func (l *life) sleep(t testing.TB) {
 	n := l.k.Turns()
 	if n/core.Defaults.SleepTurns == l.slept/core.Defaults.SleepTurns {
 		return
 	}
 	l.slept = n
-	if err := l.k.R.KeepMedianWord(context.Background()); err != nil {
+	ctx := context.Background()
+	if err := errors.Join(l.k.R.ResampleCover(ctx), l.k.R.KeepMedianWord(ctx)); err != nil {
 		t.Errorf("the sleep pass at turn %d: %v", n, err)
 	}
 }

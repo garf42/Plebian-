@@ -15,8 +15,8 @@ import (
 // is the stand-in that answers only from what its request shows (G036). A re-tell is the
 // owner telling again a fact the store held, because the agent asked for it (TP-06); a
 // repeat of a struck step is a call of a step without the words a redo of it added
-// (TP-07), counted from the sealed sheets. Each life keeps its median word every
-// SleepTurns turns, as the sleep pass does, since the lamp's reach reads it.
+// (TP-07), counted from the sealed sheets. Each life runs recall's part of the sleep
+// pass every SleepTurns turns (zero point, median word), as the loop does.
 func TestTP17Remembers(t *testing.T) {
 	long(t)
 	events := year.Year(1)
