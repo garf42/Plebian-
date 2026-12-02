@@ -1,9 +1,11 @@
 package omi
 
 import (
+	"archive/zip"
 	"bytes"
 	"encoding/binary"
 	"encoding/hex"
+	"io"
 	"reflect"
 	"testing"
 	"time"
@@ -150,5 +152,28 @@ func TestSMPDowngradeIsNotBooted(t *testing.T) {
 	<-ev
 	if d.State().Running != was || d.State().Firmware != "3.0.24" {
 		t.Fatalf("a lower version booted: %+v", d.State())
+	}
+}
+
+// The release package the simulator is updated with holds one image of Omi's own release
+// size (ImageBytes), which MCUboot reads as an image of the simulator's revision.
+func TestPackageImageIsReleaseSize(t *testing.T) {
+	base, err := Package(t.TempDir(), Config{Firmware: "3.0.24", Serial: "s"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	z, err := zip.OpenReader(base + ".zip")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer z.Close()
+	f, err := z.Open("omi.signed.bin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	img, _ := io.ReadAll(f)
+	m := readImage(img)
+	if len(img) != ImageBytes || m == nil || m.versionString() != "3.0.24" {
+		t.Fatalf("the package's image is %d bytes (want %d), an MCUboot image of 3.0.24: %v", len(img), ImageBytes, m != nil && m.versionString() == "3.0.24")
 	}
 }

@@ -164,9 +164,11 @@ func TestSearchFindsTaps(t *testing.T) {
 }
 
 // Approve and skip are signed decisions on a brief item: a bearer token alone changes
-// nothing; signed, the brief reads the item approved or skipped and keeps it listed.
+// nothing; signed, the brief reads the item approved or skipped and keeps it listed, whole:
+// an approved change's hands-on link (PL-06, n.ops) reaches the archive's open circle.
 func TestBriefDecisionsAreSigned(t *testing.T) {
-	brief := []map[string]any{{"id": "b1", "lane": "breakage", "text": "x", "state": "proposed"}, {"id": "p1", "lane": "security", "text": "y", "state": "proposed"}, {"id": "s1", "lane": "standing", "text": "z", "state": "offered"}}
+	const link = "https://claude.ai/code/session_01ABC?from=cli"
+	brief := []map[string]any{{"id": "b1", "lane": "breakage", "text": "x", "state": "proposed", "link": link}, {"id": "p1", "lane": "security", "text": "y", "state": "proposed"}, {"id": "s1", "lane": "standing", "text": "z", "state": "offered"}}
 	var granted []string
 	p := pairedServer(t, api.Hooks{
 		Week: func(context.Context) (any, error) {
@@ -205,6 +207,10 @@ func TestBriefDecisionsAreSigned(t *testing.T) {
 	}
 	if s := states(); s["p1"] != "skipped" || s["b1"] != "approved" || s["s1"] != "granted" || len(s) != 3 {
 		t.Fatalf("brief after the decisions: %v", s)
+	}
+	_, out := p.do("GET", "/v1/week", "", false)
+	if b1 := out["brief"].([]any)[0].(map[string]any); b1["link"] != link {
+		t.Fatalf("the approved change's hands-on link did not reach the app: %v", b1)
 	}
 	if len(granted) != 1 || granted[0] != "grant" {
 		t.Fatalf("the admin hook ran %v; approve and skip are data, grant is the loop's", granted)

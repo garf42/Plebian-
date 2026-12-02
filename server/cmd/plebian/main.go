@@ -517,11 +517,9 @@ func serve(args []string) error {
 			return same, out, err
 		},
 		SwitchModel: func(ctx context.Context, provider, model string) error {
-			rt, err := api.ModelRoute(ctx, s, nil, provider, model)
-			if err != nil {
+			if err := api.SelectModel(ctx, s, provider, model, "main"); err != nil {
 				return err
 			}
-			api.SetRole(ctx, s, rt, "main")
 			lp.Wake()
 			return nil
 		},
