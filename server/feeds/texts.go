@@ -83,7 +83,7 @@ func (t *Texts) Status(ctx context.Context) string {
 	if p, _ := t.Link.Paired(ctx); !p {
 		return "not connected"
 	}
-	if last := newest(ctx, t.L.S, "text", "landed_at"); last != "" {
+	if last, _ := newest(ctx, t.L.S, "text"); last != "" {
 		return "last landing " + last
 	}
 	return "connected"

@@ -157,7 +157,7 @@ func (c *Calendar) Tick(ctx context.Context, url string) error {
 	c.mu.Unlock()
 	if body == nil {
 		// After a restart the last feed is the newest calendar original landed.
-		if sha := newest(ctx, c.L.S, "calendar", "blob"); sha != "" {
+		if _, sha := newest(ctx, c.L.S, "calendar"); sha != "" {
 			body, _ = c.L.S.Blobs.Get(ctx, sha)
 		}
 	}
@@ -201,27 +201,20 @@ func (e entry) endOf(st time.Time) time.Time {
 	return st.Add(e.exact)
 }
 
-// nominal reads a DURATION (3.3.6) as its calendar days (a week is seven) and the exact
-// time beyond them.
+// nominal reads a DURATION (3.3.6) as its calendar days, the part before its T (a week
+// is seven), and the exact time after it; go-ical reads both parts.
 func nominal(p *ical.Prop) (days int, exact time.Duration, err error) {
 	d, err := p.Duration()
 	if err != nil {
 		return 0, 0, err
 	}
-	v := strings.ToUpper(p.Value)
-	if date, _, _ := strings.Cut(strings.TrimLeft(v, "+-P"), "T"); date != "" {
-		n, err := strconv.Atoi(date[:len(date)-1])
-		if err != nil {
-			return 0, d, nil // shortcut: a value outside 3.3.6's grammar that go-ical reads stays exact time
-		}
-		if days = n; date[len(date)-1] == 'W' {
-			days = 7 * n
-		}
-		if strings.HasPrefix(v, "-") {
-			days = -days
-		}
+	date := *p
+	date.Value, _, _ = strings.Cut(strings.ToUpper(p.Value), "T")
+	n, err := date.Duration()
+	if err != nil {
+		return 0, 0, err
 	}
-	return days, d - time.Duration(days)*24*time.Hour, nil
+	return int(n / (24 * time.Hour)), d - n, nil
 }
 
 func (c *Calendar) entries(ctx context.Context, body []byte) ([]entry, error) {

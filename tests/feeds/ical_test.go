@@ -246,9 +246,11 @@ END:VEVENT
 // D25: an entry ends in its own zone by calendar days. An all-day entry with no end lasts
 // its one day (3.6.1) to the next local midnight; a DATE DTEND counts calendar days; a
 // DURATION's days and weeks are calendar days and its hours exact (3.3.6), so across a
-// clock change (New York and Chicago on 2027-03-14 and 2027-11-07) a P1D ends at the same
-// local time and a PT24H twenty-four hours on. Each instance of a recurrence ends by its
-// own start (3.8.5.3).
+// clock change (New York and Chicago on 2027-03-14 and 2027-11-07) a P1D or a P1W ends at
+// the same local time and a PT24H twenty-four hours on. Each instance of a recurrence ends
+// by its own start (3.8.5.3). D28: the days are the entry's zone's, not the owner's: a P1D
+// in London across its change (2027-03-28, two weeks after New York's) ends at the same
+// London time.
 func TestCalendarEnds(t *testing.T) {
 	got := spans(t, `BEGIN:VEVENT
 UID:allday@fixture
@@ -292,6 +294,20 @@ DTSTART;TZID=America/Chicago:20271106T090000
 DURATION:P1D
 SUMMARY:Curing
 END:VEVENT
+BEGIN:VEVENT
+UID:p1w@fixture
+DTSTAMP:20261120T090000Z
+DTSTART;TZID=America/Chicago:20270310T090000
+DURATION:P1W
+SUMMARY:Scaffold hire
+END:VEVENT
+BEGIN:VEVENT
+UID:london@fixture
+DTSTAMP:20261120T090000Z
+DTSTART;TZID=Europe/London:20270327T090000
+DURATION:P1D
+SUMMARY:Supplier visit
+END:VEVENT
 `, utc("2027-03-01T00:00:00Z"), utc("2027-11-30T00:00:00Z"))
 	for uid, want := range map[string][]string{
 		"allday@fixture": {"2027-03-14T05:00:00Z/2027-03-15T04:00:00Z", "entry 2027-03-14T05:00:00Z/2027-03-15T04:00:00Z"},
@@ -299,9 +315,11 @@ END:VEVENT
 			"2027-03-15T04:00:00Z/2027-03-16T04:00:00Z", "entry 2027-03-13T05:00:00Z/2027-03-14T05:00:00Z"},
 		"dates@fixture": {"2027-03-07T05:00:00Z/2027-03-08T05:00:00Z", "2027-03-14T05:00:00Z/2027-03-15T04:00:00Z",
 			"entry 2027-03-07T05:00:00Z/2027-03-08T05:00:00Z"},
-		"p1d@fixture":   {"2027-03-13T15:00:00Z/2027-03-14T14:00:00Z", "entry 2027-03-13T15:00:00Z/2027-03-14T14:00:00Z"},
-		"pt24h@fixture": {"2027-03-13T15:00:00Z/2027-03-14T15:00:00Z", "entry 2027-03-13T15:00:00Z/2027-03-14T15:00:00Z"},
-		"fall@fixture":  {"2027-11-06T14:00:00Z/2027-11-07T15:00:00Z", "entry 2027-11-06T14:00:00Z/2027-11-07T15:00:00Z"},
+		"p1d@fixture":    {"2027-03-13T15:00:00Z/2027-03-14T14:00:00Z", "entry 2027-03-13T15:00:00Z/2027-03-14T14:00:00Z"},
+		"pt24h@fixture":  {"2027-03-13T15:00:00Z/2027-03-14T15:00:00Z", "entry 2027-03-13T15:00:00Z/2027-03-14T15:00:00Z"},
+		"fall@fixture":   {"2027-11-06T14:00:00Z/2027-11-07T15:00:00Z", "entry 2027-11-06T14:00:00Z/2027-11-07T15:00:00Z"},
+		"p1w@fixture":    {"2027-03-10T15:00:00Z/2027-03-17T14:00:00Z", "entry 2027-03-10T15:00:00Z/2027-03-17T14:00:00Z"},
+		"london@fixture": {"2027-03-27T09:00:00Z/2027-03-28T08:00:00Z", "entry 2027-03-27T09:00:00Z/2027-03-28T08:00:00Z"},
 	} {
 		if fmt.Sprint(got[uid]) != fmt.Sprint(want) {
 			t.Errorf("%s spans %v; want %v", uid, got[uid], want)

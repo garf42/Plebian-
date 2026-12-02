@@ -167,7 +167,7 @@ func (s *Setup) Cards(ctx context.Context) []map[string]any {
 		status := "not connected"
 		if c.set {
 			status = "connected"
-			if last := newest(ctx, s.Mail.L.S, c.feed, "landed_at"); last != "" {
+			if last, _ := newest(ctx, s.Mail.L.S, c.feed); last != "" {
 				status = "last landing " + last
 			}
 		}
