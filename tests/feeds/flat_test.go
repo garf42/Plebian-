@@ -53,7 +53,7 @@ func flat(t *testing.T, what string, onSmall, onLarge, walked float64) {
 	bound := onSmall * math.Log(year) / math.Log(perDay)
 	t.Logf("%s: %.0f pages at %d, %.0f at %d (bound %.1f; a walk of the large store's rows reads %.0f)", what, onSmall, perDay, onLarge, year, bound, walked)
 	if onLarge > bound {
-		t.Errorf("%s read %.0f pages at %d rows a source, past %.1f (%.0f at %d, times ln %d / ln %d)", what, onLarge, year, bound, onSmall, perDay, year, perDay)
+		t.Errorf("%s took %.0f pages at %d rows a source, past %.1f (%.0f at %d, times ln %d / ln %d)", what, onLarge, year, bound, onSmall, perDay, year, perDay)
 	}
 	if onLarge+walked <= bound {
 		t.Errorf("%s: a walk of the large store's rows (%.0f pages) on top of its %.0f stays within %.1f: the test cannot see one", what, walked, onLarge, bound)
