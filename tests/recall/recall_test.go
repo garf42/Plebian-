@@ -409,11 +409,11 @@ func TestLampUntilConsolidated(t *testing.T) {
 // exchange in a sleep pass's span before this one and the newest one before the span; for
 // a word as common as the median word or more, the newest. Asked again, a step done two
 // turns back, SleepTurns−1 turns back and exactly SleepTurns back counts three times, not
-// with the one done a turn before that, nor with the one this exchange opens; a step
-// done only past the span counts once, through its newest asking, though the agent has
-// restated the owner's words since or the call held them; owner words all as common as
-// the median word reach only their newest exchange in the span, and with a word one use
-// rarer every exchange in the span holding it.
+// with the one done a turn before that; a step done only past the span counts once,
+// through its newest asking, though the agent has restated the owner's words since or the
+// call held them; owner words all as common as the median word reach only their newest
+// past exchange in the span, not the one being assembled, and with a word one use rarer
+// every exchange in the span holding it.
 func TestFollowedUntilConsolidated(t *testing.T) {
 	s, g, r := open(t)
 	span := int64(core.Defaults.SleepTurns)
@@ -454,7 +454,8 @@ func TestFollowedUntilConsolidated(t *testing.T) {
 	at := photos()
 	inside := photos()
 	// The median word's equals and a word one use rarer: code, for, shed and is are said in
-	// every shed line and the three exchanges below; fine in every shed line and two.
+	// every shed line, the three exchanges below and the one being assembled; fine in every
+	// shed line, two of them and the one being assembled.
 	for n < from-21 {
 		filler()
 	}
@@ -475,8 +476,9 @@ func TestFollowedUntilConsolidated(t *testing.T) {
 	if n != from-1 || from-past != span+1 || from-at != span || from-inside != span-1 {
 		t.Fatalf("laid to turn %d, the edge at %d, %d and %d: the case is off its marks", n, past, at, inside)
 	}
-	// The exchange being assembled, not a past one.
-	photos()
+	// The exchange being assembled opens with the owner's words: not a past exchange, so
+	// not the newest holder of a common word.
+	ask("the code for shed is fine", "south check")
 	if err := r.KeepMedianWord(ctx); err != nil { // the sleep pass
 		t.Fatal(err)
 	}
@@ -506,7 +508,7 @@ func TestFollowedUntilConsolidated(t *testing.T) {
 		return n
 	}
 	if c := count("back up the photos to the vault"); c != 3 {
-		t.Errorf("asked again, the photos step counts in %d exchanges, not 3: those laid 2 and %d turns back, in a sleep pass's span (%d turns), and the one laid %d back, the newest before it; not the one laid %d back or older, nor the one this exchange opens", c, from-inside, span, from-at, from-past)
+		t.Errorf("asked again, the photos step counts in %d exchanges, not 3: those laid 2 and %d turns back, in a sleep pass's span (%d turns), and the one laid %d back, the newest before it; not the one laid %d back or older", c, from-inside, span, from-at, from-past)
 	}
 	if c := count("rotate the camera logs now"); c != 1 {
 		t.Errorf("asked again, the logs step, done only past the span and restated by the agent since, counts in %d exchanges, not 1 (its newest asking)", c)
@@ -515,7 +517,7 @@ func TestFollowedUntilConsolidated(t *testing.T) {
 		t.Errorf("asked again, the hedge step, done only past the span by a call holding the owner's words, counts in %d exchanges, not 1", c)
 	}
 	if f := followed("the code for shed is"); len(f) != 1 || f["run west"] != 1 {
-		t.Errorf("owner words all as common as the median word brought back %v, not the newest exchange holding them alone (run west)", f)
+		t.Errorf("owner words all as common as the median word brought back %v, not the newest past exchange holding them alone (run west, before the one being assembled)", f)
 	}
 	if f := followed("the code for shed is fine"); len(f) != 2 || f["run east"] != 1 || f["run west"] != 1 {
 		t.Errorf("with fine, one use rarer than the median word, the owner's words brought back %v, not both exchanges in the span holding fine (run east, run west)", f)

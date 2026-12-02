@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"os"
@@ -175,6 +176,7 @@ type life struct {
 	s       *standIn
 	start   time.Time
 	retells int
+	retold  []string                 // each re-tell: its day and the fact's topic
 	cur     map[string]time.Duration // this event's time per stage, while one is timed
 	slept   int                      // turns at the last sleep
 }
@@ -225,6 +227,7 @@ func (l *life) live(e year.Event) {
 	l.s.mu.Unlock()
 	if asked {
 		l.retells++
+		l.retold = append(l.retold, fmt.Sprintf("day %d %s", e.Day+1, e.Fact.Topic))
 		r := year.Retold(e.Fact)
 		r.Day = e.Day
 		l.say(r)
@@ -244,15 +247,20 @@ func (l *life) say(e year.Event) {
 
 // struckRepeats counts, in turn order, calls of a step written without the words a redo
 // of that step added (TP-07: a redo that adds words teaches the whole step; any call of
-// it without them is struck until it works), and all calls of the year's steps.
-func struckRepeats(t testing.TB, s *store.Store) (repeats, calls int) {
+// it without them is struck until it works), and all calls of the year's steps. Each
+// repeat is described: its turn and step, the words it lacked, how many failed calls of
+// the step and lines holding those words its request showed (turns.shown: the lit lines
+// and the signature check's recalls), and how many turns back the step last failed.
+func struckRepeats(t testing.TB, s *store.Store) (repeats, calls int, why []string) {
 	ctx := context.Background()
 	type call struct {
 		step  string
 		words map[string]bool
+		turn  int64
 	}
 	lesson := map[string][]string{}
 	failed := map[string]call{}
+	lastFailed := map[string]int64{}
 	pending := map[string]call{}
 	var n int64
 	s.DB.QueryRow(`SELECT COALESCE(MAX(id), 0) FROM turns`).Scan(&n)
@@ -263,6 +271,38 @@ func struckRepeats(t testing.TB, s *store.Store) (repeats, calls int) {
 			}
 		}
 		return false
+	}
+	describe := func(c call) string {
+		var js string
+		var ids []int64
+		s.DB.QueryRow(`SELECT shown FROM turns WHERE id=?`, c.turn).Scan(&js)
+		json.Unmarshal([]byte(js), &ids)
+		recalled, holding := 0, 0
+		for _, id := range ids {
+			var ft int64
+			var start, stop int
+			var kind string
+			if s.DB.QueryRow(`SELECT turn, start, stop, kind FROM fragments WHERE id=?`, id).Scan(&ft, &start, &stop, &kind) != nil {
+				continue
+			}
+			b, err := s.TurnBytes(ctx, ft)
+			if err != nil || stop > len(b) {
+				continue
+			}
+			text := string(b[start:stop])
+			var red int
+			if s.DB.QueryRow(`SELECT COUNT(*) FROM loops WHERE call_turn=? AND kind='redline'`, ft).Scan(&red); kind == core.PartCall && red > 0 && strings.Contains(text, `"`+c.step+" ") {
+				recalled++
+			}
+			all := true
+			for _, w := range lesson[c.step] {
+				all = all && strings.Contains(text, w)
+			}
+			if all {
+				holding++
+			}
+		}
+		return fmt.Sprintf("turn %d %s without %q: shown %d failed calls of it, %d lines holding the words; it last failed %d turns back", c.turn, c.step, strings.Join(lesson[c.step], " "), recalled, holding, c.turn-lastFailed[c.step])
 	}
 	for i := int64(1); i <= n; i++ {
 		sh, err := s.Turn(ctx, i)
@@ -280,13 +320,14 @@ func struckRepeats(t testing.TB, s *store.Store) (repeats, calls int) {
 					continue
 				}
 				f := strings.Fields(a.Command)
-				c := call{step: f[0], words: map[string]bool{}}
+				c := call{step: f[0], words: map[string]bool{}, turn: i}
 				for _, w := range f {
 					c.words[w] = true
 				}
 				calls++
 				if missing(c) {
 					repeats++
+					why = append(why, describe(c))
 				}
 				pending[id] = c
 			case core.PartReading:
@@ -301,6 +342,7 @@ func struckRepeats(t testing.TB, s *store.Store) (repeats, calls int) {
 				delete(pending, f[0])
 				if f[1] != "0" {
 					failed[c.step] = c
+					lastFailed[c.step] = c.turn
 					continue
 				}
 				if missing(c) {
@@ -325,5 +367,5 @@ func struckRepeats(t testing.TB, s *store.Store) (repeats, calls int) {
 			}
 		}
 	}
-	return repeats, calls
+	return repeats, calls, why
 }
