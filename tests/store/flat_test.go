@@ -13,6 +13,7 @@ import (
 
 	"plebian/server/core"
 	"plebian/server/feeds"
+	"plebian/server/grammar"
 	"plebian/server/models"
 	"plebian/server/store"
 	"plebian/server/tools"
@@ -126,6 +127,41 @@ func TestLandingFlat(t *testing.T) {
 	}
 }
 
+// heardLine lands one mail line through the underlay as a feed's landing does, then the
+// same line n-1 times more, each copy written as the underlay wrote the first: its
+// fragment, and its words in whichever of the store's word indexes holds them. It
+// returns the first line's heard row and fragment.
+func heardLine(t *testing.T, s *store.Store, g *grammar.G, n int) (row, frag int64) {
+	t.Helper()
+	u := &underlay.U{S: s, G: g, P: core.Defaults}
+	r := underlay.Row{Source: "mail", Lines: []underlay.Line{{Speaker: "Dale <dale@quarry.example>", At: "2025-12-01T00:00:00Z", Text: "Can I bring the gravel Wednesday?"}}}
+	row, err := s.AddHeard(ctx, store.HeardRow{Source: "mail", At: "2025-12-01T00:00:00Z", End: "2025-12-01T00:00:00Z", Bytes: r.Bytes(), Ext: "INBOX/1/1", Landed: "2025-12-01T00:00:00Z"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := u.Index(ctx, row); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.DB.QueryRow(`SELECT id FROM fragments WHERE heard=?`, row).Scan(&frag); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.DB.Exec(`WITH RECURSIVE i(x) AS (SELECT 2 UNION ALL SELECT x+1 FROM i WHERE x < ?)
+INSERT INTO fragments(heard, part, start, stop, tokens, writer, kind) SELECT f.heard, f.part, f.start, f.stop, f.tokens, f.writer, f.kind FROM fragments f, i WHERE f.id=?`, n, frag); err != nil {
+		t.Fatal(err)
+	}
+	for _, index := range []string{"fragment_symbols", "heard_symbols"} {
+		var has int
+		s.DB.QueryRow(`SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name=?`, index).Scan(&has)
+		if has == 0 {
+			continue
+		}
+		if _, err := s.DB.Exec(`INSERT INTO `+index+`(fragment, symbol) SELECT c.id, w.symbol FROM fragments c JOIN `+index+` w ON w.fragment=? WHERE c.heard=? AND c.id<>?`, frag, row, frag); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return row, frag
+}
+
 // D10: the lamp reads the same few pages however many lines of the thread hold the cue's
 // word. One heard line holds it, landed before the thread's lines that hold it too (a
 // thousand on one store, a million on the other, written as the grammar's index writes
@@ -133,18 +169,10 @@ func TestLandingFlat(t *testing.T) {
 // past, every line holding it grows with the thread.
 func TestLampFlat(t *testing.T) {
 	per := map[int]float64{}
-	unmarked := 0
+	var apart []string
 	for _, n := range []int{small, big} {
 		s, g := open(t, t.TempDir())
-		u := &underlay.U{S: s, G: g, P: core.Defaults, Info: func(context.Context, int64) float64 { return 0 }}
-		row := underlay.Row{Source: "mail", Lines: []underlay.Line{{Speaker: "Dale <dale@quarry.example>", At: "2025-12-01T00:00:00Z", Text: "Can I bring the gravel Wednesday?"}}}
-		id, err := s.AddHeard(ctx, store.HeardRow{Source: "mail", At: "2025-12-01T00:00:00Z", End: "2025-12-01T00:00:00Z", Bytes: row.Bytes(), Ext: "INBOX/1/1", Landed: "2025-12-01T00:00:00Z"})
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := u.Index(ctx, id); err != nil {
-			t.Fatal(err)
-		}
+		_, frag := heardLine(t, s, g, 1)
 		sym, ok := g.Terminal("gravel")
 		if !ok {
 			t.Fatal("the heard line's words are not in the grammar")
@@ -156,23 +184,50 @@ INSERT INTO fragments(turn, part, start, stop, tokens, writer, kind) SELECT x, 0
 		if _, err := s.DB.Exec(`INSERT INTO fragment_symbols(fragment, symbol) SELECT id, ? FROM fragments WHERE turn IS NOT NULL`, sym); err != nil {
 			t.Fatal(err)
 		}
+		u := &underlay.U{S: s, G: g, P: core.Defaults, Info: func(context.Context, int64) float64 { return 0 }}
 		before := pagesRead(t, s)
 		u.Lit(ctx, []byte("the gravel"))
 		per[n] = float64(pagesRead(t, s) - before)
-		// The heard line is one the lamp reads: the store marked its words heard as they
-		// were written, and no line of the thread.
+		// The heard line's words are indexed apart from the thread's, and the store refuses
+		// them in the thread's index.
 		var heard, thread int
-		s.DB.QueryRow(`SELECT COUNT(*) FROM fragment_symbols fs JOIN fragments fr ON fr.id=fs.fragment WHERE fs.heard=1 AND fr.heard=?`, id).Scan(&heard)
-		s.DB.QueryRow(`SELECT COUNT(*) FROM fragment_symbols fs JOIN fragments fr ON fr.id=fs.fragment WHERE fs.heard=1 AND fr.turn IS NOT NULL`).Scan(&thread)
-		if heard == 0 || thread != 0 {
-			unmarked++
+		s.DB.QueryRow(`SELECT COUNT(*) FROM heard_symbols WHERE fragment=? AND symbol=?`, frag, sym).Scan(&heard)
+		s.DB.QueryRow(`SELECT COUNT(*) FROM fragment_symbols WHERE fragment=?`, frag).Scan(&thread)
+		_, err := s.DB.Exec(`INSERT OR IGNORE INTO fragment_symbols(fragment, symbol) VALUES(?,?)`, frag, sym)
+		if heard != 1 || thread != 0 || err == nil {
+			apart = append(apart, fmt.Sprintf("at %d: %d of its words in heard_symbols, %d in fragment_symbols, a heard word written to fragment_symbols: %v", n, heard, thread, err))
 		}
 		s.Close()
 	}
 	flat(t, "the lamp", per[small], per[big], small, big)
-	if unmarked > 0 {
-		t.Errorf("on %d of 2 stores the heard line's words are not marked heard, or a thread line's are", unmarked)
+	if len(apart) > 0 {
+		t.Errorf("the heard line's words are not indexed apart from the thread's: %v", apart)
 	}
+}
+
+// D10: a turn reads the same few pages however many heard lines hold its words. A day's
+// mail and a year's hold the owner's line word for word; the owner said it once before
+// the mail landed and says it again after. A turn whose reads of the thread (the cover,
+// the lamp, what followed) walk past every heard line holding a word grows with the mail.
+func TestThreadFlat(t *testing.T) {
+	const line = "Can I bring the gravel Wednesday?"
+	per := map[int]float64{}
+	for _, n := range []int{perDay, year} {
+		k := kit.New(t, "anthropic", model.Script{Default: &model.Reply{Text: "Noted."}})
+		k.Say(line)
+		heardLine(t, k.S, k.G, n)
+		before := pagesRead(t, k.S)
+		k.Say(line)
+		per[n] = float64(pagesRead(t, k.S) - before)
+		// The cover reached the earlier line past the mail: the repeat's parent is it.
+		var parent, first int64
+		k.S.DB.QueryRow(`SELECT COALESCE(parent, 0) FROM fragments WHERE writer='owner' ORDER BY id DESC LIMIT 1`).Scan(&parent)
+		k.S.DB.QueryRow(`SELECT id FROM fragments WHERE writer='owner' ORDER BY id LIMIT 1`).Scan(&first)
+		if parent == 0 || parent != first {
+			t.Errorf("at %d heard lines the owner's line covers fragment %d, want the earlier line %d", n, parent, first)
+		}
+	}
+	flat(t, "a turn", per[perDay], per[year], perDay, year)
 }
 
 // okRun is a call that succeeds.

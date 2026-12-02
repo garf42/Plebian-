@@ -82,8 +82,9 @@ func (u *U) fragments(ctx context.Context, id int64) ([]int64, error) {
 				}
 			})
 		}
+		// A heard line's words are indexed apart from the thread's (migration 12).
 		for x := range seen {
-			u.S.DB.ExecContext(ctx, `INSERT OR IGNORE INTO fragment_symbols(fragment, symbol) VALUES(?,?)`, fid, x)
+			u.S.DB.ExecContext(ctx, `INSERT OR IGNORE INTO heard_symbols(fragment, symbol) VALUES(?,?)`, fid, x)
 			all = append(all, x)
 		}
 	}
@@ -158,9 +159,9 @@ func (u *U) light(ctx context.Context, cue []byte, rows map[int64]bool, standIns
 	}
 	var out []hit
 	for sym := range weight {
-		// The newest heard lines holding the word, off the store's index of heard lines
-		// alone (migration 12): no walk past the thread's lines holding it.
-		frs, err := u.S.DB.QueryContext(ctx, `SELECT fr.id, fr.heard, fr.part, fr.tokens FROM fragment_symbols fs JOIN fragments fr ON fr.id=fs.fragment WHERE fs.symbol=? AND fs.heard=1 ORDER BY fs.fragment DESC LIMIT 256`, sym)
+		// The newest heard lines holding the word, off the heard lines' own index: no sort
+		// of, or walk past, the thread's lines holding it (migration 12).
+		frs, err := u.S.DB.QueryContext(ctx, `SELECT fr.id, fr.heard, fr.part, fr.tokens FROM heard_symbols hs JOIN fragments fr ON fr.id=hs.fragment WHERE hs.symbol=? ORDER BY hs.fragment DESC LIMIT 256`, sym)
 		if err != nil {
 			continue
 		}
@@ -195,7 +196,7 @@ func (u *U) light(ctx context.Context, cue []byte, rows map[int64]bool, standIns
 	var lit []hit
 	for _, h := range byFrag {
 		var words, has []int64
-		r, _ := u.S.DB.QueryContext(ctx, `SELECT symbol FROM fragment_symbols WHERE fragment=?`, h.frag)
+		r, _ := u.S.DB.QueryContext(ctx, `SELECT symbol FROM heard_symbols WHERE fragment=?`, h.frag)
 		for r.Next() {
 			var s int64
 			r.Scan(&s)
