@@ -138,6 +138,18 @@ func SelectModel(ctx context.Context, s *store.Store, provider, model, role stri
 	return nil
 }
 
+// ModelSwitcher is the brief's deployed model switch (n.ops Brief.SwitchModel): SelectModel
+// with role main, then wake, so the loop's next turn runs on the new main.
+func ModelSwitcher(s *store.Store, wake func()) func(ctx context.Context, provider, model string) error {
+	return func(ctx context.Context, provider, model string) error {
+		if err := SelectModel(ctx, s, provider, model, "main"); err != nil {
+			return err
+		}
+		wake()
+		return nil
+	}
+}
+
 // SetRole puts a route in a role: main (the first route), fallback (the second; choosing
 // again replaces it, PL-08: one provider to fall back on), or another role's own setting.
 // The key stays in the secrets (Provider.Key is never marshalled).

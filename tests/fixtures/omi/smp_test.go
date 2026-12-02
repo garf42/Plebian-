@@ -156,8 +156,16 @@ func TestSMPDowngradeIsNotBooted(t *testing.T) {
 }
 
 // The release package the simulator is updated with holds one image of Omi's own release
-// size (ImageBytes), which MCUboot reads as an image of the simulator's revision.
+// size, which MCUboot reads as an image of the simulator's revision. The size is the
+// release's as measured (omi.signed.bin in Omi_CV1_OTA_v3.0.24.zip, sha256 ade1697c…69d73,
+// 2026-12-02), held here apart from ImageBytes so that lowering the constant is red; past
+// 65,535 bytes, so the upload's offsets take CBOR's four-byte integers (RFC 8949 §3.1,
+// additional information 26) and its data two-byte lengths, which n.firmware D12 misorders.
 func TestPackageImageIsReleaseSize(t *testing.T) {
+	const release = 264724
+	if ImageBytes != release || ImageBytes <= 0xFFFF {
+		t.Fatalf("ImageBytes is %d, the release's image %d bytes", ImageBytes, release)
+	}
 	base, err := Package(t.TempDir(), Config{Firmware: "3.0.24", Serial: "s"})
 	if err != nil {
 		t.Fatal(err)
