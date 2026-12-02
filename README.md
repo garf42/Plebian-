@@ -11,7 +11,7 @@ An agent you own. One ongoing conversation with an AI that works for you, rememb
 
 ## Status
 
-From CI runs 46782758851 (server) and 46782758904 (app) on commit 3d7b51e, released as v0.0.3, the same on amd64 and arm64, each scenario run twice; the install path also passes on Debian 12 and Debian 13 arm64; TP-T1…T17 pass (TP-T16 and TP-T17 in memory run 46741707961, both architectures):
+From CI runs 46782758851 (server) and 46782758904 (app) on commit 3d7b51e, released as v0.0.3, the same on amd64 and arm64, each scenario run twice; the install path also passes on Debian 12 and Debian 13 arm64; TP-T1…T15 and TP-T17 pass; TP-T16 passes on amd64 and fails on arm64 in memory run 46782758889 on 3d7b51e (cover's median on the million-turn store 32.4 ms against the thousand-turn store's largest 30.2 ms):
 
 | Scenario | What it proves | State |
 |---|---|---|

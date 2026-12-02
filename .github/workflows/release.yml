@@ -114,6 +114,12 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+          # Gradle's caches kept between runs, so a build fetches from Maven Central only what
+          # changed (app run 46846796447: Maven Central answered 429 to an uncached build).
+          cache: gradle
+          cache-dependency-path: |
+            app/android/**/*.gradle*
+            app/android/gradle/wrapper/gradle-wrapper.properties
       - if: steps.app.outputs.present == 'yes'
         uses: subosito/flutter-action@v2
         with:

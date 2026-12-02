@@ -3,6 +3,7 @@ package acceptance
 import (
 	"os"
 	"os/exec"
+	"path/filepath"
 	"testing"
 )
 
@@ -28,5 +29,37 @@ func TestAddedKeepsToWhatTheBoxLacks(t *testing.T) {
 	}
 	if l, err := os.Readlink("/bin"); err == nil && l == "usr/bin" && !a.has("/usr/bin/bash") {
 		t.Fatalf("on a merged-/usr box, bash's /bin/bash is not allowed where the walk reads it, /usr/bin/bash")
+	}
+}
+
+// TestAddedRunsWithAptsHooks (n.proof D23): apt runs the box's configured hooks with every
+// dpkg run, so once install added a package the box lacks, A01 allows the paths those hooks
+// name and the paths named by the files they run (Ubuntu's update-notifier: CI run
+// 46846796528); with nothing added apt never ran, and nothing of the hooks is allowed. A
+// hook configured through APT_CONFIG, read before the box's own parts, stands in.
+func TestAddedRunsWithAptsHooks(t *testing.T) {
+	if _, err := exec.LookPath("apt-config"); err != nil {
+		t.Skip("no apt on this box")
+	}
+	d := t.TempDir()
+	script := filepath.Join(d, "motd-hook")
+	if err := os.WriteFile(script, []byte("#!/bin/sh\nstamp=\"/var/lib/plebian-a01-hook/written\"\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	conf := filepath.Join(d, "apt.conf")
+	if err := os.WriteFile(conf, []byte(`DPkg::Post-Invoke {"touch /var/lib/plebian-a01-hook/stamp; `+script+` || true";};`+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("APT_CONFIG", conf)
+	before := installedPkgs()
+	delete(before, "bash")
+	a := added(before, map[string]bool{"bash": true})
+	for _, p := range []string{"/var/lib/plebian-a01-hook/stamp", "/var/lib/plebian-a01-hook/written"} {
+		if !a.has(p) {
+			t.Fatalf("install added %v, so apt ran its hooks, yet %s, which a hook writes, is not allowed", a.names, p)
+		}
+	}
+	if n := added(installedPkgs(), map[string]bool{"bash": true}); n.has("/var/lib/plebian-a01-hook/stamp") {
+		t.Fatalf("install added nothing, so apt never ran, yet a hook's path is allowed")
 	}
 }

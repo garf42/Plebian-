@@ -212,7 +212,8 @@ func lacking(t testing.TB) map[string]bool {
 // every path dpkg -L lists for names, also where its directory resolves (on a merged-/usr box
 // dpkg lists /lib/... and the walk reads /usr/lib/...); scripts: their preinst, postinst and
 // triggers, which name what the package manager makes for them beyond those files
-// (fontconfig-config's postinst makes /usr/local/share/fonts).
+// (fontconfig-config's postinst makes /usr/local/share/fonts); and, once install added any
+// of names, the box's apt hooks (aptHooks), which apt runs with every dpkg run.
 type addedPkgs struct {
 	names, beyond []string
 	files         map[string]bool
@@ -233,6 +234,9 @@ func added(before map[string]string, lacking map[string]bool) addedPkgs {
 	}
 	sort.Strings(a.names)
 	sort.Strings(a.beyond)
+	if len(a.names) > 0 {
+		a.scripts = append(a.scripts, aptHooks()...)
+	}
 	for _, name := range a.names {
 		out, _ := exec.Command("dpkg", "-L", name).Output()
 		for _, l := range strings.Split(strings.TrimSpace(string(out)), "\n") {
@@ -251,6 +255,40 @@ func added(before map[string]string, lacking map[string]bool) addedPkgs {
 		}
 	}
 	return a
+}
+
+// hookKeys are the commands apt runs around a dpkg run or an index update (apt.conf(5)).
+var hookKeys = []string{"DPkg::Pre-Invoke", "DPkg::Post-Invoke", "DPkg::Pre-Install-Pkgs",
+	"APT::Update::Pre-Invoke", "APT::Update::Post-Invoke", "APT::Update::Post-Invoke-Success"}
+
+// aptHooks are the box's apt hook commands, as `apt-config dump` shows them, and the text of
+// each file a command names by its absolute path: what apt does on this box with every
+// install, beyond the packages' own files and scripts. Ubuntu's update-notifier-common hooks
+// touch /var/lib/update-notifier/dpkg-run-stamp and run update-motd-updates-available, which
+// writes /var/lib/update-notifier/updates-available (CI run 46846796528, both runners).
+func aptHooks() []string {
+	out, err := exec.Command("apt-config", "dump").Output()
+	if err != nil {
+		return nil
+	}
+	var hooks []string
+	for _, l := range strings.Split(string(out), "\n") {
+		for _, k := range hookKeys {
+			if strings.HasPrefix(l, k+" ") || strings.HasPrefix(l, k+"::") {
+				hooks = append(hooks, l)
+			}
+		}
+	}
+	for _, h := range append([]string{}, hooks...) {
+		for _, f := range regexp.MustCompile(`/[A-Za-z0-9_.+/-]+`).FindAllString(h, -1) {
+			if st, err := os.Stat(f); err == nil && st.Mode().IsRegular() {
+				if b, err := os.ReadFile(f); err == nil {
+					hooks = append(hooks, string(b))
+				}
+			}
+		}
+	}
+	return hooks
 }
 
 // records are what the package manager's own tools rewrite for a package that calls them:
