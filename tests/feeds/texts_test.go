@@ -397,8 +397,7 @@ func landed(t *testing.T, g *gm, ext string) func() bool {
 // D27: read-backs may overlap, and the cursor only moves on. The phone answers one
 // read-back late, listing the conversations as they stood when it was asked (c2 newest,
 // at x); a later read-back meanwhile covers y. The late one then reads back a text Google
-// never pushed (z, in c2) and leaves the cursor at y, where the later one put it, so the
-// next BROWSER_ACTIVE does not read back again what the later one covered.
+// never pushed (z, in c2) and leaves the cursor at y, where the later one put it.
 func TestTextsReadBackOverlap(t *testing.T) {
 	g := newGM(t)
 	g.pair(t)
