@@ -100,6 +100,22 @@ fixtures: the seam drivers (app/test/seams) on the host and Flutter integration 
   kill_test: app/test/app_device/test_omi_report_test.dart
   negative_check: seen red (2026-12-01, flutter test locally, 'model' removed from Link.postOmiState) — test_omi_report_test.dart 22:5: Expected: contains pair 'model' => 'Omi CV 1' Which: doesn't contain key 'model'
   status: killed
+- D20: a draft that no longer waits drawn as waiting on the owner: draftState mapped any state it did not name to a yellow bubble read as waiting, so a draft the loop released past the question line (n.loop D48) or superseded by the same call drafted again stayed open in the thread (G192)
+  kill_test: app/test/app/test_draft_states_test.dart ("only a waiting draft is open; released and superseded close as clear records"; "the loop releasing a waiting draft closes it in the thread"; "a state this build does not name is never drawn waiting on the owner")
+  negative_check: seen red (2026-12-02, flutter test on the host, draftState as it stood at 32a2d0f, its `_ =>` arm the yellow open status) — "only a waiting draft is open…": mail.send draft superseded: Expected: (Kind.clear, false) / Actual: (Kind.yellow, true); "the loop releasing a waiting draft closes it in the thread": Expected: (Kind.clear, false) / Actual: (Kind.yellow, true); "a state this build does not name…": Expected: (Kind.clear, false) / Actual: (Kind.yellow, true)
+  status: killed
+- D21: a state the server writes to a draft that the app does not name, passing every app test because the fixtures never send it (released, written by server/loop loops.go since n.loop D48, named nowhere in the app)
+  kill_test: app/test/app/test_draft_states_test.dart ("every state the server writes to a draft is one the app names, and the app names no other")
+  negative_check: seen red (2026-12-02, flutter test on the host, released left out of DraftState) — Expected: empty / Actual: Set:['released'] (the server writes these draft states, which the app does not name)
+  status: killed
+- D22: the Omi's battery drops below Omi's own app's 20% line and the phone says nothing (G142)
+  kill_test: app/test/app_device/test_battery_low_test.dart ("a drop below 20% notifies once; only a level above the line lets the next drop notify"; "the Omi at 12% raises a notification with no screen built")
+  negative_check: seen red (2026-12-02, flutter test on the host against `fixture omi` built from this commit, the link's call to Notifier.battery removed) — "a drop below 20%…": Expected: [19, 18] / Actual: []; "the Omi at 12%…": Expected: true / Actual: <false> (the Omi at 12% raised a notification)
+  status: killed
+- D23: a battery notification for every level the Omi sends below the line (one every 5 s while linked), or none for a second drop after a charge above it
+  kill_test: app/test/app_device/test_battery_low_test.dart ("a drop below 20% notifies once; only a level above the line lets the next drop notify")
+  negative_check: seen red (2026-12-02, flutter test on the host against `fixture omi`) — the told flag not checked: Expected: [19, 18] / Actual: [19, 15, 19, 19, 18]; the flag never cleared above the line: Expected: [19, 18] / Actual: [19]
+  status: killed
 
 ## clauses
 - [BINDING] origin: derived — every call the screens form goes, as formed, to the server built from the same commit and is taken; every endpoint API.md names is called and nothing else is (D11) kill_test: app/test/seams/test_app_to_api_test.dart
@@ -107,6 +123,8 @@ fixtures: the seam drivers (app/test/seams) on the host and Flutter integration 
 - [BINDING] origin: derived — the app's report of the Omi (POST /v1/omi/state) carries what the Omi said of itself at the link: its DIS model and firmware revision, its battery, the link's state, the clock offset and the recordings waiting (kill_test: app/test/app_device/test_omi_report_test.dart)
 - [BINDING] origin: derived — the first-run page pairs from the `plebian://pair?…` link pasted into **Code** as from a scan; a link holds no whitespace, so parsePair drops all of it before reading the link (Claude Code's changelog records wrapped URLs copied with spaces at their breaks) (kill_test: app/test/app/test_pair_link_test.dart)
 - [BINDING] origin: derived — the device key is made once in the Android Keystore and read after (biometric_signature 13.3.0 getKeyInfo, which reads without a prompt), so a re-pair or a second caller registers the key the phone signs with; a key the system invalidated (a fingerprint enrolled since) is made again, since it can sign nothing (D13) (kill_test: app/test/app/test_device_key_once_test.dart)
+- [BINDING] origin: derived — a draft is drawn open only while it waits: DraftState names every state the server writes to a draft (waiting, ran, failed, declined, superseded, released, read from server/ in the test) and no other, draftState switches over it exhaustively, released and superseded are a closed clear square read Dropped (never ran, turned down by no one), and a state the build does not name is a closed clear square with no word (D20, D21) (kill_test: app/test/app/test_draft_states_test.dart)
+- [BINDING] origin: derived — the background link raises one phone notification (Omi; Battery and the level) when a level the linked Omi sends is below Omi's app's 20% line (omi@2fd0a9d app/lib/providers/device_provider.dart), and another only after a level above it; 20% itself does neither (D22, D23) (kill_test: app/test/app_device/test_battery_low_test.dart)
 
 ## open gaps
 - G009 — Android developer verification registration

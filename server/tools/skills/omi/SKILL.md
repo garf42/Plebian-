@@ -105,7 +105,8 @@ The owner asks here about their Omi. Answer from the facts below and the `live:`
 - Off the charger, three readings in a row below 3500 mV power it off (omi@2fd0a9d `omi/firmware/omi/src/lib/core/battery_guard.h` BATTERY_CRITICAL_MV 3500, BATTERY_CRITICAL_SAMPLES 3).
 - On the dock the reported level holds at the last reading before it was docked (unless it started up on the dock); it reads again once off the dock (omi@2fd0a9d `omi/firmware/omi/src/battery.c` battery_soc_policy).
 - Charging is on the magnetic dock; not charging is often the dock or cable not seated (omi@2fd0a9d `docs/snippets/pendant-guide.jsx`, "When a user says"). Omi's own charging help page: omi.me/pages/charging-omi (omi@2fd0a9d `app/lib/pages/settings/device_settings.dart` _openChargingHelp).
-- Omi's app notifies below 20% (omi@2fd0a9d `app/lib/providers/device_provider.dart`). **Plebian:** no battery notification; the Omi page shows the level, and the app does not read the charging state (plebian: `app/lib/ui/admin.dart` OmiPane; `app/lib/link.dart` FirmwareOffer).
+- Omi's app notifies once when a level the Omi sends is below 20%, again after a level above 20%, and again at a link that reads below 20% (omi@2fd0a9d `app/lib/providers/device_provider.dart` initiateBleBatteryListener, the link's battery read).
+- **Plebian:** a phone notification, **Omi** and **Battery** with the level, once each time a level the linked Omi sends drops below 20%, again only after a level above 20%, with the app closed too; tapping it opens the Omi page, which shows the level. The app does not read the charging state (plebian: `app/lib/link.dart` batteryLow; `app/lib/ui/admin.dart` OmiPane; `app/lib/link.dart` FirmwareOffer).
 
 ## Firmware and its update
 
