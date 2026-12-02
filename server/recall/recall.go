@@ -5,6 +5,7 @@ package recall
 
 import (
 	"context"
+	"errors"
 	"math"
 	"math/rand"
 	"sort"
@@ -195,6 +196,14 @@ func (r *R) Charge(ctx context.Context, turn int64, callID string, wording []byt
 	}
 	_, err := r.S.DB.ExecContext(ctx, `INSERT INTO outcomes(turn, call_turn, call_id, kind, success) VALUES(?,?,?,?,?)`, turn, turn, callID, kind, s)
 	return err
+}
+
+// Lay indexes sealed turn n (n.grammar) and lays its fragments over earlier ones. An
+// earlier turn that fails to rebuild for its first sightings still leaves this turn
+// indexed and covered, with its parent; the error comes back for the log.
+func (r *R) Lay(ctx context.Context, n int64, sh core.Sheet, heard bool) error {
+	ix, err := r.G.Index(ctx, n, sh, heard, r.P)
+	return errors.Join(err, r.Cover(ctx, ix.Fragments, n))
 }
 
 // Cover lays a new sheet's fragments over earlier ones: each earlier fragment sharing

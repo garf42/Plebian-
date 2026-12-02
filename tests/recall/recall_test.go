@@ -2,6 +2,7 @@ package recall_test
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"math"
 	"math/rand"
@@ -42,11 +43,7 @@ func seal(t *testing.T, s *store.Store, g *grammar.G, r *recall.R, w core.Writer
 	if err != nil {
 		t.Fatal(err)
 	}
-	ix, err := g.Index(ctx, n, sh, false, core.Defaults)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := r.Cover(ctx, ix.Fragments, n); err != nil {
+	if err := r.Lay(ctx, n, sh, false); err != nil {
 		t.Fatal(err)
 	}
 	return n
@@ -276,6 +273,42 @@ func TestFirstSightingHoldsItsLabel(t *testing.T) {
 	s.DB.QueryRow(`SELECT COALESCE(parent, 0) FROM fragments WHERE turn=?`, n).Scan(&parent)
 	if parent != first {
 		t.Fatalf("told again after each of its words, the line's parent is %d, not its first telling %d", parent, first)
+	}
+}
+
+// A turn whose first sightings lie in an earlier turn that no longer rebuilds is still
+// indexed and laid: the other first sightings hold their labels, the line they lead back
+// to takes its cover and is the new line's parent, and the error names the turn for the
+// loop's log.
+func TestLayPastAFailedRebuild(t *testing.T) {
+	s, g, r := open(t)
+	say := func(text string) int64 { return seal(t, s, g, r, core.Owner, core.PartOwner, text) }
+	gate := say("north gate code is 4417")
+	gravel := say("gravel goes by culvert on Friday") // no word or pair of the gate line's
+	for _, w := range strings.Fields("north gate code is 4417 gravel goes by culvert on Friday") {
+		say(w) // only the labels each line's first sighting forms lead back to it
+	}
+	if _, err := s.DB.Exec(`UPDATE turns SET spelling=(SELECT spelling FROM turns WHERE id=?) WHERE id=?`, gravel, gate); err != nil {
+		t.Fatal(err)
+	}
+	s.Cache()
+	var was float64
+	s.DB.QueryRow(`SELECT light FROM fragments WHERE turn=?`, gravel).Scan(&was)
+	sh := core.Sheet{Opener: core.ByOwner, Parts: []core.Part{{Kind: core.PartOwner, Writer: core.Owner, At: "x", Meta: "c1 run",
+		Text: []byte("north gate code is 5521 and gravel goes by culvert on Monday")}}}
+	n, err := s.Seal(ctx, sh, store.TurnMeta{At: "x", Shown: "[]"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := r.Lay(ctx, n, sh, false); !errors.Is(err, store.ErrHash) {
+		t.Fatalf("laid over a turn that no longer rebuilds, the error is %v, not the rebuild's", err)
+	}
+	var light float64
+	var parent int64
+	s.DB.QueryRow(`SELECT light FROM fragments WHERE turn=?`, gravel).Scan(&light)
+	s.DB.QueryRow(`SELECT COALESCE(p.turn, 0) FROM fragments f LEFT JOIN fragments p ON p.id=f.parent WHERE f.turn=?`, n).Scan(&parent)
+	if light >= was || parent != gravel {
+		t.Fatalf("past turn %d failing to rebuild, the gravel line kept its light %.4f (was %.4f) and the new line's parent is turn %d, not it (turn %d)", gate, light, was, parent, gravel)
 	}
 }
 

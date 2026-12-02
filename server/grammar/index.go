@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"math"
 	"slices"
 	"strconv"
@@ -178,7 +179,8 @@ func (g *G) Index(ctx context.Context, turn int64, sh core.Sheet, heardOpened bo
 	now := float64(turn)
 	// A first sighting counts once the second arrives: as a use, and as a holder of the
 	// label, so the label's holders on the (symbol, fragment) index start with it.
-	var firsts []int64
+	var firsts []int64             // earlier turns holding a first sighting, in formation order
+	seenIn := map[int64][][]byte{} // the labels first seen in each, by their text
 	for _, f := range g.Formations(b) {
 		if f.FirstRow != nil {
 			var first int64
@@ -186,9 +188,10 @@ func (g *G) Index(ctx context.Context, turn int64, sh core.Sheet, heardOpened bo
 				if err := g.use(ctx, f.Label, Thread, float64(first), p, ""); err != nil {
 					return out, err
 				}
-				if !slices.Contains(firsts, first) {
+				if _, ok := seenIn[first]; !ok {
 					firsts = append(firsts, first)
 				}
+				seenIn[first] = append(seenIn[first], g.Expansion(f.Label))
 			}
 		}
 	}
@@ -259,18 +262,20 @@ func (g *G) Index(ctx context.Context, turn int64, sh core.Sheet, heardOpened bo
 			out.Fragments = append(out.Fragments, Fragment{ID: fid, Part: pi, Start: offs[pi] + sp[0], Stop: offs[pi] + sp[1], Writer: part.Writer, Symbols: syms, Text: text})
 		}
 	}
-	// Last, so an earlier turn that fails to rebuild leaves this one indexed.
+	// Last, so an earlier turn that fails to rebuild leaves this one indexed and the others
+	// their holders: the error names it, and this turn's fragments still come back.
+	var errs []error
 	for _, first := range firsts {
-		if err := g.holders(ctx, first); err != nil {
-			return out, err
-		}
+		errs = append(errs, g.holders(ctx, first, seenIn[first]))
 	}
-	return out, nil
+	return out, errors.Join(errs...)
 }
 
-// holders adds, to each fragment of an earlier turn, the labels and words its text holds
-// now: a label formed over it since it was indexed holds it from then on.
-func (g *G) holders(ctx context.Context, turn int64) error {
+// holders adds, to each fragment of an earlier turn whose text holds a label first seen
+// in that turn, the labels and words its text holds now: a label formed over it since it
+// was indexed holds it from then on. A fragment without a label's text cannot hold it, so
+// a long reading is respelled only where its labels were first seen.
+func (g *G) holders(ctx context.Context, turn int64, labels [][]byte) error {
 	b, err := g.S.TurnBytes(ctx, turn)
 	if err != nil {
 		return err
@@ -286,7 +291,8 @@ func (g *G) holders(ctx context.Context, turn int64) error {
 	var frs []span
 	for rows.Next() {
 		var s span
-		if rows.Scan(&s.id, &s.start, &s.stop) == nil && s.stop <= len(b) {
+		if rows.Scan(&s.id, &s.start, &s.stop) == nil && s.stop <= len(b) &&
+			slices.ContainsFunc(labels, func(l []byte) bool { return bytes.Contains(b[s.start:s.stop], l) }) {
 			frs = append(frs, s)
 		}
 	}
