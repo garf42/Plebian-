@@ -65,6 +65,14 @@ func (l *Lander) Put(ctx context.Context, w *watch.Watch, source, ext string, at
 	return id, true, nil
 }
 
+// newest reads the source's newest row, its newest tick ("" before any): when it landed
+// and its original's sha256, off heard(source, tick) in a few pages however much the
+// source has landed.
+func newest(ctx context.Context, s *store.Store, source string) (landed, blob string) {
+	s.DB.QueryRowContext(ctx, `SELECT landed_at, blob FROM heard WHERE source=? ORDER BY tick DESC LIMIT 1`, source).Scan(&landed, &blob)
+	return landed, blob
+}
+
 // cursor reads and writes a feed's position (UIDs, ETags, stream offsets).
 func cursor(ctx context.Context, s *store.Store, feed string) string {
 	var c string

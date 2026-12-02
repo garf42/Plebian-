@@ -4,7 +4,9 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"crypto/tls"
+	"database/sql"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -22,6 +24,7 @@ import (
 	"github.com/emersion/go-imap/v2/imapclient"
 
 	"plebian/server/config"
+	"plebian/server/core"
 	"plebian/server/models"
 	"plebian/server/tools"
 	"plebian/server/underlay"
@@ -242,7 +245,7 @@ func (m *Mail) sync(ctx context.Context, c *imapclient.Client, account string, v
 	for next := cmd.Next(); next != nil; next = cmd.Next() {
 		msg, err := next.Collect()
 		if err == nil && uint32(msg.UID) > cur.UID && len(msg.BodySection) > 0 { // "n:*" answers the last message even when none is newer
-			if _, _, err = m.land(ctx, account+"/INBOX", validity, uint32(msg.UID), msg.BodySection[0].Bytes, msg.InternalDate); err == nil {
+			if _, _, err = m.land(ctx, account, msg.BodySection[0].Bytes, msg.InternalDate); err == nil {
 				cur.UID = uint32(msg.UID)
 				b, _ := json.Marshal(cur)
 				err = setCursor(ctx, m.L.S, "mail", string(b))
@@ -289,13 +292,32 @@ func Lines(who string, at time.Time, text string) []underlay.Line {
 	return out
 }
 
-func (m *Mail) land(ctx context.Context, box string, validity, uid uint32, raw []byte, internal time.Time) (int64, bool, error) {
+// land lands a message once per account: it is keyed by its account and its bytes'
+// sha256, not its UID, so a mailbox the server rebuilds (a new UIDVALIDITY, its UIDs
+// started over: RFC 3501 2.3.1.1) hands every message over again and none lands twice.
+func (m *Mail) land(ctx context.Context, account string, raw []byte, internal time.Time) (int64, bool, error) {
 	p, err := ParseMail(raw)
 	if err != nil {
 		p = Parsed{Text: "(the message could not be read; the original is kept)"}
 	}
-	ext := fmt.Sprintf("%s/%d/%d", box, validity, uid)
-	return m.L.Put(ctx, m.Watch, "mail", ext, internal, internal, MailRow(p, internal), raw)
+	row := MailRow(p, internal)
+	sum := sha256.Sum256(raw)
+	box, blob := account+"/INBOX/", hex.EncodeToString(sum[:])
+	// Before messages were keyed by their bytes they were keyed by mailbox, UIDVALIDITY and
+	// UID; such a message is the same row (off heard(sha), the only index the second read
+	// can use: with source in it SQLite walks heard(source, tick)) from the same original
+	// in the same account's INBOX.
+	// shortcut: one of those whose INTERNALDATE or reading changed since lands again; a
+	// migration rekeying those rows would close it.
+	var one int
+	h := core.Hash(row.Bytes())
+	err = m.L.S.DB.QueryRowContext(ctx, `SELECT 1 FROM heard WHERE source='mail' AND ext=?1
+		UNION ALL SELECT 1 FROM heard WHERE sha=?2 AND blob=?3 AND substr(ext, 1, length(?4))=?4 LIMIT 1`,
+		box+blob, h[:], blob, box).Scan(&one)
+	if err != sql.ErrNoRows {
+		return 0, false, err // landed already, or the store did not answer
+	}
+	return m.L.Put(ctx, m.Watch, "mail", box+blob, internal, internal, row, raw)
 }
 
 // Send sends one complete message, exactly its bytes, to the recipients its headers name.

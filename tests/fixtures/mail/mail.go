@@ -45,7 +45,13 @@ type Mail struct {
 	box      *imapmemserver.User
 	sent     []Sent
 	conns    []*Conn
-	appended chan struct{} // closed and replaced on each Append; idling sessions poll on it
+	appended chan struct{}         // closed and replaced on each Append; idling sessions poll on it
+	kept     map[string][]appended // each mailbox's messages as appended, for Renumber
+}
+
+type appended struct {
+	raw      []byte
+	internal time.Time
 }
 
 // New returns a mail fixture whose one account is user/password with an INBOX.
@@ -55,7 +61,7 @@ func New(user, password string) *Mail {
 	if err := box.Create("INBOX", nil); err != nil {
 		panic(err)
 	}
-	return &Mail{user: user, password: password, box: box, appended: make(chan struct{})}
+	return &Mail{user: user, password: password, box: box, appended: make(chan struct{}), kept: map[string][]appended{}}
 }
 
 func (m *Mail) check(user, password string) bool {
@@ -68,10 +74,36 @@ func (m *Mail) check(user, password string) bool {
 func (m *Mail) Append(mailbox string, raw []byte, internal time.Time) (*imap.AppendData, error) {
 	d, err := m.box.Append(mailbox, literal{bytes.NewReader(raw), int64(len(raw))}, &imap.AppendOptions{Time: internal})
 	m.mu.Lock()
+	if err == nil {
+		m.kept[mailbox] = append(m.kept[mailbox], appended{raw, internal})
+	}
 	close(m.appended)
 	m.appended = make(chan struct{})
 	m.mu.Unlock()
 	return d, err
+}
+
+// Renumber deletes mailbox and creates it again with the same messages in the same order,
+// each INTERNALDATE moved by moved: the mailbox's UIDVALIDITY changes and its UIDs start
+// over, as a server's rebuilt mailbox (RFC 3501 2.3.1.1). Sessions that had it selected
+// see nothing more; a new session selects the new one.
+func (m *Mail) Renumber(mailbox string, moved time.Duration) error {
+	m.mu.Lock()
+	msgs := m.kept[mailbox]
+	m.kept[mailbox] = nil
+	m.mu.Unlock()
+	if err := m.box.Delete(mailbox); err != nil {
+		return err
+	}
+	if err := m.box.Create(mailbox, nil); err != nil {
+		return err
+	}
+	for _, x := range msgs {
+		if _, err := m.Append(mailbox, x.raw, x.internal.Add(moved)); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (m *Mail) appends() <-chan struct{} {

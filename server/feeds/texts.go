@@ -83,9 +83,7 @@ func (t *Texts) Status(ctx context.Context) string {
 	if p, _ := t.Link.Paired(ctx); !p {
 		return "not connected"
 	}
-	var last string
-	t.L.S.DB.QueryRowContext(ctx, `SELECT COALESCE(MAX(landed_at),'') FROM heard WHERE source='text'`).Scan(&last)
-	if last != "" {
+	if last, _ := newest(ctx, t.L.S, "text"); last != "" {
 		return "last landing " + last
 	}
 	return "connected"

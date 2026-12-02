@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"plebian/server/feeds"
+	"plebian/server/store"
 	"plebian/tests/fixtures/ical"
 	"plebian/tests/kit"
 )
@@ -18,6 +19,47 @@ import (
 // clock at now and the owner's usual time to answer reaching to `to`, and returns the
 // instants each UID came due at (UTC, sorted).
 func due(t *testing.T, events string, now, to time.Time) map[string][]string {
+	t.Helper()
+	got := map[string][]string{}
+	for _, r := range rows(t, tick(t, events, now, to), "calendar") {
+		if p := strings.Split(r.ext, "/"); p[0] == "due" {
+			got[p[1]] = append(got[p[1]], p[len(p)-1])
+		}
+	}
+	for k := range got {
+		slices.Sort(got[k])
+	}
+	return got
+}
+
+// spans ticks as due does and returns each row's span, start/end in UTC, under its UID:
+// the entry as written ("entry …") and each instance as it came due.
+func spans(t *testing.T, events string, now, to time.Time) map[string][]string {
+	t.Helper()
+	r, err := tick(t, events, now, to).DB.Query(`SELECT ext, at, end_at FROM heard WHERE source='calendar'`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	got := map[string][]string{}
+	for r.Next() {
+		var ext, at, end string
+		r.Scan(&ext, &at, &end)
+		p := strings.Split(ext, "/")
+		if p[0] == "entry" {
+			at = "entry " + at
+		}
+		got[p[1]] = append(got[p[1]], at+"/"+end)
+	}
+	for k := range got {
+		slices.Sort(got[k])
+	}
+	return got
+}
+
+// tick serves events as one feed and ticks the calendar once with the clock at now and the
+// owner's usual time to answer reaching to `to` (the owner in New York); it returns the store.
+func tick(t *testing.T, events string, now, to time.Time) *store.Store {
 	t.Helper()
 	e := newEnv(t)
 	e.clock = kit.NewClock(now)
@@ -31,16 +73,7 @@ func due(t *testing.T, events string, now, to time.Time) map[string][]string {
 	if err := c.Tick(ctx, srv.URL+"/calendar.ics"); err != nil {
 		t.Fatal(err)
 	}
-	got := map[string][]string{}
-	for _, r := range rows(t, e.s, "calendar") {
-		if p := strings.Split(r.ext, "/"); p[0] == "due" {
-			got[p[1]] = append(got[p[1]], p[len(p)-1])
-		}
-	}
-	for k := range got {
-		slices.Sort(got[k])
-	}
-	return got
+	return e.s
 }
 
 func utc(s string) time.Time {
@@ -208,4 +241,88 @@ SUMMARY:Concrete pour
 END:VEVENT
 `, utc("2026-12-06T00:00:00Z"), utc("2026-12-31T00:00:00Z"))
 	wantDue(t, got, "pour@fixture", "2026-12-07T15:00:00Z", "2026-12-09T15:00:00Z", "2026-12-14T15:00:00Z", "2026-12-16T15:00:00Z")
+}
+
+// D25: an entry ends in its own zone by calendar days. An all-day entry with no end lasts
+// its one day (3.6.1) to the next local midnight; a DATE DTEND counts calendar days; a
+// DURATION's days and weeks are calendar days and its hours exact (3.3.6), so across a
+// clock change (New York and Chicago on 2027-03-14 and 2027-11-07) a P1D or a P1W ends at
+// the same local time and a PT24H twenty-four hours on. Each instance of a recurrence ends
+// by its own start (3.8.5.3). D28: the days are the entry's zone's, not the owner's: a P1D
+// in London across its change (2027-03-28, two weeks after New York's) ends at the same
+// London time.
+func TestCalendarEnds(t *testing.T) {
+	got := spans(t, `BEGIN:VEVENT
+UID:allday@fixture
+DTSTAMP:20261120T090000Z
+DTSTART;VALUE=DATE:20270314
+SUMMARY:Pour day
+END:VEVENT
+BEGIN:VEVENT
+UID:days@fixture
+DTSTAMP:20261120T090000Z
+DTSTART;VALUE=DATE:20270313
+RRULE:FREQ=DAILY;COUNT=3
+SUMMARY:Site closed
+END:VEVENT
+BEGIN:VEVENT
+UID:dates@fixture
+DTSTAMP:20261120T090000Z
+DTSTART;VALUE=DATE:20270307
+DTEND;VALUE=DATE:20270308
+RRULE:FREQ=WEEKLY;COUNT=2
+SUMMARY:Rest day
+END:VEVENT
+BEGIN:VEVENT
+UID:p1d@fixture
+DTSTAMP:20261120T090000Z
+DTSTART;TZID=America/Chicago:20270313T090000
+DURATION:P1D
+SUMMARY:Curing
+END:VEVENT
+BEGIN:VEVENT
+UID:pt24h@fixture
+DTSTAMP:20261120T090000Z
+DTSTART;TZID=America/Chicago:20270313T090000
+DURATION:PT24H
+SUMMARY:Pump rental
+END:VEVENT
+BEGIN:VEVENT
+UID:fall@fixture
+DTSTAMP:20261120T090000Z
+DTSTART;TZID=America/Chicago:20271106T090000
+DURATION:P1D
+SUMMARY:Curing
+END:VEVENT
+BEGIN:VEVENT
+UID:p1w@fixture
+DTSTAMP:20261120T090000Z
+DTSTART;TZID=America/Chicago:20270310T090000
+DURATION:P1W
+SUMMARY:Scaffold hire
+END:VEVENT
+BEGIN:VEVENT
+UID:london@fixture
+DTSTAMP:20261120T090000Z
+DTSTART;TZID=Europe/London:20270327T090000
+DURATION:P1D
+SUMMARY:Supplier visit
+END:VEVENT
+`, utc("2027-03-01T00:00:00Z"), utc("2027-11-30T00:00:00Z"))
+	for uid, want := range map[string][]string{
+		"allday@fixture": {"2027-03-14T05:00:00Z/2027-03-15T04:00:00Z", "entry 2027-03-14T05:00:00Z/2027-03-15T04:00:00Z"},
+		"days@fixture": {"2027-03-13T05:00:00Z/2027-03-14T05:00:00Z", "2027-03-14T05:00:00Z/2027-03-15T04:00:00Z",
+			"2027-03-15T04:00:00Z/2027-03-16T04:00:00Z", "entry 2027-03-13T05:00:00Z/2027-03-14T05:00:00Z"},
+		"dates@fixture": {"2027-03-07T05:00:00Z/2027-03-08T05:00:00Z", "2027-03-14T05:00:00Z/2027-03-15T04:00:00Z",
+			"entry 2027-03-07T05:00:00Z/2027-03-08T05:00:00Z"},
+		"p1d@fixture":    {"2027-03-13T15:00:00Z/2027-03-14T14:00:00Z", "entry 2027-03-13T15:00:00Z/2027-03-14T14:00:00Z"},
+		"pt24h@fixture":  {"2027-03-13T15:00:00Z/2027-03-14T15:00:00Z", "entry 2027-03-13T15:00:00Z/2027-03-14T15:00:00Z"},
+		"fall@fixture":   {"2027-11-06T14:00:00Z/2027-11-07T15:00:00Z", "entry 2027-11-06T14:00:00Z/2027-11-07T15:00:00Z"},
+		"p1w@fixture":    {"2027-03-10T15:00:00Z/2027-03-17T14:00:00Z", "entry 2027-03-10T15:00:00Z/2027-03-17T14:00:00Z"},
+		"london@fixture": {"2027-03-27T09:00:00Z/2027-03-28T08:00:00Z", "entry 2027-03-27T09:00:00Z/2027-03-28T08:00:00Z"},
+	} {
+		if fmt.Sprint(got[uid]) != fmt.Sprint(want) {
+			t.Errorf("%s spans %v; want %v", uid, got[uid], want)
+		}
+	}
 }
