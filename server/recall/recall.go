@@ -5,6 +5,7 @@ package recall
 
 import (
 	"context"
+	"errors"
 	"math"
 	"math/rand"
 	"sort"
@@ -197,12 +198,39 @@ func (r *R) Charge(ctx context.Context, turn int64, callID string, wording []byt
 	return err
 }
 
+// Lay indexes sealed turn n (n.grammar) and lays its fragments over earlier ones. An
+// earlier turn that fails to rebuild for its first sightings still leaves this turn
+// indexed and covered, with its parent; the error comes back for the log.
+func (r *R) Lay(ctx context.Context, n int64, sh core.Sheet, heard bool) error {
+	ix, err := r.G.Index(ctx, n, sh, heard, r.P)
+	return errors.Join(err, r.Cover(ctx, ix.Fragments, n))
+}
+
 // Cover lays a new sheet's fragments over earlier ones: each earlier fragment sharing
 // labels loses light by the share of its information retraced while the rest changed,
 // zeroed at the store's median share. A whole repeat is a use, not a cover; a tool
 // repeating a reading covers it. Nothing heard covers a line of the thread.
+//
+// A line takes covers from every later sheet within a sleep pass's span of turns, and
+// after it only from a sheet lying directly over it (TP-01): each label a new fragment
+// holds reaches the earlier thread fragments holding it laid fewer than SleepTurns turns
+// before, the longest a line waits for a sleep pass when the agent never idles (counted
+// in turns, never in passes run, so idle time decides nothing), and the newest one
+// however old, the line a restatement lies directly over. A word or mark reaches only its
+// newest earlier holder: a lone shared word is not a retrace, so beyond a whole repeat it
+// covers nothing. A label exists only once seen twice and its first sighting holds it
+// (n.grammar), so every label has an earlier holder: a fragment's reach is what its
+// labels hold in the last SleepTurns turns plus one per symbol, which any store that old
+// already fills, a thousand turns old or a million (L0162, TP-T16).
 func (r *R) Cover(ctx context.Context, frs []grammar.Fragment, turn int64) error {
 	median := r.medianShare(ctx)
+	since := turn - int64(r.P.SleepTurns) // a holder laid at or before it is consolidated
+	// A reached fragment's text and words, read once for the sheet: its fragments reach
+	// many of the same lines, and nothing in a cover changes a line's words.
+	read := map[int64]struct {
+		text  []byte
+		words []word
+	}{}
 	for _, f := range frs {
 		if f.Writer.Heard() {
 			continue
@@ -211,21 +239,28 @@ func (r *R) Cover(ctx context.Context, frs []grammar.Fragment, turn int64) error
 		for _, s := range f.Symbols {
 			info[s] = 1
 		}
-		// Earlier fragments the new one's distinctive labels reach (bounded per label), each
-		// with the columns the cover reads, in the one query that finds it: a reached
-		// fragment costs no statement of its own.
+		// The earlier fragments each symbol reaches, newest first off the (symbol, fragment)
+		// index, with the columns the cover reads: a reached fragment costs no statement of
+		// its own.
 		cands := map[int64]reached{}
 		for _, s := range f.Symbols {
+			l, _, word := r.G.Node(s)
+			label := l != 0 && !word
 			rows, err := r.S.DB.QueryContext(ctx, `SELECT fs.fragment, fr.turn, fr.start, fr.stop, fr.kind FROM fragment_symbols fs JOIN fragments fr ON fr.id=fs.fragment
-				WHERE fs.symbol=? AND fr.turn IS NOT NULL AND fr.turn < ? AND fr.open=0 ORDER BY fs.fragment DESC LIMIT 32`, s, turn)
+				WHERE fs.symbol=? AND fr.turn IS NOT NULL AND fr.turn < ? AND fr.open=0 ORDER BY fs.fragment DESC`, s, turn)
 			if err != nil {
 				return err
 			}
-			for rows.Next() {
+			for n := 0; rows.Next(); n++ {
 				var c reached
-				if rows.Scan(&c.id, &c.turn, &c.start, &c.stop, &c.kind) == nil {
-					cands[c.id] = c
+				if err := rows.Scan(&c.id, &c.turn, &c.start, &c.stop, &c.kind); err != nil {
+					rows.Close()
+					return err
 				}
+				if n > 0 && (!label || c.turn <= since) {
+					break
+				}
+				cands[c.id] = c
 			}
 			rows.Close()
 		}
@@ -234,20 +269,30 @@ func (r *R) Cover(ctx context.Context, frs []grammar.Fragment, turn int64) error
 		var parent int64
 		best := 0.0
 		for id, c := range cands {
-			b, err := r.S.TurnBytes(ctx, c.turn)
-			if err != nil || c.stop > len(b) {
-				continue
+			o, ok := read[id]
+			if !ok {
+				b, err := r.S.TurnBytes(ctx, c.turn)
+				if err != nil || c.stop > len(b) {
+					continue
+				}
+				o.text = b[c.start:c.stop]
+				o.words = r.words(ctx, o.text, grammar.Thread)
+				read[id] = o
 			}
-			old := b[c.start:c.stop]
+			old := o.text
 			share := 1.0
 			if string(old) == string(f.Text) {
 				if f.Writer == core.Tool && c.kind == core.PartReading {
 					r.S.DB.ExecContext(ctx, `UPDATE fragments SET light=0 WHERE id=?`, id) // the newer reading covers the older
 				} else {
-					r.S.DB.ExecContext(ctx, `UPDATE fragments SET light=1 WHERE id=?`, id) // a whole repeat: only later sheets count
+					// A whole repeat: only later sheets count. shortcut: a copy laid before the
+					// span takes no later covers once repeated (they reach the newer copy), so it
+					// stays at full light beside it; count the span from the latest whole repeat
+					// when such copies crowd the strata.
+					r.S.DB.ExecContext(ctx, `UPDATE fragments SET light=1 WHERE id=?`, id)
 				}
 			} else {
-				share = r.retraced(ctx, old, info)
+				share = retracedWords(o.words, info)
 				if share <= median {
 					continue
 				}
@@ -268,7 +313,10 @@ func (r *R) Cover(ctx context.Context, frs []grammar.Fragment, turn int64) error
 // retraced is the share of a fragment's information whose words sit in labels the new
 // fragment also holds. A lone shared word is not a retrace (its label is itself).
 func (r *R) retraced(ctx context.Context, text []byte, labels map[int64]float64) float64 {
-	ws := r.words(ctx, text, grammar.Thread)
+	return retracedWords(r.words(ctx, text, grammar.Thread), labels)
+}
+
+func retracedWords(ws []word, labels map[int64]float64) float64 {
 	var hit, all float64
 	for _, w := range ws {
 		all += w.info

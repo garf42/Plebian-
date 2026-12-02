@@ -2,6 +2,7 @@ package recall_test
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"math"
 	"math/rand"
@@ -42,11 +43,7 @@ func seal(t *testing.T, s *store.Store, g *grammar.G, r *recall.R, w core.Writer
 	if err != nil {
 		t.Fatal(err)
 	}
-	ix, err := g.Index(ctx, n, sh, false, core.Defaults)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := r.Cover(ctx, ix.Fragments, n); err != nil {
+	if err := r.Lay(ctx, n, sh, false); err != nil {
 		t.Fatal(err)
 	}
 	return n
@@ -155,6 +152,163 @@ func TestCuePinsOld(t *testing.T) {
 			}
 		}
 		t.Fatalf("the cue that pins the fact %d turns back lit %v", n-told, top)
+	}
+}
+
+// TP-01 (L): a later line covers by the share it retraces past the store's own median, so
+// small talk sharing a few common words with a fact leaves its light whole. The median is
+// the sleep pass's, resampled every SleepTurns turns as the loop runs it when the agent
+// never idles; the fact is the newest line holding the labels it shares with the next
+// line, so that line reaches it.
+func TestCoverZeroedAtMedian(t *testing.T) {
+	s, g, r := open(t)
+	var n int64
+	for n < int64(core.Defaults.SleepTurns) {
+		n = seal(t, s, g, r, core.Owner, core.PartOwner, fmt.Sprintf("the code for shed %d is fine", n))
+	}
+	if err := r.ResampleCover(ctx); err != nil {
+		t.Fatal(err)
+	}
+	told := seal(t, s, g, r, core.Owner, core.PartOwner, "the ferry reservation code is QX7M2")
+	seal(t, s, g, r, core.Owner, core.PartOwner, fmt.Sprintf("the code for shed %d is fine", n+1))
+	var light float64
+	s.DB.QueryRow(`SELECT light FROM fragments WHERE turn=?`, told).Scan(&light)
+	if light != 1 {
+		t.Fatalf("a shed line sharing the fact's common words darkened it to %.4f (zero point %s)", light, s.Setting(ctx, "cover_zero"))
+	}
+}
+
+// TP-01 (L) and TP-T16: a line takes covers until a sleep pass would have consolidated
+// it, and after that only from a sheet lying directly over it. A new line's labels reach
+// every earlier line holding them laid fewer than SleepTurns turns before, and the newest
+// one however old; its words reach their newest holder. So a version told exactly
+// SleepTurns turns back, beneath newer ones, keeps its light, one told a turn later takes
+// the cover, and a line's cover reads what its labels hold in a sleep pass's span of turns
+// however long the history (L0162); a restatement or a whole repeat of a line older than
+// the span still lies over it, through a label alone or a lone word. The line it retraces
+// most, the newest on a tie, is its parent.
+func TestCoverUntilConsolidated(t *testing.T) {
+	s, g, r := open(t)
+	span := int64(core.Defaults.SleepTurns)
+	var last int64
+	say := func(text string) int64 {
+		last = seal(t, s, g, r, core.Owner, core.PartOwner, text)
+		return last
+	}
+	version := func(day string) int64 { return say("the gravel goes by the culvert on " + day) }
+	fill := func(to int64) {
+		for last < to {
+			last = seal(t, s, g, r, core.Agent, core.PartAgent, fmt.Sprintf("x%d", last)) // one new word: no label
+		}
+	}
+	light := func(turn int64) (l float64) {
+		s.DB.QueryRow(`SELECT light FROM fragments WHERE turn=?`, turn).Scan(&l)
+		return l
+	}
+	parent := func(turn int64) (p int64) {
+		s.DB.QueryRow(`SELECT COALESCE(p.turn, 0) FROM fragments f LEFT JOIN fragments p ON p.id=f.parent WHERE f.turn=?`, turn).Scan(&p)
+		return p
+	}
+	friday := version("Friday")
+	hedgerow := say("hedgerow")
+	gate := say("the north gate code is 4417")
+	for _, w := range strings.Fields("the north gate code is 4417") {
+		say(w) // each word's newest holder is now a line of its own: only the gate line's labels lead back to it
+	}
+	fill(friday + span)
+
+	// Past the span, a sheet lying directly over a line still covers it.
+	was := light(friday)
+	monday := version("Monday")
+	if l := light(friday); l >= was {
+		t.Fatalf("the version told %d turns back, past a sleep pass's span, kept its light %.4f under the next version, which lies directly over it", monday-friday, l)
+	}
+	if p := parent(monday); p != friday {
+		t.Fatalf("the version told %d turns later has parent turn %d, not the version it lies over (turn %d)", monday-friday, p, friday)
+	}
+	sunday := version("Sunday")
+	if n := say("hedgerow"); parent(n) != hedgerow {
+		t.Fatalf("a one-word line told again %d turns later has parent turn %d, not its first telling (turn %d): its word reached nothing past the span", n-hedgerow, parent(n), hedgerow)
+	}
+	was = light(gate)
+	if n := say("the north gate code is 5521"); light(gate) >= was || parent(n) != gate {
+		t.Fatalf("restated %d turns later, linked only by its labels, the gate line kept its light %.4f (was %.4f) and the restatement's parent is turn %d, not it (turn %d)", n-gate, light(gate), was, parent(n), gate)
+	}
+
+	// Within the span every later sheet covers; from the span on, only one lying directly over.
+	fill(sunday + span - 3)
+	saturday := version("Saturday")
+	before := map[int64]float64{}
+	for _, m := range []int64{friday, monday, sunday, saturday} {
+		before[m] = light(m)
+	}
+	n := version("Thursday")
+	for _, m := range []int64{friday, monday} {
+		if l := light(m); l != before[m] {
+			t.Fatalf("the version told %d turns back, beneath newer ones, lost light under the newest (%.4f → %.4f): the cover reached a line a sleep pass's span (%d turns) or more back", n-m, before[m], l, span)
+		}
+	}
+	for _, m := range []int64{sunday, saturday} {
+		if l := light(m); l >= before[m] {
+			t.Fatalf("the version told %d turns back kept its light %.4f under a line retracing it: the cover fell short of a sleep pass's span (%d turns)", n-m, l, span)
+		}
+	}
+	if p := parent(n); p != saturday {
+		t.Fatalf("the newest version's parent is turn %d, not the version it lies over (turn %d)", p, saturday)
+	}
+}
+
+// TP-02 step 5: a first sighting holds the label its second sighting forms, so the label's
+// newest earlier holder is the first sighting even when every word the two share was
+// written since: told again, a line's parent is the line it repeats.
+func TestFirstSightingHoldsItsLabel(t *testing.T) {
+	s, g, r := open(t)
+	told := seal(t, s, g, r, core.Owner, core.PartOwner, "the north gate code is 4417")
+	for _, w := range strings.Fields("the north gate code is 4417") {
+		seal(t, s, g, r, core.Owner, core.PartOwner, w)
+	}
+	n := seal(t, s, g, r, core.Owner, core.PartOwner, "the north gate code is 4417")
+	var first, parent int64
+	s.DB.QueryRow(`SELECT id FROM fragments WHERE turn=?`, told).Scan(&first)
+	s.DB.QueryRow(`SELECT COALESCE(parent, 0) FROM fragments WHERE turn=?`, n).Scan(&parent)
+	if parent != first {
+		t.Fatalf("told again after each of its words, the line's parent is %d, not its first telling %d", parent, first)
+	}
+}
+
+// A turn whose first sightings lie in an earlier turn that no longer rebuilds is still
+// indexed and laid: the other first sightings hold their labels, the line they lead back
+// to takes its cover and is the new line's parent, and the error names the turn for the
+// loop's log.
+func TestLayPastAFailedRebuild(t *testing.T) {
+	s, g, r := open(t)
+	say := func(text string) int64 { return seal(t, s, g, r, core.Owner, core.PartOwner, text) }
+	gate := say("north gate code is 4417")
+	gravel := say("gravel goes by culvert on Friday") // no word or pair of the gate line's
+	for _, w := range strings.Fields("north gate code is 4417 gravel goes by culvert on Friday") {
+		say(w) // only the labels each line's first sighting forms lead back to it
+	}
+	if _, err := s.DB.Exec(`UPDATE turns SET spelling=(SELECT spelling FROM turns WHERE id=?) WHERE id=?`, gravel, gate); err != nil {
+		t.Fatal(err)
+	}
+	s.Cache()
+	var was float64
+	s.DB.QueryRow(`SELECT light FROM fragments WHERE turn=?`, gravel).Scan(&was)
+	sh := core.Sheet{Opener: core.ByOwner, Parts: []core.Part{{Kind: core.PartOwner, Writer: core.Owner, At: "x", Meta: "c1 run",
+		Text: []byte("north gate code is 5521 and gravel goes by culvert on Monday")}}}
+	n, err := s.Seal(ctx, sh, store.TurnMeta{At: "x", Shown: "[]"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := r.Lay(ctx, n, sh, false); !errors.Is(err, store.ErrHash) {
+		t.Fatalf("laid over a turn that no longer rebuilds, the error is %v, not the rebuild's", err)
+	}
+	var light float64
+	var parent int64
+	s.DB.QueryRow(`SELECT light FROM fragments WHERE turn=?`, gravel).Scan(&light)
+	s.DB.QueryRow(`SELECT COALESCE(p.turn, 0) FROM fragments f LEFT JOIN fragments p ON p.id=f.parent WHERE f.turn=?`, n).Scan(&parent)
+	if light >= was || parent != gravel {
+		t.Fatalf("past turn %d failing to rebuild, the gravel line kept its light %.4f (was %.4f) and the new line's parent is turn %d, not it (turn %d)", gate, light, was, parent, gravel)
 	}
 }
 

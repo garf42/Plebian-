@@ -4,7 +4,9 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -175,7 +177,10 @@ func (g *G) Index(ctx context.Context, turn int64, sh core.Sheet, heardOpened bo
 	var out Indexed
 	b := sh.Bytes()
 	now := float64(turn)
-	// A first sighting counts once the second arrives.
+	// A first sighting counts once the second arrives: as a use, and as a holder of the
+	// label, so the label's holders on the (symbol, fragment) index start with it.
+	var firsts []int64             // earlier turns holding a first sighting, in formation order
+	seenIn := map[int64][][]byte{} // the labels first seen in each, by their text
 	for _, f := range g.Formations(b) {
 		if f.FirstRow != nil {
 			var first int64
@@ -183,6 +188,10 @@ func (g *G) Index(ctx context.Context, turn int64, sh core.Sheet, heardOpened bo
 				if err := g.use(ctx, f.Label, Thread, float64(first), p, ""); err != nil {
 					return out, err
 				}
+				if _, ok := seenIn[first]; !ok {
+					firsts = append(firsts, first)
+				}
+				seenIn[first] = append(seenIn[first], g.Expansion(f.Label))
 			}
 		}
 	}
@@ -253,7 +262,57 @@ func (g *G) Index(ctx context.Context, turn int64, sh core.Sheet, heardOpened bo
 			out.Fragments = append(out.Fragments, Fragment{ID: fid, Part: pi, Start: offs[pi] + sp[0], Stop: offs[pi] + sp[1], Writer: part.Writer, Symbols: syms, Text: text})
 		}
 	}
-	return out, nil
+	// Last, so an earlier turn that fails to rebuild leaves this one indexed and the others
+	// their holders: the error names it, and this turn's fragments still come back.
+	var errs []error
+	for _, first := range firsts {
+		errs = append(errs, g.holders(ctx, first, seenIn[first]))
+	}
+	return out, errors.Join(errs...)
+}
+
+// holders adds, to each fragment of an earlier turn whose text holds a label first seen
+// in that turn, the labels and words its text holds now: a label formed over it since it
+// was indexed holds it from then on. A fragment without a label's text cannot hold it, so
+// a long reading is respelled only where its labels were first seen.
+func (g *G) holders(ctx context.Context, turn int64, labels [][]byte) error {
+	b, err := g.S.TurnBytes(ctx, turn)
+	if err != nil {
+		return err
+	}
+	rows, err := g.S.DB.QueryContext(ctx, `SELECT id, start, stop FROM fragments WHERE turn=?`, turn)
+	if err != nil {
+		return err
+	}
+	type span struct {
+		id          int64
+		start, stop int
+	}
+	var frs []span
+	for rows.Next() {
+		var s span
+		if rows.Scan(&s.id, &s.start, &s.stop) == nil && s.stop <= len(b) &&
+			slices.ContainsFunc(labels, func(l []byte) bool { return bytes.Contains(b[s.start:s.stop], l) }) {
+			frs = append(frs, s)
+		}
+	}
+	rows.Close() // one connection serves the store
+	for _, f := range frs {
+		ids, err := g.Segment(ctx, b[f.start:f.stop])
+		if err != nil {
+			return err
+		}
+		var syms []int64
+		for _, id := range ids {
+			g.Tree(id, func(s int64, _ bool) { syms = append(syms, s) })
+		}
+		for _, s := range syms {
+			if _, err := g.S.DB.ExecContext(ctx, `INSERT OR IGNORE INTO fragment_symbols(fragment, symbol) VALUES(?,?)`, f.id, s); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 // seenReading reports an identical reading in an earlier turn (a repeat covers, adds no ink).

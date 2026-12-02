@@ -148,14 +148,8 @@ func NewIn(t testing.TB, dir, format string, script model.Script, wrap func(http
 	counter := models.NewCounter()
 	reg := tools.NewRegistry(append(loop.CoreTools(s, nil, nil), extra...)...)
 	k.L = &loop.Loop{S: s, Clock: k.Clock, P: core.Defaults, Tools: reg, Counter: counter, Secrets: sec, G: g,
-		Index: func(ctx context.Context, n int64, sh core.Sheet, heard bool) error {
-			ix, err := g.Index(ctx, n, sh, heard, core.Defaults)
-			if err != nil {
-				return err
-			}
-			return k.R.Cover(ctx, ix.Fragments, n)
-		},
-		A: &assemble.Assembler{S: s, G: g, R: k.R, P: core.Defaults, Counter: counter}, R: k.R,
+		Index: k.R.Lay,
+		A:     &assemble.Assembler{S: s, G: g, R: k.R, P: core.Defaults, Counter: counter}, R: k.R,
 		Budget: &budget.Controller{S: s, P: core.Defaults}}
 	if err := k.L.Init(ctx); err != nil {
 		t.Fatal(err)

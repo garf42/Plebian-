@@ -451,15 +451,9 @@ func serve(args []string) error {
 		tools.Search{HTTP: hc, URL: func() string { return s.Setting(context.Background(), "search_url") }},
 	)...)
 	lp = &loop.Loop{S: s, Clock: clk, P: core.Defaults, Tools: reg, Counter: counter, Secrets: secrets, Log: logger, G: gr,
-		Index: func(ctx context.Context, n int64, sh core.Sheet, heard bool) error {
-			ix, err := gr.Index(ctx, n, sh, heard, core.Defaults)
-			if err != nil {
-				return err
-			}
-			return rc.Cover(ctx, ix.Fragments, n)
-		},
-		A: &assemble.Assembler{S: s, G: gr, R: rc, P: core.Defaults, Counter: counter},
-		R: rc,
+		Index: rc.Lay,
+		A:     &assemble.Assembler{S: s, G: gr, R: rc, P: core.Defaults, Counter: counter},
+		R:     rc,
 		// The sleep pass: the grammar rebuilds its labels, then recall resamples the
 		// covering zero point on them and keeps the store's median word.
 		Sleep: func(ctx context.Context) error {
