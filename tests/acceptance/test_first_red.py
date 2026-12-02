@@ -1,10 +1,14 @@
 #!/usr/bin/env python3
-"""D11, D13 (n.proof): the first_red record keeps each assertion's earliest red, an undriven
-red counts for its scenario, an assertion site with no red is reported (check.py fails on
-it), and a red counts only for the predicate it was seen with: its stamp. Run:
+"""D11, D13, D28 (n.proof): the first_red record keeps each assertion's earliest red, an
+undriven red counts for its scenario, an assertion site with no red is reported (check.py
+fails on it), a red counts only for the predicate it was seen with (its stamp), the app's
+A05/A06 halves are sites stamped alike, and a record entered by hand counts for nothing. Run:
 python3 -I tests/acceptance/test_first_red.py"""
+import json
 import os
 import sys
+import tempfile
+from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import first_red  # noqa: E402
@@ -41,4 +45,30 @@ C = 'register(Scenario{ID: "A99", Assert: func() {\n\tc.Check("x", a == (2), "(%
 sa, sb, sc = ({st for _, _, st in first_red.sites({"a.go": t})} for t in (A, B, C))
 if sa != sb or sa == sc or len(sa) != 1:
     sys.exit(f"test_first_red.py: stamps {sa} {sb} {sc}: a reworded or rewrapped call moved its stamp, or a changed predicate kept it")
-print("ok: the earliest stamped red is kept, an undriven red counts, a site with none is reported, a red counts only for its own predicate")
+
+# The app's A05/A06 halves: a check('<scenario>', '<id>', <predicate>, <why>) site is stamped
+# from its predicate as a c.Check call is, belongs to the scenario it names, and counts as
+# a site missing() reports; seam_stamps.dart is what `dart` writes from the sources.
+DA = "  check('A99', 'x', a == (1), 'why $n');\n"
+DB = "  check(\n      'A99', 'y',\n      a ==  (1),\n      'other words');\n"
+DC = "  check('A99', 'x', a == (2), 'why $n');\n"
+da, db, dc = (first_red.dart_sites(t) for t in (DA, DB, DC))
+if {st for *_, st in da} != sa or {st for *_, st in db} != sa or {st for *_, st in dc} != sc or {sc for sc, *_ in da} != {"A99"}:
+    sys.exit(f"test_first_red.py: app-half stamps {da} {db} {dc} are not the c.Check stamps {sa} {sc} of the same predicates")
+if not any(k.startswith("A05/app_") for k in first_red.missing({})):
+    sys.exit("test_first_red.py: an app-half site with no red is not reported")
+if first_red.dart_stamps() != first_red.SEAM_STAMPS.read_text():
+    sys.exit("test_first_red.py: seam_stamps.dart is not what first_red.py dart writes from seam_scenario.dart")
+
+# D28: a record with other fields than merge writes (entered by hand, not read from a run's
+# log) counts for nothing, and foreign() names it.
+hand = {"assertion": "A05/words_heard", "stamp": ST, "at": "2026-11-01T00:00:00Z", "where": "a box, by hand", "why": ""}
+written = dict(hand, assertion="A09/who_and_when_in_view", undriven=False)
+with tempfile.TemporaryDirectory() as d:
+    p = Path(d) / "first_red.jsonl"
+    p.write_text(json.dumps(hand) + "\n" + json.dumps(written) + "\n")
+    got, odd = first_red.load(p), first_red.foreign(p)
+if ("A05/words_heard", ST) in got or ("A09/who_and_when_in_view", ST) not in got or [r["assertion"] for r in odd] != ["A05/words_heard"]:
+    sys.exit(f"test_first_red.py: a record entered by hand counts: loaded {sorted(got)}, named {odd}")
+print("ok: the earliest stamped red is kept, an undriven red counts, a site with none is reported, a red counts only "
+      "for its own predicate, app-half sites are stamped alike, a record entered by hand counts for nothing")
