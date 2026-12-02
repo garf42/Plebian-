@@ -275,7 +275,11 @@ func (r *R) Cover(ctx context.Context, frs []grammar.Fragment, turn int64) error
 				if f.Writer == core.Tool && c.kind == core.PartReading {
 					r.S.DB.ExecContext(ctx, `UPDATE fragments SET light=0 WHERE id=?`, id) // the newer reading covers the older
 				} else {
-					r.S.DB.ExecContext(ctx, `UPDATE fragments SET light=1 WHERE id=?`, id) // a whole repeat: only later sheets count
+					// A whole repeat: only later sheets count. shortcut: a copy laid before the
+					// span takes no later covers once repeated (they reach the newer copy), so it
+					// stays at full light beside it; count the span from the latest whole repeat
+					// when such copies crowd the strata.
+					r.S.DB.ExecContext(ctx, `UPDATE fragments SET light=1 WHERE id=?`, id)
 				}
 			} else {
 				share = retracedWords(o.words, info)
