@@ -516,15 +516,7 @@ func serve(args []string) error {
 			}
 			return same, out, err
 		},
-		SwitchModel: func(ctx context.Context, provider, model string) error {
-			rt, err := api.ModelRoute(ctx, s, nil, provider, model)
-			if err != nil {
-				return err
-			}
-			api.SetRole(ctx, s, rt, "main")
-			lp.Wake()
-			return nil
-		},
+		SwitchModel: api.ModelSwitcher(s, lp.Wake),
 		Models: func(ctx context.Context) []string {
 			var ps map[string]struct {
 				Models []models.ModelInfo `json:"models"`

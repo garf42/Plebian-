@@ -115,7 +115,10 @@ Future<void> firmwareUpdate(AppModel m, OmiControl omi) async {
   expect(all, contains('smp params'));
   final asked = all.sublist(all.lastIndexOf('smp params')); // this update's; the card's own checks list images first
   expect(asked[1], 'smp image list', reason: 'the update validates against the image list');
-  expect(asked.where((n) => n.startsWith('smp upload')), isNotEmpty);
+  // The package's image is Omi's own release size (fixture firmware): its upload is the hundred
+  // and more requests a real update makes, each taken at the offset the Omi holds.
+  final taken = [for (final n in asked) if (RegExp(r'^smp upload off \d+ len (\d+)$').firstMatch(n) case final u?) int.parse(u[1]!)];
+  expect(taken.fold<int>(0, (a, b) => a + b), ((package['images'] as List).single as Json)['size'], reason: 'the whole image went up');
   expect(asked.skipWhile((n) => !n.startsWith('smp upload')).where((n) => !n.startsWith('smp upload')).take(3).toList(),
       ['smp storage erase', 'smp image confirm $hash', 'smp os reset'],
       reason: "the library's order after the upload: erase app settings, confirm, reset");

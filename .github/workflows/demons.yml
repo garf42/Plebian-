@@ -113,3 +113,28 @@ jobs:
           grep -E '^\s+([a-z_]+|\w+_test\.go:[0-9]+): ' run.log | head -20
           if [ $code -eq 0 ]; then echo "the kill test passed with the demon installed"; exit 1; fi
           echo "red, as it must be (exit $code)"
+
+  # Demons whose kill test is firmware/build.sh: the job passes only when build.sh refuses the
+  # tree with the demon installed at its commit check or its cmp (the oracle's copies against
+  # the pinned tag), before anything is built.
+  firmware:
+    strategy:
+      fail-fast: false
+      matrix:
+        demon: [n.firmware-D11]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install the demon
+        run: git apply "tests/demons/${{ matrix.demon }}.patch" && git diff --stat
+      - name: The kill test, expected red
+        run: |
+          set +e
+          firmware/build.sh dist > run.log 2>&1
+          code=$?
+          echo "## ${{ matrix.demon }} → firmware/build.sh" >> "$GITHUB_STEP_SUMMARY"
+          tail -3 run.log | tee -a "$GITHUB_STEP_SUMMARY"
+          if [ $code -eq 0 ]; then echo "build.sh passed with the demon installed"; exit 1; fi
+          grep -E ' differ: |, not the pinned ' run.log || { echo "build.sh failed, but not at its commit check or cmp"; exit 1; }
+          echo "red, as it must be (exit $code)"

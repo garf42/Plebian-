@@ -377,18 +377,11 @@ def clause_kill_text(line):
     return line[i + len("kill_test:"):]
 
 
-# Clause kill tests named by no demon of their node when this rule came in (round 4,
-# build/gaps.md G118's round): each is a demon to install and see red. A listed one no
-# longer missing is a warning to drop it from the list; an unlisted one is a failure.
-NO_DEMON_YET = {
-    ("n.api", "TestModelSwitchReplayedFirst"),
-    ("n.api", "app/test/app/test_hands_on_link_test.dart"),
-    ("n.firmware", "firmware/build.sh"),
-    ("n.firmware", "app/test/support/seam_scenario.dart"),
-    ("n.loop", "TestRetellInViewIsMissed"),
-    ("n.recall", "TestStrikeRidesUntilRebuild"),
-    ("n.tools", "tests/tools/test_main_band_excludes_browser_defs"),
-}
+# Clause kill tests named by no demon of their node: each a demon owed, to install and see
+# red. A listed one no longer missing is a warning to drop it from the list; an unlisted one
+# is a failure. The seven on record when the rule came in (round 4) have their demons or
+# name the test that has (round 5).
+NO_DEMON_YET = set()
 
 
 def check_clause_kill_tests(nodes_dir, assertion_ids, errors, warnings):

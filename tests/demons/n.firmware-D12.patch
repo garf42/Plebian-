@@ -1,0 +1,25 @@
+diff --git a/app/lib/device/smp.dart b/app/lib/device/smp.dart
+index 856bda2..e34876e 100644
+--- a/app/lib/device/smp.dart
++++ b/app/lib/device/smp.dart
+@@ -33,9 +33,9 @@ void _head(BytesBuilder b, int major, int n) {
+   } else if (n < 0x100) {
+     b.add([major << 5 | 24, n]);
+   } else if (n < 0x10000) {
+-    b.add([major << 5 | 25, n >> 8, n & 0xFF]);
++    b.add([major << 5 | 25, n & 0xFF, n >> 8]); // DEMON n.firmware D12: lengths least significant byte first
+   } else {
+-    b.add([major << 5 | 26, n >> 24 & 0xFF, n >> 16 & 0xFF, n >> 8 & 0xFF, n & 0xFF]);
++    b.add([major << 5 | 26, n & 0xFF, n >> 8 & 0xFF, n >> 16 & 0xFF, n >> 24 & 0xFF]);
+   }
+ }
+ 
+@@ -92,7 +92,7 @@ class _Reader {
+     final len = switch (info) { 24 => 1, 25 => 2, 26 => 4, 27 => 8, _ => throw const FormatException('CBOR length') };
+     var n = 0;
+     for (var k = 0; k < len; k++) {
+-      n = n << 8 | b[i++];
++      n |= b[i++] << 8 * k; // DEMON n.firmware D12: read back the same way
+     }
+     return n;
+   }

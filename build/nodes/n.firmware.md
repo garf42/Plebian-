@@ -64,6 +64,14 @@ fixtures: the button state machine compiled for the host with a fake haptic and 
   kill_test: tests/firmware/skill_test.go TestOmiSkillMatchesPin
   negative_check: seen red (2026-12-01, go test ./tests/firmware locally, the copy's TAP_THRESHOLD set to 500) — skill_test.go:60: the omi skill has no line stating ["shorter than 500 ms" "within 600 ms" "hold of 3000 ms" "TAP_THRESHOLD 500" "DOUBLE_TAP_WINDOW 600" "LONG_PRESS_TIME 3000"]
   status: killed
+- D11: the oracle's copy of a tag file is edited where neither the host oracle nor the skill reads it (button.c's POWEROFF_RELEASE_WAIT_MS 60000 written 6000), so the copy the oracle and the omi skill stand on is no longer the tag's while every Go test stays green
+  kill_test: firmware/build.sh (commit check, cmp) (tests/demons/n.firmware-D11.patch; demons.yml firmware job)
+  negative_check: seen red (2026-12-02, firmware/build.sh locally on 3d7b51e with the patch, OMI_WORK in the session's scratchpad; go test ./tests/firmware green with it) — "tests/firmware/omi/button.c …/omi/firmware/omi/src/lib/core/button.c differ: char 4956, line 146", exit 1; without it build.sh passed the commit check (2fd0a9d9), every cmp, the patch and its commit, and stopped at the simulator gate's image pull (ghcr's blob host is not reachable from this session), which CI's firmware.yml runs
+  status: killed
+- D12: the app's CBOR writes and reads a length of 256 or more least significant byte first, so every test that decodes with the app's own codec (MemSmp) passes while the Omi's SMP server reads other lengths: its 2475-byte reassembly buffer read as 43,785, every upload packet sized past it and dropped
+  kill_test: app/test/support/seam_scenario.dart firmwareUpdate against `fixture omi` (app/test/app_device/fixture_seam_test.dart on the host; app/integration_test/device_seam_test.dart on the emulator) (tests/demons/n.firmware-D12.patch)
+  negative_check: seen red (2026-12-02, flutter test on the host against the server under test and fixture omi built from wf/r5-proof, the patch on 3d7b51e, the package's image at Omi's release size, n.proof D21) — fixture_seam_test.dart: TimeoutException after 0:03:30.000000, the simulator noting "smp packet longer than the reassembly buffer, dropped" 445 times after its one "smp params"; app/test/app_device/test_firmware_update_test.dart (MemSmp) green with it (+6), and the seam itself green with it while the package held a 107-byte image (one upload request); the emulator half not run with it
+  status: killed
 
 ## clauses
 - [BINDING] origin: derived — C1: the package is Omi's own release build at the pinned tag and commit (its workflow's build-only path: prepare, the CV1 simulator gate, the build in the tag's digest-pinned image, stage) with the patch committed on top, and the oracle's copy of the source is the tag's (D2) kill_test: tests/firmware/firmware_test.go TestPatchTouchesOnlyDoubleTapBranch; firmware/build.sh (commit check, cmp)

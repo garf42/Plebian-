@@ -77,12 +77,10 @@ func (m *ModelSetup) Handle(w http.ResponseWriter, r *http.Request) bool {
 			http.Error(w, "", http.StatusBadRequest)
 			return true
 		}
-		rt, err := ModelRoute(ctx, m.A.S, nil, req.ProviderID, req.Model)
-		if err != nil {
+		if err := SelectModel(ctx, m.A.S, req.ProviderID, req.Model, req.Role); err != nil {
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return true
 		}
-		SetRole(ctx, m.A.S, rt, req.Role)
 		if m.A.Hooks.Wake != nil {
 			m.A.Hooks.Wake()
 		}
@@ -127,6 +125,29 @@ func ModelRoute(ctx context.Context, s *store.Store, secrets *config.Secrets, pr
 		}
 	}
 	return models.Route{}, errors.New("model not in the provider's listing")
+}
+
+// SelectModel puts a model the owner's connected provider lists in a role: Settings → Model's
+// choice and a deployed model switch from the brief (role main) are this one call.
+func SelectModel(ctx context.Context, s *store.Store, provider, model, role string) error {
+	rt, err := ModelRoute(ctx, s, nil, provider, model)
+	if err != nil {
+		return err
+	}
+	SetRole(ctx, s, rt, role)
+	return nil
+}
+
+// ModelSwitcher is the brief's deployed model switch (n.ops Brief.SwitchModel): SelectModel
+// with role main, then wake, so the loop's next turn runs on the new main.
+func ModelSwitcher(s *store.Store, wake func()) func(ctx context.Context, provider, model string) error {
+	return func(ctx context.Context, provider, model string) error {
+		if err := SelectModel(ctx, s, provider, model, "main"); err != nil {
+			return err
+		}
+		wake()
+		return nil
+	}
 }
 
 // SetRole puts a route in a role: main (the first route), fallback (the second; choosing

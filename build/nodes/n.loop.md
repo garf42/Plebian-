@@ -182,6 +182,10 @@ fixtures: scripted fixture provider (`tests/fixtures/model`) and the acceptance 
   kill_test: tests/tools/omi_test.go TestOmiQuestionReadsSkillAndLiveState (a scripted reader, not an echo)
   negative_check: seen red (2026-12-01, go test ./tests/tools locally, readOutput's task naming the tool alone) — omi_test.go:164: the reader of load 1 lacks how much battery is left on my omi?
   status: killed
+- D45: the re-tell view reads only the strata bands and the exchange's spotlights, not the tail the request carried, so a fact the owner tells again while it sits in the tail is no miss and B never learns it was in view (TP-06)
+  kill_test: tests/assemble/budget_test.go TestRetellInViewIsMissed
+  negative_check: seen red (2026-12-02, go test ./tests/assemble locally on 3d7b51e, Loop.retellView returning before it reads the tail's fragments) — budget_test.go:278: the re-tell of a line in the tail was not read as a miss: ""
+  status: killed
 - D46: a job's goroutine is not counted, so Loop.Wait returns while a job still runs and writes its result; a test's directory is then removed under it (server run 46775841146: TestWaitingInboundIsNoArrival's cleanup found its directory not empty)
   kill_test: tests/loop/jobs_test.go TestWaitEndsWithJobs
   negative_check: seen red (2026-12-02, go test -count=3 ./tests/loop locally, goJob starting f with no count) — jobs_test.go:338: Wait returned while job 1 still ran (3 of 3)

@@ -17,8 +17,10 @@ import (
 	"testing"
 	"time"
 
+	"plebian/server/api"
 	"plebian/server/config"
 	"plebian/server/grammar"
+	"plebian/server/models"
 	"plebian/server/ops"
 	"plebian/server/store"
 	"plebian/server/tools"
@@ -587,9 +589,24 @@ func TestModelSwitchReplayedFirst(t *testing.T) {
 		replayed = append(replayed, call{provider, model})
 		return 4 - len(differ), differ, nil
 	}
-	k.b.SwitchModel = func(_ context.Context, provider, model string) error {
+	// The switch is main.go's own, api.ModelSwitcher, Settings → Model's call (n.api): main is
+	// replaced in place, the fallback kept, and the loop woken.
+	k.s.SetSetting(bctx, "providers", `{"p1":{"provider":{"id":"p1","format":"anthropic"},"models":[{"id":"m1","context":200000},{"id":"m2","context":200000}]}}`)
+	k.s.SetSetting(bctx, "routes", `[{"provider":{"id":"p1"},"model":{"id":"m1"}},{"provider":{"id":"p2"},"model":{"id":"f"}}]`)
+	woken := 0
+	sw := api.ModelSwitcher(k.s, func() { woken++ })
+	k.b.SwitchModel = func(ctx context.Context, provider, model string) error {
 		switched = append(switched, call{provider, model})
-		return nil
+		return sw(ctx, provider, model)
+	}
+	routes := func() string {
+		var rs []models.Route
+		json.Unmarshal([]byte(k.s.Setting(bctx, "routes")), &rs)
+		var out []string
+		for _, r := range rs {
+			out = append(out, r.Provider.ID+" "+r.Model.ID)
+		}
+		return strings.Join(out, ", ")
 	}
 	program := func(dir, commit string, same int) error {
 		t.Fatalf("a model switch deployed a program %s", commit)
@@ -619,6 +636,9 @@ func TestModelSwitchReplayedFirst(t *testing.T) {
 	if err := k.b.Deploy(bctx, "u1", "", program); err != nil || len(switched) != 1 || switched[0] != (call{"p1", "m2"}) || k.week()["u1"].State != "deployed" {
 		t.Fatalf("deploying u1: %v, switched %v, %+v", err, switched, k.week()["u1"])
 	}
+	if got := routes(); got != "p1 m2, p2 f" || woken != 1 {
+		t.Fatalf("after switching main to m2 the routes are %q, want main m2 and the fallback kept; the loop woken %d times", got, woken)
+	}
 	// A model whose steps differ waits on the owner's approval of exactly that.
 	mu.Lock()
 	differ = []string{"turn 5: lived reply, the candidate search culvert"}
@@ -639,5 +659,8 @@ func TestModelSwitchReplayedFirst(t *testing.T) {
 	}
 	if err := k.b.Deploy(bctx, "u2", "", program); err != nil || len(switched) != 2 || switched[1] != (call{"p1", "m1"}) {
 		t.Fatalf("deploying u2: %v, switched %v", err, switched)
+	}
+	if got := routes(); got != "p1 m1, p2 f" {
+		t.Fatalf("after switching main back to m1 the routes are %q", got)
 	}
 }

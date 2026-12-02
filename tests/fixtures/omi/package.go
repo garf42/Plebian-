@@ -14,16 +14,26 @@ import (
 // .github/workflows/release.yml).
 const Asset = "plebian-omi-firmware"
 
+// ImageBytes is the size of the image Omi's own release ships at the pinned tag: omi.signed.bin
+// in Omi_CV1_OTA_v3.0.24.zip (sha256 ade1697c…69d73), 264,724 bytes. The package's image is
+// that size, so the update the app runs against the simulator moves what an update of the
+// real Omi moves: a hundred and more upload requests, data with two-byte CBOR lengths,
+// offsets past 65,535 (n.firmware D12: a 107-byte image fit one request and let a codec that
+// misorders two-byte lengths through).
+const ImageBytes = 264724
+
 // Package lays a release's firmware assets in dir as the release publishes them (the zip,
-// its .sha256, the JSON naming tag, commit, model and revision): one image built for the
-// simulator's model and DIS revision, whose body differs from the image it boots with, so
-// the app offers it and the simulator, once updated, runs it. It returns the base
-// FetchFirmware takes.
+// its .sha256, the JSON naming tag, commit, model and revision): one image of ImageBytes
+// built for the simulator's model and DIS revision, whose body differs from the image it
+// boots with, so the app offers it and the simulator, once updated, runs it. It returns the
+// base FetchFirmware takes.
 func Package(dir string, cfg Config) (string, error) {
+	seed := []byte("Plebian long buzz on Omi CV1 " + cfg.Firmware + "\n")
+	body := bytes.Repeat(seed, ImageBytes/len(seed)+1)[:ImageBytes-len(SignedImage(cfg.Firmware, nil))]
 	var z bytes.Buffer
 	w := zip.NewWriter(&z)
 	f, _ := w.Create("omi.signed.bin")
-	f.Write(SignedImage(cfg.Firmware, []byte("Plebian long buzz on Omi CV1 "+cfg.Firmware)))
+	f.Write(SignedImage(cfg.Firmware, body))
 	f, _ = w.Create("manifest.json")
 	f.Write([]byte(`{"format-version":1,"files":[{"image_index":"0","file":"omi.signed.bin"}],"name":"omi"}`))
 	if err := w.Close(); err != nil {

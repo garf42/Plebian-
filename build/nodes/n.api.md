@@ -67,9 +67,17 @@ fixtures: `tests/api/`; scenarios A02, A03, A14
   kill_test: tests/api/omi_test.go TestOmiStateRefusesBadValues
   negative_check: seen red (2026-12-01, go test ./tests/api locally, POST /v1/omi/state checking field names only) — omi_test.go:91: 0 … 9: a report the Omi could not have sent answered 200 (a string battery, 101, -2, 41.5, a number for the model, a 513-character model, -1 waiting, "yes" for connected, no model, a 513-character firmware); omi_test.go:95: a refused report was kept
   status: killed
+- D10: a main chosen in Settings → Model or switched from the brief is put ahead of the routes there are, not in the main's place, so the old main becomes the fallback ahead of the owner's own
+  kill_test: tests/ops/brief_test.go TestModelSwitchReplayedFirst
+  negative_check: seen red (2026-12-02, go test ./tests/ops locally on 3d7b51e with SelectModel, SetRole's main case putting the route before the others; seen again with the test running api.ModelSwitcher, main.go's own switch) — brief_test.go:640: after switching main to m2 the routes are "p1 m2, p1 m1, p2 f", want main m2 and the fallback kept; the loop woken 1 times; tests/api TestModelCardNamesRolesAndListing stayed green with it. The same test is red with ModelSwitcher asking for role fallback ("p1 m1, p1 m2") and with it not waking the loop ("woken 0 times")
+  status: killed
+- D11: the server reads the brief into its own item shape (id, lane, text, replay, state), so a field n.ops adds to an item (an approved change's hands-on `link`) never reaches the app
+  kill_test: tests/api/app_data_test.go TestBriefDecisionsAreSigned
+  negative_check: seen red (2026-12-02, go test ./tests/api locally on 3d7b51e, the week handler deleting every item key but those five) — app_data_test.go:213: the approved change's hands-on link did not reach the app: map[id:b1 lane:breakage state:approved text:x]
+  status: killed
 
 ## clauses
-- [ADVISORY] origin: derived — Settings → Model's role choice is api.ModelRoute + api.SetRole, the same calls a deployed model switch from the brief makes (n.ops); GET /v1/week items carry `link`, an approved change's hands-on link, which the archive opens with the open circle (kill_test: tests/ops/brief_test.go TestModelSwitchReplayedFirst; app/test/app/test_hands_on_link_test.dart)
+- [ADVISORY] origin: derived — Settings → Model's role choice and a deployed model switch from the brief (n.ops) are one call, api.SelectModel (ModelRoute, then SetRole): main takes the main route's place and the fallback stays; the brief's switch is api.ModelSwitcher (SelectModel with role main, then the loop's wake), which main.go hands the brief as it is and the test runs (D10); GET /v1/week passes each brief item through whole with the owner's last decision as its state, `link` (an approved change's hands-on link, which the archive opens with the open circle, n.ops D27) among its fields (D11) (kill_test: tests/ops/brief_test.go TestModelSwitchReplayedFirst; tests/api/app_data_test.go TestBriefDecisionsAreSigned)
 - [BINDING] origin: derived — every body is read exactly as API.md names it: a body naming a field its endpoint does not read is refused whole (400) before anything is taken (D7) kill_test: tests/api/app_data_test.go TestBodyNamingAnUnreadFieldIsRefused
 - [BINDING] origin: derived — a deploy names exactly one of a ready brief item or a candidate (an absolute path or an https URL), checked while the owner's signed request is open; one the server cannot act on is refused (400), never taken and dropped (D6) kill_test: app/test/seams/test_app_to_api_test.dart
 - [BINDING] origin: derived — a tap's stretch is found by its id, never by comparing times as text (D5) kill_test: tests/api/app_data_test.go TestTapCarriesItsStretch
