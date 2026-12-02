@@ -5,6 +5,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -17,13 +18,13 @@ import (
 // open to its pool: wall time between the turn that opened it and the turn n that closed
 // it. Redlines pool by their step; questions pool together. A loop the release closed,
 // or a newer reading of the same failure replaced, adds nothing: it would measure the line
-// it was held to, not a loop that resolved.
-func (l *Loop) resolve(ctx context.Context, n int64, ids []int64) {
+// it was held to, not a loop that resolved. It returns how many it closed.
+func (l *Loop) resolve(ctx context.Context, n int64, ids []int64) (closed int) {
 	var closedAt string
 	l.S.DB.QueryRowContext(ctx, `SELECT at FROM turns WHERE id=?`, n).Scan(&closedAt)
 	end, err := time.Parse(time.RFC3339Nano, closedAt)
 	if err != nil {
-		return
+		return 0
 	}
 	for _, id := range ids {
 		var kind, st, openedAt string
@@ -43,17 +44,29 @@ func (l *Loop) resolve(ctx context.Context, n int64, ids []int64) {
 			tx.Rollback()
 			continue
 		}
-		var count int
-		var longest time.Duration
-		var v string
-		tx.QueryRowContext(ctx, `SELECT value FROM settings WHERE key=?`, key).Scan(&v)
-		fmt.Sscan(v, &count, &longest)
-		count, longest = count+1, max(longest, end.Sub(start))
-		tx.ExecContext(ctx, `INSERT INTO settings(key, value) VALUES(?, ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value`, key, fmt.Sprintf("%d %d", count, int64(longest)))
+		if err := heldSample(ctx, tx, key, end.Sub(start)); err != nil {
+			tx.Rollback()
+			continue
+		}
 		if err := tx.Commit(); err != nil {
 			l.Log.Printf("loop %d: %v", id, err)
+			continue
 		}
+		closed++
 	}
+	return closed
+}
+
+// heldSample adds one loop's open time to its pool, in the transaction that closed it.
+func heldSample(ctx context.Context, tx *sql.Tx, key string, d time.Duration) error {
+	var count int
+	var longest time.Duration
+	var v string
+	tx.QueryRowContext(ctx, `SELECT value FROM settings WHERE key=?`, key).Scan(&v)
+	fmt.Sscan(v, &count, &longest)
+	count, longest = count+1, max(longest, d)
+	_, err := tx.ExecContext(ctx, `INSERT INTO settings(key, value) VALUES(?, ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value`, key, fmt.Sprintf("%d %d", count, int64(longest)))
+	return err
 }
 
 // closedOne reports an update that closed a loop still open.
@@ -103,6 +116,12 @@ func (l *Loop) openRedlines(ctx context.Context, st string) []int64 {
 	return ids
 }
 
+// loopRef names a question (a loops row) or a draft (a drafts row): their ids count apart.
+type loopRef struct {
+	draft bool
+	id    int64
+}
+
 // release is TP-07's held-loop release, read as the outcome ledger settles each turn: a
 // redline left open longer than any redline of its step has stayed open, or a question
 // longer than any question has, is released (closed at the newest sheet). A draft is a
@@ -110,11 +129,16 @@ func (l *Loop) openRedlines(ctx context.Context, st string) []int64 {
 // released too, closed unsettled (state released): no outcome, no tally, and its bytes
 // never run, since only a waiting draft runs. A kept order is a loop only the owner
 // closes. It runs only as a turn is taken, never while idle or in the sleep pass, so with
-// no turns nothing is released (TP-T15).
-func (l *Loop) release(ctx context.Context) {
+// no turns nothing is released (TP-T15). asked is whether questions and drafts are read:
+// in an exchange the owner opened they wait until the owner's reply has settled what it
+// settles (exchange), while redlines, which no reply closes, are released at once. The
+// drafts kept are those the owner's reply closed in this exchange, waiting only for the
+// exchange's end to settle them. It returns the questions and drafts it released.
+func (l *Loop) release(ctx context.Context, asked bool, kept []int64) map[loopRef]bool {
+	released := map[loopRef]bool{}
 	n := l.tailFrom + int64(len(l.tail)) - 1
 	if n < 1 {
-		return
+		return released
 	}
 	type open struct {
 		id           int64
@@ -125,11 +149,11 @@ func (l *Loop) release(ctx context.Context) {
 		WHERE l.closed_turn IS NULL AND l.kind IN ('redline', 'question')
 		UNION ALL SELECT id, 'draft', '', shown_at FROM drafts WHERE state='waiting'`)
 	if err != nil {
-		return
+		return released
 	}
 	for rows.Next() {
 		var o open
-		if rows.Scan(&o.id, &o.kind, &o.st, &o.at) == nil {
+		if rows.Scan(&o.id, &o.kind, &o.st, &o.at) == nil && (asked || o.kind == "redline") {
 			os = append(os, o)
 		}
 	}
@@ -141,22 +165,25 @@ func (l *Loop) release(ctx context.Context) {
 			pool = "question"
 		}
 		at, err := time.Parse(time.RFC3339Nano, o.at)
-		if err != nil || now.Sub(at) <= l.heldLine(ctx, pool, o.st) {
+		if err != nil || now.Sub(at) <= l.heldLine(ctx, pool, o.st) || o.kind == "draft" && slices.Contains(kept, o.id) {
 			continue
 		}
 		switch o.kind {
 		case "draft":
 			if closedOne(l.S.DB.ExecContext(ctx, `UPDATE drafts SET state='released' WHERE id=? AND state='waiting'`, o.id)) {
+				released[loopRef{true, o.id}] = true
 				l.emit(ctx, "draft", map[string]any{"draft_id": o.id, "state": "released"}, n)
 			}
 		case "question":
 			if closedOne(l.S.DB.ExecContext(ctx, `UPDATE loops SET closed_turn=? WHERE id=? AND closed_turn IS NULL`, n, o.id)) {
+				released[loopRef{false, o.id}] = true
 				l.emit(ctx, "question", map[string]any{"question_id": o.id, "state": "closed"}, n)
 			}
 		default:
 			l.S.DB.ExecContext(ctx, `UPDATE loops SET closed_turn=? WHERE id=? AND closed_turn IS NULL`, n, o.id)
 		}
 	}
+	return released
 }
 
 // ownerBefore is the first turn of the exchange the owner's last message opened (0 when
@@ -237,10 +264,13 @@ func (l *Loop) redos(ctx context.Context, n, since int64, calls []core.Part) {
 		var state string
 		l.S.DB.QueryRowContext(ctx, `SELECT state FROM calls WHERE turn=? AND call_id=?`, p.turn, p.id).Scan(&state)
 		if state == "drafted" {
-			// Changed: the draft failed (TP-07), and its step's tally counts it.
+			// Changed: the draft failed (TP-07), and its step's tally counts it. A draft no
+			// longer waiting (the release closed it past its line, unsettled) is settled by
+			// nothing after: the redo charges no outcome its tally does not count.
 			var did int64
-			if l.S.DB.QueryRowContext(ctx, `SELECT id FROM drafts WHERE turn=? AND call_id=? AND state='waiting'`, p.turn, p.id).Scan(&did) == nil {
-				l.settleDraft(ctx, did, "failed", changedTo, n)
+			if l.S.DB.QueryRowContext(ctx, `SELECT id FROM drafts WHERE turn=? AND call_id=? AND state='waiting'`, p.turn, p.id).Scan(&did) != nil ||
+				!l.settleDraft(ctx, did, "failed", changedTo, n) {
+				continue
 			}
 		}
 		if p.overheard {
@@ -253,26 +283,30 @@ func (l *Loop) redos(ctx context.Context, n, since int64, calls []core.Part) {
 	}
 }
 
-// answered closes what the owner's reply answers (TP-07; turn n is the first sheet of the
-// exchange the reply opened). An open question closes when the reply retraces at least
-// FollowedShare of its information, the share at which a success closes a failure, read
-// in labels as covering reads it (a lone shared word is no retrace; never a slot class);
-// a draft is a question too, read against its call as the agent wrote it. A reply that
-// retraces none of them and runs shorter than the median line, too short to retrace
-// anything (the reading what followed takes of it, TP-04), closes the newest open ones
-// instead: every question and draft the newest sheet holding any of them showed. Only an
-// owner message reaches here; a landing's turn closes nothing (TP-07 heard wake). Each
-// question closes at turn n, adding the time it stayed open to the question pool (the
-// held-loop release's line); the drafts closed are returned, for the end of the exchange
-// to settle as turned down if the agent neither ran nor changed them.
-func (l *Loop) answered(ctx context.Context, n int64, reply []byte) []int64 {
+// asked is an open question, or a waiting draft (a draft is a question), as the owner's
+// reply finds it: its id, the turn that opened it, and its words (a draft's call as the
+// agent wrote it).
+type asked struct {
+	id, turn int64
+	draft    bool
+	text     []byte
+}
+
+// answered closes what the owner's reply answers by retracing it (TP-07; turn n is the
+// first sheet of the exchange the reply opened). An open question closes when the reply
+// retraces at least FollowedShare of its information, the share at which a success closes
+// a failure, read in labels as covering reads it (a lone shared word is no retrace; never
+// a slot class); a draft is a question too, read against its call as the agent wrote it.
+// Only an owner message reaches here; a landing's turn closes nothing (TP-07 heard wake).
+// Each question closes at turn n, adding the time it stayed open to the question pool
+// (the held-loop release's line), before the release reads that line; the drafts closed
+// are returned, kept from the release and settled by the exchange's moves, or as turned
+// down at its end. A reply that retraces none of them and runs shorter than the median
+// line, too short to retrace anything (the reading what followed takes of it, TP-04),
+// returns the loops open as it arrived instead, for newestOpen once the release has run.
+func (l *Loop) answered(ctx context.Context, n int64, reply []byte) (drafts []int64, short []asked) {
 	if l.R == nil || len(bytes.TrimSpace(reply)) == 0 {
-		return nil
-	}
-	type asked struct {
-		id, turn int64
-		draft    bool
-		text     []byte
+		return nil, nil
 	}
 	var open []asked
 	if rows, err := l.S.DB.QueryContext(ctx, `SELECT id, opened_turn, text FROM loops WHERE closed_turn IS NULL AND kind='question'`); err == nil {
@@ -284,8 +318,6 @@ func (l *Loop) answered(ctx context.Context, n int64, reply []byte) []int64 {
 		}
 		rows.Close()
 	}
-	// shortcut: the waiting drafts are a scan of the drafts table (no index on state); a
-	// partial index on state='waiting' once a store holds drafts by the many thousand.
 	if rows, err := l.S.DB.QueryContext(ctx, `SELECT id, turn, call FROM drafts WHERE state='waiting'`); err == nil {
 		for rows.Next() {
 			a := asked{draft: true}
@@ -302,24 +334,49 @@ func (l *Loop) answered(ctx context.Context, n int64, reply []byte) []int64 {
 		}
 	}
 	if len(closed) == 0 && len(strings.Fields(string(reply))) < l.P.MedianLineWords {
-		var newest int64
-		for _, a := range open {
+		return nil, open
+	}
+	return l.closeAsked(ctx, n, closed), nil
+}
+
+// newestOpen closes what a reply too short to retrace anything answers: the newest of the
+// loops open as it arrived (answered's short), every question and draft the newest sheet
+// holding any of them showed, leaving out those the exchange's release closed. A loop
+// past its line was released first, so an unrelated short reply turns down no draft, and
+// answers no question, the owner was no longer holding (D48); a draft the agent's next
+// move already ran as drafted or changed is still the newest one the reply answered, so
+// an approval answers no older question. The questions still open close at turn n, the
+// reply's; the drafts are returned, as answered returns them, and only a draft still
+// waiting at the exchange's end is turned down.
+func (l *Loop) newestOpen(ctx context.Context, n int64, short []asked, released map[loopRef]bool) []int64 {
+	var left []asked
+	var newest int64
+	for _, a := range short {
+		if !released[loopRef{a.draft, a.id}] {
+			left = append(left, a)
 			newest = max(newest, a.turn)
 		}
-		for _, a := range open {
-			if a.turn == newest {
-				closed = append(closed, a)
-			}
+	}
+	var closed []asked
+	for _, a := range left {
+		if a.turn == newest {
+			closed = append(closed, a)
 		}
 	}
+	return l.closeAsked(ctx, n, closed)
+}
+
+// closeAsked closes the questions the reply at turn n answered, and returns the drafts.
+func (l *Loop) closeAsked(ctx context.Context, n int64, closed []asked) []int64 {
 	var drafts []int64
 	for _, a := range closed {
 		if a.draft {
 			drafts = append(drafts, a.id)
 			continue
 		}
-		l.resolve(ctx, n, []int64{a.id})
-		l.emit(ctx, "question", map[string]any{"question_id": a.id, "state": "closed"}, n)
+		if l.resolve(ctx, n, []int64{a.id}) > 0 {
+			l.emit(ctx, "question", map[string]any{"question_id": a.id, "state": "closed"}, n)
+		}
 	}
 	return drafts
 }

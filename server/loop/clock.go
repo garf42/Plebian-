@@ -386,9 +386,9 @@ func (l *Loop) stepTick(ctx context.Context) time.Time {
 	if !ok {
 		// Nothing is due on this page day; the next page day can make a window due (a step
 		// that ran today is due tomorrow), so the loop looks again at the next cut.
-		var runs int
-		l.S.DB.QueryRowContext(ctx, `SELECT COUNT(*) FROM step_runs`).Scan(&runs)
-		if runs == 0 {
+		var runs bool
+		l.S.DB.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM step_runs)`).Scan(&runs)
+		if !runs {
 			return time.Time{}
 		}
 		loc := l.loc(ctx)

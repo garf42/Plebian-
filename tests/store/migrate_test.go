@@ -71,12 +71,16 @@ func TestMigration12Moves(t *testing.T) {
 	if len(heard) == 0 || len(thread) == 0 || !holds(heard) || !holds(thread) {
 		t.Fatalf("%d heard word rows, %d thread word rows, gravel in both: %v", len(heard), len(thread), holds(heard) && holds(thread))
 	}
+	var latest int
+	s.DB.QueryRow(`SELECT MAX(v) FROM schema_version`).Scan(&latest)
 	for _, q := range []string{
+		// Migration 13's indexes, so the store is the one version 11 left.
+		`DROP INDEX owner_messages_untaken`, `DROP INDEX owner_messages_received`, `DROP INDEX owner_messages_event`, `DROP INDEX drafts_waiting`,
 		`DROP TRIGGER fragment_symbols_thread`,
 		`INSERT INTO fragment_symbols(fragment, symbol) SELECT fragment, symbol FROM heard_symbols`,
 		`DROP TABLE heard_symbols`,
 		`DROP INDEX heard_source_tick`, `DROP INDEX heard_covers`, `DROP INDEX taps_at`, `DROP INDEX loops_open_kind`, `DROP INDEX inbounds_open`,
-		`DELETE FROM schema_version WHERE v=12`,
+		`DELETE FROM schema_version WHERE v >= 12`,
 	} {
 		if _, err := s.DB.Exec(q); err != nil {
 			t.Fatalf("%s: %v", q, err)
@@ -100,7 +104,7 @@ func TestMigration12Moves(t *testing.T) {
 		}
 		return true
 	}
-	if v != 12 || !same(movedHeard, heard) || !same(keptThread, thread) {
+	if v != latest || !same(movedHeard, heard) || !same(keptThread, thread) {
 		t.Errorf("upgraded to version %d: heard_symbols %d rows (%d before, same: %v), fragment_symbols %d rows (%d before, same: %v)",
 			v, len(movedHeard), len(heard), same(movedHeard, heard), len(keptThread), len(thread), same(keptThread, thread))
 	}

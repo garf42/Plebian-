@@ -169,9 +169,9 @@ func (l *Loop) runJob(ctx context.Context, job string, turn int64, id, name stri
 func (l *Loop) standingJob(ctx context.Context, job string, turn int64, id, name string, class tools.Class, input []byte, runsAt time.Time, event int64) {
 	for {
 		arr := l.arrival()
-		var wrote int
-		l.S.DB.QueryRowContext(ctx, `SELECT COUNT(*) FROM owner_messages WHERE event > ?`, event).Scan(&wrote)
-		if wrote > 0 {
+		var wrote bool
+		l.S.DB.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM owner_messages WHERE event > ?)`, event).Scan(&wrote)
+		if wrote {
 			l.lowerStanding(ctx, step(name, input))
 			l.S.DB.ExecContext(ctx, `UPDATE calls SET state='failed', exit_code=1 WHERE turn=? AND call_id=?`, turn, id)
 			rd := reading(l.now(), id, 1, class, false, false, []byte(fmt.Sprintf("stopped: the owner wrote during the stop window (%s); it did not run", l.window(ctx))))

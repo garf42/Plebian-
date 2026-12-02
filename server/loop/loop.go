@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -43,8 +44,9 @@ type Loop struct {
 	Heard assemble.Heard
 	// G holds the stand-in rows the loop writes as the grammar's outside writer (TP-03A).
 	G *grammar.G
-	// Sleep is the sleep pass (structure only, no uses); it runs between exchanges after
-	// SleepIdle without one, or every SleepTurns turns if the loop never idles (TP-08).
+	// Sleep is the other nodes' part of the sleep pass (structure only, no uses); the pass
+	// (SleepPass) runs between exchanges after SleepIdle without one, or every SleepTurns
+	// turns if the loop never idles (TP-08).
 	Sleep func(ctx context.Context) error
 	// OwnClock names tools whose runs another part keeps the clock of, with an inbound of
 	// its own (the sweep's `propose`, n.ops): this clock opens no turn for them.
@@ -146,7 +148,7 @@ func (l *Loop) Run(ctx context.Context) {
 		var timer <-chan time.Time
 		if !next.IsZero() {
 			timer = l.Clock.After(next)
-		} else if l.Sleep != nil && l.turnCount(ctx) > l.sleptAt {
+		} else if l.turnCount(ctx) > l.sleptAt {
 			timer = l.Clock.After(l.lastActive.Add(l.P.SleepIdle))
 		}
 		select {
@@ -167,9 +169,6 @@ func (l *Loop) turnCount(ctx context.Context) int64 {
 // maybeSleep runs the sleep pass between exchanges once the loop has been idle
 // SleepIdle, or after SleepTurns turns without one.
 func (l *Loop) maybeSleep(ctx context.Context) {
-	if l.Sleep == nil {
-		return
-	}
 	n := l.turnCount(ctx)
 	if n == l.sleptAt {
 		return
@@ -179,11 +178,23 @@ func (l *Loop) maybeSleep(ctx context.Context) {
 	}
 	idle := !l.Clock.Now().Before(l.lastActive.Add(l.P.SleepIdle))
 	if idle || n-l.sleptAt >= int64(l.P.SleepTurns) {
-		if err := l.Sleep(ctx); err != nil {
+		if err := l.SleepPass(ctx); err != nil {
 			l.Log.Printf("sleep pass: %v", err)
 		}
 		l.sleptAt = n
 	}
+}
+
+// SleepPass is the sleep pass (TP-08), structure only: the loop refits the owner's usual
+// gap between messages, then the other nodes' parts (Sleep) run.
+func (l *Loop) SleepPass(ctx context.Context) error {
+	if err := l.refitGap(ctx); err != nil {
+		return err
+	}
+	if l.Sleep == nil {
+		return nil
+	}
+	return l.Sleep(ctx)
 }
 
 // Step runs one step now (tests drive the loop this way).
@@ -332,38 +343,60 @@ func (l *Loop) Enqueue(ctx context.Context, kind, body string) error {
 
 func (l *Loop) now() string { return l.Clock.Now().UTC().Format(time.RFC3339Nano) }
 
-// usualGap is the owner's usual gap between messages: the median of gaps between
-// consecutive owner messages gathered into one turn, once ColdStart samples exist.
+// usualGap is the owner's usual gap between messages as the sleep pass last refit it
+// (refitGap), once that fit holds ColdStart gaps; until then the cold start's prior. One
+// settings row, so a pass reads the same page however much the owner has written (TP-08).
 func (l *Loop) usualGap(ctx context.Context) time.Duration {
-	rows, err := l.S.DB.QueryContext(ctx, `SELECT a.received_at, b.received_at FROM owner_messages a JOIN owner_messages b ON b.id = (SELECT MIN(id) FROM owner_messages WHERE id > a.id) WHERE a.turn IS NOT NULL AND a.turn = b.turn`)
-	if err != nil {
+	var n int
+	var d time.Duration
+	fmt.Sscan(l.S.Setting(ctx, usualGapKey), &n, &d)
+	if n < l.P.ColdStart || d <= 0 {
 		return l.P.UsualGap
+	}
+	return d
+}
+
+// usualGapKey is the settings row holding the sleep pass's fit of the usual gap: how many
+// gaps it read and their median, in nanoseconds.
+const usualGapKey = "usual_gap"
+
+// refitGap is the loop's part of the sleep pass (TP-08): the owner's usual gap between
+// messages, the median of the gaps between consecutive owner messages gathered into one
+// turn. It reads every message, as the sleep pass may (it grows with the store and runs
+// between exchanges, never on the reply path).
+func (l *Loop) refitGap(ctx context.Context) error {
+	rows, err := l.S.DB.QueryContext(ctx, `SELECT turn, received_at FROM owner_messages ORDER BY id`)
+	if err != nil {
+		return err
 	}
 	defer rows.Close()
 	var gaps []time.Duration
+	var prevTurn sql.NullInt64
+	var prev time.Time
 	for rows.Next() {
-		var a, b string
-		rows.Scan(&a, &b)
-		ta, e1 := time.Parse(time.RFC3339Nano, a)
-		tb, e2 := time.Parse(time.RFC3339Nano, b)
-		if e1 == nil && e2 == nil && tb.After(ta) {
-			gaps = append(gaps, tb.Sub(ta))
+		var turn sql.NullInt64
+		var at string
+		if err := rows.Scan(&turn, &at); err != nil {
+			return err
 		}
-	}
-	if len(gaps) < l.P.ColdStart {
-		return l.P.UsualGap
-	}
-	return median(gaps)
-}
-
-func median(d []time.Duration) time.Duration {
-	s := append([]time.Duration(nil), d...)
-	for i := 1; i < len(s); i++ {
-		for j := i; j > 0 && s[j] < s[j-1]; j-- {
-			s[j], s[j-1] = s[j-1], s[j]
+		t, err := time.Parse(time.RFC3339Nano, at)
+		if err != nil {
+			t = time.Time{}
 		}
+		if turn.Valid && turn == prevTurn && !prev.IsZero() && t.After(prev) {
+			gaps = append(gaps, t.Sub(prev))
+		}
+		prevTurn, prev = turn, t
 	}
-	return s[len(s)/2]
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	var d time.Duration
+	if len(gaps) > 0 {
+		slices.Sort(gaps)
+		d = gaps[len(gaps)/2]
+	}
+	return l.S.SetSetting(ctx, usualGapKey, fmt.Sprintf("%d %d", len(gaps), int64(d)))
 }
 
 // Routes reads the owner's ordered provider list from settings and secrets.
