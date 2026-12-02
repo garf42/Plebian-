@@ -211,16 +211,17 @@ func (r *R) Lay(ctx context.Context, n int64, sh core.Sheet, heard bool) error {
 // zeroed at the store's median share. A whole repeat is a use, not a cover; a tool
 // repeating a reading covers it. Nothing heard covers a line of the thread.
 //
-// A line takes covers until a sleep pass would have consolidated it (TP-01): each label
-// a new fragment holds reaches the earlier thread fragments holding it laid fewer than
-// SleepTurns turns before, the longest a line waits for a sleep pass when the agent never
-// idles, and the newest one however old, the line a restatement lies directly over. A
-// word or mark reaches only its newest earlier holder: a lone shared word is not a
-// retrace, so beyond a whole repeat it covers nothing. A label exists only once seen
-// twice and its first sighting holds it (n.grammar), so every label has an earlier
-// holder: a fragment's reach is what its labels hold in the last SleepTurns turns plus
-// one per symbol, which any store that old already fills, a thousand turns old or a
-// million (L0162, TP-T16).
+// A line takes covers from every later sheet within a sleep pass's span of turns, and
+// after it only from a sheet lying directly over it (TP-01): each label a new fragment
+// holds reaches the earlier thread fragments holding it laid fewer than SleepTurns turns
+// before, the longest a line waits for a sleep pass when the agent never idles (counted
+// in turns, never in passes run, so idle time decides nothing), and the newest one
+// however old, the line a restatement lies directly over. A word or mark reaches only its
+// newest earlier holder: a lone shared word is not a retrace, so beyond a whole repeat it
+// covers nothing. A label exists only once seen twice and its first sighting holds it
+// (n.grammar), so every label has an earlier holder: a fragment's reach is what its
+// labels hold in the last SleepTurns turns plus one per symbol, which any store that old
+// already fills, a thousand turns old or a million (L0162, TP-T16).
 func (r *R) Cover(ctx context.Context, frs []grammar.Fragment, turn int64) error {
 	median := r.medianShare(ctx)
 	since := turn - int64(r.P.SleepTurns) // a holder laid at or before it is consolidated
