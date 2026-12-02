@@ -5,7 +5,7 @@ spec: AG-02 (spend), AG-06 (watchdog, backups, health), AG-08, AG-09; PL-06 (pro
 ## assume
 [BINDING] origin: specified
 - in: n.api — the server program and its version endpoint
-- in: n.store — snapshot and restore of the store and the blob store
+- in: n.store — snapshot and restore of the store and the blob store; Store.Snapshot, the one way the store is copied, owner-only from its first byte
 - in: n.firmware — the release's omi skill (server/tools/skills/omi/SKILL.md), held to the pin: the setup skill's one source for what the Omi itself does
 - in: src.host — a Debian/Ubuntu or Raspberry Pi OS host with systemd; the owner's Tailscale (or Headscale) tailnet; optionally an S3-compatible bucket
 - in: src.github — tags, CI, releases, issues
@@ -194,6 +194,10 @@ fixtures: scenarios A01, A17, A18, A20; probe `tests/probes/backup`; TestOwnerPa
   kill_test: tests/acceptance A01 writes_only_root_accounts_linger, uninstall_restores (tests/demons/n.ops-D39.patch)
   negative_check: seen red (2026-12-02, plebian-sysd:22.04 without poppler-utils' dependencies, A01 against an artifact built with the patch) — writes_only_root_accounts_linger: install wrote outside its root: [/etc/ghostscript /etc/ghostscript/cidfmap.d /etc/ghostscript/cidfmap.d/90gs-cjk-resource-cns1.conf …]; uninstall_restores: after uninstall, changed: [/etc/ghostscript /etc/ghostscript/cidfmap.d …] (poppler-data, a recommend apt did not resolve for --no-install-recommends)
   status: killed
+- D40: n.ops copies the store its own way (VACUUM INTO in Prepare and in Backup.Once, as at 4347602), so an update's replay reads a copy of mode 644 under run/candidate, a directory the tools user may enter
+  kill_test: tests/ops/copy_test.go TestStoreCopiedThroughSnapshot
+  negative_check: seen red (2026-12-02, local amd64 go test on wf/r7-contracts 0b120c6) — Prepare's own VACUUM INTO: copy_test.go:50: ../../server/ops/deploy.go:195 copies the store its own way: if _, err := s.DB.ExecContext(ctx, `VACUUM INTO ?`, snap); …; copy_test.go:96: the update replayed a copy of the store of mode 644, readable beyond the server's account (run/ is open to the tools user); Backup.Once's own: copy_test.go:50: ../../server/ops/backup.go:132 copies the store its own way
+  status: killed
 
 ## clauses
 - [ADVISORY] origin: derived — install and update reach each account's user manager through `systemctl start user@<uid>.service` (systemd returns once it is ready) and the manager's own socket; measured: on a box without dbus-user-session, the wait for a user bus that never came made install 140 s longer and `systemctl --user -M <account>@` fails there ("Transport endpoint is not connected")
@@ -204,6 +208,7 @@ fixtures: scenarios A01, A17, A18, A20; probe `tests/probes/backup`; TestOwnerPa
 - [BINDING] origin: derived — the brief comes to the owner through the loop's question inbound (AG-07), at the state moves that need the owner: u ready, d waiting, a change failed (mechanic, CI, replay) or filed as an issue, a mechanic's session link; never on the owner's own approval (kill_test: tests/ops/brief_test.go TestOwnerToldWhatWaits, TestOwnerToldWhatFailed)
 - [BINDING] origin: derived — the sweep's step is `propose`; its cadence is loop.Window over propose's answered runs, else a week since the last sweep; the loop's clock leaves `propose` (Loop.OwnClock) (kill_test: tests/ops/brief_test.go TestSweepLearnsCadence; tests/loop/clock_own_test.go)
 - [BINDING] origin: derived — a change whose candidate is `model:<provider> <model>` is replayed by Loop.ReplayModel on every exchange since the last deploy (opening requests rebuilt from bands, tail and inbound; no spotlight: a proposed gap) and recorded as u/d like a program; deploying it calls SwitchModel (api.SetRole main) without a second replay; a model candidate outside a ready item is refused (kill_test: tests/ops/brief_test.go TestModelSwitchReplayedFirst; tests/loop/replay_model_test.go)
+- [BINDING] origin: derived — n.store → n.ops snapshot: every copy n.ops makes of the store (Backup.Once's stage, Prepare's replay copy under run/candidate) is Store.Snapshot's, owner-only from its first byte, so the programs an update replays read a copy the tools user cannot open; no file of the server but server/store's names VACUUM INTO (kill_test: tests/ops/copy_test.go TestStoreCopiedThroughSnapshot)
 - [ADVISORY] origin: derived — a mechanic's hands-on link is the first https URL on its stdout (scrubbed of secrets), kept in the item's issue column and served as Item.link; the box pushes the branch only when HEAD moved, so a remote session pushes plebian/brief-<id> itself (kill_test: tests/ops/brief_test.go TestMechanicSessionLink)
 
 - [BINDING] origin: derived — an account is removed (by uninstall, or by an install that finds it with its root no longer holding the program) only after its linger flag is off, `systemctl stop user@<uid>.service` has returned, and no process whose real, effective or saved uid is its remains, waited for up to that manager's TimeoutStopUSec; the root goes only once both accounts have; an account whose root holds the program elsewhere stops the install, naming that root (kill_test: tests/acceptance A01 reinstall_serves, uninstall_ends_every_process, install_after_unfinished_uninstall; MR-1)
