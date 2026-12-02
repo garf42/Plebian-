@@ -385,9 +385,6 @@ NO_DEMON_YET = {
     ("n.api", "app/test/app/test_hands_on_link_test.dart"),
     ("n.firmware", "firmware/build.sh"),
     ("n.firmware", "app/test/support/seam_scenario.dart"),
-    ("n.loop", "TestRetellInViewIsMissed"),
-    ("n.recall", "TestStrikeRidesUntilRebuild"),
-    ("n.tools", "tests/tools/test_main_band_excludes_browser_defs"),
 }
 
 

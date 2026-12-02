@@ -125,6 +125,10 @@ reference: a naive implementation (every sum taken over every use, every cover r
   kill_test: tests/assemble/readthrough_test.go TestFollowedDraftTally
   negative_check: seen red (2026-12-01, go test ./tests/assemble locally on the merged round-4 tree, the standing read skipped for a drafted run) — readthrough_test.go:170: the draft's followed line does not carry its step's tally
   status: killed
+- D28: the strike reads the failures a frozen band was built with (redlines up to its newest loop id) instead of those charged after it, so a line the band shows unstruck stays unstruck until the band is rebuilt
+  kill_test: tests/assemble/strike_test.go TestStrikeRidesUntilRebuild
+  negative_check: seen red (2026-12-02, go test ./tests/assemble locally on 3d7b51e, StruckLines reading redlines with id <= the band's loop id) — strike_test.go:119: after the failure the spotlight carries the strike 0 times
+  status: killed
 
 ## clauses
 - [BINDING] origin: derived — ink is never a sum over every use: age^−d is a sum of exponentials on one fixed grid of decay rates (½ apart in ln rate, from e^−4/2^53 to e × the fastest a use's d needs; d past log2(1/deadband) + α·53 folds as that cap), each label keeping one decaying accumulator per rate, so a use and a lookup cost the same whatever the history's length or regularity; the kernel stays within half the deadband at every age to 2^53 and each coarser grid breaks that, and on every fixture the ranking equals the exact sum's except where two values lie within the deadband (ledger: L0001, L0012, and the entry this round proposes) (kill_test: tests/recall/recall_test.go TestInkKernel, TestFlatPerTurn, TestInkRankMatchesReference)
