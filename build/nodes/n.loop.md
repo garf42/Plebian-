@@ -184,15 +184,15 @@ fixtures: scripted fixture provider (`tests/fixtures/model`) and the acceptance 
   status: killed
 - D37: a draft shown is counted 0 in its step's tally: a step's first draft (the draft's upsert left drafts at its default and added one only on conflict), and a browser's held requests (HeldDraft counted none)
   kill_test: tests/loop/tally_test.go TestDraftTally
-  negative_check: seen red (2026-12-02, go test ./tests/loop locally, the upsert as it stood at 3d7b51e) — tally_test.go:80: the step's first draft: tally {drafts:0 asDrafted:0 changed:0 turnedDown:0}, want 1 draft; HeldDraft counting none (as at 3d7b51e): tally_test.go:106: the browser's held requests: tally {drafts:0 asDrafted:0 changed:0 turnedDown:0}, want 1 draft
+  negative_check: seen red (2026-12-02, go test ./tests/loop locally, the upsert as it stood at 3d7b51e) — tally_test.go:81 (re-seen on 944d073; :80 on 0df2f58): the step's first draft: tally {drafts:0 asDrafted:0 changed:0 turnedDown:0}, want 1 draft; HeldDraft counting none (as at 3d7b51e): tally_test.go:113 (re-seen on 944d073; :106 on 0df2f58): the browser's held requests: tally {drafts:0 asDrafted:0 changed:0 turnedDown:0}, want 1 draft
   status: killed
 - D38: a draft the owner's reply closed that the agent neither runs nor changes stays waiting, so its bytes can still run and its step's tally never counts it turned down
   kill_test: tests/loop/tally_test.go TestDraftTally
-  negative_check: seen red (2026-12-02, go test ./tests/loop locally, turnedDown returning at once) — tally_test.go:91: the owner turned the third draft down: tally {drafts:3 asDrafted:1 changed:1 turnedDown:0}, drafts [failed ran waiting]
+  negative_check: seen red (2026-12-02, go test ./tests/loop locally, turnedDown returning at once) — tally_test.go:92 (re-seen on 944d073; :91 on 0df2f58): the owner turned the third draft down: tally {drafts:3 asDrafted:1 changed:1 turnedDown:0}, drafts [failed ran waiting]
   status: killed
 - D39: a composed draft run as drafted is counted under the step its payload names (mail_send's {"raw":…} names none), not the step it was drafted under
   kill_test: tests/loop/tally_test.go TestDraftTally
-  negative_check: seen red (2026-12-02, go test ./tests/loop locally, runDraft's tally update on step(name, payload) as at 3d7b51e) — tally_test.go:85: a draft changed, then one run as drafted: tally {drafts:2 asDrafted:0 changed:1 turnedDown:0} (drafts [failed ran])
+  negative_check: seen red (2026-12-02, go test ./tests/loop locally, runDraft's tally update on step(name, payload) as at 3d7b51e) — tally_test.go:86 (re-seen on 944d073; :85 on 0df2f58): a draft changed, then one run as drafted: tally {drafts:2 asDrafted:0 changed:1 turnedDown:0} (drafts [failed ran])
   status: killed
 - D40: the owner's reply closes no question: only the held-loop release does, so the question pool never gets a sample
   kill_test: tests/loop/question_test.go TestQuestionClosedByReply
@@ -208,11 +208,11 @@ fixtures: scripted fixture provider (`tests/fixtures/model`) and the acceptance 
   status: killed
 - D43: the bands stay frozen however long the loop idles: after an idle gap past the strata's cache lifetime nothing re-ranks them, so a strike the frozen deep band cannot show rides in the spotlight until the next promotion
   kill_test: tests/loop/idle_test.go TestIdleReRank
-  negative_check: seen red (2026-12-02, go test ./tests/loop locally, the re-rank never called) — idle_test.go:103: after an idle gap past the hour: the re-ranked deep band renders the line struck false, the strike still rides true
+  negative_check: seen red (2026-12-02, go test ./tests/loop locally, the re-rank never called) — idle_test.go:104 (re-seen on 944d073; :103 on 0df2f58): after an idle gap past the hour: the re-ranked deep band renders the line struck false, the strike still rides true
   status: killed
 - D44: the idle re-rank reads the tail's five-minute cache lifetime, so the strata are rebuilt while their hour-long cache can still be read
   kill_test: tests/loop/idle_test.go TestIdleReRank
-  negative_check: seen red (2026-12-02, go test ./tests/loop locally, CacheShort read in idle) — idle_test.go:97: after a gap within the strata's hour the bands were rebuilt: the deep band shows the line unstruck false, the strike rides false
+  negative_check: seen red (2026-12-02, go test ./tests/loop locally, CacheShort read in idle) — idle_test.go:98 (re-seen on 944d073; :97 on 0df2f58): after a gap within the strata's hour the bands were rebuilt: the deep band shows the line unstruck false, the strike rides false
   status: killed
 - D46: a job's goroutine is not counted, so Loop.Wait returns while a job still runs and writes its result; a test's directory is then removed under it (server run 46775841146: TestWaitingInboundIsNoArrival's cleanup found its directory not empty)
   kill_test: tests/loop/jobs_test.go TestWaitEndsWithJobs
