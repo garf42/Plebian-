@@ -37,6 +37,7 @@ jobs:
           - {demon: n.audio-D2, scenario: TestA07}
           - {demon: n.audio-D3, scenario: TestA05}
           - {demon: n.proof-D2, scenario: TestNonVacuity/A10}
+          - {demon: n.proof-D25, scenario: TestNonVacuity/A02}
           - {demon: n.proof-D1, scenario: TestVersionIsCommitUnderTest}
           - {demon: n.proof-D5, scenario: TestSpeechFixtureDeterministic, dir: tests/fixtures/speech}
           - {demon: n.proof-D6, scenario: TestA14}

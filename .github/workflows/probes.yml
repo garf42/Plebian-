@@ -3,7 +3,7 @@ name: probes
 on:
   push:
     # and the code the in-use probes call the dependencies through, and the pins in go.mod
-    paths: ['tests/probes/**', '.github/workflows/probes.yml', 'go.mod', 'server/speech/**', 'server/tools/sandbox.go', 'server/feeds/mail.go', 'server/feeds/calendar.go', 'server/api/tailnet.go']
+    paths: ['tests/probes/**', '.github/workflows/probes.yml', 'go.mod', 'server/speech/**', 'server/tools/sandbox.go', 'server/feeds/mail.go', 'server/feeds/calendar.go', 'server/api/tailnet.go', 'server/store/s3.go', 'server/models/models.go']
   workflow_dispatch:
 
 permissions:
@@ -163,10 +163,30 @@ jobs:
         id: qr
         continue-on-error: true
         run: cd tests/probes/qr && for i in 1 2; do go test -count=1 -v . | grep -E '^(PROBE|--- |ok|FAIL)'; done 2>&1 | tee "$RUNNER_TEMP/out-qr.txt"
+      # MinIO publishes no image or binary the runners can rely on; it is built from the Go
+      # module proxy at the version its prefab row pins (go.sum checked by the checksum database).
+      - name: S3Blobs against MinIO, an S3 server the build did not write (twice)
+        id: s3
+        continue-on-error: true
+        run: |
+          GOBIN="$RUNNER_TEMP/minio-bin" GOFLAGS= go install github.com/minio/minio@v0.0.0-20260212201848-7aac2a2c5b7c
+          go build -o "$RUNNER_TEMP/s3-probe" ./tests/probes/s3
+          for i in 1 2; do "$RUNNER_TEMP/s3-probe" -minio "$RUNNER_TEMP/minio-bin/minio"; done 2>&1 | tee "$RUNNER_TEMP/out-s3.txt"
+      # The provider's model listing with the provisioned key, through n.models (blocked: key
+      # without it, as A19 is).
+      - name: The owner's model provider, one authenticated listing (twice)
+        id: models
+        continue-on-error: true
+        env:
+          PLEBIAN_LIVE_KEY: ${{ secrets.PLEBIAN_LIVE_KEY }}
+          PLEBIAN_LIVE_BASE_URL: ${{ secrets.PLEBIAN_LIVE_BASE_URL }}
+        run: |
+          go build -o "$RUNNER_TEMP/models-probe" ./tests/probes/models
+          for i in 1 2; do "$RUNNER_TEMP/models-probe"; done 2>&1 | tee "$RUNNER_TEMP/out-models.txt"
       - name: Results (the job fails if any probe did)
         if: always()
         run: |
           set +e
-          for f in speech sandbox imap ical tailnet qr; do echo "== $f"; cut -c1-3000 "$RUNNER_TEMP/out-$f.txt" 2>/dev/null; done
-          echo "outcomes: speech=${{ steps.speech.outcome }} sandbox=${{ steps.sandbox.outcome }} imap=${{ steps.imap.outcome }} ical=${{ steps.ical.outcome }} tailnet=${{ steps.tailnet.outcome }} qr=${{ steps.qr.outcome }}"
-          for o in ${{ steps.speech.outcome }} ${{ steps.sandbox.outcome }} ${{ steps.imap.outcome }} ${{ steps.ical.outcome }} ${{ steps.tailnet.outcome }} ${{ steps.qr.outcome }}; do [ "$o" = success ] || exit 1; done
+          for f in speech sandbox imap ical tailnet qr s3 models; do echo "== $f"; cut -c1-3000 "$RUNNER_TEMP/out-$f.txt" 2>/dev/null; done
+          echo "outcomes: speech=${{ steps.speech.outcome }} sandbox=${{ steps.sandbox.outcome }} imap=${{ steps.imap.outcome }} ical=${{ steps.ical.outcome }} tailnet=${{ steps.tailnet.outcome }} qr=${{ steps.qr.outcome }} s3=${{ steps.s3.outcome }} models=${{ steps.models.outcome }}"
+          for o in ${{ steps.speech.outcome }} ${{ steps.sandbox.outcome }} ${{ steps.imap.outcome }} ${{ steps.ical.outcome }} ${{ steps.tailnet.outcome }} ${{ steps.qr.outcome }} ${{ steps.s3.outcome }} ${{ steps.models.outcome }}; do [ "$o" = success ] || exit 1; done

@@ -17,5 +17,7 @@ Each probe exercises one external dependency at Plebian's own dimensions, twice,
 | go-ical on RFC 5545's recurrence, exception, override, zone, date and floating forms | `go run ./tests/probes/ical` |
 | tsnet as server/api calls it, against Tailscale's test control server | `cd tailnet && go test -count=1 -v .` |
 | The printed pairing QR, decoded by ZXing | `cd qr && go test -count=1 -v .` |
+| S3Blobs against MinIO (an S3 server the build did not write): a day of originals moved, one offline upload at the Omi's 512 MB, a region of MinIO's own, what it refuses | `go run ./tests/probes/s3 -minio <minio>` (MinIO built from the Go module proxy at the version its prefab row pins) |
+| The owner's model provider: one authenticated listing through `models.Detect` with the repository secret `PLEBIAN_LIVE_KEY` (and `PLEBIAN_LIVE_BASE_URL`); `blocked: key` without it | `go run ./tests/probes/models` |
 | Playwright's install-deps on Debian 12 and 13 arm64 | the server workflow's `pi` job (TestOwnerPath on each base, after `install-deps --dry-run`) |
 | First run: what only the owner's box, phone, Omi and accounts show (`omi/`, `texts/`, `owner/first_run_checklist.md`, each item with an id) | asked in conversation by the setup skill (`/setup` on the box), outcomes in that checkout's git-ignored `first-run.jsonl`; `go test ./tests/ops -run TestSetup` checks every item has the one step that asks it, where its outcome is written, and that the skill's Omi facts come from the release's omi skill |
