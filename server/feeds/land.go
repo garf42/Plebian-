@@ -31,7 +31,7 @@ type Lander struct {
 func (l *Lander) Put(ctx context.Context, w *watch.Watch, source, ext string, at, end time.Time, row underlay.Row, original []byte) (int64, bool, error) {
 	b := row.Bytes()
 	var prev int64
-	err := l.S.DB.QueryRowContext(ctx, `SELECT id FROM heard WHERE source=? AND ext=? AND id NOT IN (SELECT covers FROM heard WHERE covers IS NOT NULL) ORDER BY id DESC LIMIT 1`, source, ext).Scan(&prev)
+	err := l.S.DB.QueryRowContext(ctx, `SELECT id FROM heard h WHERE source=? AND ext=? AND NOT EXISTS (SELECT 1 FROM heard c WHERE c.covers=h.id) ORDER BY id DESC LIMIT 1`, source, ext).Scan(&prev)
 	if err != nil && err != sql.ErrNoRows {
 		return 0, false, err
 	}

@@ -189,6 +189,33 @@ CREATE TRIGGER fragments_counted_update AFTER UPDATE OF turn ON fragments
 	// draft ever written (TP-T16).
 	`CREATE INDEX loops_call ON loops(call_turn, call_id);
 CREATE INDEX drafts_call ON drafts(turn, call_id);`,
+	// 12: a landing, each by-word read of the thread or the underlay, and a turn whose call
+	// succeeds read the same few pages however much has landed or been said before
+	// (tests/store/flat_test.go): a landing's tick (its source's newest tick plus one)
+	// comes off (source, tick), not its source's every row; whether a row already landed
+	// under its key was since covered by a newer reading, off the rows that cover, not
+	// every row ever landed; a heard line's words are indexed in heard_symbols, apart from
+	// the thread's (each index refuses the other's lines), so the lamp's newest heard lines
+	// holding a word pass no thread line and the thread's reads pass no heard line; a talk
+	// stretch takes the taps made while it was heard off the taps by time, not every tap
+	// ever made (a day's taps come off it too); a success's open redlines come off the open
+	// loops of that kind, not every loop ever opened; and each step of the loop finds the
+	// inbounds not yet taken off those alone, not every inbound ever queued.
+	`CREATE INDEX heard_source_tick ON heard(source, tick);
+CREATE INDEX heard_covers ON heard(covers) WHERE covers IS NOT NULL;
+CREATE TABLE heard_symbols(fragment INTEGER NOT NULL, symbol INTEGER NOT NULL, PRIMARY KEY(fragment, symbol));
+CREATE INDEX heard_symbols_symbol_fragment ON heard_symbols(symbol, fragment);
+INSERT INTO heard_symbols(fragment, symbol) SELECT fs.fragment, fs.symbol FROM fragment_symbols fs JOIN fragments f ON f.id=fs.fragment WHERE f.heard IS NOT NULL;
+DELETE FROM fragment_symbols WHERE fragment IN (SELECT id FROM fragments WHERE heard IS NOT NULL);
+CREATE TRIGGER fragment_symbols_thread BEFORE INSERT ON fragment_symbols
+  WHEN EXISTS (SELECT 1 FROM fragments WHERE id=NEW.fragment AND heard IS NOT NULL)
+  BEGIN SELECT RAISE(ABORT, 'a heard line''s words are indexed in heard_symbols'); END;
+CREATE TRIGGER heard_symbols_heard BEFORE INSERT ON heard_symbols
+  WHEN NOT EXISTS (SELECT 1 FROM fragments WHERE id=NEW.fragment AND heard IS NOT NULL)
+  BEGIN SELECT RAISE(ABORT, 'a thread line''s words are indexed in fragment_symbols'); END;
+CREATE INDEX taps_at ON taps(at);
+CREATE INDEX loops_open_kind ON loops(kind) WHERE closed_turn IS NULL;
+CREATE INDEX inbounds_open ON inbounds(id) WHERE done=0;`,
 }
 
 func (s *Store) migrate() error {

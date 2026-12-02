@@ -125,7 +125,11 @@ type HeardRow struct {
 	Landed string
 }
 
-// AddHeard writes a heard row once, durably, and returns its id.
+// AddHeard writes a heard row once, durably, and returns its id. Its tick, the
+// underlay's clock, is its source's newest tick plus one, read in the same statement
+// that writes the row (so two landings of one source never share a tick) off the
+// (source, tick) index (so a landing reads the same few pages however many rows its
+// source holds: migration 12).
 func (s *Store) AddHeard(ctx context.Context, r HeardRow) (int64, error) {
 	h := core.Hash(r.Bytes)
 	sp, err := s.Speller().Spell("heard", r.Bytes)
@@ -136,10 +140,9 @@ func (s *Store) AddHeard(ctx context.Context, r HeardRow) (int64, error) {
 	if r.Covers != 0 {
 		covers = r.Covers
 	}
-	var tick int64
-	s.DB.QueryRowContext(ctx, `SELECT COALESCE(MAX(tick),0)+1 FROM heard WHERE source=?`, r.Source).Scan(&tick)
-	res, err := s.Durable(ctx, `INSERT INTO heard(source, at, end_at, spelling, sha, blob, ext, covers, tick, landed_at) VALUES(?,?,?,?,?,?,?,?,?,?)`,
-		r.Source, r.At, r.End, sp, h[:], r.Blob, r.Ext, covers, tick, r.Landed)
+	res, err := s.Durable(ctx, `INSERT INTO heard(source, at, end_at, spelling, sha, blob, ext, covers, landed_at, tick)
+		SELECT ?1,?2,?3,?4,?5,?6,?7,?8,?9, COALESCE(MAX(tick),0)+1 FROM heard WHERE source=?1`,
+		r.Source, r.At, r.End, sp, h[:], r.Blob, r.Ext, covers, r.Landed)
 	if err != nil {
 		return 0, err
 	}
