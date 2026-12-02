@@ -98,15 +98,6 @@ func (r *R) inkOf(ctx context.Context, ws []word, body string, now float64, memo
 	return num / den
 }
 
-// InfoOf is a fragment's information: the sum over its words.
-func (r *R) InfoOf(ctx context.Context, text []byte, body string) float64 {
-	var s float64
-	for _, w := range r.words(ctx, text, body) {
-		s += w.info
-	}
-	return s
-}
-
 // Trust is τ for a call's wording: each word's Beta record (1+a)/(2+a+b), read from the
 // innermost symbol around it that has a record (labels formed later carry none), and
 // weighted by the word's ordinary-English information. The store's own frequencies move
@@ -424,10 +415,13 @@ type reached struct {
 type takes struct {
 	kind   string // a part kind; empty for every line
 	failed bool   // only a call whose turn holds a redline
+	// shielded: also the holder consolidated when the newest consolidated one was laid,
+	// for a stage that ranks by light (the lamp)
+	shielded bool
 }
 
 var (
-	anyLine    = takes{}
+	anyLine    = takes{shielded: true}
 	failedCall = takes{kind: core.PartCall, failed: true}
 )
 
@@ -451,7 +445,14 @@ func linesOf(w core.Writer) takes {
 // outweighs any age gap). A word as common as the median word or more pins nothing and
 // reaches only its newest. The span is counted in turns, never in passes run (TP-T15),
 // and any store older than it already fills the reach, a thousand turns old or a
-// million, so the reach does not grow with history (L0162, TP-T16). Only fragments the
+// million, so the reach does not grow with history (L0162, TP-T16). The lamp, which ranks
+// by light, also reaches every one in the turn of the newest laid a span before that one:
+// the newest turn the sleep pass had consolidated when the newest consolidated one was
+// laid, which lies over it, so no line laid since has darkened it, while the newest
+// consolidated one took its own span's covers first (a fact told again and talked over
+// before sleep reads through the telling before it, and a telling through its turn,
+// whose agent's echo is the word's newest holder). The walk between them passes at most a
+// span's holders. Only fragments the
 // stage takes are counted, so a line laid since that it does not read (the agent
 // restating the owner's words, a call or a reading holding them) never stands in for the
 // owner's line or the failed call behind it; holders in view (exclude) are stepped past,
@@ -472,23 +473,33 @@ func (r *R) reach(ctx context.Context, sym, n int64, take takes, exclude map[int
 	}
 	defer rows.Close()
 	var out []reached
+	// Once the newest consolidated one is taken: the turn the turn it shields lies at or
+	// before, then that turn.
+	shielded, shield := false, int64(0)
 	for rows.Next() {
 		var c reached
-		if rows.Scan(&c.id, &c.turn, &c.start, &c.stop, &c.part, &c.light) != nil || exclude[c.id] {
+		if rows.Scan(&c.id, &c.turn, &c.start, &c.stop, &c.part, &c.light) != nil || exclude[c.id] || (shielded && c.turn > shield) {
 			continue
 		}
+		if shielded && len(out) > 0 && out[len(out)-1].turn <= shield && c.turn < out[len(out)-1].turn {
+			break // past the shielded turn
+		}
 		out = append(out, c)
-		if !distinctive || c.turn <= since {
+		if !distinctive || (c.turn <= since && !take.shielded) {
 			break
+		}
+		if c.turn <= since && !shielded {
+			shielded, shield = true, c.turn-int64(r.P.SleepTurns)
 		}
 	}
 	return out
 }
 
-// Lit is a fragment the lamp lights.
+// Lit is a fragment the lamp lights: its turn and the part of the turn it lies in.
 type Lit struct {
 	Fragment int64
 	Turn     int64
+	Part     int
 	Text     string
 	Lambda   float64
 	V        float64
@@ -562,7 +573,7 @@ func (r *R) Lamp(ctx context.Context, cue []byte, now float64, exclude map[int64
 		lr := found / den
 		lam := math.Pow(float64(N), lr)
 		v := r.inkOf(ctx, ws, grammar.Thread, now, memo) * light
-		out = append(out, Lit{Fragment: id, Turn: tn, Text: string(text), Lambda: lam, V: v})
+		out = append(out, Lit{Fragment: id, Turn: tn, Part: c.part, Text: string(text), Lambda: lam, V: v})
 	}
 	sort.Slice(out, func(i, j int) bool {
 		a, b := out[i].V*out[i].Lambda, out[j].V*out[j].Lambda

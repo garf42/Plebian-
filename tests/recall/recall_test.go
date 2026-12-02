@@ -404,6 +404,76 @@ func TestLampUntilConsolidated(t *testing.T) {
 	}
 }
 
+// TP-01 λ: the lamp ranks by light, and the newest line the sleep pass has consolidated
+// took its own span's covers before it was consolidated: told again and talked over, or
+// the agent's echo of a telling, it can lie dark over a telling no line laid since has
+// touched. So a word rarer than the store's median word also lights every line holding it
+// in the turn of its newest holder laid a sleep pass's span before the newest consolidated
+// one: here the telling and its echo, told exactly a span before the echo laid alone.
+// Lines between them, and the turn before the telling, stay dark: the reach stays a span's
+// holders and one turn. What followed and the signature check, which rank by no light,
+// reach no further than the newest consolidated (TestFollowedUntilConsolidated).
+func TestLampShieldedTurn(t *testing.T) {
+	s, _, r := open(t)
+	span := int64(core.Defaults.SleepTurns)
+	var n int64
+	turn := func(parts ...core.Part) int64 {
+		sh := core.Sheet{Opener: core.ByOwner, Parts: parts}
+		var err error
+		if n, err = s.Seal(ctx, sh, store.TurnMeta{At: "x", Shown: "[]"}); err != nil {
+			t.Fatal(err)
+		}
+		if err := r.Lay(ctx, n, sh, false); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	owner := func(text string) core.Part {
+		return core.Part{Kind: core.PartOwner, Writer: core.Owner, At: "x", Meta: "m", Text: []byte(text)}
+	}
+	agent := func(text string) core.Part {
+		return core.Part{Kind: core.PartAgent, Writer: core.Agent, At: "x", Text: []byte(text)}
+	}
+	shed := func() { turn(agent(fmt.Sprintf("the code for shed %d is fine", n+1))) }
+	before := turn(agent("the dentist was booked in march"))
+	told := turn(owner("the kids' dentist is Dr Lindqvist"), agent("noted, the kids' dentist"))
+	between := turn(owner("the dentist moved to may"))
+	for n < told+span-1 {
+		shed()
+	}
+	echo := turn(agent("noted, the kids' dentist"))
+	now := echo + span // the turn being assembled: the echo is the newest consolidated holder
+	for n < now-1 {
+		shed()
+	}
+	if echo-told != span || between != told+1 || n != now-1 {
+		t.Fatalf("the telling at %d, the line between at %d, the echo at %d, laid to %d: the case is off its marks", told, between, echo, n)
+	}
+	if err := r.KeepMedianWord(ctx); err != nil { // the sleep pass
+		t.Fatal(err)
+	}
+	lit := func(exclude map[int64]bool) []string {
+		var out []string
+		for _, l := range r.Lamp(ctx, []byte("dentist"), float64(now), exclude) {
+			out = append(out, fmt.Sprintf("%d %s", l.Turn, l.Text))
+		}
+		sort.Strings(out)
+		return out
+	}
+	want := []string{fmt.Sprintf("%d noted, the kids' dentist", told), fmt.Sprintf("%d the kids' dentist is Dr Lindqvist", told), fmt.Sprintf("%d noted, the kids' dentist", echo)}
+	sort.Strings(want)
+	if got := lit(nil); strings.Join(got, "|") != strings.Join(want, "|") {
+		t.Fatalf("dentist lit %q: not its newest consolidated holder (turn %d) and the turn it shields, a span before (turn %d), alone: neither the line between them (turn %d) nor the turn before (turn %d)", got, echo, told, between, before)
+	}
+	// With the echo in view the line between is the newest consolidated holder, and no
+	// turn lies a span before it.
+	var held int64
+	s.DB.QueryRow(`SELECT id FROM fragments WHERE turn=?`, echo).Scan(&held)
+	if got := lit(map[int64]bool{held: true}); strings.Join(got, "|") != fmt.Sprintf("%d the dentist moved to may", between) {
+		t.Fatalf("with the echo in view, dentist lit %q, not the newest consolidated holder before it alone (turn %d), whose shielded turn lies before the store", got, between)
+	}
+}
+
 // TP-04 and TP-T16: what followed reaches past exchanges as the lamp reaches lines,
 // through the owner's own lines only: for a word rarer than the store's median word every
 // exchange in a sleep pass's span before this one and the newest one before the span; for
@@ -445,8 +515,10 @@ func TestFollowedUntilConsolidated(t *testing.T) {
 	logs()
 	n = seal(t, s, g, r, core.Agent, core.PartAgent, "rotate the camera logs now: done") // the agent restates them
 	ask("prune the hedge by the gate", "prune the hedge by the gate")                    // a call holding the owner's words
-	photos()
-	from := 2*span + 2 // the exchange being assembled opens here
+	// The photos asked exactly a span before the newest consolidated asking: the turn the
+	// lamp's reach would shield, which what followed, ranking by no light, does not reach.
+	shielded := photos()
+	from := shielded + 2*span // the exchange being assembled opens here
 	for n < from-span-2 {
 		filler()
 	}
@@ -508,7 +580,7 @@ func TestFollowedUntilConsolidated(t *testing.T) {
 		return n
 	}
 	if c := count("back up the photos to the vault"); c != 3 {
-		t.Errorf("asked again, the photos step counts in %d exchanges, not 3: those laid 2 and %d turns back, in a sleep pass's span (%d turns), and the one laid %d back, the newest before it; not the one laid %d back or older", c, from-inside, span, from-at, from-past)
+		t.Errorf("asked again, the photos step counts in %d exchanges, not 3: those laid 2 and %d turns back, in a sleep pass's span (%d turns), and the one laid %d back, the newest before it; not the one laid %d back or older, nor the one a span before the newest before the span (%d back)", c, from-inside, span, from-at, from-past, from-shielded)
 	}
 	if c := count("rotate the camera logs now"); c != 1 {
 		t.Errorf("asked again, the logs step, done only past the span and restated by the agent since, counts in %d exchanges, not 1 (its newest asking)", c)

@@ -131,9 +131,17 @@ func (a *Assembler) Spotlight(ctx context.Context, model string, B int, cue Cue,
 	rest := capTokens - used
 	third := rest / 3
 	// Lit lines: two beams, half the light each (the inbound, the agent's last words).
-	var lit []string
-	var litIDs []int64 // shown only once written: what the request carries is what was in view
-	seen := map[int64]bool{}
+	// Each brings back its exchange (TP-01 λ): a lit report rides with the call it answers,
+	// the two whole or neither, in the lit lines' room; the owner's and the agent's words of
+	// its exchange, in order, in the exchanges' third, once per exchange, less what the tail
+	// already shows and a part the lit line stands for. What is shown is only what is written:
+	// what the request carries is what was in view.
+	type unit struct {
+		line, ex   string
+		ids, exIDs []int64
+	}
+	var units []unit
+	seen, opened := map[int64]bool{}, map[int64]bool{}
 	for k, cue := range [][]byte{inbound, lastWords} {
 		if len(bytes.TrimSpace(cue)) == 0 {
 			continue
@@ -143,8 +151,27 @@ func (a *Assembler) Spotlight(ctx context.Context, model string, B int, cue Cue,
 				continue
 			}
 			seen[l.Fragment] = true
-			litIDs = append(litIDs, l.Fragment)
-			lit = append(lit, fmt.Sprintf("<lit beam=\"%d\" turn=\"%d\">%s</lit>\n", k+1, l.Turn, l.Text))
+			ex := a.R.ExchangeOf(ctx, l, int64(now))
+			u := unit{line: fmt.Sprintf("<lit beam=\"%d\" turn=\"%d\">%s</lit>\n", k+1, l.Turn, l.Text), ids: []int64{l.Fragment}}
+			if c := ex.Action; c != nil {
+				u.line += fmt.Sprintf("<call turn=\"%d\" tool=\"%s\">%s</call>\n", c.Turn, c.Tool, c.Text)
+				u.ids = append(u.ids, c.Fragments...)
+			}
+			if !opened[ex.Turn] {
+				opened[ex.Turn] = true
+				var lines strings.Builder
+				for _, w := range ex.Words {
+					if len(bytes.TrimSpace(w.Text)) == 0 || string(w.Text) == l.Text || allIn(w.Fragments, inView) {
+						continue
+					}
+					fmt.Fprintf(&lines, "<line turn=\"%d\" who=\"%s\">%s</line>\n", w.Turn, w.Kind, w.Text)
+					u.exIDs = append(u.exIDs, w.Fragments...)
+				}
+				if lines.Len() > 0 {
+					u.ex = fmt.Sprintf("<exchange turn=\"%d\">\n%s</exchange>\n", ex.Turn, lines.String())
+				}
+			}
+			units = append(units, u)
 		}
 	}
 	var heardText []byte
@@ -155,16 +182,25 @@ func (a *Assembler) Spotlight(ctx context.Context, model string, B int, cue Cue,
 	if n := a.Counter.CountText(model, heardText); n < heardBudget {
 		heardBudget = n
 	}
-	litBudget := rest - heardBudget - third/3 // counts ride with lit lines
-	lused := 0
-	for i, l := range lit {
-		n := a.Counter.CountText(model, []byte(l))
+	// A third each for lit lines, the exchanges they bring back and heard lines; room heard
+	// lines leave goes to lit lines, and counts ride with them. Each is filled in rank order,
+	// a line longer than the room left giving way to the next.
+	exBudget := third
+	litBudget := rest - heardBudget - exBudget - third/3
+	lused, eused := 0, 0
+	for _, u := range units {
+		n := a.Counter.CountText(model, []byte(u.line))
 		if lused+n > litBudget {
-			break
+			continue
 		}
-		b.WriteString(l)
-		shown = append(shown, litIDs[i])
+		b.WriteString(u.line)
+		shown = append(shown, u.ids...)
 		lused += n
+		if m := a.Counter.CountText(model, []byte(u.ex)); u.ex != "" && eused+m <= exBudget {
+			b.WriteString(u.ex)
+			shown = append(shown, u.exIDs...)
+			eused += m
+		}
 	}
 	if len(heardText) > 0 && a.Counter.CountText(model, heardText) <= heardBudget {
 		b.Write(heardText)
@@ -214,4 +250,14 @@ func (a *Assembler) writing(ctx context.Context, owner []byte) []byte {
 		}
 	}
 	return w
+}
+
+// allIn reports fragments that are all in view (none is not).
+func allIn(ids []int64, inView map[int64]bool) bool {
+	for _, id := range ids {
+		if !inView[id] {
+			return false
+		}
+	}
+	return len(ids) > 0
 }

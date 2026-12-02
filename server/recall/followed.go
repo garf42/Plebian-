@@ -46,12 +46,6 @@ type Follow struct {
 	Redone     *Said  // what it was redone as, when its wording is struck
 }
 
-// Said is a byte-exact span of a sealed turn: an owner's reply or a call.
-type Said struct {
-	Turn int64
-	Text []byte
-}
-
 // Tally is a step's tally of drafts the owner ran as written, changed or turned down
 // (TP-07), as the standing table keeps it.
 type Tally struct{ AsDrafted, Changed, TurnedDown int }
