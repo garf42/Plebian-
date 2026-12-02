@@ -17,30 +17,46 @@ import (
 	"time"
 )
 
-// Trees that change on any running host, unrelated to what install writes.
+// Trees that change on any running host, unrelated to what install writes; and the package
+// manager's own records, which any package's install or upgrade rewrites as it does
+// /var/lib/dpkg (ldconfig(8)'s cache, rebuilt by libc-bin's trigger when a library lands;
+// ucf(1)'s registry, written as a postinst registers a configuration file with ucf).
 var churn = []string{"/proc", "/sys", "/dev", "/run", "/tmp", "/var/tmp", "/var/log", "/var/cache", "/var/crash",
 	"/var/lib/systemd/coredump", "/var/lib/apt", "/var/lib/dpkg", "/home", "/root", "/snap", "/mnt", "/media",
 	"/var/lib/docker", "/var/lib/containerd", "/opt/hostedtoolcache", "/opt/runner", "/usr/share/rust", "/swapfile",
 	"/var/lib/waagent", "/var/lib/cloud", "/var/lib/sudo", "/var/lib/private", "/var/lib/polkit-1",
-	"/opt/hca"} // /opt/hca: the hosted runner's compute agent logs there (CI run 46562714227)
+	"/opt/hca", // the hosted runner's compute agent logs there (CI run 46562714227)
+	"/etc/ld.so.cache", "/var/lib/ucf"}
 
-// What install may write outside its root: the two accounts and their linger flags, and
-// the files of the system packages the box lacked (hostPackage's, removed before the run).
+// What install may write outside its root: the two accounts and their linger flags; and the
+// system packages the box lacked (addedPkgs: every package dpkg shows installed after install
+// and not before, with its files).
 var allowed = []string{"/etc/passwd", "/etc/group", "/etc/shadow", "/etc/gshadow", "/etc/passwd-", "/etc/group-", "/etc/shadow-", "/etc/gshadow-",
 	"/etc/.pwd.lock", "/var/lib/systemd/linger/plebian", "/var/lib/systemd/linger/plebian-tools", "/var/lib/systemd/linger"}
 
 func snapshot(skip string) map[string]string {
+	return tree("/", append(append([]string{}, churn...), skip), "/opt/plebian-acc-")
+}
+
+// tree reads every path under root but those in skip (each a tree, or a file alone) and the
+// trees whose path starts with prefix: each file's mode, size and mtime, each directory's
+// mode. A skipped file returns nil: fs.SkipDir from a file skips the rest of its directory
+// (n.proof D20: /swapfile hid /sys onwards, /usr and /var among them).
+func tree(root string, skip []string, prefix string) map[string]string {
 	out := map[string]string{}
-	filepath.WalkDir("/", func(p string, d fs.DirEntry, err error) error {
+	filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return nil
 		}
-		for _, c := range churn {
+		for _, c := range skip {
 			if p == c || strings.HasPrefix(p, c+"/") {
-				return fs.SkipDir
+				if d.IsDir() {
+					return fs.SkipDir
+				}
+				return nil
 			}
 		}
-		if strings.HasPrefix(p, "/opt/plebian-acc-") || p == skip || strings.HasPrefix(p, skip+"/") {
+		if strings.HasPrefix(p, prefix) {
 			return fs.SkipDir
 		}
 		fi, err := d.Info()
@@ -74,11 +90,14 @@ func diff(a, b map[string]string) []string {
 	return out
 }
 
-func outsideAllowed(paths []string, pkg map[string]bool) []string {
+// outsideAllowed is what of paths (a diff against the box before install) install may not
+// have written: neither allowed nor a path of a package it added. A package's path counts
+// while it is there, not as removed: uninstall leaves the packages.
+func outsideAllowed(paths []string, added addedPkgs) []string {
 	var bad []string
 	for _, p := range paths {
 		q := strings.TrimSuffix(p, " (removed)")
-		ok := pkg[q] && !strings.HasSuffix(p, " (removed)")
+		ok := !strings.HasSuffix(p, " (removed)") && added.has(q)
 		for _, a := range allowed {
 			if q == a {
 				ok = true
@@ -158,13 +177,66 @@ func pkgInstalled() bool {
 	return strings.Contains(string(out), "install ok installed")
 }
 
-func pkgFiles() map[string]bool {
-	out, _ := exec.Command("dpkg", "-L", hostPackage).Output()
+// installedPkgs is every package dpkg shows installed, by the name dpkg -L takes.
+func installedPkgs() map[string]bool {
+	out, _ := exec.Command("dpkg-query", "-W", "-f=${binary:Package} ${Status}\n").Output()
 	m := map[string]bool{}
-	for _, l := range strings.Split(strings.TrimSpace(string(out)), "\n") {
-		m[l] = true
+	for _, l := range strings.Split(string(out), "\n") {
+		if name, status, ok := strings.Cut(l, " "); ok && status == "install ok installed" {
+			m[name] = true
+		}
 	}
 	return m
+}
+
+// addedPkgs are the system packages install put on the box: dpkg shows them installed after
+// it and not before. files: every path dpkg -L lists for them; scripts: their preinst and
+// postinst, which name the paths the package manager makes for them beyond those
+// (fontconfig-config's postinst makes /usr/local/share/fonts).
+type addedPkgs struct {
+	names   []string
+	files   map[string]bool
+	scripts []string
+}
+
+func added(before map[string]bool) addedPkgs {
+	a := addedPkgs{files: map[string]bool{}}
+	for name := range installedPkgs() {
+		if !before[name] {
+			a.names = append(a.names, name)
+		}
+	}
+	sort.Strings(a.names)
+	for _, name := range a.names {
+		out, _ := exec.Command("dpkg", "-L", name).Output()
+		for _, l := range strings.Split(strings.TrimSpace(string(out)), "\n") {
+			a.files[l] = true
+		}
+		out, _ = exec.Command("dpkg-query", "--control-path", name).Output()
+		for _, f := range strings.Fields(string(out)) {
+			if strings.HasSuffix(f, ".preinst") || strings.HasSuffix(f, ".postinst") {
+				if b, err := os.ReadFile(f); err == nil {
+					a.scripts = append(a.scripts, string(b))
+				}
+			}
+		}
+	}
+	return a
+}
+
+// has reports a path of an added package: a file dpkg lists for it, or one its maintainer
+// scripts name. shortcut: a script naming the path anywhere counts, its own words not parsed;
+// upgrade when a script's mention admits a path the package never makes.
+func (a addedPkgs) has(p string) bool {
+	if a.files[p] {
+		return true
+	}
+	for _, s := range a.scripts {
+		if strings.Contains(s, p) {
+			return true
+		}
+	}
+	return false
 }
 
 func apt(t testing.TB, args ...string) {
@@ -176,7 +248,8 @@ func apt(t testing.TB, args ...string) {
 
 type a01 struct {
 	pkgRemoved, pkgAfterInstall, pkgAfterUninstall bool
-	pkg                                            map[string]bool
+	pkgsBefore                                     map[string]bool // what dpkg showed installed before install
+	added                                          addedPkgs
 	canary                                         canary
 	before, during, after                          map[string]string
 	listen                                         []string
@@ -212,6 +285,7 @@ func init() {
 				apt(t, "remove", hostPackage)
 			}
 			st.pkgRemoved = !pkgInstalled()
+			st.pkgsBefore = installedPkgs()
 			st.before = snapshot(st.canary.dir)
 			return &H{T: t}
 		},
@@ -222,7 +296,7 @@ func init() {
 			st.version = h.Do("GET", "/v1/version", nil, &v, false) == 200
 			st.commit = v.Commit
 			st.during = snapshot(st.canary.dir)
-			st.pkgAfterInstall, st.pkg = pkgInstalled(), pkgFiles()
+			st.pkgAfterInstall, st.added = pkgInstalled(), added(st.pkgsBefore)
 			st.listen = listeners()
 			st.canaryDuring = st.canary.alive()
 			runOut(h.T, sudo(filepath.Join(h.Root, "bin", "plebian"), "uninstall", "--root", h.Root))
@@ -251,14 +325,15 @@ func init() {
 			}
 			c.Check("missing_package_installed", st.pkgRemoved && st.pkgAfterInstall, "%s removed before install %v, installed by it %v", hostPackage, st.pkgRemoved, st.pkgAfterInstall)
 			c.Check("packages_left_on_uninstall", st.pkgAfterInstall && st.pkgAfterUninstall, "%s still there after uninstall: %v", hostPackage, st.pkgAfterUninstall)
+			// Outside the root, the accounts and the packages install added (G167: every package
+			// dpkg shows installed after install and not before, with its files).
+			outside := func(now map[string]string) []string { return outsideAllowed(diff(st.before, now), st.added) }
 			if st.during != nil {
-				bad := outsideAllowed(diff(st.before, st.during), st.pkg)
-				c.Check("writes_only_root_accounts_linger", len(bad) == 0, "install wrote outside its root: %v", bad)
+				c.Check("writes_only_root_accounts_linger", len(outside(st.during)) == 0, "install wrote outside its root: %v (packages it added: %v)", outside(st.during), st.added.names)
 				c.Check("canary_untouched_during", st.canaryDuring, "the canary service stopped answering on its port")
 			}
 			if st.after != nil {
-				bad := outsideAllowed(diff(st.before, st.after), st.pkg)
-				c.Check("uninstall_restores", len(bad) == 0, "after uninstall, changed: %v", bad)
+				c.Check("uninstall_restores", len(outside(st.after)) == 0, "after uninstall, changed: %v (packages install added: %v)", outside(st.after), st.added.names)
 				c.Check("canary_untouched_after", st.canaryAfter, "the canary stopped answering after uninstall")
 				c.Check("root_removed", !st.rootLeft, "the root is still there")
 				c.Check("accounts_removed", len(st.accountsLeft) == 0, "accounts left: %v", st.accountsLeft)
