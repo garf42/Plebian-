@@ -219,11 +219,13 @@ CREATE INDEX inbounds_open ON inbounds(id) WHERE done=0;`,
 	// 13: every pass of the loop reads the same few pages however many owner messages it
 	// has answered or drafts it has shown (TP-08, n.loop): the owner's messages not yet
 	// taken come off those alone; whether the owner answered a clock turn's run, off the
-	// messages received in the day after it; a call's waiting draft, off the drafts still
-	// waiting. The owner's usual gap between messages is a settings row the sleep pass
-	// refits, not a read of every message.
+	// messages received in the day after it; whether the owner wrote in a standing step's
+	// stop window, off the messages received after the event that announced it; a call's
+	// waiting draft, off the drafts still waiting. The owner's usual gap between messages
+	// is a settings row the sleep pass refits, not a read of every message.
 	`CREATE INDEX owner_messages_untaken ON owner_messages(id) WHERE turn IS NULL;
 CREATE INDEX owner_messages_received ON owner_messages(received_at);
+CREATE INDEX owner_messages_event ON owner_messages(event);
 CREATE INDEX drafts_waiting ON drafts(tool) WHERE state='waiting';`,
 }
 

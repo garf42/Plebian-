@@ -523,7 +523,7 @@ func (a *Server) open(w http.ResponseWriter, r *http.Request, _ string) {
 	}
 	writeJSON(w, map[string]any{
 		"questions": items(`SELECT id, 'question', text, (SELECT at FROM turns WHERE id=opened_turn) FROM loops WHERE kind='question' AND closed_turn IS NULL ORDER BY id`),
-		"drafts":    items(`SELECT id, 'draft', shown, shown_at FROM drafts WHERE state='waiting' ORDER BY id`),
+		"drafts":    items(`SELECT id, 'draft', shown, shown_at FROM drafts INDEXED BY drafts_waiting WHERE state='waiting' ORDER BY id`),
 		"orders":    items(`SELECT id, 'order', text, (SELECT at FROM turns WHERE id=opened_turn) FROM loops WHERE kind='order' AND closed_turn IS NULL ORDER BY id`),
 	})
 }

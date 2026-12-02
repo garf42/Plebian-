@@ -103,21 +103,57 @@ SELECT x, printf('toolu_old_%d', x), 'mail_send bob@example.test', 'mail_send', 
 // off one settings row. An owner who writes in bursts, a second message ten seconds after
 // the first, gathered into one turn the cold start's twenty times over, has their next
 // message taken ten seconds after it arrives once the sleep pass has run; until it runs,
-// the cold start's minute holds.
+// the cold start's minute holds, and it still holds after a fit of one gap fewer.
 func TestUsualGapRefit(t *testing.T) {
-	k := kit.New(t, "anthropic", model.Script{Default: &model.Reply{Text: "Noted."}})
-	answeredMessages(t, k, 2*core.Defaults.ColdStart)
-	k.Post("is the culvert holding")
-	k.Clock.Advance(30 * time.Second)
-	k.Run()
-	if k.Turns() != 0 {
-		t.Fatalf("before the sleep pass the message was taken 30 s after it arrived (%d turns), inside the cold start's minute", k.Turns())
+	for _, gaps := range []int{core.Defaults.ColdStart - 1, core.Defaults.ColdStart} {
+		k := kit.New(t, "anthropic", model.Script{Default: &model.Reply{Text: "Noted."}})
+		answeredMessages(t, k, 2*gaps)
+		k.Post("is the culvert holding")
+		k.Clock.Advance(30 * time.Second)
+		k.Run()
+		if k.Turns() != 0 {
+			t.Fatalf("before the sleep pass the message was taken 30 s after it arrived (%d turns), inside the cold start's minute", k.Turns())
+		}
+		if err := k.L.SleepPass(ctx); err != nil {
+			t.Fatal(err)
+		}
+		k.Run()
+		want := 0
+		if gaps >= core.Defaults.ColdStart {
+			want = 1
+		}
+		if fit := k.S.Setting(ctx, "usual_gap"); k.Turns() != want || fit != fmt.Sprintf("%d %d", gaps, int64(10*time.Second)) {
+			t.Fatalf("after the sleep pass (fit %q, want %d gaps of 10 s) the message 30 s old opened %d turns, want %d", fit, gaps, k.Turns(), want)
+		}
 	}
-	if err := k.L.SleepPass(ctx); err != nil {
-		t.Fatal(err)
+}
+
+// TP-08, n.loop D50: a standing step's stop window asks, as it wakes, whether the owner
+// wrote since the call was announced; that reads the same pages however many owner
+// messages the loop answered before (a thousand on one store, a million on the other).
+func TestStopWindowFlat(t *testing.T) {
+	const order = `{"to":"vendor@example.com","body":"weekly order"}`
+	per := map[int]float64{}
+	var walked float64
+	for _, n := range []int{small, big} {
+		sent := &sends{}
+		k := kit.New(t, "anthropic", model.Script{Steps: []*model.Step{call("mail_send", order), say("It goes out after the stop window.")},
+			Default: &model.Reply{Text: "Sent."}}, sent)
+		answeredMessages(t, k, n)
+		if err := k.L.Grant(ctx, "mail_send vendor@example.com", "test"); err != nil {
+			t.Fatal(err)
+		}
+		k.Say("send the weekly order")
+		before := kit.Pages(t, k.S)
+		k.Clock.Advance(time.Minute + time.Second) // the cold start's usual time to answer
+		k.L.Wait()
+		per[n] = float64(kit.Pages(t, k.S) - before)
+		if len(sent.sent()) != 1 {
+			t.Fatalf("after its stop window the standing step ran %d times, want once", len(sent.sent()))
+		}
+		if n == big {
+			walked = kit.Walk(t, k.S, "owner_messages")
+		}
 	}
-	k.Run()
-	if fit := k.S.Setting(ctx, "usual_gap"); k.Turns() != 1 || fit != fmt.Sprintf("%d %d", core.Defaults.ColdStart, int64(10*time.Second)) {
-		t.Fatalf("after the sleep pass (fit %q, want %d gaps of 10 s) the message 30 s old opened %d turns, want 1", fit, core.Defaults.ColdStart, k.Turns())
-	}
+	kit.Flat(t, "a standing step's stop window", per[small], per[big], small, big, walked)
 }

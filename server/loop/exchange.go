@@ -133,22 +133,26 @@ func (l *Loop) exchange(ctx context.Context, opener core.Opener, parts []core.Pa
 	var answeredAt int64
 	var short []asked // a reply too short to retrace anything: the loops open as it arrived
 	// The held-loop release runs as the ledger settles each round (TP-07). In an exchange the
-	// owner opened it waits until the owner's reply has settled what it settles: the loops
-	// it retraces (their open times join the pools first), the drafts the agent's next move
-	// runs as drafted or changes, and that move's readings, which the next round's ledger
-	// settles. A short reply's newest open loop is read after the release, so a loop past
-	// its line is no longer the newest one open (D48).
+	// owner opened, the questions and drafts it reads wait until the owner's reply has
+	// settled what it settles: the ones it retraces (their open times join the pool first),
+	// the drafts the agent's next move runs as drafted or changes, and that move's readings,
+	// which the next round's ledger settles. Redlines, which no reply closes, are released
+	// at round 0 whoever opened the exchange. A short reply's newest open loop is read after
+	// the release, leaving out what it released, so a loop past its line is no longer the
+	// newest one open (D48).
 	releasing := func() {
-		l.release(ctx, answeredDrafts)
+		released := l.release(ctx, true, answeredDrafts)
 		if short != nil {
-			answeredDrafts = append(answeredDrafts, l.newestOpen(ctx, answeredAt, short)...)
+			answeredDrafts = append(answeredDrafts, l.newestOpen(ctx, answeredAt, short, released)...)
 			short = nil
 		}
 	}
 	for round := 0; ; round++ {
 		v := l.inView(start, opener, parts)
 		l.settle(ctx, parts)
-		if round > 0 || !ownerOpened {
+		if round == 0 && ownerOpened {
+			l.release(ctx, false, nil)
+		} else {
 			releasing()
 		}
 		spot, shown := open, openShown
