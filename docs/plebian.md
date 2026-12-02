@@ -183,6 +183,8 @@ Research → brief → the owner approves item by item → a mechanic builds on 
   - The Texts row's status: not connected · signing in · pairing · emoji (the one to tap) · connected, then its last landing; or why it stopped: wrong emoji, cancelled on the phone, timed out, phone not responding, phone inactive, no phone, account refused, signed out.
   - On the phone, Google Messages needs device pairing turned on for the same Google account (its profile picture → Device pairing).
   - Texts the owner receives land; the owner's own sends do not.
+  - A text that reaches the phone while Plebian is down or restarting lands once the link is back, once.
+  - Texts the phone held before the link first connected do not land.
 - **Silence watch:** every feed is watched (for the Omi, the audio arriving: a live stream is one arrival, and the quiet runs from its last frame); a quiet longer than any it has had becomes the agent's question in Tasks, so a dead sign-in can't pass for a slow week.
 - **Backups:** each night the store, the audio and every message as received are copied to a second disk and to an offsite destination (any restic backend: another drive, S3-compatible bucket, SFTP), encrypted with a key only the owner holds.
 - **Speech:** the phone's keyboard voice input fills the composer.

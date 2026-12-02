@@ -2,6 +2,7 @@ package feeds
 
 import (
 	"bufio"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -10,6 +11,7 @@ import (
 	"log"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -17,6 +19,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/rs/zerolog"
 	"go.mau.fi/util/exhttp"
+	"google.golang.org/protobuf/proto"
 
 	"go.mau.fi/mautrix-gmessages/pkg/libgm"
 	"go.mau.fi/mautrix-gmessages/pkg/libgm/events"
@@ -362,8 +365,10 @@ func (e *evq) take() []any {
 }
 
 // Stream connects with the saved session and hands over each text that reaches the
-// owner (incoming, as received: the decrypted event bytes) until the link drops.
-func (m *Messages) Stream(ctx context.Context, fn func(raw []byte, t Text) error) error {
+// owner (incoming, as received: the decrypted event bytes) until the link drops. Each
+// time the phone makes the link's session the active one, the texts that reached the
+// phone after since are first read back from it (catchUp).
+func (m *Messages) Stream(ctx context.Context, since time.Time, fn func(raw []byte, t Text) error) error {
 	ad := m.session()
 	if ok, _ := m.Paired(ctx); !ok {
 		return errors.New("the texts link is not paired")
@@ -374,7 +379,12 @@ func (m *Messages) Stream(ctx context.Context, fn func(raw []byte, t Text) error
 	if err := cli.FetchConfig(ctx); err == nil && cli.Config.GetDeviceInfo().GetEmail() == "" {
 		return m.unpair(ad, errSignedOut) // the cookies no longer sign in (bridge: GMLoggedOutNoEmailInConfig)
 	}
-	if err := cli.Connect(ctx); err != nil {
+	// The stream's end reaches libgm only through Disconnect, which retires the long
+	// poll's listen id before closing it. On the stream's own context the poll's read
+	// would fail first and libgm's loop (longpoll.go doLongPoll) would go round once
+	// more, refreshing the token after this link's last save: a restart then presents a
+	// token Google has replaced and is signed out (CI server run 46741707998).
+	if err := cli.Connect(context.WithoutCancel(ctx)); err != nil {
 		if signedOut(err) {
 			return m.unpair(ad, errSignedOut)
 		}
@@ -403,21 +413,16 @@ func (m *Messages) Stream(ctx context.Context, fn func(raw []byte, t Text) error
 					return err
 				}
 			case *libgm.WrappedMessage:
-				// Incoming only (100–199, as the bridge splits them): what the owner sent and
-				// tombstones are not someone else's words.
-				if st := e.GetMessageStatus().GetStatus(); st < 100 || st >= 200 {
-					continue
-				}
-				var lines []string
-				for _, i := range e.GetMessageInfo() {
-					if c := i.GetMessageContent().GetContent(); c != "" {
-						lines = append(lines, c)
+				if t, ok := m.text(ctx, cli, e.Message); ok {
+					if err := fn(e.Data, t); err != nil {
+						return err
 					}
 				}
-				t := Text{ConversationID: e.GetConversationID(), MessageID: e.GetMessageID(), Text: strings.Join(lines, "\n"),
-					Sender: m.sender(ctx, cli, e.GetConversationID(), e.GetParticipantID()), At: time.UnixMicro(e.GetTimestamp()).UTC()}
-				if err := fn(e.Data, t); err != nil {
-					return err
+			case *gmproto.UserAlertEvent:
+				if e.GetAlertType() == gmproto.AlertType_BROWSER_ACTIVE {
+					if err := m.catchUp(ctx, cli, since, fn); err != nil {
+						return err
+					}
 				}
 			case *events.ListenFatalError:
 				if signedOut(e.Error) {
@@ -433,6 +438,80 @@ func (m *Messages) Stream(ctx context.Context, fn func(raw []byte, t Text) error
 			}
 		}
 	}
+}
+
+// text is a message as it lands, read the same way whether the phone pushed it or the
+// link read it back, so a message seen both ways lands once (Lander keys it by its ext
+// and lands nothing for the same row bytes). Incoming only (100–199, as the bridge
+// splits them): what the owner sent and tombstones are not someone else's words.
+func (m *Messages) text(ctx context.Context, cli *libgm.Client, e *gmproto.Message) (Text, bool) {
+	if st := e.GetMessageStatus().GetStatus(); st < 100 || st >= 200 {
+		return Text{}, false
+	}
+	var lines []string
+	for _, i := range e.GetMessageInfo() {
+		if c := i.GetMessageContent().GetContent(); c != "" {
+			lines = append(lines, c)
+		}
+	}
+	return Text{ConversationID: e.GetConversationID(), MessageID: e.GetMessageID(), Text: strings.Join(lines, "\n"),
+		Sender: m.sender(ctx, cli, e.GetConversationID(), e.GetParticipantID()), At: time.UnixMicro(e.GetTimestamp()).UTC()}, true
+}
+
+// The bridge's own sizes for reading back what a restart missed: the conversations it
+// syncs (example-config.yaml initial_chat_sync_count: 25) and the texts it catches up
+// per conversation (mautrix bridgev2 example-config.yaml max_catchup_messages: 500).
+const (
+	catchUpConversations = 25
+	catchUpTexts         = 500
+)
+
+// catchUp reads back from the phone the texts that reached it after since, as the bridge
+// does when its session becomes the active one (handlegmessages.go handleUserAlert,
+// syncMissedEvents): what the phone pushed while no session of this link was listening
+// may never be pushed again (libgm longpoll.go: "events the phone sent while the
+// connection was down may not be redelivered"). They are handed over oldest first, so
+// one that fails leaves every text after it to the next catch-up.
+// shortcut: one page of each at the bridge's sizes; more conversations or texts than
+// those while the link is down wait for paging with the responses' cursors.
+// shortcut: since is the newest text landed, so a read-back that fails after this
+// session's stream landed a newer text leaves the texts between to no later read-back;
+// a read-back cursor of its own closes that if it is ever seen.
+func (m *Messages) catchUp(ctx context.Context, cli *libgm.Client, since time.Time, fn func(raw []byte, t Text) error) error {
+	convs, err := cli.ListConversations(ctx, &gmproto.ListConversationsRequest{Count: catchUpConversations, Folder: gmproto.ListConversationsRequest_INBOX})
+	if err != nil {
+		return err
+	}
+	var missed []*gmproto.Message
+	for _, c := range convs.GetConversations() {
+		if !time.UnixMicro(c.GetLastMessageTimestamp()).After(since) {
+			continue
+		}
+		msgs, err := cli.FetchMessages(ctx, c.GetConversationID(), catchUpTexts, nil)
+		if err != nil {
+			return err
+		}
+		for _, x := range msgs.GetMessages() {
+			if time.UnixMicro(x.GetTimestamp()).After(since) {
+				missed = append(missed, x)
+			}
+		}
+	}
+	slices.SortStableFunc(missed, func(a, b *gmproto.Message) int { return cmp.Compare(a.GetTimestamp(), b.GetTimestamp()) })
+	for _, x := range missed {
+		t, ok := m.text(ctx, cli, x)
+		if !ok {
+			continue
+		}
+		raw, err := proto.Marshal(x) // the message as the phone answered it
+		if err == nil {
+			err = fn(raw, t)
+		}
+		if err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (m *Messages) conversation(ctx context.Context, cli *libgm.Client, id string) *gmproto.Conversation {

@@ -15,13 +15,19 @@
 //	POST /control/token_ttl  {"seconds"} the lifetime of tokens issued from now on
 //	POST /control/sign_out   the account signs Messages out on the phone
 //	POST /control/poll       {"status"} Google ends the open long polls and answers new ones with this status (0: as usual)
+//	POST /control/redeliver  {"on"} whether a long poll opened later is handed what was pushed while none was open (on at start)
 //	GET  /control/sent       texts the phone sent for the link
-//	GET  /control/state      {"signed_in","pairing","paired","listeners","refreshes","emoji"}
+//	GET  /control/state      {"signed_in","pairing","paired","listeners","refreshes","emoji","reads"}
 //	GET  /control/requests   every request, byte-exact
+//
+// The phone keeps every conversation's texts and answers the link's reads of them
+// (ListConversations, ListMessages, newest first); it tells a session it is the active
+// one (BROWSER_ACTIVE) when the session asks for its updates.
 package texts
 
 import (
 	"bytes"
+	"cmp"
 	"crypto/ecdh"
 	"crypto/ecdsa"
 	"crypto/hkdf"
@@ -38,6 +44,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -96,7 +103,8 @@ type pairing struct {
 }
 
 type conversation struct {
-	c *gmproto.Conversation
+	c    *gmproto.Conversation
+	msgs []*gmproto.Message // oldest first
 }
 
 // GM is the fake's state.
@@ -121,7 +129,9 @@ type GM struct {
 	out        [][]byte // long-poll payloads, in order
 	delivered  int      // payloads some listener has taken
 	listeners  int
-	poll       int // the long poll's answer while not 0
+	poll       int  // the long poll's answer while not 0
+	redeliver  bool // a long poll opened later is handed what no open one took
+	reads      int  // ListMessages the phone answered
 	changed    chan struct{}
 	seq        int
 	log        *fixtures.Log
@@ -130,7 +140,7 @@ type GM struct {
 // New returns a Google account (user, password) with a phone that is online and has
 // account pairing turned on.
 func New(user, password string) *GM {
-	return &GM{User: user, Password: password, ttl: 24 * time.Hour, changed: make(chan struct{}), log: fixtures.NewLog(),
+	return &GM{User: user, Password: password, ttl: 24 * time.Hour, changed: make(chan struct{}), log: fixtures.NewLog(), redeliver: true,
 		phone: phone{online: true, pairable: true, regID: uuid.New(), ts: uint64(time.Now().UnixMicro())},
 		convs: map[string]*conversation{}}
 }
@@ -339,6 +349,16 @@ func (g *GM) Handler() http.Handler {
 		g.mu.Unlock()
 		fixtures.WriteJSON(w, 200, map[string]bool{"ok": true})
 	})
+	mux.HandleFunc("POST /control/redeliver", func(w http.ResponseWriter, r *http.Request) {
+		var x struct{ On bool }
+		if !fixtures.ReadJSON(w, r, &x) {
+			return
+		}
+		g.mu.Lock()
+		g.redeliver = x.On
+		g.mu.Unlock()
+		fixtures.WriteJSON(w, 200, map[string]bool{"ok": true})
+	})
 	mux.HandleFunc("GET /control/sent", func(w http.ResponseWriter, r *http.Request) {
 		g.mu.Lock()
 		out := append([]Sent{}, g.sent...)
@@ -353,7 +373,7 @@ func (g *GM) Handler() http.Handler {
 			emoji = g.pair.emoji
 		}
 		fixtures.WriteJSON(w, 200, map[string]any{"signed_in": g.cookies != nil, "pairing": g.pair != nil, "paired": g.keys != nil,
-			"listeners": g.listeners, "refreshes": g.refreshes, "emoji": emoji})
+			"listeners": g.listeners, "refreshes": g.refreshes, "emoji": emoji, "reads": g.reads})
 	})
 	mux.HandleFunc("GET /control/requests", func(w http.ResponseWriter, r *http.Request) {
 		fixtures.WriteJSON(w, 200, g.log.List())
@@ -502,6 +522,20 @@ func (g *GM) receive(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, http.StatusText(status), status)
 		return
 	}
+	// The stream's place is taken before it opens: what is pushed once the link reads
+	// the opening is this stream's.
+	g.mu.Lock()
+	g.listeners++
+	next := g.delivered
+	if !g.redeliver { // libgm longpoll.go: events sent while the connection was down may not be redelivered
+		next = len(g.out)
+	}
+	g.mu.Unlock()
+	defer func() {
+		g.mu.Lock()
+		g.listeners--
+		g.mu.Unlock()
+	}()
 	f, _ := w.(http.Flusher)
 	w.Header().Set("Content-Type", contentPBLite)
 	w.WriteHeader(200)
@@ -509,15 +543,6 @@ func (g *GM) receive(w http.ResponseWriter, r *http.Request) {
 	if f != nil {
 		f.Flush()
 	}
-	g.mu.Lock()
-	g.listeners++
-	next := g.delivered
-	g.mu.Unlock()
-	defer func() {
-		g.mu.Lock()
-		g.listeners--
-		g.mu.Unlock()
-	}()
 	heartbeat := time.NewTicker(30 * time.Second) // half libgm's read timeout (longpoll.go)
 	defer heartbeat.Stop()
 	first := true
@@ -654,7 +679,30 @@ func (g *GM) handle(d *gmproto.OutgoingRPCData, ttl time.Duration) {
 		switch d.Action {
 		case gmproto.ActionType_GET_UPDATES:
 			g.session = d.SessionID
+			g.update(&gmproto.UpdateEvents{Event: &gmproto.UpdateEvents_UserAlertEvent{UserAlertEvent: &gmproto.UserAlertEvent{AlertType: gmproto.AlertType_BROWSER_ACTIVE}}})
 			g.flushWaiting()
+		case gmproto.ActionType_LIST_CONVERSATIONS:
+			var q gmproto.ListConversationsRequest
+			proto.Unmarshal(plain, &q)
+			var cs []*gmproto.Conversation
+			for _, c := range g.convs {
+				cs = append(cs, c.c)
+			}
+			slices.SortFunc(cs, func(a, b *gmproto.Conversation) int {
+				return cmp.Compare(b.LastMessageTimestamp, a.LastMessageTimestamp)
+			})
+			g.respond(d, &gmproto.ListConversationsResponse{Conversations: cs[:min(len(cs), int(q.Count))]})
+		case gmproto.ActionType_LIST_MESSAGES:
+			var q gmproto.ListMessagesRequest
+			proto.Unmarshal(plain, &q)
+			var ms []*gmproto.Message
+			if c := g.convs[q.ConversationID]; c != nil {
+				for i := len(c.msgs) - 1; i >= 0 && len(ms) < int(q.Count); i-- {
+					ms = append(ms, c.msgs[i])
+				}
+				g.reads++
+				g.respond(d, &gmproto.ListMessagesResponse{Messages: ms, TotalMessages: int64(len(c.msgs))})
+			}
 		case gmproto.ActionType_IS_BUGLE_DEFAULT:
 			g.respond(d, &gmproto.IsBugleDefaultResponse{Success: true})
 		case gmproto.ActionType_NOTIFY_DITTO_ACTIVITY:
@@ -683,10 +731,13 @@ func (g *GM) handle(d *gmproto.OutgoingRPCData, ttl time.Duration) {
 			g.sent = append(g.sent, Sent{ConversationID: q.ConversationID, Text: text, TmpID: q.TmpID, Time: time.Now().UTC()})
 			g.respond(d, &gmproto.SendMessageResponse{Status: gmproto.SendMessageResponse_SUCCESS})
 			// The phone then reports its own outgoing text, as it reports every message.
-			g.waiting = append(g.waiting, &gmproto.Message{MessageID: fmt.Sprintf("out-%d", g.seq), TmpID: q.TmpID,
+			m := &gmproto.Message{MessageID: fmt.Sprintf("out-%d", g.seq), TmpID: q.TmpID,
 				MessageStatus: &gmproto.MessageStatus{Status: gmproto.MessageStatusType_OUTGOING_COMPLETE},
 				Timestamp:     time.Now().UnixMicro(), ConversationID: q.ConversationID, ParticipantID: "1", Type: 1,
-				MessageInfo: []*gmproto.MessageInfo{{Data: &gmproto.MessageInfo_MessageContent{MessageContent: &gmproto.MessageContent{Content: text}}}}})
+				MessageInfo: []*gmproto.MessageInfo{{Data: &gmproto.MessageInfo_MessageContent{MessageContent: &gmproto.MessageContent{Content: text}}}}}
+			c.msgs = append(c.msgs, m)
+			c.c.LastMessageTimestamp, c.c.LatestMessageID = m.Timestamp, m.MessageID
+			g.waiting = append(g.waiting, m)
 			g.flushWaiting()
 		}
 	}
@@ -805,9 +856,11 @@ func (g *GM) Inject(m Message) Message {
 	}
 	c.c.LastMessageTimestamp = m.TsMs * 1000
 	c.c.LatestMessageID = m.MessageID
-	g.waiting = append(g.waiting, &gmproto.Message{MessageID: m.MessageID, ConversationID: m.ConversationID, ParticipantID: pid, Type: 1,
+	msg := &gmproto.Message{MessageID: m.MessageID, ConversationID: m.ConversationID, ParticipantID: pid, Type: 1,
 		MessageStatus: &gmproto.MessageStatus{Status: gmproto.MessageStatusType_INCOMING_COMPLETE}, Timestamp: m.TsMs * 1000,
-		MessageInfo: []*gmproto.MessageInfo{{Data: &gmproto.MessageInfo_MessageContent{MessageContent: &gmproto.MessageContent{Content: m.Text}}}}})
+		MessageInfo: []*gmproto.MessageInfo{{Data: &gmproto.MessageInfo_MessageContent{MessageContent: &gmproto.MessageContent{Content: m.Text}}}}}
+	c.msgs = append(c.msgs, msg)
+	g.waiting = append(g.waiting, msg)
 	g.flushWaiting()
 	return m
 }
@@ -826,14 +879,17 @@ func (g *GM) flushWaiting() {
 		return
 	}
 	for _, m := range g.waiting {
-		b, _ := proto.Marshal(&gmproto.UpdateEvents{Event: &gmproto.UpdateEvents_MessageEvent{MessageEvent: &gmproto.MessageEvent{Data: []*gmproto.Message{m}}}})
-		enc, err := g.keys.Encrypt(b)
-		if err != nil {
-			continue
-		}
-		g.emit(&gmproto.RPCMessageData{SessionID: g.session, Action: gmproto.ActionType_GET_UPDATES, EncryptedData: enc})
+		g.update(&gmproto.UpdateEvents{Event: &gmproto.UpdateEvents_MessageEvent{MessageEvent: &gmproto.MessageEvent{Data: []*gmproto.Message{m}}}})
 	}
 	g.waiting = nil
+}
+
+// update pushes one event to the active session; the caller holds g.mu.
+func (g *GM) update(ev *gmproto.UpdateEvents) {
+	b, _ := proto.Marshal(ev)
+	if enc, err := g.keys.Encrypt(b); err == nil {
+		g.emit(&gmproto.RPCMessageData{SessionID: g.session, Action: gmproto.ActionType_GET_UPDATES, EncryptedData: enc})
+	}
 }
 
 // derive is the phone's half of UKEY2 v1 as libgm's pair_google.go computes the

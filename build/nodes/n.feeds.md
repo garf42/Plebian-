@@ -22,7 +22,7 @@ spec: PL-07 (mail, calendar, texts, silence watch); AG-04 (texts sign-in); AG-06
 ## oracle
 type: relational
 risk: semantic
-fixtures: fixture IMAP/SMTP server (`tests/fixtures/mail`), fixture iCal feed with recurrences, time zones, edits and cancellations (`tests/fixtures/ical`), a fake Google Messages at libgm's own HTTP boundary — sign-in page, config, SignInGaia, RegisterRefresh, SendMessage, AckMessages, the ReceiveMessages long poll, and the phone's half of the UKEY2 pairing (`tests/fixtures/texts`)
+fixtures: fixture IMAP/SMTP server (`tests/fixtures/mail`), fixture iCal feed with recurrences, time zones, edits and cancellations (`tests/fixtures/ical`), a fake Google Messages at libgm's own HTTP boundary — sign-in page, config, SignInGaia, RegisterRefresh, SendMessage, AckMessages, the ReceiveMessages long poll, and the phone's half of the UKEY2 pairing, its answers to ListConversations and ListMessages, and BROWSER_ACTIVE to a session that asks for its updates, with a switch for Google not handing a later long poll what it pushed while none was open (`tests/fixtures/texts`)
 
 ## metamorphic relations
 [BINDING] origin: specified
@@ -98,6 +98,18 @@ fixtures: fixture IMAP/SMTP server (`tests/fixtures/mail`), fixture iCal feed wi
   kill_test: tests/feeds/ical_test.go TestCalendarRdates
   negative_check: seen red (2026-12-01, go test ./tests/feeds locally, RDATEs left out of starts) — ical_test.go:183: pour@fixture came due at [2026-12-07T15:00:00Z]; want [2026-12-07T15:00:00Z 2026-12-09T15:00:00Z 2026-12-14T15:00:00Z 2026-12-16T15:00:00Z]
   status: killed
+- D18: the stream's end reaches libgm's long poll before Disconnect does (libgm connected on the stream's own context), so libgm's loop goes round once more and refreshes the token after the link's last save; the restarted link presents a token Google has replaced and is signed out (CI server run 46741707998, job 142996816466, amd64: texts_test.go:209: waited 30s: the text after the restart; locally 1 run in 40 under CPU load, the fake counting one refresh after the stream stopped and the new link logging the sign-out)
+  kill_test: tests/feeds/texts_test.go TestTextsRefreshKept
+  negative_check: seen red (2026-12-02, go test ./tests/feeds locally, libgm connected on the stream's context and a 100 ms pause before Disconnect to fix the losing order) — texts_test.go:230: the stopped link refreshed its token 1 times on its way down; the same pause with libgm on its own context stays green (3 runs)
+  status: killed
+- D19: a text that reaches the phone while the link is down (the server restarting) lands only if Google pushes it again: the link never reads back what it missed
+  kill_test: tests/feeds/texts_test.go TestTextsRestartCatchUp
+  negative_check: seen red (2026-12-02, go test ./tests/feeds locally, the read-back on BROWSER_ACTIVE off) — texts_test.go:257: waited 30s: redeliver false: the texts sent while the link was down
+  status: killed
+- D20: the read-back builds its text apart from the stream's, so a text both pushed and read back lands twice, the second as an edit of the first
+  kill_test: tests/feeds/texts_test.go TestTextsRestartCatchUp
+  negative_check: seen red (2026-12-02, go test ./tests/feeds locally, the read-back's sender left as the participant id) — texts_test.go:268: redeliver false: a text read back lands under "plebian-heard 1\nsource text\nline p%2D+15550100 …"; (2026-12-02, the same demon, the redelivered half alone) — texts_test.go:264: redeliver true: 4 texts landed 6 times
+  status: killed
 
 ## clauses
 - [ADVISORY] origin: derived — libgm's long-poll reader (longpoll.go readLongPoll) parses each read, or reads it accumulates, as one JSON value; two payloads in one read never parse and the stream stalls until it times out. The link re-frames the stream one payload per read (server/feeds/messages.go payloads). Kill test: TestTextsBurst
@@ -109,6 +121,9 @@ fixtures: fixture IMAP/SMTP server (`tests/fixtures/mail`), fixture iCal feed wi
 - [ADVISORY] origin: derived — probe: libgm v0.2611.0 itself pairs, receives and sends against the fake at its HTTP boundary (tests/fixtures/texts TestLibgmPairReceiveSend); Google and the phone are checked at first run (tests/probes/texts/first_run_checklist.md)
 - [ADVISORY] origin: derived — the calendar builds each recurrence set itself (RFC 5545 3.8.5): DTSTART, the RRULE expanded by rrule-go in wall time and placed by the event's zone, every value of every RDATE, less every value of every EXDATE and each instant an override's RECURRENCE-ID names, compared as instants; go-ical decodes the feed and rrule-go expands rules, and neither reads a time's zone. Kill tests: TestCalendarExdateList, TestCalendarOverride, TestCalendarRdates; probe: tests/probes/ical 7/7
 - [ADVISORY] origin: derived — a TZID resolves through the tz database when it names a zone there, else through the feed's VTIMEZONE (observances expanded as far as asked); a time with no TZID, and a DATE, are the owner's. Every zone reads a local time one way (zone.at): a time a change skips or repeats is read in the offset before the change (3.3.5), never through time.Date, which reads them by the zone's side of UTC. A rule with no UNTIL runs to rrule-go's MAXYEAR, since rrule-go's own default stops 2^63 ns after DTSTART. Kill test: TestCalendarZones
+- [ADVISORY] origin: derived — the link connects libgm on a context the stream's end does not cancel, so the stream ends libgm only through Disconnect, which retires the long poll's listen id before closing it: libgm's loop (longpoll.go doLongPoll) never goes round once more to refresh the token after the link's last save. Kill test: TestTextsRefreshKept
+- [ADVISORY] origin: derived — each time the phone makes a session of the link the active one (BROWSER_ACTIVE), the link reads back the texts that reached the phone after the newest text landed (before any lands: after the feed first streamed), as the bridge resyncs a new session (handlegmessages.go handleUserAlert): ListConversations of 25 (the bridge's initial_chat_sync_count) and, for each conversation newer than that, FetchMessages of 500 (bridgev2's max_catchup_messages), handed over oldest first; Google may not push again what it pushed while no session listened (libgm longpoll.go). Kill test: TestTextsRestartCatchUp
+- [ADVISORY] origin: derived — a pushed text and a read-back text are read by one function (messages.go text) into the same row bytes, so Lander, keying a text by conversation and message id, lands a text seen both ways once. Kill test: TestTextsRestartCatchUp
 - [ADVISORY] origin: derived — a mail sync lands each message as go-imap hands it over (FetchCommand.Next), never Collect, so it holds one message however large the mailbox; go-imap reads no further until a literal is taken. Kill test: TestMailSyncStreams; probe: tests/probes/imap at two sizes
 - [ADVISORY] origin: derived — the mail cursor and each row's key name the account (IMAP server and user), since UIDs are one account's own (RFC 3501 2.3.1.1); a Connect ends the running session in any phase and the next starts at once. Kill test: TestMailAccountChange
 

@@ -28,7 +28,9 @@ type Text struct {
 type Link interface {
 	Pair(ctx context.Context, cookies map[string]string) (emoji string, err error)
 	Paired(ctx context.Context) (bool, error)
-	Stream(ctx context.Context, fn func(raw []byte, t Text) error) error
+	// Stream also reads back what reached the phone after since while no session of the
+	// link was listening.
+	Stream(ctx context.Context, since time.Time, fn func(raw []byte, t Text) error) error
 	Send(ctx context.Context, conversation, text string) (id string, err error)
 }
 
@@ -93,7 +95,7 @@ func (t *Texts) Run(ctx context.Context) {
 	t.init()
 	for ctx.Err() == nil {
 		if p, err := t.Link.Paired(ctx); err == nil && p {
-			err := t.Link.Stream(ctx, func(raw []byte, x Text) error {
+			err := t.Link.Stream(ctx, t.since(ctx), func(raw []byte, x Text) error {
 				row := underlay.Row{Source: "text", Lines: Lines(x.Sender, x.At, x.Text)}
 				_, _, err := t.L.Put(ctx, t.Watch, "text", x.ConversationID+"/"+x.MessageID, x.At, x.At, row, raw)
 				return err
@@ -119,6 +121,22 @@ func (t *Texts) Run(ctx context.Context) {
 		case <-t.kick:
 		}
 	}
+}
+
+// since is the phone's stamp after which a session reads back what it missed: the newest
+// text landed, else the moment the feed first streamed this store's texts. What the
+// phone held before the link first streamed is not read back.
+func (t *Texts) since(ctx context.Context) time.Time {
+	var at string
+	t.L.S.DB.QueryRowContext(ctx, `SELECT COALESCE(MAX(at),'') FROM heard WHERE source='text'`).Scan(&at)
+	if at == "" {
+		if at = cursor(ctx, t.L.S, "texts"); at == "" {
+			at = t.L.Clock.Now().UTC().Format(time.RFC3339Nano)
+			setCursor(ctx, t.L.S, "texts", at)
+		}
+	}
+	s, _ := time.Parse(time.RFC3339Nano, at)
+	return s
 }
 
 // TextTool is `text_send`: an outside change, sent only on an approved draft.
