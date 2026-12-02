@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -175,13 +176,18 @@ func (g *G) Index(ctx context.Context, turn int64, sh core.Sheet, heardOpened bo
 	var out Indexed
 	b := sh.Bytes()
 	now := float64(turn)
-	// A first sighting counts once the second arrives.
+	// A first sighting counts once the second arrives: as a use, and as a holder of the
+	// label, so the label's holders on the (symbol, fragment) index start with it.
+	var firsts []int64
 	for _, f := range g.Formations(b) {
 		if f.FirstRow != nil {
 			var first int64
 			if g.S.DB.QueryRowContext(ctx, `SELECT id FROM turns WHERE sha=?`, f.FirstRow).Scan(&first) == nil && first < turn {
 				if err := g.use(ctx, f.Label, Thread, float64(first), p, ""); err != nil {
 					return out, err
+				}
+				if !slices.Contains(firsts, first) {
+					firsts = append(firsts, first)
 				}
 			}
 		}
@@ -253,7 +259,54 @@ func (g *G) Index(ctx context.Context, turn int64, sh core.Sheet, heardOpened bo
 			out.Fragments = append(out.Fragments, Fragment{ID: fid, Part: pi, Start: offs[pi] + sp[0], Stop: offs[pi] + sp[1], Writer: part.Writer, Symbols: syms, Text: text})
 		}
 	}
+	// Last, so an earlier turn that fails to rebuild leaves this one indexed.
+	for _, first := range firsts {
+		if err := g.holders(ctx, first); err != nil {
+			return out, err
+		}
+	}
 	return out, nil
+}
+
+// holders adds, to each fragment of an earlier turn, the labels and words its text holds
+// now: a label formed over it since it was indexed holds it from then on.
+func (g *G) holders(ctx context.Context, turn int64) error {
+	b, err := g.S.TurnBytes(ctx, turn)
+	if err != nil {
+		return err
+	}
+	rows, err := g.S.DB.QueryContext(ctx, `SELECT id, start, stop FROM fragments WHERE turn=?`, turn)
+	if err != nil {
+		return err
+	}
+	type span struct {
+		id          int64
+		start, stop int
+	}
+	var frs []span
+	for rows.Next() {
+		var s span
+		if rows.Scan(&s.id, &s.start, &s.stop) == nil && s.stop <= len(b) {
+			frs = append(frs, s)
+		}
+	}
+	rows.Close() // one connection serves the store
+	for _, f := range frs {
+		ids, err := g.Segment(ctx, b[f.start:f.stop])
+		if err != nil {
+			return err
+		}
+		var syms []int64
+		for _, id := range ids {
+			g.Tree(id, func(s int64, _ bool) { syms = append(syms, s) })
+		}
+		for _, s := range syms {
+			if _, err := g.S.DB.ExecContext(ctx, `INSERT OR IGNORE INTO fragment_symbols(fragment, symbol) VALUES(?,?)`, f.id, s); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 // seenReading reports an identical reading in an earlier turn (a repeat covers, adds no ink).

@@ -158,6 +158,83 @@ func TestCuePinsOld(t *testing.T) {
 	}
 }
 
+// TP-01 (L): a later line covers by the share it retraces past the store's own median, so
+// small talk sharing a few common words with a fact leaves its light whole. The median is
+// the sleep pass's, resampled every SleepTurns turns as the loop runs it when the agent
+// never idles; the fact is the newest line holding the labels it shares with the next
+// line, so that line reaches it.
+func TestCoverZeroedAtMedian(t *testing.T) {
+	s, g, r := open(t)
+	var n int64
+	for n < int64(core.Defaults.SleepTurns) {
+		n = seal(t, s, g, r, core.Owner, core.PartOwner, fmt.Sprintf("the code for shed %d is fine", n))
+	}
+	if err := r.ResampleCover(ctx); err != nil {
+		t.Fatal(err)
+	}
+	told := seal(t, s, g, r, core.Owner, core.PartOwner, "the ferry reservation code is QX7M2")
+	seal(t, s, g, r, core.Owner, core.PartOwner, fmt.Sprintf("the code for shed %d is fine", n+1))
+	var light float64
+	s.DB.QueryRow(`SELECT light FROM fragments WHERE turn=?`, told).Scan(&light)
+	if light != 1 {
+		t.Fatalf("a shed line sharing the fact's common words darkened it to %.4f (zero point %s)", light, s.Setting(ctx, "cover_zero"))
+	}
+}
+
+// TP-01 (L) and TP-T16: a sheet is laid over the last. Each label and word a new line
+// holds reaches the newest earlier line holding it and nothing beneath that one, so a
+// line's cover reads one earlier line per symbol it holds however long the history: the
+// older versions of a line, which the newest already lies over, keep their light (L0162).
+func TestCoverTracesTheLast(t *testing.T) {
+	s, g, r := open(t)
+	for _, day := range []string{"Friday", "Monday", "Sunday", "Tuesday"} {
+		seal(t, s, g, r, core.Owner, core.PartOwner, "the gravel goes by the culvert on "+day)
+	}
+	light := func() []float64 {
+		rows, err := s.DB.Query(`SELECT light FROM fragments WHERE turn IS NOT NULL ORDER BY id`)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer rows.Close()
+		var out []float64
+		for rows.Next() {
+			var l float64
+			rows.Scan(&l)
+			out = append(out, l)
+		}
+		return out
+	}
+	before := light()
+	seal(t, s, g, r, core.Owner, core.PartOwner, "the gravel goes by the culvert on Thursday")
+	after := light()
+	for i := 0; i < 3; i++ {
+		if after[i] != before[i] {
+			t.Fatalf("the line told %d versions back lost light under the newest (%.4f → %.4f): the cover reached past the newest earlier line holding its labels", 4-i, before[i], after[i])
+		}
+	}
+	if after[3] >= before[3] {
+		t.Fatalf("the newest earlier version kept its light %.4f under a line retracing it", after[3])
+	}
+}
+
+// TP-02 step 5: a first sighting holds the label its second sighting forms, so the label's
+// newest earlier holder is the first sighting even when every word the two share was
+// written since: told again, a line's parent is the line it repeats.
+func TestFirstSightingHoldsItsLabel(t *testing.T) {
+	s, g, r := open(t)
+	told := seal(t, s, g, r, core.Owner, core.PartOwner, "the north gate code is 4417")
+	for _, w := range strings.Fields("the north gate code is 4417") {
+		seal(t, s, g, r, core.Owner, core.PartOwner, w)
+	}
+	n := seal(t, s, g, r, core.Owner, core.PartOwner, "the north gate code is 4417")
+	var first, parent int64
+	s.DB.QueryRow(`SELECT id FROM fragments WHERE turn=?`, told).Scan(&first)
+	s.DB.QueryRow(`SELECT COALESCE(parent, 0) FROM fragments WHERE turn=?`, n).Scan(&parent)
+	if parent != first {
+		t.Fatalf("told again after each of its words, the line's parent is %d, not its first telling %d", parent, first)
+	}
+}
+
 // Ledger L0001: folded ink ranks labels as the exact sum over every use does, except
 // where two values lie within the deadband.
 func TestInkRankMatchesReference(t *testing.T) {

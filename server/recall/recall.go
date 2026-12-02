@@ -5,6 +5,7 @@ package recall
 
 import (
 	"context"
+	"database/sql"
 	"math"
 	"math/rand"
 	"sort"
@@ -201,6 +202,13 @@ func (r *R) Charge(ctx context.Context, turn int64, callID string, wording []byt
 // labels loses light by the share of its information retraced while the rest changed,
 // zeroed at the store's median share. A whole repeat is a use, not a cover; a tool
 // repeating a reading covers it. Nothing heard covers a line of the thread.
+//
+// A sheet is laid over the last (TP-01): each label and word a new fragment holds reaches
+// the newest earlier fragment holding it, and nothing beneath that one, which the newer
+// holder already lies over. A label exists only once seen twice and its first sighting
+// holds it (n.grammar), so every label has a holder before the new one in any store, a
+// thousand turns old or a million: a fragment's reach is one earlier fragment per symbol
+// it holds, whatever the history's length (L0162, TP-T16).
 func (r *R) Cover(ctx context.Context, frs []grammar.Fragment, turn int64) error {
 	median := r.medianShare(ctx)
 	for _, f := range frs {
@@ -211,23 +219,20 @@ func (r *R) Cover(ctx context.Context, frs []grammar.Fragment, turn int64) error
 		for _, s := range f.Symbols {
 			info[s] = 1
 		}
-		// Earlier fragments the new one's distinctive labels reach (bounded per label), each
-		// with the columns the cover reads, in the one query that finds it: a reached
-		// fragment costs no statement of its own.
+		// The newest earlier fragment holding each symbol, with the columns the cover reads,
+		// in the one query that finds it: a reached fragment costs no statement of its own.
 		cands := map[int64]reached{}
 		for _, s := range f.Symbols {
-			rows, err := r.S.DB.QueryContext(ctx, `SELECT fs.fragment, fr.turn, fr.start, fr.stop, fr.kind FROM fragment_symbols fs JOIN fragments fr ON fr.id=fs.fragment
-				WHERE fs.symbol=? AND fr.turn IS NOT NULL AND fr.turn < ? AND fr.open=0 ORDER BY fs.fragment DESC LIMIT 32`, s, turn)
+			var c reached
+			err := r.S.DB.QueryRowContext(ctx, `SELECT fs.fragment, fr.turn, fr.start, fr.stop, fr.kind FROM fragment_symbols fs JOIN fragments fr ON fr.id=fs.fragment
+				WHERE fs.symbol=? AND fr.turn IS NOT NULL AND fr.turn < ? AND fr.open=0 ORDER BY fs.fragment DESC LIMIT 1`, s, turn).Scan(&c.id, &c.turn, &c.start, &c.stop, &c.kind)
+			if err == sql.ErrNoRows {
+				continue
+			}
 			if err != nil {
 				return err
 			}
-			for rows.Next() {
-				var c reached
-				if rows.Scan(&c.id, &c.turn, &c.start, &c.stop, &c.kind) == nil {
-					cands[c.id] = c
-				}
-			}
-			rows.Close()
+			cands[c.id] = c
 		}
 		// The earlier fragment it retraces most (a whole repeat retraces all of it) becomes
 		// its parent (TP-02 step 5); ties go to the newest.
