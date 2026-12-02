@@ -108,7 +108,7 @@ The paper is the picture; the store is one SQLite file per agent. Each AI turn i
 
 1. Write: one new fragment from the agent, `Staging: copy the prod config, port 8080`, indexed exactly as written; its new words are written fresh.
 2. Labels: `port 8080` is already a label (written by the agent on sheets 6, 13, 14, 22; the error on sheet 14 counted once when it arrived). This is its sixth use; every fragment holding it darkens a little.
-3. Covers: each of those fragments has part of its wording retraced, so each gets a small cover; the one retraced most becomes the parent.
+3. Covers: sheet 22's fragment, the newest holding `port 8080`, has part of its wording retraced, so it gets a small cover, as does the newest earlier holder of each of the sheet's other labels and words; sheets 6, 13 and 14 each took theirs when the next holder was laid. The one retraced most becomes the parent.
 4. Check: `port 8080` has been in one call (sheet 13), which failed, so its record is 0.33, under the strike line. Writing it again brings that call back: request 32 shows sheet 13 struck through, next to its redline.
 
 ### Tables

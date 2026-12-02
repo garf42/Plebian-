@@ -133,6 +133,10 @@ reference: a naive implementation (every sum taken over every use, every cover r
   kill_test: tests/recall/recall_test.go TestFirstSightingHoldsItsLabel
   negative_check: seen red (2026-12-02, local amd64, wf/r5-cover, Index's first-sighting holders skipped) — recall_test.go:234: told again after each of its words, the line's parent is 0, not its first telling 1
   status: killed
+- D26: the cover's reach takes holders in the new sheet's own turn (turn ≤ n), so with a reach of one each symbol reaches the line that holds it now, a line is its own parent, and nothing earlier is covered
+  kill_test: tests/recall/recall_test.go TestCoverTracesTheLast, TestFirstSightingHoldsItsLabel
+  negative_check: seen red (2026-12-02, local amd64, wf/r5-cover, `fr.turn <= ?` in Cover's reach) — recall_test.go:216: the newest earlier version kept its light 1.0000 under a line retracing it; recall_test.go:234: told again after each of its words, the line's parent is 8, not its first telling 1
+  status: killed
 
 ## clauses
 - [BINDING] origin: derived — ink is never a sum over every use: age^−d is a sum of exponentials on one fixed grid of decay rates (½ apart in ln rate, from e^−4/2^53 to e × the fastest a use's d needs; d past log2(1/deadband) + α·53 folds as that cap), each label keeping one decaying accumulator per rate, so a use and a lookup cost the same whatever the history's length or regularity; the kernel stays within half the deadband at every age to 2^53 and each coarser grid breaks that, and on every fixture the ranking equals the exact sum's except where two values lie within the deadband (ledger: L0001, L0012, and the entry this round proposes) (kill_test: tests/recall/recall_test.go TestInkKernel, TestFlatPerTurn, TestInkRankMatchesReference)
