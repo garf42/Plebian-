@@ -11,7 +11,7 @@
 //	POST /control/phone      {"online","pairable"} the phone's state (both true at start)
 //	POST /control/phone_tap  {"emoji"} the owner taps an emoji on the phone -> {"paired"}
 //	POST /control/cookies    a session signed in elsewhere (a private window) -> the cookie map
-//	POST /control/inject     {"conversation_id","message_id","sender","name","text","ts_ms"} a text arrives
+//	POST /control/inject     {"conversation_id","message_id","sender","name","text","ts_ms","quiet"} a text arrives (quiet: the phone keeps it and pushes it to no session)
 //	POST /control/token_ttl  {"seconds"} the lifetime of tokens issued from now on
 //	POST /control/refresh    {"hold"} whether token refreshes wait (held) before Google answers them; false lets the held ones through
 //	POST /control/sign_out   the account signs Messages out on the phone
@@ -19,8 +19,9 @@
 //	POST /control/redeliver  {"on"} whether a long poll opened later is handed what was pushed while none was open (on at start)
 //	POST /control/browser_active  the phone tells the active session again that it is the active one
 //	POST /control/fail_lists {"count","silent"} the phone fails its next count ListConversations: it answers what the link cannot read, or (silent) nothing
+//	POST /control/hold_lists {"count"} the phone holds its answers to its next count ListConversations, each listing the conversations as they stood when asked; count 0 sends those it holds
 //	GET  /control/sent       texts the phone sent for the link
-//	GET  /control/state      {"signed_in","pairing","paired","listeners","refreshes","holding","emoji","reads","lists","failed"}
+//	GET  /control/state      {"signed_in","pairing","paired","listeners","refreshes","holding","emoji","reads","lists","failed","lists_held"}
 //	GET  /control/requests   every request, byte-exact
 //
 // The phone keeps every conversation's texts and answers the link's reads of them
@@ -75,6 +76,7 @@ type Message struct {
 	Name           string `json:"name"`   // the sender's contact name, if any
 	Text           string `json:"text"`
 	TsMs           int64  `json:"ts_ms"`
+	Quiet          bool   `json:"quiet"` // the phone keeps it and pushes it to no session (a push Google lost)
 }
 
 // Sent is one text the phone sent for the link.
@@ -145,6 +147,8 @@ type GM struct {
 	changed    chan struct{}
 	seq        int
 	log        *fixtures.Log
+	holdLists  int      // ListConversations whose answers the phone holds from now on
+	listsHeld  []func() // the answers it holds, each sent by calling it (g.mu held)
 }
 
 // New returns a Google account (user, password) with a phone that is online and has
@@ -375,6 +379,21 @@ func (g *GM) Handler() http.Handler {
 		g.mu.Unlock()
 		fixtures.WriteJSON(w, 200, map[string]bool{"ok": true})
 	})
+	mux.HandleFunc("POST /control/hold_lists", func(w http.ResponseWriter, r *http.Request) {
+		var x struct{ Count int }
+		if !fixtures.ReadJSON(w, r, &x) {
+			return
+		}
+		g.mu.Lock()
+		if g.holdLists = x.Count; x.Count == 0 {
+			for _, send := range g.listsHeld {
+				send()
+			}
+			g.listsHeld = nil
+		}
+		g.mu.Unlock()
+		fixtures.WriteJSON(w, 200, map[string]bool{"ok": true})
+	})
 	mux.HandleFunc("POST /control/sign_out", func(w http.ResponseWriter, r *http.Request) {
 		g.mu.Lock()
 		session := g.session
@@ -419,7 +438,7 @@ func (g *GM) Handler() http.Handler {
 			emoji = g.pair.emoji
 		}
 		fixtures.WriteJSON(w, 200, map[string]any{"signed_in": g.cookies != nil, "pairing": g.pair != nil, "paired": g.keys != nil,
-			"listeners": g.listeners, "refreshes": g.refreshes, "holding": g.holding, "emoji": emoji, "reads": g.reads, "lists": g.lists, "failed": g.failed})
+			"listeners": g.listeners, "refreshes": g.refreshes, "holding": g.holding, "emoji": emoji, "reads": g.reads, "lists": g.lists, "failed": g.failed, "lists_held": len(g.listsHeld)})
 	})
 	mux.HandleFunc("GET /control/requests", func(w http.ResponseWriter, r *http.Request) {
 		fixtures.WriteJSON(w, 200, g.log.List())
@@ -763,8 +782,17 @@ func (g *GM) handle(d *gmproto.OutgoingRPCData, ttl time.Duration) {
 			slices.SortFunc(cs, func(a, b *gmproto.Conversation) int {
 				return cmp.Compare(b.LastMessageTimestamp, a.LastMessageTimestamp)
 			})
-			g.lists++
-			g.respond(d, &gmproto.ListConversationsResponse{Conversations: cs[:min(len(cs), int(q.Count))]})
+			answer := proto.Clone(&gmproto.ListConversationsResponse{Conversations: cs[:min(len(cs), int(q.Count))]}) // as they stand now
+			send := func() {
+				g.lists++
+				g.respond(d, answer)
+			}
+			if g.holdLists > 0 {
+				g.holdLists--
+				g.listsHeld = append(g.listsHeld, send)
+				return
+			}
+			send()
 		case gmproto.ActionType_LIST_MESSAGES:
 			var q gmproto.ListMessagesRequest
 			proto.Unmarshal(plain, &q)
@@ -933,8 +961,10 @@ func (g *GM) Inject(m Message) Message {
 		MessageStatus: &gmproto.MessageStatus{Status: gmproto.MessageStatusType_INCOMING_COMPLETE}, Timestamp: m.TsMs * 1000,
 		MessageInfo: []*gmproto.MessageInfo{{Data: &gmproto.MessageInfo_MessageContent{MessageContent: &gmproto.MessageContent{Content: m.Text}}}}}
 	c.msgs = append(c.msgs, msg)
-	g.waiting = append(g.waiting, msg)
-	g.flushWaiting()
+	if !m.Quiet {
+		g.waiting = append(g.waiting, msg)
+		g.flushWaiting()
+	}
 	return m
 }
 

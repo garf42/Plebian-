@@ -62,6 +62,7 @@ func (g *gm) state(t *testing.T) (s struct {
 	Reads     int
 	Lists     int
 	Failed    int
+	ListsHeld int `json:"lists_held"`
 	Listeners int
 }) {
 	resp, err := http.Get(g.url + "/control/state")
@@ -372,23 +373,57 @@ func readBackFails(t *testing.T, silent bool) {
 	g.restart(t)
 	until(t, 30*time.Second, fmt.Sprintf("silent %v: the phone to fail the read-back", silent), func() bool { return g.state(t).Failed == 1 })
 	c := g.fake.Inject(texts.Message{ConversationID: "c2", MessageID: "c", Sender: "+15550101", Text: "pushed"})
-	landed := func(ext string) func() bool {
-		return func() bool {
-			for _, r := range rows(t, g.e.s, "text") {
-				if r.ext == ext {
-					return true
-				}
-			}
-			return false
-		}
-	}
-	until(t, 30*time.Second, fmt.Sprintf("silent %v: a text pushed while the read-back failed", silent), landed("c2/c"))
-	if m := mark(t, g); m != before || landed("c1/b")() {
+	until(t, 30*time.Second, fmt.Sprintf("silent %v: a text pushed while the read-back failed", silent), landed(t, g, "c2/c"))
+	if m := mark(t, g); m != before || landed(t, g, "c1/b")() {
 		t.Fatalf("silent %v: the failed read-back moved the cursor from %s to %s or landed what it missed", silent, before, m)
 	}
 	g.control(t, "/control/browser_active", nil, nil)
-	until(t, 30*time.Second, fmt.Sprintf("silent %v: the next BROWSER_ACTIVE to land what the failed read-back missed", silent), landed("c1/b"))
+	until(t, 30*time.Second, fmt.Sprintf("silent %v: the next BROWSER_ACTIVE to land what the failed read-back missed", silent), landed(t, g, "c1/b"))
 	until(t, 30*time.Second, fmt.Sprintf("silent %v: the cursor to move past the pushed text", silent), func() bool { return mark(t, g) == stamp(c) })
+}
+
+// landed is whether the text keyed ext (conversation/message) has landed.
+func landed(t *testing.T, g *gm, ext string) func() bool {
+	return func() bool {
+		for _, r := range rows(t, g.e.s, "text") {
+			if r.ext == ext {
+				return true
+			}
+		}
+		return false
+	}
+}
+
+// D27: read-backs may overlap, and the cursor only moves on. The phone answers one
+// read-back late, listing the conversations as they stood when it was asked (c2 newest,
+// at x); a later read-back meanwhile covers y. The late one then reads back a text Google
+// never pushed (z, in c2) and leaves the cursor at y, where the later one put it, so the
+// next BROWSER_ACTIVE does not read back again what the later one covered.
+func TestTextsReadBackOverlap(t *testing.T) {
+	g := newGM(t)
+	g.pair(t)
+	g.run(t)
+	g.fake.Inject(texts.Message{ConversationID: "c1", MessageID: "a", Sender: "+15550100", Text: "first"})
+	until(t, 30*time.Second, "the first text", landed(t, g, "c1/a"))
+	until(t, 30*time.Second, "the link's first read-back", func() bool { return mark(t, g) != "" })
+	x := g.fake.Inject(texts.Message{ConversationID: "c2", MessageID: "x", Sender: "+15550101", Text: "on the way"})
+	until(t, 30*time.Second, "x", landed(t, g, "c2/x"))
+	g.control(t, "/control/hold_lists", map[string]int{"count": 1}, nil)
+	g.control(t, "/control/browser_active", nil, nil)
+	until(t, 30*time.Second, "the phone to hold its answer to a read-back", func() bool { return g.state(t).ListsHeld == 1 })
+	y := g.fake.Inject(texts.Message{ConversationID: "c3", MessageID: "y", Sender: "+15550102", Text: "jars by Sunday"})
+	until(t, 30*time.Second, "y", landed(t, g, "c3/y"))
+	g.control(t, "/control/browser_active", nil, nil)
+	until(t, 30*time.Second, "a later read-back to cover y", func() bool { return mark(t, g) == stamp(y) })
+	g.fake.Inject(texts.Message{ConversationID: "c2", MessageID: "z", Sender: "+15550101", Text: "lids too", TsMs: y.TsMs - 1, Quiet: true})
+	g.control(t, "/control/hold_lists", map[string]int{"count": 0}, nil)
+	until(t, 30*time.Second, "the late read-back to land the text Google never pushed", landed(t, g, "c2/z"))
+	// A text pushed now lands in a later turn of the stream's loop than the late read-back's.
+	g.fake.Inject(texts.Message{ConversationID: "c4", MessageID: "w", Sender: "+15550103", Text: "here"})
+	until(t, 30*time.Second, "w", landed(t, g, "c4/w"))
+	if m := mark(t, g); m != stamp(y) {
+		t.Fatalf("the late read-back, which covered %s, moved the cursor from %s to %s", stamp(x), stamp(y), m)
+	}
 }
 
 // D6: texts that reach the long poll together all land (libgm parses one payload per
