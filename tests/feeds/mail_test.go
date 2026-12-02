@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"sync"
@@ -165,6 +166,74 @@ func TestMailAccountChange(t *testing.T) {
 		}
 		if n := waitMail(e, i+1); n != i+1 {
 			t.Fatalf("after connecting account %d: %d mail rows; want %d", i+1, n, i+1)
+		}
+	}
+}
+
+// D24: a mailbox the server rebuilds (a new UIDVALIDITY, its UIDs started over, RFC 3501
+// 2.3.1.1) hands every message over again, and none lands twice: a message lands once per
+// account, by its bytes. Rebuilt with each INTERNALDATE moved an hour, the messages' rows
+// would read otherwise, and still none lands again. Rows landed before messages were keyed
+// by their bytes (under mailbox, UIDVALIDITY and UID, the cursor past them) are found too,
+// when the rebuilt mailbox keeps the dates. A message new after the rebuild lands.
+func TestMailRenumbered(t *testing.T) {
+	for _, c := range []struct {
+		name   string
+		before bool // the rows landed under UIDs, as before messages were keyed by their bytes
+		moved  time.Duration
+	}{{"dates moved", false, time.Hour}, {"rows keyed by UID", true, 0}} {
+		e := newEnv(t)
+		m := fmail.New("owner@example.com", "pw")
+		srv, err := m.Start("127.0.0.1:0", "127.0.0.1:0", "127.0.0.1:0", false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer srv.Close()
+		a := feeds.Account{IMAP: srv.Info["imap"].(string), SMTP: srv.Info["smtp"].(string), User: "owner@example.com", Password: "pw"}
+		for i, s := range []string{"Gravel Wednesday", "Invoice 1042", "Culvert pipe"} {
+			raw, at := []byte(message("Dale <dale@quarry.example>", s, "Fifteen yards.")), time.Date(2026, 12, 1, 14+i, 0, 0, 0, time.UTC)
+			if _, err := m.Append("INBOX", raw, at); err != nil {
+				t.Fatal(err)
+			}
+			if c.before {
+				p, _ := feeds.ParseMail(raw)
+				if _, _, err := e.l.Put(ctx, nil, "mail", fmt.Sprintf("%s/%s/INBOX/1/%d", a.IMAP, a.User, i+1), at, at, feeds.MailRow(p, at), raw); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
+		if c.before {
+			if _, err := e.s.DB.Exec(`INSERT INTO feeds(feed, cursor) VALUES('mail', ?)`, fmt.Sprintf(`{"account":%q,"uidvalidity":1,"uid":3}`, a.IMAP+"/"+a.User)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		mf := &feeds.Mail{L: e.l, Secrets: e.sec, Usual: hour}
+		runMail(t, mf)
+		if err := mf.Connect(ctx, a); err != nil {
+			t.Fatal(err)
+		}
+		if n := waitMail(e, 3); n != 3 {
+			t.Fatalf("%s: %d of 3 messages landed", c.name, n)
+		}
+		if err := m.Renumber("INBOX", c.moved); err != nil {
+			t.Fatal(err)
+		}
+		if err := mf.Connect(ctx, a); err != nil { // a new session selects the rebuilt INBOX
+			t.Fatal(err)
+		}
+		if _, err := m.Append("INBOX", []byte(message("Ana <ana@farm.example>", "Jars by Sunday", "Two dozen.")), time.Date(2026, 12, 2, 9, 0, 0, 0, time.UTC)); err != nil {
+			t.Fatal(err)
+		}
+		until(t, 10*time.Second, c.name+": the message new after the rebuild", func() bool {
+			for _, r := range rows(t, e.s, "mail") {
+				if bytes.Contains(r.b, []byte("Jars by Sunday")) {
+					return true
+				}
+			}
+			return false
+		})
+		if n := mailCount(e); n != 4 {
+			t.Errorf("%s: a rebuilt mailbox of 3 messages and 1 new: %d mail rows; want 4", c.name, n)
 		}
 	}
 }

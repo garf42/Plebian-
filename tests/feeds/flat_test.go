@@ -13,6 +13,7 @@ import (
 
 	"plebian/server/feeds"
 	"plebian/server/store"
+	fmail "plebian/tests/fixtures/mail"
 )
 
 // A day's mail and a year's, as tests/probes/imap sizes an inbox (tests/store's sizes):
@@ -23,13 +24,21 @@ const perDay, year = 122, 365 * 122
 // pager's cache hits plus misses, sqlite3_db_status), as tests/store counts them.
 func pagesRead(t *testing.T, s *store.Store) float64 {
 	t.Helper()
-	c, err := s.DB.Conn(ctx)
+	n, err := pages(s)
 	if err != nil {
 		t.Fatal(err)
 	}
+	return n
+}
+
+func pages(s *store.Store) (float64, error) {
+	c, err := s.DB.Conn(ctx)
+	if err != nil {
+		return 0, err
+	}
 	defer c.Close()
 	var n int
-	if err := c.Raw(func(dc any) error {
+	err = c.Raw(func(dc any) error {
 		for _, op := range []sqlite.DBStatusOp{sqlite.DBStatusCacheHit, sqlite.DBStatusCacheMiss} {
 			v, _, err := dc.(sqlite.DBStatus).Status(op, false)
 			if err != nil {
@@ -38,10 +47,32 @@ func pagesRead(t *testing.T, s *store.Store) float64 {
 			n += v
 		}
 		return nil
-	}); err != nil {
-		t.Fatal(err)
+	})
+	return float64(n), err
+}
+
+// heldRows writes n rows of each source straight into heard, ticks 1..n, as landings
+// leave them, each original the blob sha names.
+func heldRows(t *testing.T, s *store.Store, n int, sha string, sources ...string) {
+	t.Helper()
+	for _, source := range sources {
+		if _, err := s.DB.Exec(`WITH RECURSIVE i(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM i WHERE x < ?)
+INSERT INTO heard(source, at, end_at, spelling, sha, blob, ext, tick, landed_at)
+SELECT ?, printf('2025-12-01T00:00:00.%09dZ', x), printf('2025-12-01T00:00:00.%09dZ', x),
+  CAST(printf('%cGravel Wednesday %d', 0, x) AS BLOB), CAST(printf('%032x', x) AS BLOB),
+  ?, printf('%s/%d', ?, x), x, printf('2025-12-01T00:00:00.%09dZ', x) FROM i`, n, source, sha, source); err != nil {
+			t.Fatal(err)
+		}
 	}
-	return float64(n)
+}
+
+// walk is the fewest pages a read of every heard row takes: COUNT(*) reads every page of
+// the narrowest B-tree holding them all.
+func walk(t *testing.T, s *store.Store) float64 {
+	before := pagesRead(t, s)
+	var n int
+	s.DB.QueryRow(`SELECT COUNT(*) FROM heard`).Scan(&n)
+	return pagesRead(t, s) - before
 }
 
 // flat fails when the pages a read took on the large store pass what descents allow (at
@@ -87,20 +118,9 @@ func TestFeedReadsFlat(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		for _, source := range []string{"mail", "calendar", "text"} {
-			if _, err := e.s.DB.Exec(`WITH RECURSIVE i(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM i WHERE x < ?)
-INSERT INTO heard(source, at, end_at, spelling, sha, blob, ext, tick, landed_at)
-SELECT ?, printf('2025-12-01T00:00:00.%09dZ', x), printf('2025-12-01T00:00:00.%09dZ', x),
-  CAST(printf('%cGravel Wednesday %d', 0, x) AS BLOB), CAST(printf('%032x', x) AS BLOB),
-  ?, printf('%s/%d', ?, x), x, printf('2025-12-01T00:00:00.%09dZ', x) FROM i`, held, source, sha, source); err != nil {
-				t.Fatal(err)
-			}
-		}
+		heldRows(t, e.s, held, sha, "mail", "calendar", "text")
 		if held == year {
-			before := pagesRead(t, e.s)
-			var n int
-			e.s.DB.QueryRow(`SELECT COUNT(*) FROM heard`).Scan(&n)
-			walked = pagesRead(t, e.s) - before
+			walked = walk(t, e.s)
 		}
 		e.sec.Set("mail", `{"imap":"127.0.0.1:1","smtp":"127.0.0.1:1","user":"owner@example.com"}`)
 		e.sec.Set("calendar", notModified.URL)
@@ -130,4 +150,47 @@ SELECT ?, printf('2025-12-01T00:00:00.%09dZ', x), printf('2025-12-01T00:00:00.%0
 	for i, what := range []string{"the Feeds cards", "the calendar's restart read"} {
 		flat(t, what, per[perDay][i], per[year][i], walked)
 	}
+}
+
+// D26: a mail landing reads the same few pages however much mail has landed: whether its
+// account already landed the message comes off heard(source, ext) by its key and off
+// heard(sha) by its row, never a walk of the mail rows. Counted from the session's start
+// to the landing, on a store holding a day's mail and one holding a year's; the row is
+// written loose (store.Loose), so the grammar's spelling, flat on its own (tests/store),
+// does not hide a walk of the mail rows in its own pages.
+func TestMailLandingFlat(t *testing.T) {
+	per := map[int]float64{}
+	var walked float64
+	for _, held := range []int{perDay, year} {
+		e := newEnv(t)
+		e.s.SetSpeller(store.Loose{})
+		heldRows(t, e.s, held, "", "mail")
+		if held == year {
+			walked = walk(t, e.s)
+		}
+		m := fmail.New("owner@example.com", "pw")
+		srv, err := m.Start("127.0.0.1:0", "127.0.0.1:0", "127.0.0.1:0", false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer srv.Close()
+		if _, err := m.Append("INBOX", []byte(message("Dale <dale@quarry.example>", "Gravel Wednesday", "Fifteen yards.")), time.Date(2026, 12, 1, 14, 0, 0, 0, time.UTC)); err != nil {
+			t.Fatal(err)
+		}
+		landed := make(chan float64, 1)
+		e.l.Land = func(context.Context, int64) { n, _ := pages(e.s); landed <- n }
+		mf := &feeds.Mail{L: e.l, Secrets: e.sec, Usual: hour}
+		runMail(t, mf)
+		before := pagesRead(t, e.s)
+		if err := mf.Connect(ctx, feeds.Account{IMAP: srv.Info["imap"].(string), SMTP: srv.Info["smtp"].(string), User: "owner@example.com", Password: "pw"}); err != nil {
+			t.Fatal(err)
+		}
+		select {
+		case n := <-landed:
+			per[held] = n - before
+		case <-time.After(10 * time.Second):
+			t.Fatal("the message never landed")
+		}
+	}
+	flat(t, "a mail landing", per[perDay], per[year], walked)
 }
