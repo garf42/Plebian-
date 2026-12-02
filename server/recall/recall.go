@@ -414,7 +414,6 @@ type reached struct {
 	start, stop int
 	part        int
 	kind        string
-	writer      string
 	light       float64
 }
 
@@ -464,7 +463,7 @@ func linesOf(w core.Writer) takes {
 func (r *R) reach(ctx context.Context, sym, n int64, take takes, exclude map[int64]bool) []reached {
 	distinctive := r.Info(ctx, sym, grammar.Thread) > r.medianWord(ctx)
 	since := n - int64(r.P.SleepTurns) // a holder laid at or before it is consolidated
-	rows, err := r.S.DB.QueryContext(ctx, `SELECT fs.fragment, fr.turn, fr.start, fr.stop, fr.part, fr.kind, fr.writer, fr.light FROM fragment_symbols fs JOIN fragments fr ON fr.id=fs.fragment
+	rows, err := r.S.DB.QueryContext(ctx, `SELECT fs.fragment, fr.turn, fr.start, fr.stop, fr.part, fr.light FROM fragment_symbols fs JOIN fragments fr ON fr.id=fs.fragment
 		WHERE fs.symbol=?1 AND fr.turn IS NOT NULL AND fr.turn < ?2 AND (?3 = '' OR fr.kind = ?3)
 		AND (NOT ?4 OR EXISTS (SELECT 1 FROM loops l WHERE l.call_turn=fr.turn AND l.kind='redline'))
 		ORDER BY fs.fragment DESC`, sym, n, take.kind, take.failed)
@@ -475,7 +474,7 @@ func (r *R) reach(ctx context.Context, sym, n int64, take takes, exclude map[int
 	var out []reached
 	for rows.Next() {
 		var c reached
-		if rows.Scan(&c.id, &c.turn, &c.start, &c.stop, &c.part, &c.kind, &c.writer, &c.light) != nil || exclude[c.id] {
+		if rows.Scan(&c.id, &c.turn, &c.start, &c.stop, &c.part, &c.light) != nil || exclude[c.id] {
 			continue
 		}
 		out = append(out, c)
