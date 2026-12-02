@@ -26,10 +26,17 @@ class Backoff {
   void reset() => _d = const Duration(seconds: 1);
 }
 
-/// Raises a phone notification for a message the agent started.
+/// Raises the phone's notifications: a message the agent started, and the Omi's
+/// battery dropping below the line.
 abstract class Notifier {
   Future<void> show(Json event);
+  Future<void> battery(int level);
 }
+
+/// Omi's app notifies once each time the Omi's battery drops below 20%, and again only
+/// after a level above it (omi@2fd0a9d app/lib/providers/device_provider.dart
+/// initiateBleBatteryListener).
+const batteryLow = 20;
 
 String _rand() => List.generate(16, (_) => Random.secure().nextInt(256).toRadixString(16).padLeft(2, '0')).join();
 
@@ -303,7 +310,10 @@ class Link {
         await outbox.add('POST', '/v1/taps', {'at': DateTime.now().toUtc().toIso8601String(), 'how': 'omi', 'line': null});
         await d.haptic(hapticShort);
       }))
-      ..add(d.batteryLevels.listen((_) => postOmiState()));
+      ..add(d.batteryLevels.listen((level) {
+        _battery(level);
+        unawaited(postOmiState());
+      }));
     try {
       await t.connect();
       await _linked(d);
@@ -373,6 +383,20 @@ class Link {
       }
     } finally {
       if (identical(_asking, d)) _asking = null;
+    }
+  }
+
+  /// Told of the drop below [batteryLow]; a level above it lets the next drop tell again.
+  bool _lowTold = false;
+
+  /// Each level the Omi sends, as Omi's app reads it: below the line once, armed again
+  /// above it (the line itself does neither).
+  void _battery(int level) {
+    if (level < batteryLow && !_lowTold) {
+      _lowTold = true;
+      unawaited(notifier.battery(level));
+    } else if (level > batteryLow) {
+      _lowTold = false;
     }
   }
 

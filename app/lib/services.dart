@@ -86,11 +86,15 @@ class KeystoreSigner implements Signer {
   }
 }
 
-/// Phone notifications for messages the agent starts; tapping one opens Today
-/// at that message.
+/// Phone notifications for messages the agent starts, tapping one opens Chat at
+/// that message; and for the Omi's battery dropping below the line, tapping it opens
+/// the Omi page.
 class PhoneNotifier implements Notifier {
   PhoneNotifier(this.onOpen);
-  final void Function(String eventId) onOpen;
+
+  /// An event id, or [omi].
+  final void Function(String payload) onOpen;
+  static const omi = 'omi';
   final _p = FlutterLocalNotificationsPlugin();
   int _n = 0;
 
@@ -116,6 +120,16 @@ class PhoneNotifier implements Notifier {
         notificationDetails: const NotificationDetails(
           android: AndroidNotificationDetails('messages', S.messages, importance: Importance.high, priority: Priority.high),
         ),
+      );
+
+  /// As Omi's app raises it (its one channel at the default importance), in labels and counts.
+  @override
+  Future<void> battery(int level) => _p.show(
+        id: _n++,
+        title: S.omi,
+        body: '${S.battery} $level%',
+        payload: omi,
+        notificationDetails: const NotificationDetails(android: AndroidNotificationDetails('battery', S.battery)),
       );
 }
 
