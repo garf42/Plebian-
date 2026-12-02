@@ -420,16 +420,18 @@ type reached struct {
 
 // reach is the earlier thread fragments a cue word reaches for the lamp, what followed
 // and the signature check (TP-01 λ, TP-04, TP-02 step 9), newest first off the (symbol,
-// fragment) index, among those laid before turn n and out of view: its newest one however
-// old, since a cue that pins a line outweighs any age gap; and, when the word holds more
-// information than the store's median word (as the sleep pass keeps it; 0 until the
-// first pass), every one laid fewer than SleepTurns turns before n, a sleep pass's span,
-// the most a line waits for one when the agent never idles. A word as common as the
-// median word or more pins nothing, so it reaches only its newest holder. The span is
-// counted in turns, never in passes run (TP-T15), and any store older than it already
-// fills it, a thousand turns old or a million: the reach does not grow with history
-// (L0162, TP-T16). Holders in view (exclude) are stepped past, at most what the request
-// already shows.
+// fragment) index, among those laid before turn n and out of view. A word that holds
+// more information than the store's median word (as the sleep pass keeps it; 0 until the
+// first pass) reaches every one laid fewer than SleepTurns turns before n, a sleep pass's
+// span, the most a line waits for one when the agent never idles, and the newest one laid
+// before it however old: the newest the sleep pass has consolidated, which later lines no
+// longer cover, so a fact small talk has darkened since its latest telling still reads
+// through its consolidated copy (a cue that pins a line outweighs any age gap). A word as
+// common as the median word or more pins nothing and reaches only its newest holder. The
+// span is counted in turns, never in passes run (TP-T15), and any store older than it
+// already fills the reach, a thousand turns old or a million, so the reach does not grow
+// with history (L0162, TP-T16). Holders in view (exclude) are stepped past, at most what
+// the request already shows.
 func (r *R) reach(ctx context.Context, sym, n int64, median float64, exclude map[int64]bool) []reached {
 	distinctive := r.Info(ctx, sym, grammar.Thread) > median
 	since := n - int64(r.P.SleepTurns) // a holder laid at or before it is consolidated
@@ -445,10 +447,10 @@ func (r *R) reach(ctx context.Context, sym, n int64, median float64, exclude map
 		if rows.Scan(&c.id, &c.turn, &c.start, &c.stop, &c.part, &c.kind, &c.writer, &c.light) != nil || exclude[c.id] {
 			continue
 		}
-		if len(out) > 0 && (!distinctive || c.turn <= since) {
+		out = append(out, c)
+		if !distinctive || c.turn <= since {
 			break
 		}
-		out = append(out, c)
 	}
 	return out
 }

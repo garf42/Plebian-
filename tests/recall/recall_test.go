@@ -315,13 +315,14 @@ func TestLayPastAFailedRebuild(t *testing.T) {
 }
 
 // TP-01 λ and TP-T16: a cue word rarer than the store's median word reaches every line
-// holding it laid fewer than SleepTurns turns before the turn being assembled, and its
-// newest holder out of view however old; a word as common as the median word or more
-// reaches only its newest holder. So a holder laid SleepTurns−1 turns back beneath a newer
-// one is lit and one laid exactly SleepTurns back is not; past the span only the newest
-// holder is lit, and the next one once the newest is in view; a word one use rarer than
-// the median word reaches the span, the median word's equals and anything commoner do not
-// (L0229: a bound held from both sides).
+// holding it laid fewer than SleepTurns turns before the turn being assembled, and the
+// newest one out of view laid before that, however old, the newest a sleep pass has
+// consolidated; a word as common as the median word or more reaches only its newest
+// holder. So beneath newer ones, a holder laid SleepTurns−1 turns back is lit, one laid
+// exactly SleepTurns back is lit as the newest consolidated, and one laid a turn before
+// it is not; past the span only the newest holder is lit, and the next one once the
+// newest is in view; a word one use rarer than the median word reaches the span, the
+// median word's equals and anything commoner do not (L0229: a bound held from both sides).
 func TestLampUntilConsolidated(t *testing.T) {
 	s, g, r := open(t)
 	span := int64(core.Defaults.SleepTurns)
@@ -333,12 +334,13 @@ func TestLampUntilConsolidated(t *testing.T) {
 	shed := func() int64 { return say(fmt.Sprintf("the code for shed %d is fine", n+1)) }
 	old := say("the reservation was made in march")
 	newest := say("the reservation was moved to april")
-	say("the ferry was cancelled once")
+	cancelled := say("the ferry was cancelled once")
 	say(fmt.Sprintf("the code for shed %d is", n+1)) // fine is one use rarer than the shed words
 	now := 2*span + 2                                // the turn being assembled
-	for n < now-span-1 {
+	for n < now-span-2 {
 		shed()
 	}
+	past := say("the ferry was full on monday")
 	at := say("the ferry leaves at nine")
 	inside := say("the ferry was late again")
 	for n < now-10 {
@@ -350,8 +352,8 @@ func TestLampUntilConsolidated(t *testing.T) {
 	}
 	say("the ferry runs on sunday")
 	shed()
-	if n != now-1 || now-at != span || now-inside != span-1 {
-		t.Fatalf("laid to turn %d, the edge at %d and %d: the case is off its marks", n, at, inside)
+	if n != now-1 || now-past != span+1 || now-at != span || now-inside != span-1 {
+		t.Fatalf("laid to turn %d, the edge at %d, %d and %d: the case is off its marks", n, past, at, inside)
 	}
 	if err := r.KeepMedianWord(ctx); err != nil { // the sleep pass
 		t.Fatal(err)
@@ -371,8 +373,8 @@ func TestLampUntilConsolidated(t *testing.T) {
 		}
 		return out
 	}
-	if l := lit("ferry", nil); !l[inside] || l[at] {
-		t.Errorf("ferry lit the line laid %d turns back: %v, and the one laid %d turns back, beneath newer ones: %v: the lamp's reach is not a sleep pass's span (%d turns)", now-inside, l[inside], now-at, l[at], span)
+	if l := lit("ferry", nil); !l[inside] || !l[at] || l[past] || l[cancelled] {
+		t.Errorf("beneath newer lines, ferry lit the line laid %d turns back: %v, the one laid %d back, the newest consolidated: %v, the one laid %d back: %v, and the one laid %d back: %v: the lamp's reach is not a sleep pass's span (%d turns) and its newest consolidated line", now-inside, l[inside], now-at, l[at], now-past, l[past], now-cancelled, l[cancelled], span)
 	}
 	if l := lit("reservation", nil); !l[newest] || l[old] {
 		t.Errorf("past the span reservation lit its newest holder (turn %d): %v, and the one before it (turn %d): %v", newest, l[newest], old, l[old])
@@ -393,10 +395,10 @@ func TestLampUntilConsolidated(t *testing.T) {
 }
 
 // TP-04 and TP-T16: what followed reaches past exchanges as the lamp reaches lines: through
-// the owner's words, every exchange in a sleep pass's span before this one and each word's
-// newest holder however old. Asked again, a step done SleepTurns−1 turns back and two
-// turns back counts twice, not with the one done exactly SleepTurns back; a step done only
-// past the span counts once, through its newest asking.
+// the owner's words, every exchange in a sleep pass's span before this one and the newest
+// one before the span. Asked again, a step done two turns back, SleepTurns−1 turns back
+// and exactly SleepTurns back counts three times, not with the one done a turn before
+// that; a step done only past the span counts once, through its newest asking.
 func TestFollowedUntilConsolidated(t *testing.T) {
 	s, g, r := open(t)
 	span := int64(core.Defaults.SleepTurns)
@@ -428,9 +430,10 @@ func TestFollowedUntilConsolidated(t *testing.T) {
 	logs()
 	photos()
 	from := 2*span + 2 // the exchange being assembled opens here
-	for n < from-span-1 {
+	for n < from-span-2 {
 		filler()
 	}
+	past := photos()
 	at := photos()
 	inside := photos()
 	for n < from-3 {
@@ -438,8 +441,8 @@ func TestFollowedUntilConsolidated(t *testing.T) {
 	}
 	photos()
 	filler()
-	if n != from-1 || from-at != span || from-inside != span-1 {
-		t.Fatalf("laid to turn %d, the edge at %d and %d: the case is off its marks", n, at, inside)
+	if n != from-1 || from-past != span+1 || from-at != span || from-inside != span-1 {
+		t.Fatalf("laid to turn %d, the edge at %d, %d and %d: the case is off its marks", n, past, at, inside)
 	}
 	count := func(cue string) (n int) { // the cues share only "the": each brings back its own step
 		for _, f := range r.Followed(ctx, []byte(cue), nil, nil, from, time.Time{}, nil) {
@@ -447,8 +450,8 @@ func TestFollowedUntilConsolidated(t *testing.T) {
 		}
 		return n
 	}
-	if c := count("back up the photos to the vault"); c != 2 {
-		t.Errorf("asked again, the photos step counts in %d exchanges, not 2: those laid %d and 2 turns back are in a sleep pass's span (%d turns), the one laid %d back and older are not", c, from-inside, span, from-at)
+	if c := count("back up the photos to the vault"); c != 3 {
+		t.Errorf("asked again, the photos step counts in %d exchanges, not 3: those laid 2 and %d turns back, in a sleep pass's span (%d turns), and the one laid %d back, the newest before it; not the one laid %d back or older", c, from-inside, span, from-at, from-past)
 	}
 	if c := count("rotate the camera logs now"); c != 1 {
 		t.Errorf("asked again, the logs step, done only past the span, counts in %d exchanges, not 1 (its newest asking)", c)
