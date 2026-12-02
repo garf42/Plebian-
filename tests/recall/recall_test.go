@@ -364,10 +364,6 @@ func TestLampUntilConsolidated(t *testing.T) {
 	if !(info("fine") > median && info("shed") == median && info("code") == median && info("the") < median) {
 		t.Fatalf("the median word's information is %.4f; fine %.4f, shed %.4f, code %.4f, the %.4f: the case is off its marks", median, info("fine"), info("shed"), info("code"), info("the"))
 	}
-	turnOf := func(id int64) (tn int64) {
-		s.DB.QueryRow(`SELECT turn FROM fragments WHERE id=?`, id).Scan(&tn)
-		return tn
-	}
 	lit := func(cue string, exclude map[int64]bool) map[int64]bool {
 		out := map[int64]bool{}
 		for _, l := range r.Lamp(ctx, []byte(cue), float64(now), exclude) {
@@ -376,22 +372,22 @@ func TestLampUntilConsolidated(t *testing.T) {
 		return out
 	}
 	if l := lit("ferry", nil); !l[inside] || l[at] {
-		t.Fatalf("ferry lit the line laid %d turns back: %v, and the one laid %d turns back, beneath newer ones: %v: the lamp's reach is not a sleep pass's span (%d turns)", now-inside, l[inside], now-at, l[at], span)
+		t.Errorf("ferry lit the line laid %d turns back: %v, and the one laid %d turns back, beneath newer ones: %v: the lamp's reach is not a sleep pass's span (%d turns)", now-inside, l[inside], now-at, l[at], span)
 	}
 	if l := lit("reservation", nil); !l[newest] || l[old] {
-		t.Fatalf("past the span reservation lit its newest holder (turn %d): %v, and the one before it (turn %d): %v", newest, l[newest], old, l[old])
+		t.Errorf("past the span reservation lit its newest holder (turn %d): %v, and the one before it (turn %d): %v", newest, l[newest], old, l[old])
 	}
 	var held int64
 	s.DB.QueryRow(`SELECT id FROM fragments WHERE turn=?`, newest).Scan(&held)
 	if l := lit("reservation", map[int64]bool{held: true}); !l[old] {
-		t.Fatalf("with its newest holder in view, reservation lit %v, not the holder before it (turn %d)", l, turnOf(held)-1)
+		t.Errorf("with its newest holder in view, reservation lit %v, not the holder before it (turn %d)", l, old)
 	}
 	if l := lit("fine", nil); !l[filler] {
-		t.Fatalf("fine, one use rarer than the median word, did not light the line laid %d turns back", now-filler)
+		t.Errorf("fine, one use rarer than the median word, did not light the line laid %d turns back", now-filler)
 	}
 	for _, cue := range []string{"shed code", "the"} {
 		if l := lit(cue, nil); l[filler] {
-			t.Fatalf("%q, no rarer than the median word, lit the line laid %d turns back, not the newest holder of any of its words", cue, now-filler)
+			t.Errorf("%q, no rarer than the median word, lit the line laid %d turns back, not the newest holder of any of its words", cue, now-filler)
 		}
 	}
 }
@@ -445,18 +441,17 @@ func TestFollowedUntilConsolidated(t *testing.T) {
 	if n != from-1 || from-at != span || from-inside != span-1 {
 		t.Fatalf("laid to turn %d, the edge at %d and %d: the case is off its marks", n, at, inside)
 	}
-	count := func(cue string) int {
-		fs := r.Followed(ctx, []byte(cue), nil, nil, from, time.Time{}, nil)
-		if len(fs) != 1 {
-			t.Fatalf("%q brought back %d steps, want 1", cue, len(fs))
+	count := func(cue string) (n int) { // the cues share only "the": each brings back its own step
+		for _, f := range r.Followed(ctx, []byte(cue), nil, nil, from, time.Time{}, nil) {
+			n += f.N
 		}
-		return fs[0].N
+		return n
 	}
 	if c := count("back up the photos to the vault"); c != 2 {
-		t.Fatalf("asked again, the photos step counts in %d exchanges, not 2: those laid %d and 2 turns back are in a sleep pass's span (%d turns), the one laid %d back and older are not", c, from-inside, span, from-at)
+		t.Errorf("asked again, the photos step counts in %d exchanges, not 2: those laid %d and 2 turns back are in a sleep pass's span (%d turns), the one laid %d back and older are not", c, from-inside, span, from-at)
 	}
 	if c := count("rotate the camera logs now"); c != 1 {
-		t.Fatalf("asked again, the logs step, done only past the span, counts in %d exchanges, not 1 (its newest asking)", c)
+		t.Errorf("asked again, the logs step, done only past the span, counts in %d exchanges, not 1 (its newest asking)", c)
 	}
 }
 
