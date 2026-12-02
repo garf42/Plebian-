@@ -157,9 +157,7 @@ func (c *Calendar) Tick(ctx context.Context, url string) error {
 	c.mu.Unlock()
 	if body == nil {
 		// After a restart the last feed is the newest calendar original landed.
-		var sha string
-		c.L.S.DB.QueryRowContext(ctx, `SELECT blob FROM heard WHERE source='calendar' ORDER BY id DESC LIMIT 1`).Scan(&sha)
-		if sha != "" {
+		if sha := newest(ctx, c.L.S, "calendar", "blob"); sha != "" {
 			body, _ = c.L.S.Blobs.Get(ctx, sha)
 		}
 	}

@@ -65,6 +65,14 @@ func (l *Lander) Put(ctx context.Context, w *watch.Watch, source, ext string, at
 	return id, true, nil
 }
 
+// newest reads one column of the source's newest row ("" before any): its newest tick,
+// off heard(source, tick) in a few pages however much the source has landed.
+func newest(ctx context.Context, s *store.Store, source, column string) string {
+	var v string
+	s.DB.QueryRowContext(ctx, `SELECT `+column+` FROM heard WHERE source=? ORDER BY tick DESC LIMIT 1`, source).Scan(&v)
+	return v
+}
+
 // cursor reads and writes a feed's position (UIDs, ETags, stream offsets).
 func cursor(ctx context.Context, s *store.Store, feed string) string {
 	var c string

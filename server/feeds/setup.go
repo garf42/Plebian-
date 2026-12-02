@@ -167,9 +167,7 @@ func (s *Setup) Cards(ctx context.Context) []map[string]any {
 		status := "not connected"
 		if c.set {
 			status = "connected"
-			var last string
-			s.Mail.L.S.DB.QueryRowContext(ctx, `SELECT COALESCE(MAX(landed_at),'') FROM heard WHERE source=?`, c.feed).Scan(&last)
-			if last != "" {
+			if last := newest(ctx, s.Mail.L.S, c.feed, "landed_at"); last != "" {
 				status = "last landing " + last
 			}
 		}
