@@ -32,8 +32,10 @@ void main() {
     }
     expect(find.byType(Shell), findsOneWidget);
     final omi = OmiControl(Uri.parse(sim));
-    await a05DoubleTap(m!, omi);
-    await a06OutOfRange(m!, omi);
+    final check = SeamChecks();
+    await a05DoubleTap(m!, omi, check);
+    await a06OutOfRange(m!, omi, check);
+    check.verify();
     await firmwareUpdate(m!, omi);
   }, skip: !required && (server.isEmpty || code.isEmpty || sim.isEmpty));
 }

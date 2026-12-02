@@ -163,6 +163,28 @@ func listeners() []string {
 	return addrs
 }
 
+// accounts is which of Plebian's two accounts the box has.
+func accounts() []string {
+	var out []string
+	for _, u := range []string{"plebian", "plebian-tools"} {
+		if exec.Command("id", u).Run() == nil {
+			out = append(out, u)
+		}
+	}
+	return out
+}
+
+// beyondLoopback is what of addrs (host:port) listens past the loopback interface.
+func beyondLoopback(addrs []string) []string {
+	var out []string
+	for _, a := range addrs {
+		if host, _, _ := net.SplitHostPort(a); host != "127.0.0.1" && host != "::1" && host != "[::1]" {
+			out = append(out, a)
+		}
+	}
+	return out
+}
+
 type canary struct {
 	port int
 	dir  string
@@ -382,8 +404,12 @@ type a01 struct {
 	before, during, after                          map[string]string
 	state                                          []string // packageState, read before install
 	listen                                         []string
+	canaryBefore                                   bool // the canary answered before install
 	canaryDuring                                   bool
 	canaryAfter                                    bool
+	rootDuring                                     bool     // the root was there while the server served
+	accountsDuring                                 []string // the accounts there while the server served
+	uninstalled                                    bool     // uninstall ran and said it was done
 	rootLeft                                       bool
 	accountsLeft                                   []string
 	version                                        bool
@@ -417,6 +443,7 @@ func init() {
 			st.pkgsBefore, st.lacking = installedPkgs(), lacking(t)
 			st.state = packageState()
 			st.before = snapshot(append(st.state, st.canary.dir)...)
+			st.canaryBefore = st.canary.alive()
 			return &H{T: t}
 		},
 		Drive: func(h *H) {
@@ -431,18 +458,18 @@ func init() {
 				len(st.lacking), hostPackage, len(st.added.names), st.added.names, st.added.beyond, st.added.unlisted(diff(st.before, st.during)))
 			st.listen = listeners()
 			st.canaryDuring = st.canary.alive()
+			_, err := os.Stat(h.Root)
+			st.rootDuring = err == nil
+			st.accountsDuring = accounts()
 			runOut(h.T, sudo(filepath.Join(h.Root, "bin", "plebian"), "uninstall", "--root", h.Root))
+			st.uninstalled = true
 			time.Sleep(time.Second)
 			st.after = snapshot(append(st.state, st.canary.dir)...)
 			st.pkgAfterUninstall = pkgInstalled()
 			st.canaryAfter = st.canary.alive()
-			_, err := os.Stat(h.Root)
+			_, err = os.Stat(h.Root)
 			st.rootLeft = err == nil
-			for _, u := range []string{"plebian", "plebian-tools"} {
-				if exec.Command("id", u).Run() == nil {
-					st.accountsLeft = append(st.accountsLeft, u)
-				}
-			}
+			st.accountsLeft = accounts()
 			h.Addr = "" // uninstalled: the version was checked above, while it served
 			reinstall(h, st)
 		},
@@ -451,27 +478,25 @@ func init() {
 			want := os.Getenv("PLEBIAN_COMMIT")
 			c.Check("version_is_commit", want != "" && st.commit == want, "installed server reports %q, commit under test is %q", st.commit, want)
 			c.Check("listens", len(st.listen) > 0, "no listening socket found for the plebian accounts")
-			for _, a := range st.listen {
-				host, _, _ := net.SplitHostPort(a)
-				c.Check("listens_localhost_only", host == "127.0.0.1" || host == "::1" || host == "[::1]", "listens on %s", a)
-			}
+			// Each prohibition below holds only together with the positive it presupposes, so an
+			// empty store's run (TestNonVacuity) evaluates it and sees it red.
+			c.Check("listens_localhost_only", len(st.listen) > 0 && len(beyondLoopback(st.listen)) == 0, "of %d listening sockets, on %v", len(st.listen), beyondLoopback(st.listen))
 			c.Check("missing_package_installed", st.pkgRemoved && st.pkgAfterInstall, "%s removed before install %v, installed by it %v", hostPackage, st.pkgRemoved, st.pkgAfterInstall)
 			c.Check("packages_left_on_uninstall", st.pkgAfterInstall && st.pkgAfterUninstall, "%s still there after uninstall: %v", hostPackage, st.pkgAfterUninstall)
 			// Outside the root, the accounts and the packages the box lacks for what Plebian runs
 			// (G167: those apt resolves for it that install put on, with their files).
-			outside := func(now map[string]string) []string { return outsideAllowed(diff(st.before, now), st.added) }
-			if st.during != nil {
-				c.Check("writes_only_root_accounts_linger", len(outside(st.during)) == 0, "install wrote outside its root: %v (packages it added: %v; beyond what the box lacks: %v)", outside(st.during), st.added.names, st.added.beyond)
-				c.Check("canary_untouched_during", st.canaryDuring, "the canary service stopped answering on its port")
+			outside := func(now map[string]string) []string {
+				if now == nil {
+					return nil // not snapshotted: the conjoined positive is what fails
+				}
+				return outsideAllowed(diff(st.before, now), st.added)
 			}
-			if st.after != nil {
-				c.Check("uninstall_restores", len(outside(st.after)) == 0, "after uninstall, changed: %v (packages install added: %v; beyond what the box lacks: %v)", outside(st.after), st.added.names, st.added.beyond)
-				c.Check("canary_untouched_after", st.canaryAfter, "the canary stopped answering after uninstall")
-				c.Check("root_removed", !st.rootLeft, "the root is still there")
-				c.Check("accounts_removed", len(st.accountsLeft) == 0, "accounts left: %v", st.accountsLeft)
-			} else {
-				c.Check("uninstall_restores", false, "not uninstalled")
-			}
+			c.Check("writes_only_root_accounts_linger", st.rootDuring && len(outside(st.during)) == 0, "root there while serving %v; install wrote outside its root: %v (packages it added: %v; beyond what the box lacks: %v)", st.rootDuring, outside(st.during), st.added.names, st.added.beyond)
+			c.Check("canary_untouched_during", st.canaryBefore && st.version && st.canaryDuring, "the canary answered before install %v; while the server served %v", st.canaryBefore, st.canaryDuring)
+			c.Check("uninstall_restores", st.rootDuring && st.uninstalled && len(outside(st.after)) == 0, "root there while serving %v, uninstalled %v; after uninstall, changed: %v (packages install added: %v; beyond what the box lacks: %v)", st.rootDuring, st.uninstalled, outside(st.after), st.added.names, st.added.beyond)
+			c.Check("canary_untouched_after", st.canaryBefore && st.uninstalled && st.canaryAfter, "the canary answered before install %v; uninstalled %v; answered after %v", st.canaryBefore, st.uninstalled, st.canaryAfter)
+			c.Check("root_removed", st.rootDuring && st.uninstalled && !st.rootLeft, "root there while serving %v, uninstalled %v, there after %v", st.rootDuring, st.uninstalled, st.rootLeft)
+			c.Check("accounts_removed", len(st.accountsDuring) == 2 && st.uninstalled && len(st.accountsLeft) == 0, "accounts while serving %v; uninstalled %v; left %v", st.accountsDuring, st.uninstalled, st.accountsLeft)
 			c.Check("reinstall_serves", st.reinstalled, "an install after the uninstall did not serve: %s", st.reinstallFailed)
 			c.Check("uninstall_ends_every_process", st.reinstalled && st.inUseUninstall == "" && len(st.inUseLeft) == 0,
 				"with a process run as the server's account (real uid) uninstall said %q and left %v", st.inUseUninstall, st.inUseLeft)

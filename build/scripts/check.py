@@ -271,6 +271,29 @@ def check_prefab_coverage(rows, repo, errors):
             errors.append(f"prefab: {path} {ver} ({mod}) is in use but no prefabs.jsonl row names it at that version")
 
 
+PROBE_TEST = re.compile(r"\bTest[A-Z0-9]\w*\*?")
+PROBE_PATH = re.compile(r"(?<![\w./-])((?:tests|app|server|firmware|build|\.github)/[\w.*/-]*[\w*])")
+
+
+def check_prefab_probes(rows, repo, errors):
+    """Every Go test and every repository path a prefab row's probe names exists (a test
+    ending in * names any test it begins), so no row stands on a probe nobody can run (row
+    33 named TestPutGetWithKey, which no file defined; row 7 tests/probes/models/
+    test_live_listing, which did not exist: n.proof D29)."""
+    tests = set()
+    for d in ("server", "tests", "firmware"):
+        for p in (repo / d).rglob("*_test.go"):
+            tests |= set(re.findall(r"^func (Test\w+)\(", p.read_text(errors="replace"), re.M))
+    for r in rows:
+        probe = r.get("probe") or ""
+        for t in PROBE_TEST.findall(probe):
+            if not (any(x.startswith(t[:-1]) for x in tests) if t.endswith("*") else t in tests):
+                errors.append(f"prefab {r.get('prefab', '?')[:60]}: its probe names {t}, which no _test.go file defines")
+        for path in PROBE_PATH.findall(probe):
+            if not list(repo.glob(path)):
+                errors.append(f"prefab {r.get('prefab', '?')[:60]}: its probe names {path}, which is not in the repository")
+
+
 def check_gaps(path, phase, declared, errors, warnings):
     if not path.exists():
         warnings.append("gaps.md missing — agents have nowhere to escalate")
@@ -341,6 +364,13 @@ def check_first_red(root, errors):
         errors.append(f"assertion {k} has no first_red for its predicate (@stamp). A test never "
                       "seen red is not known to be a test: see it red (a demon, the undriven run, "
                       "or the run that broke it) and record that run with tests/acceptance/first_red.py")
+    for r in m.foreign() if m else []:
+        errors.append(f"first_red.jsonl holds a record first_red.py did not write: {r.get('assertion')}@"
+                      f"{r.get('stamp')} with fields {sorted(r)}. It counts for nothing: record the red "
+                      "from its run's log (first_red.py fetch RUN or add LOG --where TEXT)")
+    if m and m.dart_stamps() != (m.SEAM_STAMPS.read_text() if m.SEAM_STAMPS.exists() else ""):
+        errors.append(f"{m.SEAM_STAMPS.name} is not what first_red.py dart writes from {m.SEAM.name}: the app "
+                      "halves' RESULT lines would carry stamps of other predicates. Run tests/acceptance/first_red.py dart")
 
 
 # A test a kill_test names: a Go test, a quoted test name, an acceptance assertion
@@ -472,6 +502,7 @@ def main(argv):
     check_seams(load_jsonl(root / "seams.jsonl", errors), edges, errors, warnings)
     check_prefabs(load_jsonl(root / "prefabs.jsonl", errors), declared, errors, warnings)
     check_prefab_coverage(load_jsonl(root / "prefabs.jsonl", errors), root.resolve().parent, errors)
+    check_prefab_probes(load_jsonl(root / "prefabs.jsonl", errors), root.resolve().parent, errors)
     check_gaps(root / "gaps.md", phase, declared, errors, warnings)
     check_ledger(load_jsonl(root / "ledger.jsonl", errors), clause_ids, errors, warnings)
     check_first_red(root, errors)

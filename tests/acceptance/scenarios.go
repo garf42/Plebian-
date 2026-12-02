@@ -3,6 +3,7 @@ package acceptance
 import (
 	"os/exec"
 	"os/user"
+	"sort"
 	"strings"
 	"testing"
 )
@@ -47,17 +48,33 @@ func Run(t *testing.T, id string) {
 	}
 }
 
-// Undriven runs a scenario's Assert on its setup alone (an empty store): every assertion must fail.
+// Undriven runs a scenario's Assert on its setup alone (an empty store): every assertion must
+// be evaluated, and fail. One its Assert skips (gated on what the drive left) could hold on an
+// empty store unseen (n.proof D25).
 func Undriven(t *testing.T, id string) {
 	s, ok := scenarios[id]
 	if !ok || s.Drive == nil {
 		t.Skipf("%s: not built", id)
+	}
+	sites := Sites(id)
+	if len(sites) == 0 {
+		t.Fatalf("%s: no c.Check site found in its Assert among the sources compiled in", id)
 	}
 	h := s.Setup(t)
 	c := &C{Scenario: id + "/undriven"}
 	s.Assert(h, c)
 	if len(c.Passed) > 0 {
 		t.Fatalf("%s: %v hold on an empty store", id, c.Passed)
+	}
+	var unseen []string
+	for stamp, aid := range sites {
+		if !c.Seen[stamp] {
+			unseen = append(unseen, aid+"@"+stamp)
+		}
+	}
+	if len(unseen) > 0 {
+		sort.Strings(unseen)
+		t.Fatalf("%s: %v never evaluated on an empty store: each must hold only with the positive it presupposes, not be skipped without it", id, unseen)
 	}
 }
 

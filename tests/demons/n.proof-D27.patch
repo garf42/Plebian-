@@ -1,0 +1,13 @@
+diff --git a/tests/fixtures/omi/device.go b/tests/fixtures/omi/device.go
+index ab8cb38..eca74a7 100644
+--- a/tests/fixtures/omi/device.go
++++ b/tests/fixtures/omi/device.go
+@@ -196,7 +196,7 @@ func (d *Device) onDisconnectLocked() {
+ func (d *Device) SetRange(in bool) {
+ 	d.mu.Lock()
+ 	was := d.connectedLocked()
+-	d.inRange = in
++	d.inRange = in || d.phone != nil // DEMON n.proof D27: out of range, the Omi keeps the phone it holds
+ 	now := d.connectedLocked()
+ 	s := d.phone
+ 	switch {

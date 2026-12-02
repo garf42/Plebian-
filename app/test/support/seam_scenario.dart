@@ -2,6 +2,7 @@
 // (tests/fixtures/omi) and the server under test (tests/seams/serve.sh). The app runs its
 // own code from pairing down: Link, OmiDevice, the protocol, SimTransport; what it did is
 // read back from the server's own projections (GET /v1/taps, the day page's heard rows).
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -13,6 +14,7 @@ import 'package:plebian/services.dart';
 
 import 'fake_server.dart';
 import 'fakes.dart';
+import 'seam_stamps.dart';
 
 /// An app paired with the server at [base] by [code], as the Pair screen pairs, whose Omi
 /// is the simulator at [omi].
@@ -49,24 +51,54 @@ Future<List<Json>> _talk(AppModel m) async {
   return [for (final r in ((await m.api.get('/v1/days/$date') as Json)['heard'] as List).cast<Json>()) if (r['source'] == 'talk') r];
 }
 
-Future<void> a05DoubleTap(AppModel m, OmiControl omi) async {
-  final before = (await _taps(m)).length;
-  expect(await _poll(() async => ((await omi.state())['subscribed'] as List? ?? const []).contains('23ba7925-0000-1000-7450-346eac492e92')), isTrue,
-      reason: 'the app subscribes to the button');
-  expect(await omi.doubleTap(), {'heard': true});
-  expect(await _poll(() async => (await _taps(m)).length > before), isTrue, reason: 'a double-tap writes a tap on the server');
-  final taps = await _taps(m);
-  expect(taps.length, before + 1);
-  expect(taps.first['how'], 'omi');
-  expect(await _poll(() async => (await omi.writes()).any((w) => w['note'] == 'haptic 100 ms')), isTrue, reason: 'and buzzes 100 ms');
+/// The A05/A06 app halves' assertions. Each prints a RESULT line as the acceptance harness's
+/// c.Check does (scenario, assertion, pass, stamp, why), stamped from seam_stamps.dart
+/// (tests/acceptance/first_red.py dart writes it), so first_red.py records the first run that
+/// saw it red and build/scripts/check.py fails while one has none. A red is kept, not thrown,
+/// so one run shows every red; [verify] fails the test on any.
+class SeamChecks {
+  final failed = <String>[];
+
+  bool call(String scenario, String id, bool ok, String why) {
+    final line = <String, Object>{'scenario': scenario, 'assertion': id, 'pass': ok, 'stamp': seamStamps['$scenario $id'] ?? ''};
+    if (!ok) {
+      line['why'] = why;
+      failed.add('$scenario $id: $why');
+    }
+    print('RESULT ${jsonEncode(line)}'); // ignore: avoid_print (the line is the record first_red.py reads)
+    return ok;
+  }
+
+  void verify() => expect(failed, isEmpty, reason: 'the A05/A06 app halves');
 }
 
-Future<void> a06OutOfRange(AppModel m, OmiControl omi) async {
+/// The Omi's button characteristic (omi_protocol.dart).
+const _button = '23ba7925-0000-1000-7450-346eac492e92';
+
+bool _haptic(dynamic w) => '${(w as Map)['note']}'.startsWith('haptic');
+
+Future<void> a05DoubleTap(AppModel m, OmiControl omi, SeamChecks check) async {
+  final before = (await _taps(m)).length;
+  check('A05', 'app_subscribes_button', await _poll(() async => ((await omi.state())['subscribed'] as List? ?? const []).contains(_button)),
+      'the app never subscribed to the button');
+  final tap = await omi.doubleTap() as Map;
+  check('A05', 'app_tap_heard', tap['heard'] == true, 'the Omi simulator answered the double-tap with $tap');
+  check('A05', 'app_tap_written', await _poll(() async => (await _taps(m)).length > before), 'a double-tap wrote no tap on the server');
+  final taps = await _taps(m);
+  final how = taps.isEmpty ? null : taps.first['how'];
+  check('A05', 'app_one_tap', taps.length == before + 1, '${taps.length - before} taps written for one double-tap');
+  check('A05', 'app_tap_from_omi', how == 'omi', 'the newest tap came by $how');
+  check('A05', 'app_buzzes_100ms', await _poll(() async => (await omi.writes()).any((w) => (w as Map)['note'] == 'haptic 100 ms')),
+      'no 100 ms haptic written to the Omi');
+}
+
+Future<void> a06OutOfRange(AppModel m, OmiControl omi, SeamChecks check) async {
   final taps = (await _taps(m)).length;
-  final haptics = (await omi.writes()).where((w) => '${w['note']}'.startsWith('haptic')).length;
+  final haptics = (await omi.writes()).where(_haptic).length;
   await omi.range(false);
-  expect(await _poll(() async => !m.link.omiConnected), isTrue);
-  expect(await omi.doubleTap(), {'heard': false});
+  check('A06', 'app_unlinked_out_of_range', await _poll(() async => !m.link.omiConnected), 'the app still holds the Omi out of range');
+  final tap = await omi.doubleTap() as Map;
+  check('A06', 'app_tap_unheard_out_of_range', tap['heard'] == false, 'out of range, the Omi simulator answered the double-tap with $tap');
   // Out of range the Omi's clock runs 37 minutes ahead of the phone's (A06's server half takes the same skew).
   await omi.clock(DateTime.now().add(const Duration(minutes: 37)).millisecondsSinceEpoch);
   final heard = DateTime.now();
@@ -75,7 +107,7 @@ Future<void> a06OutOfRange(AppModel m, OmiControl omi) async {
   ]) as Map;
   await Future<void>.delayed(Duration(milliseconds: (talk['duration_ms'] as num).toInt() + 500));
   final stored = await omi.storage();
-  expect((stored['write_seq'] as num) > (stored['read_seq'] as num), isTrue, reason: 'out of range, the Omi records to storage');
+  check('A06', 'app_omi_records_to_storage', (stored['write_seq'] as num) > (stored['read_seq'] as num), 'out of range, the Omi stored nothing: $stored');
   await omi.range(true);
   // The file's wall time is its device time plus the offset its clock had, two whole-second
   // readings (within 2 s of `heard`), and its speech starts within its first two seconds
@@ -85,15 +117,16 @@ Future<void> a06OutOfRange(AppModel m, OmiControl omi) async {
     return d >= -2000 && d < 4000;
   }
 
-  // As long as the skeleton gives a heard row to land.
-  expect(await _poll(() async => (await _talk(m)).any(near), within: const Duration(seconds: 90)), isTrue,
-      reason: 'back in range, the stored audio syncs and lands as a heard row at the wall time it was heard');
-  expect(await _poll(() async {
+  check('A06', 'app_stored_audio_lands', await _poll(() async => (await _talk(m)).any(near), within: const Duration(seconds: 90)),
+      'back in range, the stored audio did not land as a heard row at the wall time it was heard');
+  check('A06', 'app_stored_file_deleted', await _poll(() async {
     final s = await omi.storage();
     return s['read_seq'] == s['write_seq'];
-  }), isTrue, reason: 'deleted from the Omi once the server answered its hash');
-  expect((await _taps(m)).length, taps, reason: 'a double-tap out of range writes no tap');
-  expect((await omi.writes()).where((w) => '${w['note']}'.startsWith('haptic')).length, haptics);
+  }), 'the Omi kept the stored file after the server answered its hash');
+  final after = (await _taps(m)).length;
+  check('A06', 'app_no_tap_out_of_range', after == taps, '${after - taps} taps written for a double-tap out of range');
+  final buzzed = (await omi.writes()).where(_haptic).length;
+  check('A06', 'app_no_buzz_out_of_range', buzzed == haptics, '${buzzed - haptics} haptics written for a double-tap out of range');
 }
 
 /// n.firmware at the device seam: the server under test carries the release's package built

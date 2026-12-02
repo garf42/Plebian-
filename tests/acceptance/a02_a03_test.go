@@ -104,12 +104,21 @@ func init() {
 			c.Check("second_device_paired", st.secondToken != "" && st.secondReads == 200, "a fresh code did not pair a second device that can read (status %d)", st.secondReads)
 			c.Check("probed_unpaired", len(st.unpaired) == len(guarded), "probed %d of %d endpoints unpaired", len(st.unpaired), len(guarded))
 			c.Check("code_works_once", st.reuseStatus == 401, "a used pairing code answered %d", st.reuseStatus)
+			// Each prohibition holds only over every guarded endpoint probed, so an empty store's
+			// run (TestNonVacuity) evaluates it and sees it red.
+			read, wrongRead := map[string][2]int{}, map[string]int{}
 			for p, v := range st.unpaired {
-				c.Check("unpaired_reads_nothing", v[0] == 401 && v[1] == 0, "%s answered %d with %d bytes", p, v[0], v[1])
+				if v[0] != 401 || v[1] != 0 {
+					read[p] = v
+				}
 			}
 			for p, v := range st.wrongToken {
-				c.Check("wrong_token_reads_nothing", v == 401, "%s answered %d", p, v)
+				if v != 401 {
+					wrongRead[p] = v
+				}
 			}
+			c.Check("unpaired_reads_nothing", len(st.unpaired) == len(guarded) && len(read) == 0, "probed %d of %d endpoints with no token; answered (status, bytes) %v", len(st.unpaired), len(guarded), read)
+			c.Check("wrong_token_reads_nothing", len(st.wrongToken) == len(guarded) && len(wrongRead) == 0, "probed %d of %d endpoints with a token no device holds; answered %v", len(st.wrongToken), len(guarded), wrongRead)
 			c.Check("grant_needs_signature", st.grantBearer == 403, "a grant with a bearer token alone answered %d", st.grantBearer)
 		},
 	})

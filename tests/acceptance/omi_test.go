@@ -278,13 +278,14 @@ func init() {
 				}
 			}
 			c.Check("true_wall_time", ok, "rows at %v for files recorded at %v", ats, s6.wall)
+			var first HeardRow // the earlier of the two rows
 			if len(s6.rows) == 2 {
-				first := s6.rows[0]
+				first = s6.rows[0]
 				if s6.rows[1].At < first.At {
 					first = s6.rows[1]
 				}
-				c.Check("older_file_holds_older_words", strings.Contains(first.Text(), "culvert"), "the earlier row heard %q", first.Text())
 			}
+			c.Check("older_file_holds_older_words", len(s6.rows) == 2 && strings.Contains(first.Text(), "culvert"), "%d rows; the earlier heard %q", len(s6.rows), first.Text())
 		},
 	})
 

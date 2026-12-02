@@ -7,6 +7,7 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"io/fs"
 	"path/filepath"
 	"runtime"
 	"strconv"
@@ -49,8 +50,9 @@ func Stamp(src []byte, call *ast.CallExpr, fset *token.FileSet) string {
 	return hex.EncodeToString(h[:])[:12]
 }
 
-// CheckCalls returns every c.Check call in a source file whose id is a string literal.
-func CheckCalls(src []byte, fset *token.FileSet, f *ast.File) map[*ast.CallExpr]string {
+// CheckCalls returns every c.Check call under node f (a file, a function's body) whose id is
+// a string literal.
+func CheckCalls(src []byte, fset *token.FileSet, f ast.Node) map[*ast.CallExpr]string {
 	out := map[*ast.CallExpr]string{}
 	ast.Inspect(f, func(n ast.Node) bool {
 		call, ok := n.(*ast.CallExpr)
@@ -101,6 +103,113 @@ func (p *parsedFile) stamp(id string, line int) string {
 	for call, cid := range CheckCalls(p.src, p.fset, p.file) {
 		if cid == id && p.fset.Position(call.Pos()).Line <= line && line <= p.fset.Position(call.End()).Line {
 			return Stamp(p.src, call, p.fset)
+		}
+	}
+	return ""
+}
+
+// Sites is every c.Check site a scenario's Assert reaches, stamp → assertion id: the calls in
+// the Assert of the Scenario its register call holds, and in each package function or method
+// that code hands its *C to, transitively (assertA04, assertA05). The harness's own
+// VersionIsCommit, which Run calls and no Assert does, is not among them. Undriven fails
+// while any of them goes unevaluated on an empty store.
+func Sites(id string) map[string]string {
+	type body struct {
+		p    *parsedFile
+		node ast.Node
+		c    string // the name its *C goes by
+	}
+	decls := map[string][]body{} // functions and methods taking a *C, by name
+	var queue []body
+	names, _ := fs.Glob(sources, "*.go")
+	for _, name := range names {
+		p := source(name)
+		if p.file == nil {
+			continue
+		}
+		for _, d := range p.file.Decls {
+			if fd, ok := d.(*ast.FuncDecl); ok && fd.Body != nil && cParam(fd.Type) != "" {
+				decls[fd.Name.Name] = append(decls[fd.Name.Name], body{p, fd.Body, cParam(fd.Type)})
+			}
+		}
+		ast.Inspect(p.file, func(n ast.Node) bool {
+			if sid, assert := registered(n); sid == id && assert != nil {
+				queue = append(queue, body{p, assert.Body, cParam(assert.Type)})
+			}
+			return true
+		})
+	}
+	out, done := map[string]string{}, map[ast.Node]bool{}
+	for len(queue) > 0 {
+		b := queue[0]
+		queue = queue[1:]
+		if done[b.node] {
+			continue
+		}
+		done[b.node] = true
+		for call, aid := range CheckCalls(b.p.src, b.p.fset, b.node) {
+			out[Stamp(b.p.src, call, b.p.fset)] = aid
+		}
+		ast.Inspect(b.node, func(n ast.Node) bool {
+			call, ok := n.(*ast.CallExpr)
+			if !ok {
+				return true
+			}
+			for _, a := range call.Args {
+				if i, ok := a.(*ast.Ident); ok && i.Name == b.c {
+					switch f := call.Fun.(type) {
+					case *ast.Ident:
+						queue = append(queue, decls[f.Name]...)
+					case *ast.SelectorExpr:
+						queue = append(queue, decls[f.Sel.Name]...)
+					}
+					break
+				}
+			}
+			return true
+		})
+	}
+	return out
+}
+
+// registered is the ID and the Assert of the Scenario a register call holds, if n is one.
+func registered(n ast.Node) (string, *ast.FuncLit) {
+	call, ok := n.(*ast.CallExpr)
+	if !ok || len(call.Args) != 1 {
+		return "", nil
+	}
+	if f, ok := call.Fun.(*ast.Ident); !ok || f.Name != "register" {
+		return "", nil
+	}
+	lit, ok := call.Args[0].(*ast.CompositeLit)
+	if !ok {
+		return "", nil
+	}
+	var id string
+	var assert *ast.FuncLit
+	for _, e := range lit.Elts {
+		kv, ok := e.(*ast.KeyValueExpr)
+		if !ok {
+			continue
+		}
+		if k, ok := kv.Key.(*ast.Ident); ok && k.Name == "ID" {
+			if v, ok := kv.Value.(*ast.BasicLit); ok {
+				id, _ = strconv.Unquote(v.Value)
+			}
+		} else if ok && k.Name == "Assert" {
+			assert, _ = kv.Value.(*ast.FuncLit)
+		}
+	}
+	return id, assert
+}
+
+// cParam is the name of a function type's *C parameter, "" if it has none.
+func cParam(t *ast.FuncType) string {
+	for _, f := range t.Params.List {
+		if st, ok := f.Type.(*ast.StarExpr); ok && len(f.Names) == 1 {
+			if i, ok := st.X.(*ast.Ident); ok && i.Name == "C" {
+				return f.Names[0].Name
+			}
 		}
 	}
 	return ""

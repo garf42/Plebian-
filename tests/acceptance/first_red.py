@@ -7,15 +7,22 @@ the hash of the c.Check call's predicate as the run was built from it (stamp.go 
 every RESULT line; sites() computes it from the sources here), so a predicate changed under
 the same id needs a red of its own; a line with no stamp counts for nothing. A scenario's
 undriven run (TestNonVacuity, an empty store) prints "<id>/undriven"; that red counts for
-the scenario's assertion and is marked undriven.
+the scenario's assertion and is marked undriven. A record carries exactly the fields merge
+writes; one with other fields (entered by hand, not read from a run's log) counts for
+nothing and check.py names it.
 
   first_red.py fetch RUN_ID...           every job log of these CI runs (gh api, REST)
-  first_red.py add LOG... --where TEXT   a local run's go test -v output
+  first_red.py add LOG... --where TEXT   a local run's go test -v or flutter test output
   first_red.py missing                   assertions with no first_red; exit 1 if any
-  first_red.py stamps                    every site's id and stamp (TestCheckStamps reads it)
+  first_red.py stamps                    every Go site's id and stamp (TestCheckStamps reads it)
+  first_red.py sites                     every Go site's scenario ('*' for a helper's), id and stamp
+  first_red.py dart                      writes app/test/support/seam_stamps.dart
 
-An assertion is a c.Check("<id>", ...) site in this directory's Go sources. A site inside
-a scenario's register(Scenario{...}) block belongs to that scenario; a site in a helper
+An assertion is a c.Check("<id>", ...) site in this directory's Go sources, or a
+check('<scenario>', '<id>', <predicate>, <why>) site in the app's A05/A06 halves
+(app/test/support/seam_scenario.dart, whose RESULT lines take their stamps from
+seam_stamps.dart, which `dart` writes and check.py holds current). A Go site inside a
+scenario's register(Scenario{...}) block belongs to that scenario; a site in a helper
 outside every block (shared by several scenarios) is satisfied by a red of that id and
 stamp in any scenario. build/scripts/check.py fails while any site is missing.
 """
@@ -30,16 +37,31 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 RECORD = HERE / "first_red.jsonl"
+SEAM = HERE.parent.parent / "app" / "test" / "support" / "seam_scenario.dart"
+SEAM_STAMPS = SEAM.with_name("seam_stamps.dart")
+# What merge writes for each red, and nothing else.
+FIELDS = {"assertion", "stamp", "at", "where", "undriven", "why"}
 LINE = re.compile(r"^(?:(\d{4}-\d\d-\d\dT[\d:.]+Z) )?RESULT (\{.*\})\s*$")
-# The jobs that run tests/acceptance: server.yml's acceptance and pi, demons.yml's demon.
-JOBS = re.compile(r"^(acceptance|pi|demon)\b")
+# The jobs that run tests/acceptance (server.yml's acceptance and pi, demons.yml's demon)
+# and the app's A05/A06 halves on the host (app.yml's app).
+JOBS = re.compile(r"^(acceptance|pi|demon|app)\b")
+
+
+def rows(path=RECORD):
+    if not path.exists():
+        return []
+    return [json.loads(l) for l in path.read_text().splitlines() if l.strip()]
 
 
 def load(path=RECORD):
-    if not path.exists():
-        return {}
-    rows = (json.loads(l) for l in path.read_text().splitlines() if l.strip())
-    return {(r["assertion"], r["stamp"]): r for r in rows}
+    """The record's reds, by (scenario/assertion, stamp): those merge wrote alone."""
+    return {(r["assertion"], r["stamp"]): r for r in rows(path) if set(r) == FIELDS}
+
+
+def foreign(path=RECORD):
+    """Records merge did not write (a field missing or added, as by a hand): they count for
+    nothing, and check.py names each (n.proof D28)."""
+    return [r for r in rows(path) if set(r) != FIELDS]
 
 
 def save(rec, path=RECORD):
@@ -156,10 +178,29 @@ def sites(files=None):
     return out
 
 
+DART_CHECK = re.compile(r"\bcheck(\()\s*'(A\d\d)',\s*'([a-z0-9_]+)',")
+
+
+def dart_sites(text=None):
+    """(scenario, assertion id, stamp) for every check('<scenario>', '<id>', <predicate>, ...)
+    in the app's A05/A06 halves, the stamp computed from the predicate as for a c.Check call."""
+    if text is None:
+        text = SEAM.read_text() if SEAM.exists() else ""
+    return {(m.group(2), m.group(3), stamp(call_args(text, m.start(1))[2])) for m in DART_CHECK.finditer(text)}
+
+
+def dart_stamps(text=None):
+    """seam_stamps.dart as `dart` writes it: each app-half site's stamp, by '<scenario> <id>'."""
+    rows = "".join(f"  '{sc} {a}': '{st}',\n" for sc, a, st in sorted(dart_sites(text)))
+    return ("// Written by tests/acceptance/first_red.py dart from seam_scenario.dart: each check()'s\n"
+            "// stamp, the hash of its predicate as first_red.py computes it.\n"
+            "const seamStamps = <String, String>{\n" + rows + "};\n")
+
+
 def missing(rec=None):
     rec = load() if rec is None else rec
     ids = {(k[0].split("/", 1)[1], k[1]) for k in rec}
-    return sorted(f"{sc}/{a}@{st}" for sc, a, st in sites()
+    return sorted(f"{sc}/{a}@{st}" for sc, a, st in sites() | dart_sites()
                   if not (((a, st) in ids) if sc == "*" else ((f"{sc}/{a}", st) in rec)))
 
 
@@ -176,6 +217,14 @@ def main(argv):
     if cmd == "stamps":
         for line in sorted({f"{a} {st}" for _, a, st in sites()}):
             print(line)
+        return 0
+    if cmd == "sites":
+        for sc, a, st in sorted(sites()):
+            print(sc, a, st)
+        return 0
+    if cmd == "dart":
+        SEAM_STAMPS.write_text(dart_stamps())
+        print(f"wrote {SEAM_STAMPS} ({len(dart_sites())} sites)")
         return 0
     rec = load()
     if cmd == "fetch":
