@@ -49,11 +49,14 @@ func snapshot(skip ...string) map[string]string {
 // Pro's apt-esm root). systemd's is left compared, since install acts through it (the
 // accounts' linger flags; its timer stamps are churn). A directory no package owns, where
 // install might keep state outside its root, is compared.
-func packageState() []string {
-	ents, _ := os.ReadDir("/var/lib")
+func packageState() []string { return packageStateIn("/var/lib") }
+
+// packageStateIn is packageState over the directories in dir.
+func packageStateIn(dir string) []string {
+	ents, _ := os.ReadDir(dir)
 	var out []string
 	for _, e := range ents {
-		p := filepath.Join("/var/lib", e.Name())
+		p := filepath.Join(dir, e.Name())
 		if e.IsDir() && e.Name() != "systemd" && exec.Command("dpkg-query", "-S", p).Run() == nil {
 			out = append(out, p)
 		}
