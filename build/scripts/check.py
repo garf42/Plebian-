@@ -159,7 +159,7 @@ def check_node(path, errors, warnings):
             errors.append(f"{nid}/{did}: demon has no kill_test")
         if "negative_check:" not in body:
             errors.append(f"{nid}/{did}: demon has no negative_check")
-        elif "pending" in body and "status: killed" in body:
+        elif re.search(r"negative_check:\s*pending", body) and "status: killed" in body:
             errors.append(
                 f"{nid}/{did}: marked killed but negative_check is pending. "
                 "A guard you have not seen fail is not known to work."

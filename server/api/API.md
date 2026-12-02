@@ -37,7 +37,7 @@ The app's only surface on the server. JSON over HTTP; one WebSocket for events, 
 - `GET /v1/events?after=<event id>` — WebSocket. Server → app text frames, one `Event` each, in order. Backlog after `after` first, then live.
 - `Event`: `{"id", "at", "type", ...}`; `id` and `at` are the event's own (on a `heard` or `tap` event too: when it was written, not the row's or the tap's); `type` is one of:
   - `message` — `{"from": "owner|agent", "text", "notify": bool, "client_msg_id"?, "quote"?: Quote}`; `notify` true for every message the agent starts (not a reply); an owner message carries the `client_msg_id` and the quote it was sent with.
-  - `draft` — `{"draft_id", "step", "shown": "<exact bytes as UTF-8, decoded for reading>", "record": {"as_drafted", "changed", "turned_down"}, "state": "waiting|ran|failed|declined"}`.
+  - `draft` — `{"draft_id", "step", "shown": "<exact bytes as UTF-8, decoded for reading>", "record": {"as_drafted", "changed", "turned_down"}, "state": "waiting|ran|failed|declined|released"}`.
   - `question` — `{"question_id", "text", "state": "open|closed"}`.
   - `step` — `{"tool", "summary", "state": "running|done|failed|held|interrupted|announced", "browser"?: bool}`; each state is its own event; `announced`: a step with standing, before its stop window ends.
   - `heard` — `HeardRow` (a stretch, message or entry landed).
