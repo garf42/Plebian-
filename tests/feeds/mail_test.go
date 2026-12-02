@@ -142,18 +142,30 @@ func TestMailSyncStreams(t *testing.T) {
 // D16: an account changed while the feed runs takes effect at once: the old account's
 // session ends and the new one's first lands its mail without waiting half the owner's
 // usual time to answer (G115). Both fixture accounts number their INBOX alike
-// (UIDVALIDITY 1, UID 1), as UIDs are only an account's own (RFC 3501 2.3.1.1).
+// (UIDVALIDITY 1, UID 1), as UIDs are only an account's own (RFC 3501 2.3.1.1). D29: a
+// message lands once per account, so one both accounts hold, byte for byte at the same
+// INTERNALDATE, lands once in each.
 func TestMailAccountChange(t *testing.T) {
+	for _, same := range []bool{false, true} {
+		t.Run(fmt.Sprintf("same=%v", same), func(t *testing.T) { accountChange(t, same) })
+	}
+}
+
+func accountChange(t *testing.T, same bool) {
 	e := newEnv(t)
 	var addrs [2]string
 	for i, s := range []string{"Gravel Wednesday", "Invoice 1042"} {
+		at := time.Date(2026, 12, 1, 14+i, 0, 0, 0, time.UTC)
+		if same && i > 0 {
+			s, at = "Gravel Wednesday", time.Date(2026, 12, 1, 14, 0, 0, 0, time.UTC)
+		}
 		m := fmail.New("owner@example.com", "pw")
 		srv, err := m.Start("127.0.0.1:0", "127.0.0.1:0", "127.0.0.1:0", false)
 		if err != nil {
 			t.Fatal(err)
 		}
 		defer srv.Close()
-		if _, err := m.Append("INBOX", []byte(message("Dale <dale@quarry.example>", s, "Fifteen yards.")), time.Date(2026, 12, 1, 14+i, 0, 0, 0, time.UTC)); err != nil {
+		if _, err := m.Append("INBOX", []byte(message("Dale <dale@quarry.example>", s, "Fifteen yards.")), at); err != nil {
 			t.Fatal(err)
 		}
 		addrs[i] = srv.Info["imap"].(string)
@@ -165,7 +177,7 @@ func TestMailAccountChange(t *testing.T) {
 			t.Fatal(err)
 		}
 		if n := waitMail(e, i+1); n != i+1 {
-			t.Fatalf("after connecting account %d: %d mail rows; want %d", i+1, n, i+1)
+			t.Fatalf("same message %v: after connecting account %d: %d mail rows; want %d", same, i+1, n, i+1)
 		}
 	}
 }
