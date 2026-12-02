@@ -159,8 +159,8 @@ fixtures: scripted fixture provider (`tests/fixtures/model`) and the acceptance 
   negative_check: seen red (2026-12-01, local amd64, wf/loop; the overheard mark not read) — redo_test.go:94: a call written in a turn overheard words opened was redone: 1 redo outcomes [toolu_fixture_3]
   status: killed
 - D31: a draft the owner's message led the agent to change stays waiting, so its bytes can still run, and its step's tally never counts it changed
-  kill_test: tests/loop/redo_test.go TestChangedDraftFailed
-  negative_check: seen red (2026-12-01, local amd64, wf/loop) — redo_test.go:118: the owner changed draft 1: it is "waiting", its step's tally counts 0 changed
+  kill_test: tests/loop/redo_test.go TestChangedDraftFailed, TestOverheardDraftChanged
+  negative_check: seen red (2026-12-01, local amd64, wf/loop) — redo_test.go:118: the owner changed draft 1: it is "waiting", its step's tally counts 0 changed; for a draft a landing's turn wrote: seen red (2026-12-02, go test ./tests/loop locally, the overheard call skipped before its draft is settled, as redos read at 3d7b51e) — redo_test.go:146: the owner changed the draft a landing's turn wrote: it is "declined", its step's tally counts 0 changed, 0 redo outcomes
   status: killed
 - D32: a loop held longer than any loop of its step (or any question) has stayed open is never released: the cold start's "a loop held a day" has no reader
   kill_test: tests/loop/held_test.go TestHeldLoopReleased, TestHeldLineFitsItsStep
@@ -182,6 +182,38 @@ fixtures: scripted fixture provider (`tests/fixtures/model`) and the acceptance 
   kill_test: tests/tools/omi_test.go TestOmiQuestionReadsSkillAndLiveState (a scripted reader, not an echo)
   negative_check: seen red (2026-12-01, go test ./tests/tools locally, readOutput's task naming the tool alone) — omi_test.go:164: the reader of load 1 lacks how much battery is left on my omi?
   status: killed
+- D37: a step's first draft is counted 0 in its tally (the draft's upsert left drafts at its default and added one only on conflict)
+  kill_test: tests/loop/tally_test.go TestDraftTally
+  negative_check: seen red (2026-12-02, go test ./tests/loop locally, the upsert as it stood at 3d7b51e) — tally_test.go:80: the step's first draft: tally {drafts:0 asDrafted:0 changed:0 turnedDown:0}, want 1 draft
+  status: killed
+- D38: a draft the owner's reply closed that the agent neither runs nor changes stays waiting, so its bytes can still run and its step's tally never counts it turned down
+  kill_test: tests/loop/tally_test.go TestDraftTally
+  negative_check: seen red (2026-12-02, go test ./tests/loop locally, turnedDown returning at once) — tally_test.go:91: the owner turned the third draft down: tally {drafts:3 asDrafted:1 changed:1 turnedDown:0}, drafts [failed ran waiting]
+  status: killed
+- D39: a composed draft run as drafted is counted under the step its payload names (mail_send's {"raw":…} names none), not the step it was drafted under
+  kill_test: tests/loop/tally_test.go TestDraftTally
+  negative_check: seen red (2026-12-02, go test ./tests/loop locally, runDraft's tally update on step(name, payload) as at 3d7b51e) — tally_test.go:85: a draft changed, then one run as drafted: tally {drafts:2 asDrafted:0 changed:1 turnedDown:0} (drafts [failed ran])
+  status: killed
+- D40: the owner's reply closes no question: only the held-loop release does, so the question pool never gets a sample
+  kill_test: tests/loop/question_test.go TestQuestionClosedByReply
+  negative_check: seen red (2026-12-02, go test ./tests/loop locally, answered returning at once) — question_test.go:38: a reply too short to retrace anything: questions open [true true], want the newest closed
+  status: killed
+- D41: a reply too short to retrace anything closes every open question, not only the newest
+  kill_test: tests/loop/question_test.go TestQuestionClosedByReply
+  negative_check: seen red (2026-12-02, go test ./tests/loop locally, every open one taken as the newest) — question_test.go:38: a reply too short to retrace anything: questions open [false false], want the newest closed
+  status: killed
+- D42: a reply that retraces nothing closes the newest question whatever its length
+  kill_test: tests/loop/question_test.go TestQuestionClosedByReply
+  negative_check: seen red (2026-12-02, go test ./tests/loop locally, the median-line test dropped) — question_test.go:30: a reply that only asked for another question closed one: [false true]
+  status: killed
+- D43: the bands stay frozen however long the loop idles: after an idle gap past the strata's cache lifetime nothing re-ranks them, so a strike the frozen deep band cannot show rides in the spotlight until the next promotion
+  kill_test: tests/loop/idle_test.go TestIdleReRank
+  negative_check: seen red (2026-12-02, go test ./tests/loop locally, the re-rank never called) — idle_test.go:103: after an idle gap past the hour: the re-ranked deep band renders the line struck false, the strike still rides true
+  status: killed
+- D44: the idle re-rank reads the tail's five-minute cache lifetime, so the strata are rebuilt while their hour-long cache can still be read
+  kill_test: tests/loop/idle_test.go TestIdleReRank
+  negative_check: seen red (2026-12-02, go test ./tests/loop locally, CacheShort read in idle) — idle_test.go:97: after a gap within the strata's hour the bands were rebuilt: the deep band shows the line unstruck false, the strike rides false
+  status: killed
 - D46: a job's goroutine is not counted, so Loop.Wait returns while a job still runs and writes its result; a test's directory is then removed under it (server run 46775841146: TestWaitingInboundIsNoArrival's cleanup found its directory not empty)
   kill_test: tests/loop/jobs_test.go TestWaitEndsWithJobs
   negative_check: seen red (2026-12-02, go test -count=3 ./tests/loop locally, goJob starting f with no count) — jobs_test.go:338: Wait returned while job 1 still ran (3 of 3)
@@ -200,7 +232,10 @@ fixtures: scripted fixture provider (`tests/fixtures/model`) and the acceptance 
 - [BINDING] origin: derived — TP-07: a success closes the open redlines of its own step and every open redline whose failed call it retraces in at least FollowedShare of the call's information, counted as covering counts it (shared labels; a lone shared word is no retrace; never a slot class) (kill_test: tests/loop/redline_test.go TestRedlineClosedByRetrace)
 - [BINDING] origin: derived — TP-11 clock windows: until a step's runs span two weeks a window is the same time of day within ClockWindow, a period a page day; from then the same weekday within ClockWindow, a period that weekday's page day; the same date within ClockDateWindow, a period a month, is the window where its best window's (k+1)/(n+2) beats the other kind's best; each opens at a past run's time on the page day its period falls on, once (kill_test: tests/loop/clock_week_test.go TestClockWeekdayWindow, TestClockDateWindow; tests/loop/clock_test.go TestClockFromTwoAsks)
 - [BINDING] origin: derived — a kept order with a time opens one turn (opener order) once the clock reaches its due time less the owner's usual time to answer; clock_opened records it under "order <id>" and its due time (kill_test: tests/loop/order_test.go TestTimedOrderOpensTurn)
-- [BINDING] origin: derived — TP-07, TP-02 step 2: the agent's next move is the first sheet of the exchange an owner message opened; each of its calls whose step (core.Step) the newest call of that step sent since the owner's last message called with other arguments (canonical JSON) makes that newest call count as failed, once: an outcome of kind redo charged to its wording, which the budget controller counts with failures (TP-06); a drafted call so redone is a changed draft: it failed and its step's tally counts it; a run so redone loses its step's standing at once (TP-03 standing); a word-for-word repeat is no redo, and a call written in a turn overheard words opened is left alone (TP-06, TP-T7) (kill_test: tests/loop/redo_test.go TestRedoCountsAsFailed, TestOverheardCallNotRedone, TestChangedDraftFailed)
+- [BINDING] origin: derived — TP-07, TP-02 step 2: the agent's next move is the first sheet of the exchange an owner message opened; each of its calls whose step (core.Step) the newest call of that step sent since the owner's last message called with other arguments (canonical JSON) makes that newest call count as failed, once: an outcome of kind redo charged to its wording, which the budget controller counts with failures (TP-06); a drafted call so redone is a changed draft: it failed and its step's tally counts it; a run so redone loses its step's standing at once (TP-03 standing); a word-for-word repeat is no redo, and a call written in a turn overheard words opened gets no outcome and keeps its standing (TP-06, TP-T7), though a draft of it so redone is still settled changed (kill_test: tests/loop/redo_test.go TestRedoCountsAsFailed, TestOverheardCallNotRedone, TestChangedDraftFailed, TestOverheardDraftChanged)
+- [BINDING] origin: derived — TP-07 draft tally: every draft shown counts in its step's tally, the step's first included, a browser's held requests (step browser_send) too; a draft is settled once, its state and its tally in one transaction, under the drafts row's own step (a composed payload names none): run as drafted counts as_drafted; changed (a redo) counts changed, state failed; turned down counts turned_down, state declined, and is a failure of kind draft charged to its call's wording, except for a draft written in a turn overheard words opened (TP-06, TP-T7) (kill_test: tests/loop/tally_test.go TestDraftTally)
+- [BINDING] origin: derived — TP-07 owner-side closing: once the first sheet of an exchange an owner message opened is sealed and indexed, an open question, or a waiting draft (a draft is a question), closes when the owner's words retrace at least FollowedShare of it, the share at which a success closes a failure, read in labels (a draft against its call as written); a reply that retraces none of them and runs shorter than the median line (MedianLineWords, the reading what followed takes of a reply too short to match) closes instead the newest open ones, all those the newest sheet holding any showed; a question so closed is resolved at that sheet (a sample of the question pool) and its item closed; a draft so closed that the exchange neither runs nor changes is turned down as the exchange ends; nothing but an owner message closes either (kill_test: tests/loop/question_test.go TestQuestionClosedByReply; tests/loop/tally_test.go TestDraftTally)
+- [BINDING] origin: derived — TP-05 idle re-rank: as an exchange opens, after the re-tell view is read and before the fold, when the newest sheet is older than CacheLong (the strata breakpoints' hour), both strata are re-ranked from the pools they hold (Assembler.Rebuild) at the B the exchange opens with, one step up and the turn clock; nothing folds; within the hour the bands stay frozen (kill_test: tests/loop/idle_test.go TestIdleReRank)
 - [BINDING] origin: derived — TP-07 release: as the ledger settles each turn, a redline open longer than any redline of its step has stayed open, or a question longer than any question has, is closed at the newest sheet, and a released question's item closes; how long a loop stayed open is wall time from the turn that opened it to the turn a success, retrace or answer closed it, kept per pool (a redline's step; every question) in the settings row "loop_held <pool>" as a count and the longest; releases and newer readings add no sample; until a pool has ColdStart samples the line is LoopHeld (a day); kept orders are never released; nothing is released while no turn is taken (kill_test: tests/loop/held_test.go TestHeldLoopReleased, TestHeldLineFitsItsStep)
 - [BINDING] origin: derived — the loop is the grammar's outside writer of stand-ins: the model picked for the stand_in role is shown one word; the owner's words new to the thread are written as the exchange opens, before the lamp reads the cue; open loops' words after the exchange, one writer at a time; with no stand-in model, rows wait unwritten (kill_test: tests/loop/standin_test.go TestStandInShownOnlyTheWord, TestStandInsForOpenLoops)
 

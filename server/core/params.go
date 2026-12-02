@@ -32,7 +32,7 @@ type Params struct {
 
 	LampBits, LampWordBits float64 // underlay: 14 bits with one word past 10
 	StandInWeight          float64
-	FollowedShare          float64       // what followed and closing a failure: ≥ ⅓ shared
+	FollowedShare          float64       // what followed, a success closing a failure, an owner reply closing a question or draft: ≥ ⅓ shared
 	Season                 time.Duration // what followed: the same season, ±1 month of today's date
 
 	ClockWindow     time.Duration // same weekday (or time of day) within 90 minutes

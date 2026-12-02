@@ -78,6 +78,7 @@ func (l *Loop) HeldDraft(ctx context.Context, shown string) (int64, error) {
 	id, _ := res.LastInsertId()
 	call := fmt.Sprintf(`{"held":%d}`, id)
 	l.S.DB.ExecContext(ctx, `UPDATE drafts SET call=?, payload=? WHERE id=?`, call, call, id)
+	l.countDraft(ctx, "browser_send")
 	ev, _ := l.S.Emit(ctx, l.now(), "draft", map[string]any{"draft_id": id, "step": "browser_send", "shown": shown, "state": "waiting", "record": l.record(ctx, "browser_send")}, turn)
 	l.S.DB.ExecContext(ctx, `UPDATE drafts SET event=? WHERE id=?`, ev, id)
 	return id, nil

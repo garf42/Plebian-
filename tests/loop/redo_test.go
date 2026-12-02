@@ -124,3 +124,25 @@ func TestChangedDraftFailed(t *testing.T) {
 		t.Fatalf("redo outcomes %d, sent %d", n, len(s.sent()))
 	}
 }
+
+// TP-07, TP-06, TP-T7, n.loop D31: a draft written in a turn overheard words opened, which
+// the owner's message leads the agent to change, is settled all the same: it failed, its
+// step's tally counts it changed, and its bytes no longer wait to run; correcting what was
+// written from heard words writes no outcome.
+func TestOverheardDraftChanged(t *testing.T) {
+	s := &sends{}
+	k := kit.New(t, "anthropic", model.Script{Steps: []*model.Step{
+		call("mail_send", `{"to":"bob@example.test","body":"invoice A"}`), say("Drafted."),
+		call("mail_send", `{"to":"bob@example.test","body":"invoice C"}`), say("Drafted again."),
+	}}, s)
+	k.L.Enqueue(ctx, "landing", "rows:\nlit: question 1")
+	k.Run()
+	k.Say("make it invoice C")
+	var state string
+	var changed int
+	k.S.DB.QueryRow(`SELECT state FROM drafts ORDER BY id LIMIT 1`).Scan(&state)
+	k.S.DB.QueryRow(`SELECT changed FROM standing WHERE step='mail_send bob@example.test'`).Scan(&changed)
+	if n, _ := redos(k); state != "failed" || changed != 1 || n != 0 {
+		t.Fatalf("the owner changed the draft a landing's turn wrote: it is %q, its step's tally counts %d changed, %d redo outcomes", state, changed, n)
+	}
+}

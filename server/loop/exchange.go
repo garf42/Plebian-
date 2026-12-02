@@ -73,6 +73,12 @@ func (l *Loop) exchange(ctx context.Context, opener core.Opener, parts []core.Pa
 	if l.Budget != nil && opener == core.ByOwner {
 		retell, answered = l.retellView(ctx)
 	}
+	// After an idle gap past the strata's cache lifetime no cache is left to protect: both
+	// strata are re-ranked as the exchange opens, after the owner's re-tells are read
+	// against what the request they answer showed; nothing folds (TP-04, TP-05).
+	if l.A != nil && l.idle(ctx) {
+		l.rerank(ctx, routes[0])
+	}
 	// The budget folds the tail only as the exchange opens, counted with the spotlight the
 	// opening request will carry (TP-T4); the newest sheet never folds, and the readings
 	// left in it and in the inbound fill to the line (TP-08).
@@ -121,6 +127,10 @@ func (l *Loop) exchange(ctx context.Context, opener core.Opener, parts []core.Pa
 		}
 	}
 	var nextSpot []byte
+	// The drafts the owner's reply closed, and the turn it opened: whichever the agent
+	// neither runs nor changes by the exchange's end is turned down.
+	var answeredDrafts []int64
+	var answeredAt int64
 	for round := 0; ; round++ {
 		v := l.inView(start, opener, parts)
 		l.settle(ctx, parts)
@@ -175,6 +185,10 @@ func (l *Loop) exchange(ctx context.Context, opener core.Opener, parts []core.Pa
 			l.S.DB.ExecContext(ctx, `UPDATE owner_messages SET turn=? WHERE id=?`, n, id)
 		}
 		ownerIDs = nil
+		if round == 0 && ownerOpened {
+			// The owner's reply closes the questions and drafts it answers (TP-07).
+			answeredAt, answeredDrafts = n, l.answered(ctx, n, l.exOwner)
+		}
 		l.spend(ctx, rt.Model.ID, resp.Usage)
 		l.tail = append(l.tail, sh)
 		var th []models.Block
@@ -196,6 +210,7 @@ func (l *Loop) exchange(ctx context.Context, opener core.Opener, parts []core.Pa
 			}
 		}
 		if len(calls) == 0 {
+			l.turnedDown(ctx, answeredAt, answeredDrafts)
 			return nil
 		}
 		if round == 0 && ownerOpened {
@@ -366,6 +381,34 @@ func (l *Loop) foldOnOpen(ctx context.Context, rt models.Route, parts []core.Par
 		up = l.Budget.Up(B, l.Counter.ContextLimit(rt.Model))
 	}
 	return l.fold(ctx, rt, len(l.tail)-1, up, up > 0 && n <= up) > 0, n
+}
+
+// idle reports a gap since the newest sheet (the newest request's reply) longer than the
+// strata's cache lifetime, the first three breakpoints' (Cache lifetimes row): the cache
+// the bands were frozen for has lapsed.
+func (l *Loop) idle(ctx context.Context) bool {
+	life, err := time.ParseDuration(l.P.CacheLong)
+	if err != nil {
+		return false
+	}
+	var at string
+	if l.S.DB.QueryRowContext(ctx, `SELECT at FROM turns ORDER BY id DESC LIMIT 1`).Scan(&at) != nil {
+		return false
+	}
+	t, err := time.Parse(time.RFC3339Nano, at)
+	return err == nil && l.Clock.Now().Sub(t) > life
+}
+
+// rerank re-ranks both strata from the pools they hold at the turn clock, at B (TP-05's
+// idle re-rank): no sheet folds or promotes, so the tail keeps growing; what the ranking
+// reads is the turn clock, never the gap, so idle time decides only when (TP-T15).
+func (l *Loop) rerank(ctx context.Context, rt models.Route) {
+	B := l.budget(ctx, rt)
+	up := 0
+	if l.Budget != nil {
+		up = l.Budget.Up(B, l.Counter.ContextLimit(rt.Model))
+	}
+	l.A.Rebuild(ctx, rt.Model.ID, B, up, l.fixed(rt, B), float64(l.tailFrom+int64(len(l.tail))))
 }
 
 // fold folds the oldest k tail sheets into recent strata and rebuilds the bands at B.
@@ -876,6 +919,45 @@ type draftRow struct {
 	payload []byte
 }
 
+// settlement is how the owner settled a draft: the column of its step's tally that counts
+// it (TP-07: run as drafted, changed, turned down).
+type settlement string
+
+const (
+	asDrafted  settlement = "as_drafted"
+	changedTo  settlement = "changed"
+	turnedDown settlement = "turned_down"
+)
+
+// countDraft counts a draft shown to the owner in its step's tally, the step's first draft
+// included.
+func (l *Loop) countDraft(ctx context.Context, st string) {
+	l.S.DB.ExecContext(ctx, `INSERT INTO standing(step, drafts) VALUES(?, 1) ON CONFLICT(step) DO UPDATE SET drafts=drafts+1`, st)
+}
+
+// settleDraft settles a waiting draft once: its state, the turn that settled it, and the
+// tally of the step it was drafted under (the drafts row's own step, which a composed
+// payload no longer names), by how the owner settled it, in one transaction. A draft no
+// longer waiting is left as it is, so no draft counts twice.
+func (l *Loop) settleDraft(ctx context.Context, id int64, state string, how settlement, turn int64) bool {
+	tx, err := l.S.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return false
+	}
+	defer tx.Rollback()
+	if !closedOne(tx.ExecContext(ctx, `UPDATE drafts SET state=?, settled_turn=? WHERE id=? AND state='waiting'`, state, turn, id)) {
+		return false
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE standing SET `+string(how)+`=`+string(how)+`+1 WHERE step=(SELECT step FROM drafts WHERE id=?)`, id); err != nil {
+		return false
+	}
+	if tx.Commit() != nil {
+		return false
+	}
+	l.emit(ctx, "draft", map[string]any{"draft_id": id, "state": state}, turn)
+	return true
+}
+
 // canonical is a call's input with its JSON re-encoded (keys sorted, no spacing), so a
 // repeat matches however the model spaced it; the stored call stays as written.
 func canonical(b []byte) []byte {
@@ -925,7 +1007,7 @@ func (l *Loop) makeDraft(ctx context.Context, turn int64, id, name string, class
 	}
 	did, _ := res.LastInsertId()
 	l.S.DB.ExecContext(ctx, `UPDATE calls SET state='drafted' WHERE turn=? AND call_id=?`, turn, id)
-	l.S.DB.ExecContext(ctx, `INSERT INTO standing(step) VALUES(?) ON CONFLICT(step) DO UPDATE SET drafts=drafts+1`, step(name, input))
+	l.countDraft(ctx, step(name, input))
 	ev, _ := l.S.Emit(ctx, l.now(), "draft", map[string]any{"draft_id": did, "step": step(name, input), "shown": shown, "state": "waiting", "record": l.record(ctx, step(name, input))}, turn)
 	l.S.DB.ExecContext(ctx, `UPDATE drafts SET event=? WHERE id=?`, ev, did)
 	return reading(at, id, 0, class, false, false, []byte(fmt.Sprintf("drafted (draft %d): shown to the owner exactly as it would run; it waits for the owner's word", did)))
@@ -937,9 +1019,7 @@ func (l *Loop) runDraft(ctx context.Context, turn int64, id, name string, class 
 	if f := strings.Fields(rd.Meta); len(f) > 1 && f[1] != "0" {
 		state = "failed"
 	}
-	l.S.DB.ExecContext(ctx, `UPDATE drafts SET state=?, settled_turn=? WHERE id=?`, state, turn, d.id)
-	l.S.DB.ExecContext(ctx, `UPDATE standing SET as_drafted=as_drafted+1 WHERE step=?`, step(name, d.payload))
-	l.emit(ctx, "draft", map[string]any{"draft_id": d.id, "state": state}, turn)
+	l.settleDraft(ctx, d.id, state, asDrafted, turn)
 	return rd, job
 }
 
@@ -951,5 +1031,3 @@ func (l *Loop) record(ctx context.Context, st string) map[string]int {
 	l.S.DB.QueryRowContext(ctx, `SELECT as_drafted, changed, turned_down FROM standing WHERE step=?`, st).Scan(&a, &c, &t)
 	return map[string]int{"as_drafted": a, "changed": c, "turned_down": t}
 }
-
-var _ = time.Second

@@ -161,10 +161,12 @@ func (l *Loop) ownerBefore(ctx context.Context) int64 {
 // being redone (TP-02 step 2, TP-07): when it calls a step with other arguments than the
 // newest call of that step sent since turn since, that earlier call counts as failed: an
 // outcome of kind redo, charged to its wording, which the budget controller's CUSUM reads
-// with the other failures (TP-06). A drafted call so changed is a draft that failed; a run
-// so redone loses its step's standing. A word-for-word repeat (a draft's approval, a
-// retry) is no redo. A call written in a turn overheard words opened is left alone:
-// correcting it is the recognizer's miss, never the window's (TP-06, TP-T7).
+// with the other failures (TP-06). A drafted call so changed is a draft that failed,
+// counted changed in its step's tally; a run so redone loses its step's standing. A
+// word-for-word repeat (a draft's approval, a retry) is no redo. A call written in a turn
+// overheard words opened gets no outcome and keeps its standing: correcting it is the
+// recognizer's miss, never the window's (TP-06, TP-T7); a draft of it so changed is
+// still settled and counted, since the owner's message settles a draft (TP-07).
 func (l *Loop) redos(ctx context.Context, n, since int64, calls []core.Part) {
 	if l.R == nil || len(calls) == 0 {
 		return
@@ -214,25 +216,115 @@ func (l *Loop) redos(ctx context.Context, n, since int64, calls []core.Part) {
 		_, name, _ := strings.Cut(c.Meta, " ")
 		st := step(name, c.Text)
 		p := newest[st]
-		if p == nil || redone[p] || p.overheard || bytes.Equal(canonical(p.input), canonical(c.Text)) {
+		if p == nil || redone[p] || bytes.Equal(canonical(p.input), canonical(c.Text)) {
 			continue
 		}
 		redone[p] = true
-		l.R.Charge(ctx, n, p.id, p.input, false, "redo")
 		var state string
 		l.S.DB.QueryRowContext(ctx, `SELECT state FROM calls WHERE turn=? AND call_id=?`, p.turn, p.id).Scan(&state)
-		switch state {
-		case "drafted":
+		if state == "drafted" {
 			// Changed: the draft failed (TP-07), and its step's tally counts it.
 			var did int64
 			if l.S.DB.QueryRowContext(ctx, `SELECT id FROM drafts WHERE turn=? AND call_id=? AND state='waiting'`, p.turn, p.id).Scan(&did) == nil {
-				l.S.DB.ExecContext(ctx, `UPDATE drafts SET state='failed', settled_turn=? WHERE id=?`, n, did)
-				l.S.DB.ExecContext(ctx, `UPDATE standing SET changed=changed+1 WHERE step=?`, st)
-				l.emit(ctx, "draft", map[string]any{"draft_id": did, "state": "failed"}, n)
+				l.settleDraft(ctx, did, "failed", changedTo, n)
 			}
-		case "held":
-		default:
+		}
+		if p.overheard {
+			continue
+		}
+		l.R.Charge(ctx, n, p.id, p.input, false, "redo")
+		if state != "drafted" && state != "held" {
 			l.lowerStanding(ctx, st) // a run the owner has redone (TP-03 standing)
 		}
+	}
+}
+
+// answered closes what the owner's reply answers (TP-07; turn n is the first sheet of the
+// exchange the reply opened). An open question closes when the reply retraces at least
+// FollowedShare of its information, the share at which a success closes a failure, read
+// in labels as covering reads it (a lone shared word is no retrace; never a slot class);
+// a draft is a question too, read against its call as the agent wrote it. A reply that
+// retraces none of them and runs shorter than the median line, too short to retrace
+// anything (the reading what followed takes of it, TP-04), closes the newest open ones
+// instead: every question and draft the newest sheet holding any of them showed. Only an
+// owner message reaches here; a landing's turn closes nothing (TP-07 heard wake). Each
+// question closes at turn n, adding the time it stayed open to the question pool (the
+// held-loop release's line); the drafts closed are returned, for the end of the exchange
+// to settle as turned down if the agent neither ran nor changed them.
+func (l *Loop) answered(ctx context.Context, n int64, reply []byte) []int64 {
+	if l.R == nil || len(bytes.TrimSpace(reply)) == 0 {
+		return nil
+	}
+	type asked struct {
+		id, turn int64
+		draft    bool
+		text     []byte
+	}
+	var open []asked
+	if rows, err := l.S.DB.QueryContext(ctx, `SELECT id, opened_turn, text FROM loops WHERE closed_turn IS NULL AND kind='question'`); err == nil {
+		for rows.Next() {
+			var a asked
+			if rows.Scan(&a.id, &a.turn, &a.text) == nil {
+				open = append(open, a)
+			}
+		}
+		rows.Close()
+	}
+	// shortcut: the waiting drafts are a scan of the drafts table (no index on state); a
+	// partial index on state='waiting' once a store holds drafts by the many thousand.
+	if rows, err := l.S.DB.QueryContext(ctx, `SELECT id, turn, call FROM drafts WHERE state='waiting'`); err == nil {
+		for rows.Next() {
+			a := asked{draft: true}
+			if rows.Scan(&a.id, &a.turn, &a.text) == nil {
+				open = append(open, a)
+			}
+		}
+		rows.Close()
+	}
+	var closed []asked
+	for _, a := range open {
+		if l.R.Retraces(ctx, a.text, reply) >= l.P.FollowedShare {
+			closed = append(closed, a)
+		}
+	}
+	if len(closed) == 0 && len(strings.Fields(string(reply))) < l.P.MedianLineWords {
+		var newest int64
+		for _, a := range open {
+			newest = max(newest, a.turn)
+		}
+		for _, a := range open {
+			if a.turn == newest {
+				closed = append(closed, a)
+			}
+		}
+	}
+	var drafts []int64
+	for _, a := range closed {
+		if a.draft {
+			drafts = append(drafts, a.id)
+			continue
+		}
+		l.resolve(ctx, n, []int64{a.id})
+		l.emit(ctx, "question", map[string]any{"question_id": a.id, "state": "closed"}, n)
+	}
+	return drafts
+}
+
+// turnedDown settles, as the exchange ends, each draft the owner's reply closed that the
+// agent's moves neither ran as drafted nor changed: turned down, a failure (TP-07),
+// counted in its step's tally and charged to the call's wording; a draft written in a
+// turn overheard words opened gets no outcome (TP-06, TP-T7), as its redo gets none.
+func (l *Loop) turnedDown(ctx context.Context, n int64, drafts []int64) {
+	for _, id := range drafts {
+		if !l.settleDraft(ctx, id, "declined", turnedDown, n) || l.R == nil {
+			continue
+		}
+		var callID string
+		var call []byte
+		var heard bool
+		if l.S.DB.QueryRowContext(ctx, `SELECT d.call_id, d.call, COALESCE(t.heard_opened, 0) FROM drafts d LEFT JOIN turns t ON t.id = d.turn WHERE d.id=?`, id).Scan(&callID, &call, &heard) != nil || heard {
+			continue
+		}
+		l.R.Charge(ctx, n, callID, call, false, "draft")
 	}
 }
