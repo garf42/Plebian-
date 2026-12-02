@@ -392,13 +392,28 @@ func TestLampUntilConsolidated(t *testing.T) {
 			t.Errorf("%q, no rarer than the median word, lit the line laid %d turns back, not the newest holder of any of its words", cue, now-filler)
 		}
 	}
+	// The median word's equals reach their newest holder, and the one before it once the
+	// newest is in view: the bound from the other side.
+	var last int64
+	s.DB.QueryRow(`SELECT id FROM fragments WHERE turn=?`, now-1).Scan(&last)
+	if l := lit("shed code", nil); len(l) != 1 || !l[now-1] {
+		t.Errorf("shed code lit %v, not its words' newest holder alone (turn %d)", l, now-1)
+	}
+	if l := lit("shed code", map[int64]bool{last: true}); len(l) != 1 || !l[now-3] {
+		t.Errorf("with its words' newest holder in view, shed code lit %v, not the holder before it alone (turn %d)", l, now-3)
+	}
 }
 
-// TP-04 and TP-T16: what followed reaches past exchanges as the lamp reaches lines: through
-// the owner's words, every exchange in a sleep pass's span before this one and the newest
-// one before the span. Asked again, a step done two turns back, SleepTurns−1 turns back
-// and exactly SleepTurns back counts three times, not with the one done a turn before
-// that; a step done only past the span counts once, through its newest asking.
+// TP-04 and TP-T16: what followed reaches past exchanges as the lamp reaches lines,
+// through the owner's own lines only: for a word rarer than the store's median word every
+// exchange in a sleep pass's span before this one and the newest one before the span; for
+// a word as common as the median word or more, the newest. Asked again, a step done two
+// turns back, SleepTurns−1 turns back and exactly SleepTurns back counts three times, not
+// with the one done a turn before that, nor with the one this exchange opens; a step
+// done only past the span counts once, through its newest asking, though the agent has
+// restated the owner's words since or the call held them; owner words all as common as
+// the median word reach only their newest exchange in the span, and with a word one use
+// rarer every exchange in the span holding it.
 func TestFollowedUntilConsolidated(t *testing.T) {
 	s, g, r := open(t)
 	span := int64(core.Defaults.SleepTurns)
@@ -428,6 +443,8 @@ func TestFollowedUntilConsolidated(t *testing.T) {
 	logs()
 	filler()
 	logs()
+	n = seal(t, s, g, r, core.Agent, core.PartAgent, "rotate the camera logs now: done") // the agent restates them
+	ask("prune the hedge by the gate", "prune the hedge by the gate")                    // a call holding the owner's words
 	photos()
 	from := 2*span + 2 // the exchange being assembled opens here
 	for n < from-span-2 {
@@ -436,6 +453,20 @@ func TestFollowedUntilConsolidated(t *testing.T) {
 	past := photos()
 	at := photos()
 	inside := photos()
+	// The median word's equals and a word one use rarer: code, for, shed and is are said in
+	// every shed line and the three exchanges below; fine in every shed line and two.
+	for n < from-21 {
+		filler()
+	}
+	ask("the code for shed is fine", "east check")
+	for n < from-16 {
+		filler()
+	}
+	ask("the code for shed is", "north check")
+	for n < from-11 {
+		filler()
+	}
+	ask("the code for shed is fine", "west check")
 	for n < from-3 {
 		filler()
 	}
@@ -444,17 +475,104 @@ func TestFollowedUntilConsolidated(t *testing.T) {
 	if n != from-1 || from-past != span+1 || from-at != span || from-inside != span-1 {
 		t.Fatalf("laid to turn %d, the edge at %d, %d and %d: the case is off its marks", n, past, at, inside)
 	}
-	count := func(cue string) (n int) { // the cues share only "the": each brings back its own step
+	// The exchange being assembled, not a past one.
+	photos()
+	if err := r.KeepMedianWord(ctx); err != nil { // the sleep pass
+		t.Fatal(err)
+	}
+	median, _ := strconv.ParseFloat(s.Setting(ctx, recall.MedianWordKey), 64)
+	info := func(w string) float64 {
+		id, _ := g.Terminal(w)
+		return r.Info(ctx, id, grammar.Thread)
+	}
+	uses := func(w string) int {
+		id, _ := g.Terminal(w)
+		return g.Uses(ctx, id, grammar.Thread)
+	}
+	if !(info("fine") > median && uses("fine") == uses("shed")-1 && info("code") == median && info("for") == median && info("shed") == median && info("is") == median) {
+		t.Fatalf("the median word's information is %.4f; fine %.4f (%d uses), code %.4f, for %.4f, shed %.4f (%d uses), is %.4f: the case is off its marks", median, info("fine"), uses("fine"), info("code"), info("for"), info("shed"), uses("shed"), info("is"))
+	}
+	followed := func(cue string) map[string]int {
+		out := map[string]int{}
 		for _, f := range r.Followed(ctx, []byte(cue), nil, nil, from, time.Time{}, nil) {
-			n += f.N
+			out[f.Step] = f.N
+		}
+		return out
+	}
+	count := func(cue string) (n int) { // the cues share only "the": each brings back its own step
+		for _, c := range followed(cue) {
+			n += c
 		}
 		return n
 	}
 	if c := count("back up the photos to the vault"); c != 3 {
-		t.Errorf("asked again, the photos step counts in %d exchanges, not 3: those laid 2 and %d turns back, in a sleep pass's span (%d turns), and the one laid %d back, the newest before it; not the one laid %d back or older", c, from-inside, span, from-at, from-past)
+		t.Errorf("asked again, the photos step counts in %d exchanges, not 3: those laid 2 and %d turns back, in a sleep pass's span (%d turns), and the one laid %d back, the newest before it; not the one laid %d back or older, nor the one this exchange opens", c, from-inside, span, from-at, from-past)
 	}
 	if c := count("rotate the camera logs now"); c != 1 {
-		t.Errorf("asked again, the logs step, done only past the span, counts in %d exchanges, not 1 (its newest asking)", c)
+		t.Errorf("asked again, the logs step, done only past the span and restated by the agent since, counts in %d exchanges, not 1 (its newest asking)", c)
+	}
+	if c := count("prune the hedge by the gate"); c != 1 {
+		t.Errorf("asked again, the hedge step, done only past the span by a call holding the owner's words, counts in %d exchanges, not 1", c)
+	}
+	if f := followed("the code for shed is"); len(f) != 1 || f["run west"] != 1 {
+		t.Errorf("owner words all as common as the median word brought back %v, not the newest exchange holding them alone (run west)", f)
+	}
+	if f := followed("the code for shed is fine"); len(f) != 2 || f["run east"] != 1 || f["run west"] != 1 {
+		t.Errorf("with fine, one use rarer than the median word, the owner's words brought back %v, not both exchanges in the span holding fine (run east, run west)", f)
+	}
+}
+
+// TP-02 step 9 and TP-T16: the signature check takes, of a struck word's holders, only
+// calls in turns holding a redline, so a failed call laid past a sleep pass's span comes
+// back though the agent has restated its words since and a later call that worked holds
+// them; with the failed call in view nothing older stands in for it.
+func TestSignatureUntilConsolidated(t *testing.T) {
+	s, g, r := open(t)
+	span := int64(core.Defaults.SleepTurns)
+	sealParts := func(parts ...core.Part) int64 {
+		sh := core.Sheet{Opener: core.ByOwner, Parts: parts}
+		n, err := s.Seal(ctx, sh, store.TurnMeta{At: "x", Shown: "[]"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := r.Lay(ctx, n, sh, false); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	call := func(id, x string) core.Part {
+		return core.Part{Kind: core.PartCall, Writer: core.Agent, At: "x", Meta: id + " portctl", Text: []byte(`{"x":"` + x + `"}`)}
+	}
+	failed := sealParts(call("c1", "restart port 8080 pump"))
+	sealParts(core.Part{Kind: core.PartReading, Writer: core.Tool, At: "x", Meta: "c1 1 read 0 -", Text: []byte("connection refused")})
+	sealParts(core.Part{Kind: core.PartAgent, Writer: core.Agent, At: "x", Text: []byte("port 8080 failed")})
+	redo := sealParts(call("c2", "restart port 8443"))
+	if _, err := s.DB.Exec(`INSERT INTO calls(turn, call_id, tool, class, state, exit_code) VALUES(?, 'c1', 'portctl', 'read', 'failed', 1), (?, 'c2', 'portctl', 'read', 'done', 0)`, failed, redo); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.DB.Exec(`INSERT INTO loops(kind, step, text, opened_turn, closed_turn, call_turn, call_id) VALUES('redline', 'portctl restart', 'connection refused', ?, ?, ?, 'c1')`, failed, redo, failed); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.Charge(ctx, failed, "c1", []byte("port 8080"), false, "exit"); err != nil {
+		t.Fatal(err)
+	}
+	n := redo
+	for n < failed+span+20 {
+		n = seal(t, s, g, r, core.Agent, core.PartAgent, fmt.Sprintf("the code for shed %d is fine", n+1))
+	}
+	if err := r.KeepMedianWord(ctx); err != nil { // the sleep pass
+		t.Fatal(err)
+	}
+	var frag int64
+	s.DB.QueryRow(`SELECT id FROM fragments WHERE turn=? AND kind='call'`, failed).Scan(&frag)
+	for _, writing := range []string{"port 8080", "port"} {
+		got := r.Signatures(ctx, []byte(writing), n+1, nil)
+		if len(got) != 1 || got[0].Turn != failed || string(got[0].Reading) != "connection refused" {
+			t.Errorf("writing %q again, %d turns on, brought back %d failed calls (%+v), not the call that failed at turn %d beside its redline: the agent's line restating it or the call that worked since stood in for it", writing, n+1-failed, len(got), got, failed)
+		}
+		if got := r.Signatures(ctx, []byte(writing), n+1, map[int64]bool{frag: true}); len(got) != 0 {
+			t.Errorf("with the failed call in view, writing %q brought back %+v", writing, got)
+		}
 	}
 }
 

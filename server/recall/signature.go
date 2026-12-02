@@ -104,9 +104,10 @@ func (r *R) failedReading(ctx context.Context, opened, callTurn int64, callID st
 // that has one) is under the strike line, and that is rarer than the store's median
 // word, brings back the newest call that failed with it, next to its redline. An open
 // redline already rides the spotlight as an open loop, and a call in exclude is in view;
-// neither comes back. A word's calls are found among the holders reach reaches from turn
-// n, the turn being assembled: a struck word is rarer than the median word, so they are
-// its holders laid in a sleep pass's span and its newest one out of view, however old.
+// neither comes back. A word's calls are those reach takes from turn n, the turn being
+// assembled: calls in turns holding a redline, out of view; a struck word is rarer than
+// the median word, so they are those laid in a sleep pass's span and the newest one laid
+// before it, however old, whatever has repeated the word since.
 func (r *R) Signatures(ctx context.Context, writing []byte, n int64, exclude map[int64]bool) []Recalled {
 	median := r.medianWord(ctx)
 	var struck []int64
@@ -129,16 +130,10 @@ func (r *R) Signatures(ctx context.Context, writing []byte, n int64, exclude map
 	var out []Recalled
 	back := map[int64]bool{}
 	for _, s := range struck {
-		var calls []reached
-		for _, c := range r.reach(ctx, s, n, median, exclude) {
-			if c.kind == core.PartCall && !back[c.id] {
-				calls = append(calls, c)
-			}
-		}
-		for _, h := range calls {
-			var failed int
-			if r.S.DB.QueryRowContext(ctx, `SELECT COUNT(*) FROM loops WHERE call_turn=? AND kind='redline'`, h.turn).Scan(&failed); failed == 0 {
-				continue // no call of its turn failed: its sheet is not rebuilt
+		// A call's sheet is rebuilt only when a call of its turn failed: reach takes no other.
+		for _, h := range r.reach(ctx, s, n, failedCall, exclude) {
+			if back[h.id] {
+				continue
 			}
 			sh, err := r.S.Turn(ctx, h.turn)
 			if err != nil || h.part >= len(sh.Parts) || sh.Parts[h.part].Kind != core.PartCall {

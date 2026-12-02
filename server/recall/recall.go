@@ -418,25 +418,56 @@ type reached struct {
 	light       float64
 }
 
+// takes is the earlier fragments a stage reads through reach: every line (the lamp), the
+// owner's or the agent's own lines (what followed matches a writer's words against that
+// writer's past words), or a call in a turn that holds a redline (the signature check
+// brings back a call that failed).
+type takes struct {
+	kind   string // a part kind; empty for every line
+	failed bool   // only a call whose turn holds a redline
+}
+
+var (
+	anyLine    = takes{}
+	failedCall = takes{kind: core.PartCall, failed: true}
+)
+
+// linesOf is what followed's take of a writer's past words: the parts it reads them from.
+func linesOf(w core.Writer) takes {
+	if w == core.Agent {
+		return takes{kind: core.PartAgent}
+	}
+	return takes{kind: core.PartOwner}
+}
+
 // reach is the earlier thread fragments a cue word reaches for the lamp, what followed
 // and the signature check (TP-01 λ, TP-04, TP-02 step 9), newest first off the (symbol,
-// fragment) index, among those laid before turn n and out of view. A word that holds
-// more information than the store's median word (as the sleep pass keeps it; 0 until the
-// first pass) reaches every one laid fewer than SleepTurns turns before n, a sleep pass's
-// span, the most a line waits for one when the agent never idles, and the newest one laid
-// before it however old: the newest the sleep pass has consolidated, which later lines no
-// longer cover, so a fact small talk has darkened since its latest telling still reads
-// through its consolidated copy (a cue that pins a line outweighs any age gap). A word as
-// common as the median word or more pins nothing and reaches only its newest holder. The
-// span is counted in turns, never in passes run (TP-T15), and any store older than it
-// already fills the reach, a thousand turns old or a million, so the reach does not grow
-// with history (L0162, TP-T16). Holders in view (exclude) are stepped past, at most what
-// the request already shows.
-func (r *R) reach(ctx context.Context, sym, n int64, median float64, exclude map[int64]bool) []reached {
-	distinctive := r.Info(ctx, sym, grammar.Thread) > median
+// fragment) index, among those laid before turn n, of the kind the stage takes, and out
+// of view. A word that holds more information than the store's median word (as the sleep
+// pass keeps it; 0 until the first pass) reaches every one laid fewer than SleepTurns
+// turns before n, a sleep pass's span, the most a line waits for one when the agent never
+// idles, and the newest one laid before it however old: the newest the sleep pass has
+// consolidated, which later lines no longer cover, so a fact small talk has darkened since
+// its latest telling still reads through its consolidated copy (a cue that pins a line
+// outweighs any age gap). A word as common as the median word or more pins nothing and
+// reaches only its newest. The span is counted in turns, never in passes run (TP-T15),
+// and any store older than it already fills the reach, a thousand turns old or a
+// million, so the reach does not grow with history (L0162, TP-T16). Only fragments the
+// stage takes are counted, so a line laid since that it does not read (the agent
+// restating the owner's words, a call or a reading holding them) never stands in for the
+// owner's line or the failed call behind it; holders in view (exclude) are stepped past,
+// at most what the request already shows. The median word is read here, so no stage can
+// bound the reach by another.
+// shortcut: past the span the walk passes every holder of another kind laid since the
+// newest one taken (a word the owner never wrote but readings hold walks all its
+// holders); index holders by (symbol, kind, fragment) once a store's walk shows in TP-T16.
+func (r *R) reach(ctx context.Context, sym, n int64, take takes, exclude map[int64]bool) []reached {
+	distinctive := r.Info(ctx, sym, grammar.Thread) > r.medianWord(ctx)
 	since := n - int64(r.P.SleepTurns) // a holder laid at or before it is consolidated
 	rows, err := r.S.DB.QueryContext(ctx, `SELECT fs.fragment, fr.turn, fr.start, fr.stop, fr.part, fr.kind, fr.writer, fr.light FROM fragment_symbols fs JOIN fragments fr ON fr.id=fs.fragment
-		WHERE fs.symbol=? AND fr.turn IS NOT NULL AND fr.turn < ? ORDER BY fs.fragment DESC`, sym, n)
+		WHERE fs.symbol=?1 AND fr.turn IS NOT NULL AND fr.turn < ?2 AND (?3 = '' OR fr.kind = ?3)
+		AND (NOT ?4 OR EXISTS (SELECT 1 FROM loops l WHERE l.call_turn=fr.turn AND l.kind='redline'))
+		ORDER BY fs.fragment DESC`, sym, n, take.kind, take.failed)
 	if err != nil {
 		return nil
 	}
@@ -502,9 +533,8 @@ func (r *R) Lamp(ctx context.Context, cue []byte, now float64, exclude map[int64
 	}
 	// Each reached fragment comes with the columns the lamp reads, in the query that finds it.
 	cands := map[int64]reached{}
-	median := r.medianWord(ctx)
 	for k := range reach {
-		for _, c := range r.reach(ctx, k, int64(now), median, exclude) {
+		for _, c := range r.reach(ctx, k, int64(now), anyLine, exclude) {
 			cands[c.id] = c
 		}
 	}

@@ -176,17 +176,16 @@ func (r *R) matches(ctx context.Context, cue []byte, writer core.Writer, next bo
 	if len(cueWords) == 0 {
 		return nil
 	}
+	// The writer's own lines only, in view or not: a tally counts the exchanges the tail
+	// shows as well, since none of them is printed again.
 	turns := map[int64]bool{}
-	median := r.medianWord(ctx)
 	for w := range cueWords {
 		id, ok := r.G.Terminal(w)
 		if !ok {
 			continue
 		}
-		for _, c := range r.reach(ctx, id, from, median, nil) {
-			if c.writer == string(writer) {
-				turns[c.turn] = true
-			}
+		for _, c := range r.reach(ctx, id, from, linesOf(writer), nil) {
+			turns[c.turn] = true
 		}
 	}
 	var ms []match
