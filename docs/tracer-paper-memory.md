@@ -40,14 +40,16 @@ Terms used throughout: **owner** (the one person Plebian works for), **agent** (
   - Being shown is not a use; being overheard is not a use. What is heard inks only the underlay, on a clock of its own: one tick per stretch of talk or per message.
   - Source: Pavlik & Anderson's spacing model; Shannon information.
 - **L · light**
-  - Product of `(1 − c)` over the later sheets laid directly over the fragment, where `c` is the share of its information a later sheet retraces in labels while changing the rest, zeroed at the store's own median.
-  - A sheet lies directly over the newest earlier fragment holding each of its labels and words, never one beneath that: a newer holder already lies over the older ones. A label's first sighting holds it once the second arrives. A sheet's covers are one fragment per label or word it holds, however long the thread.
+  - Product over later sheets of `(1 − c)`, where `c` is the share of the fragment's information a later sheet retraces in labels while changing the rest, zeroed at the store's own median.
+  - A fragment takes covers until a sleep pass has consolidated it: from every later sheet laid within the sleep pass's span of turns (500, the most a line waits when the agent never idles), and after that only from a sheet that lies directly over it (one holding a label it is the newest holder of). Sleep protects a memory from interference by what is learned after it.
+  - A label's first sighting holds it once the second arrives.
+  - A sheet's covers reach what its labels hold in the last 500 turns plus the newest holder of each of its labels and words, however long the thread.
   - A lone shared word is not a retrace, so small talk sharing a word with a fact never covers it.
   - The owner or the agent repeating a whole fragment is a use, not a cover. A tool repeating a reading: the newer reading covers the older.
   - Only sheets laid after the latest whole repeat count.
   - An open loop is covered only by a newer reading of the same failure, until a success closes it (TP-07).
   - The underlay lies beneath every sheet, so nothing heard covers a line of the thread; heard lines cover each other.
-  - Source: Beer–Lambert; shared labels.
+  - Source: Beer–Lambert; shared labels; Ellenbogen et al. (2006), sleep and interference.
 - **τ · trust**
   - `(1 + a) / (2 + a + b)` from successes `a` and failures `b`.
   - A call is judged by its wording: each outcome is charged to the labels of the call it settles, and a call's trust is its words' records weighted by information, as ink is.
@@ -108,7 +110,7 @@ The paper is the picture; the store is one SQLite file per agent. Each AI turn i
 
 1. Write: one new fragment from the agent, `Staging: copy the prod config, port 8080`, indexed exactly as written; its new words are written fresh.
 2. Labels: `port 8080` is already a label (written by the agent on sheets 6, 13, 14, 22; the error on sheet 14 counted once when it arrived). This is its sixth use; every fragment holding it darkens a little.
-3. Covers: sheet 22's fragment, the newest holding `port 8080`, has part of its wording retraced, so it gets a small cover, as does the newest earlier holder of each of the sheet's other labels and words; sheets 6, 13 and 14 each took theirs when the next holder was laid. The one retraced most becomes the parent.
+3. Covers: each of those fragments has part of its wording retraced, so each gets a small cover; the one retraced most becomes the parent.
 4. Check: `port 8080` has been in one call (sheet 13), which failed, so its record is 0.33, under the strike line. Writing it again brings that call back: request 32 shows sheet 13 struck through, next to its redline.
 
 ### Tables
@@ -297,7 +299,7 @@ Deep strata are the part of long-term memory in view without a cue (like one's o
 | Skill turning automatic | The clock; standing | What the owner asks for in the same window twice, the clock starts asking for; a step whose record reaches the owner's grant line is offered standing |
 | Savings in relearning | Old uses still count | Something used again comes back faster than something new |
 | Available but not accessible | Nothing is deleted | Faded means unreachable without a cue, not gone |
-| Sleep consolidation | Sleep pass | Builds structure offline and adds no ink |
+| Sleep consolidation | Sleep pass; covers end after its span of turns | Builds structure offline and adds no ink; a line stops taking covers from what is laid after it once a sleep pass would have run |
 | Retelling the day | Nightly entry | The agent reads the day's underlay against what is open and writes what it held, kept as heard until the owner retraces it |
 
 - **What code can't do:** a brain compresses many episodes into a rule none of them states; code can't write that sentence. The nearest it gets is the grammar's top labels and what followed, in words actually used, with how often each worked — so any gist here is real wording, never a new sentence. The agent can write that sentence in an ordinary turn: ask for the day's entry on two nights and the clock keeps asking. Each night it opens a turn; the lookup hands the day's underlay to a sub-agent with the open loops and kept orders; the agent writes a short entry on what the day's talk and mail answered or set off, what the owner committed to (aloud or in writing), and what needs the owner's word. The entry keeps the heard rule until a message of the owner's retraces it; lit, it returns with the call it answers, which leads back to the verbatim.
@@ -392,6 +394,7 @@ Each is a property of the built system, checkable from outside it.
 - Zeigarnik; Goschke & Kuhl (1993) on intentions.
 - Fan effect; Fazio, Rand & Pennycook (2019), repetition and perceived truth.
 - Graham (2002), A plan for spam.
+- Ellenbogen, Hulbert, Stickgold, Dinges & Thompson-Schill (2006), Interfering with theories of sleep and memory: sleep, declarative memory, and associative interference.
 - Hong, Troynikov & Huber (2025), Context rot; Du et al. (2025), length hurts despite perfect retrieval; NoLiMa (ICML 2025); RULER (COLM 2024).
 - Anthropic docs: prompt caching; extended thinking; mid-conversation system messages and tool changes.
 - Nevill-Manning & Witten (1997), Sequitur; Shannon (1948); Rissanen (1978), MDL; Kernighan, Church & Gale (1990), noisy-channel spelling; Sennrich et al. (2016), BPE.

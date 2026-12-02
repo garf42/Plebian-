@@ -181,39 +181,44 @@ func TestCoverZeroedAtMedian(t *testing.T) {
 	}
 }
 
-// TP-01 (L) and TP-T16: a sheet is laid over the last. Each label and word a new line
-// holds reaches the newest earlier line holding it and nothing beneath that one, so a
-// line's cover reads one earlier line per symbol it holds however long the history: the
-// older versions of a line, which the newest already lies over, keep their light (L0162).
-func TestCoverTracesTheLast(t *testing.T) {
+// TP-01 (L) and TP-T16: a line takes covers until a sleep pass would have consolidated
+// it. A new line's labels reach every earlier line holding them laid fewer than
+// SleepTurns turns before, and the newest one however old; a version told before that,
+// beneath a newer one, keeps its light, so a line's cover reads what its labels hold in a
+// sleep pass's span of turns however long the history (L0162). The line it retraces most,
+// the newest on a tie, is its parent.
+func TestCoverUntilConsolidated(t *testing.T) {
 	s, g, r := open(t)
-	for _, day := range []string{"Friday", "Monday", "Sunday", "Tuesday"} {
-		seal(t, s, g, r, core.Owner, core.PartOwner, "the gravel goes by the culvert on "+day)
+	version := func(day string) int64 {
+		return seal(t, s, g, r, core.Owner, core.PartOwner, "the gravel goes by the culvert on "+day)
 	}
-	light := func() []float64 {
-		rows, err := s.DB.Query(`SELECT light FROM fragments WHERE turn IS NOT NULL ORDER BY id`)
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer rows.Close()
-		var out []float64
-		for rows.Next() {
-			var l float64
-			rows.Scan(&l)
-			out = append(out, l)
-		}
-		return out
+	old := version("Friday")
+	for n := old; n <= old+int64(core.Defaults.SleepTurns); {
+		n = seal(t, s, g, r, core.Agent, core.PartAgent, fmt.Sprintf("x%d", n)) // one new word: no label
 	}
-	before := light()
-	seal(t, s, g, r, core.Owner, core.PartOwner, "the gravel goes by the culvert on Thursday")
-	after := light()
-	for i := 0; i < 3; i++ {
-		if after[i] != before[i] {
-			t.Fatalf("the line told %d versions back lost light under the newest (%.4f → %.4f): the cover reached past the newest earlier line holding its labels", 4-i, before[i], after[i])
+	recent := []int64{version("Monday"), version("Sunday")}
+	light := func(turn int64) (l float64) {
+		s.DB.QueryRow(`SELECT light FROM fragments WHERE turn=?`, turn).Scan(&l)
+		return l
+	}
+	before := map[int64]float64{old: light(old)}
+	for _, n := range recent {
+		before[n] = light(n)
+	}
+	n := version("Thursday")
+	if l := light(old); l != before[old] {
+		t.Fatalf("the version told %d turns back, beneath a newer one, lost light under the newest (%.4f → %.4f): the cover reached past a sleep pass's span", n-old, before[old], l)
+	}
+	for _, m := range recent {
+		if l := light(m); l >= before[m] {
+			t.Fatalf("the version told %d turns back kept its light %.4f under a line retracing it", n-m, l)
 		}
 	}
-	if after[3] >= before[3] {
-		t.Fatalf("the newest earlier version kept its light %.4f under a line retracing it", after[3])
+	var parent, want int64
+	s.DB.QueryRow(`SELECT COALESCE(parent, 0) FROM fragments WHERE turn=?`, n).Scan(&parent)
+	s.DB.QueryRow(`SELECT id FROM fragments WHERE turn=?`, recent[1]).Scan(&want)
+	if parent != want {
+		t.Fatalf("the newest version's parent is %d, not the version it lies over %d", parent, want)
 	}
 }
 
