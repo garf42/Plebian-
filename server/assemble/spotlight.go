@@ -89,7 +89,7 @@ func (a *Assembler) Spotlight(ctx context.Context, model string, B int, cue Cue,
 	// median word brings back the call that failed with it, next to its redline (TP-02
 	// step 9, TP-07): the reading it failed with, whole, or its first fragment and a gap
 	// marker when the whole does not fit.
-	for _, rc := range a.R.Signatures(ctx, a.writing(ctx, cue.Owner), inView) {
+	for _, rc := range a.R.Signatures(ctx, a.writing(ctx, cue.Owner), int64(now), inView) {
 		if struck[rc.Fragment] {
 			continue
 		}

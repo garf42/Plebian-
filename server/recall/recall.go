@@ -407,12 +407,50 @@ func (r *R) ResampleCover(ctx context.Context) error {
 	return r.S.SetSetting(ctx, "cover_zero", strconv.FormatFloat(m, 'g', -1, 64))
 }
 
-// reached is a fragment a label reaches, with the columns the lamp and the cover read.
+// reached is a fragment a symbol reaches, with the columns the lamp, the cover, what
+// followed and the signature check read.
 type reached struct {
 	id, turn    int64
 	start, stop int
+	part        int
 	kind        string
+	writer      string
 	light       float64
+}
+
+// reach is the earlier thread fragments a cue word reaches for the lamp, what followed
+// and the signature check (TP-01 λ, TP-04, TP-02 step 9), newest first off the (symbol,
+// fragment) index, among those laid before turn n and out of view: its newest one however
+// old, since a cue that pins a line outweighs any age gap; and, when the word holds more
+// information than the store's median word (as the sleep pass keeps it; 0 until the
+// first pass), every one laid fewer than SleepTurns turns before n, a sleep pass's span,
+// the most a line waits for one when the agent never idles. A word as common as the
+// median word or more pins nothing, so it reaches only its newest holder. The span is
+// counted in turns, never in passes run (TP-T15), and any store older than it already
+// fills it, a thousand turns old or a million: the reach does not grow with history
+// (L0162, TP-T16). Holders in view (exclude) are stepped past, at most what the request
+// already shows.
+func (r *R) reach(ctx context.Context, sym, n int64, median float64, exclude map[int64]bool) []reached {
+	distinctive := r.Info(ctx, sym, grammar.Thread) > median
+	since := n - int64(r.P.SleepTurns) // a holder laid at or before it is consolidated
+	rows, err := r.S.DB.QueryContext(ctx, `SELECT fs.fragment, fr.turn, fr.start, fr.stop, fr.part, fr.kind, fr.writer, fr.light FROM fragment_symbols fs JOIN fragments fr ON fr.id=fs.fragment
+		WHERE fs.symbol=? AND fr.turn IS NOT NULL AND fr.turn < ? ORDER BY fs.fragment DESC`, sym, n)
+	if err != nil {
+		return nil
+	}
+	defer rows.Close()
+	var out []reached
+	for rows.Next() {
+		var c reached
+		if rows.Scan(&c.id, &c.turn, &c.start, &c.stop, &c.part, &c.kind, &c.writer, &c.light) != nil || exclude[c.id] {
+			continue
+		}
+		if len(out) > 0 && (!distinctive || c.turn <= since) {
+			break
+		}
+		out = append(out, c)
+	}
+	return out
 }
 
 // Lit is a fragment the lamp lights.
@@ -462,18 +500,11 @@ func (r *R) Lamp(ctx context.Context, cue []byte, now float64, exclude map[int64
 	}
 	// Each reached fragment comes with the columns the lamp reads, in the query that finds it.
 	cands := map[int64]reached{}
+	median := r.medianWord(ctx)
 	for k := range reach {
-		rows, err := r.S.DB.QueryContext(ctx, `SELECT fs.fragment, fr.turn, fr.start, fr.stop, fr.light FROM fragment_symbols fs JOIN fragments fr ON fr.id=fs.fragment WHERE fs.symbol=? AND fr.turn IS NOT NULL ORDER BY fs.fragment DESC LIMIT ?`, k, Reach)
-		if err != nil {
-			continue
+		for _, c := range r.reach(ctx, k, int64(now), median, exclude) {
+			cands[c.id] = c
 		}
-		for rows.Next() {
-			var c reached
-			if rows.Scan(&c.id, &c.turn, &c.start, &c.stop, &c.light) == nil && !exclude[c.id] {
-				cands[c.id] = c
-			}
-		}
-		rows.Close()
 	}
 	var out []Lit
 	for id, c := range cands {

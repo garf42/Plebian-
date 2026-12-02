@@ -13,9 +13,6 @@ import (
 	"plebian/server/underlay"
 )
 
-// Reach is how many of a word's newest holders the lamp and what followed take (G092).
-const Reach = 64
-
 // Retraces is the share of old's information that later retraces in labels it holds, as
 // covering measures it (TP-01 L): a lone shared word is not a retrace.
 func (r *R) Retraces(ctx context.Context, old, later []byte) float64 {
@@ -73,7 +70,7 @@ type Tally struct{ AsDrafted, Changed, TurnedDown int }
 // owner's words are. A clock turn (runs: the turns of its window's past runs) is read
 // through those runs: the exchanges that held them. Steps in done (already run in this
 // exchange) are left out. Matches come from before turn from, reached through the cue's
-// words, each word's newest Reach holders.
+// words as reach reaches them from turn from.
 func (r *R) Followed(ctx context.Context, owner, lastWords []byte, runs []int64, from int64, at time.Time, done map[string]bool) []Follow {
 	var ms []match
 	if len(runs) > 0 {
@@ -180,24 +177,17 @@ func (r *R) matches(ctx context.Context, cue []byte, writer core.Writer, next bo
 		return nil
 	}
 	turns := map[int64]bool{}
+	median := r.medianWord(ctx)
 	for w := range cueWords {
 		id, ok := r.G.Terminal(w)
 		if !ok {
 			continue
 		}
-		rows, err := r.S.DB.QueryContext(ctx, `SELECT fr.turn, fr.writer FROM fragment_symbols fs JOIN fragments fr ON fr.id=fs.fragment
-			WHERE fs.symbol=? AND fr.turn IS NOT NULL AND fr.turn < ? ORDER BY fs.fragment DESC LIMIT ?`, id, from, Reach)
-		if err != nil {
-			continue
-		}
-		for rows.Next() {
-			var t int64
-			var wr string
-			if rows.Scan(&t, &wr) == nil && wr == string(writer) {
-				turns[t] = true
+		for _, c := range r.reach(ctx, id, from, median, nil) {
+			if c.writer == string(writer) {
+				turns[c.turn] = true
 			}
 		}
-		rows.Close()
 	}
 	var ms []match
 	for t := range turns {

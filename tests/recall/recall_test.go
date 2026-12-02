@@ -8,8 +8,10 @@ import (
 	"math/rand"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"plebian/server/core"
 	"plebian/server/grammar"
@@ -309,6 +311,152 @@ func TestLayPastAFailedRebuild(t *testing.T) {
 	s.DB.QueryRow(`SELECT COALESCE(p.turn, 0) FROM fragments f LEFT JOIN fragments p ON p.id=f.parent WHERE f.turn=?`, n).Scan(&parent)
 	if light >= was || parent != gravel {
 		t.Fatalf("past turn %d failing to rebuild, the gravel line kept its light %.4f (was %.4f) and the new line's parent is turn %d, not it (turn %d)", gate, light, was, parent, gravel)
+	}
+}
+
+// TP-01 λ and TP-T16: a cue word rarer than the store's median word reaches every line
+// holding it laid fewer than SleepTurns turns before the turn being assembled, and its
+// newest holder out of view however old; a word as common as the median word or more
+// reaches only its newest holder. So a holder laid SleepTurns−1 turns back beneath a newer
+// one is lit and one laid exactly SleepTurns back is not; past the span only the newest
+// holder is lit, and the next one once the newest is in view; a word one use rarer than
+// the median word reaches the span, the median word's equals and anything commoner do not
+// (L0229: a bound held from both sides).
+func TestLampUntilConsolidated(t *testing.T) {
+	s, g, r := open(t)
+	span := int64(core.Defaults.SleepTurns)
+	var n int64 // the newest sealed turn
+	say := func(text string) int64 {
+		n = seal(t, s, g, r, core.Agent, core.PartAgent, text)
+		return n
+	}
+	shed := func() int64 { return say(fmt.Sprintf("the code for shed %d is fine", n+1)) }
+	old := say("the reservation was made in march")
+	newest := say("the reservation was moved to april")
+	say("the ferry was cancelled once")
+	say(fmt.Sprintf("the code for shed %d is", n+1)) // fine is one use rarer than the shed words
+	now := 2*span + 2                               // the turn being assembled
+	for n < now-span-1 {
+		shed()
+	}
+	at := say("the ferry leaves at nine")
+	inside := say("the ferry was late again")
+	for n < now-10 {
+		shed()
+	}
+	filler := n // a shed line in the span, no word's newest holder
+	for n < now-3 {
+		shed()
+	}
+	say("the ferry runs on sunday")
+	shed()
+	if n != now-1 || now-at != span || now-inside != span-1 {
+		t.Fatalf("laid to turn %d, the edge at %d and %d: the case is off its marks", n, at, inside)
+	}
+	if err := r.KeepMedianWord(ctx); err != nil { // the sleep pass
+		t.Fatal(err)
+	}
+	median, _ := strconv.ParseFloat(s.Setting(ctx, recall.MedianWordKey), 64)
+	info := func(w string) float64 {
+		id, _ := g.Terminal(w)
+		return r.Info(ctx, id, grammar.Thread)
+	}
+	if !(info("fine") > median && info("shed") == median && info("code") == median && info("the") < median) {
+		t.Fatalf("the median word's information is %.4f; fine %.4f, shed %.4f, code %.4f, the %.4f: the case is off its marks", median, info("fine"), info("shed"), info("code"), info("the"))
+	}
+	turnOf := func(id int64) (tn int64) {
+		s.DB.QueryRow(`SELECT turn FROM fragments WHERE id=?`, id).Scan(&tn)
+		return tn
+	}
+	lit := func(cue string, exclude map[int64]bool) map[int64]bool {
+		out := map[int64]bool{}
+		for _, l := range r.Lamp(ctx, []byte(cue), float64(now), exclude) {
+			out[l.Turn] = true
+		}
+		return out
+	}
+	if l := lit("ferry", nil); !l[inside] || l[at] {
+		t.Fatalf("ferry lit the line laid %d turns back: %v, and the one laid %d turns back, beneath newer ones: %v: the lamp's reach is not a sleep pass's span (%d turns)", now-inside, l[inside], now-at, l[at], span)
+	}
+	if l := lit("reservation", nil); !l[newest] || l[old] {
+		t.Fatalf("past the span reservation lit its newest holder (turn %d): %v, and the one before it (turn %d): %v", newest, l[newest], old, l[old])
+	}
+	var held int64
+	s.DB.QueryRow(`SELECT id FROM fragments WHERE turn=?`, newest).Scan(&held)
+	if l := lit("reservation", map[int64]bool{held: true}); !l[old] {
+		t.Fatalf("with its newest holder in view, reservation lit %v, not the holder before it (turn %d)", l, turnOf(held)-1)
+	}
+	if l := lit("fine", nil); !l[filler] {
+		t.Fatalf("fine, one use rarer than the median word, did not light the line laid %d turns back", now-filler)
+	}
+	for _, cue := range []string{"shed code", "the"} {
+		if l := lit(cue, nil); l[filler] {
+			t.Fatalf("%q, no rarer than the median word, lit the line laid %d turns back, not the newest holder of any of its words", cue, now-filler)
+		}
+	}
+}
+
+// TP-04 and TP-T16: what followed reaches past exchanges as the lamp reaches lines: through
+// the owner's words, every exchange in a sleep pass's span before this one and each word's
+// newest holder however old. Asked again, a step done SleepTurns−1 turns back and two
+// turns back counts twice, not with the one done exactly SleepTurns back; a step done only
+// past the span counts once, through its newest asking.
+func TestFollowedUntilConsolidated(t *testing.T) {
+	s, g, r := open(t)
+	span := int64(core.Defaults.SleepTurns)
+	var n int64
+	filler := func() {
+		n = seal(t, s, g, r, core.Agent, core.PartAgent, fmt.Sprintf("the code for shed %d is fine", n+1))
+	}
+	ask := func(owner, command string) int64 {
+		in := fmt.Sprintf(`{"command":%q}`, command)
+		sh := core.Sheet{Opener: core.ByOwner, Parts: []core.Part{
+			{Kind: core.PartOwner, Writer: core.Owner, At: "x", Meta: "m", Text: []byte(owner)},
+			{Kind: core.PartCall, Writer: core.Agent, At: "x", Meta: "c1 run", Text: []byte(in)}}}
+		var err error
+		if n, err = s.Seal(ctx, sh, store.TurnMeta{At: "x", Shown: "[]"}); err != nil {
+			t.Fatal(err)
+		}
+		if err := r.Lay(ctx, n, sh, false); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.DB.Exec(`INSERT INTO calls(turn, call_id, tool, class, state, exit_code) VALUES(?, 'c1', 'run', 'local change', 'done', 0)`, n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	photos := func() int64 { return ask("back up the photos to the vault", "backup photos --dest /mnt/vault") }
+	logs := func() int64 { return ask("rotate the camera logs now", "logs rotate --keep 30") }
+	logs()
+	filler()
+	logs()
+	photos()
+	from := 2*span + 2 // the exchange being assembled opens here
+	for n < from-span-1 {
+		filler()
+	}
+	at := photos()
+	inside := photos()
+	for n < from-3 {
+		filler()
+	}
+	photos()
+	filler()
+	if n != from-1 || from-at != span || from-inside != span-1 {
+		t.Fatalf("laid to turn %d, the edge at %d and %d: the case is off its marks", n, at, inside)
+	}
+	count := func(cue string) int {
+		fs := r.Followed(ctx, []byte(cue), nil, nil, from, time.Time{}, nil)
+		if len(fs) != 1 {
+			t.Fatalf("%q brought back %d steps, want 1", cue, len(fs))
+		}
+		return fs[0].N
+	}
+	if c := count("back up the photos to the vault"); c != 2 {
+		t.Fatalf("asked again, the photos step counts in %d exchanges, not 2: those laid %d and 2 turns back are in a sleep pass's span (%d turns), the one laid %d back and older are not", c, from-inside, span, from-at)
+	}
+	if c := count("rotate the camera logs now"); c != 1 {
+		t.Fatalf("asked again, the logs step, done only past the span, counts in %d exchanges, not 1 (its newest asking)", c)
 	}
 }
 
