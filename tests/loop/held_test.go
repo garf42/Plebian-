@@ -70,6 +70,40 @@ func TestHeldLoopReleased(t *testing.T) {
 	}
 }
 
+// TP-07, n.loop D48: a draft is a question, so one left waiting longer than any question
+// has stayed open (a day at the cold start) is released as the next turn is taken: closed
+// unsettled, no outcome and no tally, so a later short reply turns down nothing it did not
+// see, and the agent repeating the call drafts it anew rather than running the old bytes.
+func TestHeldDraftReleased(t *testing.T) {
+	s := &sends{}
+	invoice := `{"to":"bob@example.test","body":"the culvert invoice"}`
+	k := kit.New(t, "anthropic", model.Script{Steps: []*model.Step{
+		{Match: `post bob the invoice`, Reply: &model.Reply{ToolCalls: []model.ToolCall{{Name: "mail_send", Input: []byte(invoice)}}}},
+		{Match: `drafted`, Reply: &model.Reply{Text: "Drafted."}},
+		{Match: `send bob that invoice`, Reply: &model.Reply{ToolCalls: []model.ToolCall{{Name: "mail_send", Input: []byte(invoice)}}}},
+		{Match: `drafted`, Reply: &model.Reply{Text: "Drafted again."}},
+	}, Default: &model.Reply{Text: "Nothing new."}}, s)
+	const st = "mail_send bob@example.test"
+	k.Say("post bob the invoice for the culvert")
+	k.Clock.Advance(23 * time.Hour)
+	k.Say("how are the fence posts holding up this week")
+	if got := draftStates(k); len(got) != 1 || got[0] != "waiting" {
+		t.Fatalf("held under a day, at the cold start: drafts %v", got)
+	}
+	k.Clock.Advance(49 * time.Hour)
+	k.Say("good night")
+	var fails, released int
+	k.S.DB.QueryRow(`SELECT COUNT(*) FROM outcomes WHERE kind='draft'`).Scan(&fails)
+	k.S.DB.QueryRow(`SELECT COUNT(*) FROM events WHERE type='draft' AND json_extract(body, '$.state')='released'`).Scan(&released)
+	if got, states := tallyOf(k, st), draftStates(k); len(states) != 1 || states[0] != "released" || got != (tally{drafts: 1}) || fails != 0 || released != 1 {
+		t.Fatalf("held three days, then a short reply: drafts %v, tally %+v, %d draft failures, %d released events", states, got, fails, released)
+	}
+	k.Say("send bob that invoice now please")
+	if states := draftStates(k); len(states) != 2 || states[1] != "waiting" || len(s.sent()) != 0 {
+		t.Fatalf("the agent repeated the released draft's call: drafts %v, sent %d", states, len(s.sent()))
+	}
+}
+
 // TP-07, n.loop D34: once a step has the cold start's samples of how long its loops
 // stayed open, a redline of that step is released past the longest of them; a step with
 // no such history still holds its redline a day.

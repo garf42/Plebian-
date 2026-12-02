@@ -56,14 +56,11 @@ func between(s, open, close string) string {
 	return s
 }
 
-// TP-04 cache lifetimes, TP-05, AG-08, n.loop D43, D44: the bands stay frozen between rebuilds
+// TP-04 cache lifetimes, TP-05, n.loop D43, D44: the bands stay frozen between rebuilds
 // while their cache can still be read; after an idle gap past the strata's cache lifetime
 // (the first three breakpoints' hour) both strata are re-ranked as the next exchange
 // opens, so a strike the frozen deep band could not show is rendered there and leaves the
 // spotlight. A gap past the tail's five minutes but within the hour keeps them frozen.
-// The opening after a re-rank, replayed for a model switch, is the request the owner
-// lived: the replay reads the bands and tail each request carried, not when bands were
-// last rebuilt.
 func TestIdleReRank(t *testing.T) {
 	k := kit.New(t, "anthropic", model.Script{Steps: []*model.Step{
 		{Match: `the pump`, Reply: &model.Reply{Text: "pumpctl restart port 8080"}},
@@ -109,12 +106,16 @@ func TestIdleReRank(t *testing.T) {
 	if after := k.S.Setting(ctx, "tail_from"); after != tail {
 		t.Fatalf("the idle re-rank folded the tail: tail from %q, then %q", tail, after)
 	}
+}
 
-	// AG-08: the opening after a re-rank, replayed, carries the bands and the tail the lived
-	// request carried: a re-rank folds nothing, so the tail since the last fold stays.
+// AG-08, n.loop D47: the opening after an idle re-rank, replayed for a model switch, is
+// the request the owner lived: a re-rank folds nothing, so its bands rows are no fold,
+// and the replay reads the bands and the tail each request carried (turns.bands). A turn
+// sealed before that record was kept is read as before it, from the rows a fold wrote.
+func TestReplayAfterIdleReRank(t *testing.T) {
 	r := kit.New(t, "anthropic", model.Script{Default: &model.Reply{Text: "noted"}})
 	r.S.DB.Exec(`INSERT INTO budget(model, b) VALUES(?, 16000)`, r.Route.Model.ID)
-	for i := 0; i < 12; i++ { // long enough that the openings fold
+	for i := 0; i < 10; i++ { // long enough that the tenth opening folds at the floor's B
 		var b strings.Builder
 		for j := 0; j < 900; j++ {
 			fmt.Fprintf(&b, "w%dx%d ", i, j)
@@ -126,21 +127,39 @@ func TestIdleReRank(t *testing.T) {
 	r.Clock.Advance(61 * time.Minute)
 	r.Say("and the drain")
 	n := int64(r.Turns())
-	reqs := r.Requests()
-	req, err := r.L.Opening(ctx, n, r.Route.Model.ID)
-	if err != nil {
-		t.Fatal(err)
+	var reranked int
+	r.S.DB.QueryRow(`SELECT COUNT(*) FROM bands WHERE turn=?`, n).Scan(&reranked)
+	if r.S.Setting(ctx, "tail_from") == "" || reranked == 0 {
+		t.Fatalf("no fold before the gap (tail from %q) or no re-rank after it (%d bands rows at turn %d)", r.S.Setting(ctx, "tail_from"), reranked, n)
 	}
-	body, _ := r.Route.Provider.Body(req)
-	lived, replayed := messages(reqs[len(reqs)-1]), messages(body)
-	if len(lived) != len(replayed) || !strings.Contains(string(body), "the short one before the gap") {
-		t.Fatalf("the replayed opening of turn %d after an idle re-rank carries %d messages, the lived one %d (the tail since the last fold: tail from %s)", n, len(replayed), len(lived), r.S.Setting(ctx, "tail_from"))
-	}
-	for i := 0; i < len(lived)-1; i++ { // the last is the inbound, the spotlight beside it
-		if string(lived[i]) != string(replayed[i]) {
-			t.Fatalf("the replayed opening of turn %d differs from the lived one at message %d of %d", n, i, len(lived))
+	same := func(turn int64, inbound string) {
+		t.Helper()
+		var lived []byte
+		for _, q := range r.Requests() { // the first to carry it: a later spotlight may quote it
+			if m := messages(q); len(m) > 0 && strings.Contains(string(m[len(m)-1]), inbound) {
+				lived = q
+				break
+			}
+		}
+		req, err := r.L.Opening(ctx, turn, r.Route.Model.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		body, _ := r.Route.Provider.Body(req)
+		lm, rm := messages(lived), messages(body)
+		if len(lm) == 0 || len(lm) != len(rm) {
+			t.Fatalf("the replayed opening of turn %d carries %d messages, the lived one %d (tail from %s)", turn, len(rm), len(lm), r.S.Setting(ctx, "tail_from"))
+		}
+		for i := 0; i < len(lm)-1; i++ { // the last is the inbound, the spotlight beside it
+			if string(lm[i]) != string(rm[i]) {
+				t.Fatalf("the replayed opening of turn %d differs from the lived one at message %d of %d", turn, i, len(lm))
+			}
 		}
 	}
+	same(n, "and the drain")
+	// A turn sealed before the record was kept: read from the bands rows the fold wrote.
+	r.S.DB.Exec(`UPDATE turns SET bands='' WHERE id=?`, n-2)
+	same(n-2, "the short one before the gap")
 }
 
 // messages are a request body's messages as sent.

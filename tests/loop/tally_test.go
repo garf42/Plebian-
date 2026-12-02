@@ -3,6 +3,7 @@ package loop_test
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"testing"
 
 	"plebian/server/models"
@@ -98,11 +99,26 @@ func TestDraftTally(t *testing.T) {
 	if s := c.sent(); len(s) != 1 || string(s[0]) != `{"raw":"To: bob@example.test\r\n\r\ninvoice B\r\n"}` {
 		t.Fatalf("sent %q, want the second draft's bytes once", s)
 	}
-	// The browser's held requests are a draft of step browser_send, counted like any.
-	if _, err := k.L.HeldDraft(ctx, "POST https://shop.example/cart"); err != nil {
-		t.Fatal(err)
+	// The browser's held requests are a draft of step browser_send, counted like any. The
+	// thread holds the call that would send them, as a browse task's reading does.
+	var next int64
+	k.S.DB.QueryRow(`SELECT MAX(id)+1 FROM drafts`).Scan(&next)
+	wording := []byte(fmt.Sprintf(`browser_send {"held":%d}`, next))
+	k.Say(fmt.Sprintf("what would %s send for the culvert order", wording))
+	held, err := k.L.HeldDraft(ctx, "POST https://shop.example/cart")
+	if err != nil || held != next {
+		t.Fatalf("held draft %d (%v), want %d", held, err, next)
 	}
 	if got := tallyOf(k, "browser_send"); got != (tally{drafts: 1}) {
 		t.Fatalf("the browser's held requests: tally %+v, want 1 draft", got)
+	}
+	// n.loop D49: turned down, they fail as any draft does, but their call is the harness's
+	// ({"held":N}), never words the agent wrote, so no wording takes the blame.
+	before := k.L.R.Trust(ctx, wording)
+	k.Say("not those")
+	var heldFails int
+	k.S.DB.QueryRow(`SELECT COUNT(*) FROM outcomes WHERE kind='draft' AND success=0 AND call_id=''`).Scan(&heldFails)
+	if got, after := tallyOf(k, "browser_send"), k.L.R.Trust(ctx, wording); got != (tally{drafts: 1, turnedDown: 1}) || heldFails != 1 || after != before {
+		t.Fatalf("the owner turned the held requests down: tally %+v, %d failures, the held call's words' record %.3f, then %.3f", got, heldFails, before, after)
 	}
 }

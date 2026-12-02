@@ -105,9 +105,12 @@ func (l *Loop) openRedlines(ctx context.Context, st string) []int64 {
 
 // release is TP-07's held-loop release, read as the outcome ledger settles each turn: a
 // redline left open longer than any redline of its step has stayed open, or a question
-// longer than any question has, is released (closed at the newest sheet). A kept order is
-// a loop only the owner closes. It runs only as a turn is taken, never while idle or in
-// the sleep pass, so with no turns nothing is released (TP-T15).
+// longer than any question has, is released (closed at the newest sheet). A draft is a
+// question: one waiting since it was shown longer than any question has stayed open is
+// released too, closed unsettled (state released): no outcome, no tally, and its bytes
+// never run, since only a waiting draft runs. A kept order is a loop only the owner
+// closes. It runs only as a turn is taken, never while idle or in the sleep pass, so with
+// no turns nothing is released (TP-T15).
 func (l *Loop) release(ctx context.Context) {
 	n := l.tailFrom + int64(len(l.tail)) - 1
 	if n < 1 {
@@ -119,7 +122,8 @@ func (l *Loop) release(ctx context.Context) {
 	}
 	var os []open
 	rows, err := l.S.DB.QueryContext(ctx, `SELECT l.id, l.kind, l.step, t.at FROM loops l JOIN turns t ON t.id = l.opened_turn
-		WHERE l.closed_turn IS NULL AND l.kind IN ('redline', 'question') ORDER BY l.id`)
+		WHERE l.closed_turn IS NULL AND l.kind IN ('redline', 'question')
+		UNION ALL SELECT id, 'draft', '', shown_at FROM drafts WHERE state='waiting'`)
 	if err != nil {
 		return
 	}
@@ -132,15 +136,25 @@ func (l *Loop) release(ctx context.Context) {
 	rows.Close()
 	now := l.Clock.Now()
 	for _, o := range os {
+		pool := o.kind
+		if pool == "draft" {
+			pool = "question"
+		}
 		at, err := time.Parse(time.RFC3339Nano, o.at)
-		if err != nil || now.Sub(at) <= l.heldLine(ctx, o.kind, o.st) {
+		if err != nil || now.Sub(at) <= l.heldLine(ctx, pool, o.st) {
 			continue
 		}
-		if !closedOne(l.S.DB.ExecContext(ctx, `UPDATE loops SET closed_turn=? WHERE id=? AND closed_turn IS NULL`, n, o.id)) {
-			continue
-		}
-		if o.kind == "question" {
-			l.emit(ctx, "question", map[string]any{"question_id": o.id, "state": "closed"}, n)
+		switch o.kind {
+		case "draft":
+			if closedOne(l.S.DB.ExecContext(ctx, `UPDATE drafts SET state='released' WHERE id=? AND state='waiting'`, o.id)) {
+				l.emit(ctx, "draft", map[string]any{"draft_id": o.id, "state": "released"}, n)
+			}
+		case "question":
+			if closedOne(l.S.DB.ExecContext(ctx, `UPDATE loops SET closed_turn=? WHERE id=? AND closed_turn IS NULL`, n, o.id)) {
+				l.emit(ctx, "question", map[string]any{"question_id": o.id, "state": "closed"}, n)
+			}
+		default:
+			l.S.DB.ExecContext(ctx, `UPDATE loops SET closed_turn=? WHERE id=? AND closed_turn IS NULL`, n, o.id)
 		}
 	}
 }
@@ -313,7 +327,11 @@ func (l *Loop) answered(ctx context.Context, n int64, reply []byte) []int64 {
 // turnedDown settles, as the exchange ends, each draft the owner's reply closed that the
 // agent's moves neither ran as drafted nor changed: turned down, a failure (TP-07),
 // counted in its step's tally and charged to the call's wording; a draft written in a
-// turn overheard words opened gets no outcome (TP-06, TP-T7), as its redo gets none.
+// turn overheard words opened gets no outcome (TP-06, TP-T7), as its redo gets none. A
+// browser's held requests (a draft with no call id) carry the harness's call, never words
+// the agent wrote, so their failure is an outcome charged to no wording.
+// shortcut: the browse call that set the requests off goes unblamed; upgrade: pass its
+// turn and call id through the browser's Draft hook and charge its wording.
 func (l *Loop) turnedDown(ctx context.Context, n int64, drafts []int64) {
 	for _, id := range drafts {
 		if !l.settleDraft(ctx, id, "declined", turnedDown, n) || l.R == nil {
@@ -324,6 +342,9 @@ func (l *Loop) turnedDown(ctx context.Context, n int64, drafts []int64) {
 		var heard bool
 		if l.S.DB.QueryRowContext(ctx, `SELECT d.call_id, d.call, COALESCE(t.heard_opened, 0) FROM drafts d LEFT JOIN turns t ON t.id = d.turn WHERE d.id=?`, id).Scan(&callID, &call, &heard) != nil || heard {
 			continue
+		}
+		if callID == "" {
+			call = nil
 		}
 		l.R.Charge(ctx, n, callID, call, false, "draft")
 	}
