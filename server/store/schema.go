@@ -197,8 +197,9 @@ CREATE INDEX drafts_call ON drafts(turn, call_id);`,
 	// every row ever landed; a heard line's words are indexed in heard_symbols, apart from
 	// the thread's (the store refuses them in fragment_symbols), so the lamp's newest heard
 	// lines holding a word pass no thread line and the thread's reads pass no heard line;
-	// and a success's open redlines come off the open loops of that kind, not every loop
-	// ever opened.
+	// a success's open redlines come off the open loops of that kind, not every loop ever
+	// opened; and each step of the loop finds the inbounds not yet taken off those alone,
+	// not every inbound ever queued.
 	`CREATE INDEX heard_source_tick ON heard(source, tick);
 CREATE INDEX heard_covers ON heard(covers) WHERE covers IS NOT NULL;
 CREATE TABLE heard_symbols(fragment INTEGER NOT NULL, symbol INTEGER NOT NULL, PRIMARY KEY(fragment, symbol));
@@ -208,7 +209,8 @@ DELETE FROM fragment_symbols WHERE fragment IN (SELECT id FROM fragments WHERE h
 CREATE TRIGGER fragment_symbols_thread BEFORE INSERT ON fragment_symbols
   WHEN EXISTS (SELECT 1 FROM fragments WHERE id=NEW.fragment AND heard IS NOT NULL)
   BEGIN SELECT RAISE(ABORT, 'a heard line''s words are indexed in heard_symbols'); END;
-CREATE INDEX loops_open_kind ON loops(kind) WHERE closed_turn IS NULL;`,
+CREATE INDEX loops_open_kind ON loops(kind) WHERE closed_turn IS NULL;
+CREATE INDEX inbounds_open ON inbounds(id) WHERE done=0;`,
 }
 
 func (s *Store) migrate() error {

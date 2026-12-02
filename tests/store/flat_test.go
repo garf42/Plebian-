@@ -243,10 +243,11 @@ func (okRun) Run(context.Context, json.RawMessage) (tools.Result, error) {
 }
 
 // D11: a turn whose call succeeds reads the same pages however many redlines were ever
-// opened and closed before it (a thousand on one store, a million on the other, one per
-// turn of TP-T16's stores). A success that finds the open redlines it may close by
-// scanning every loop ever opened grows with them.
-func TestRedlinesFlat(t *testing.T) {
+// opened and closed, and inbounds queued and taken, before it (a thousand of each on one
+// store, a million on the other, one per turn of TP-T16's stores). A turn that finds
+// what is still open (the redlines a success may close, the inbound the loop takes next)
+// by scanning every row ever written grows with them.
+func TestOpenFlat(t *testing.T) {
 	per := map[int]float64{}
 	for _, n := range []int{small, big} {
 		k := kit.New(t, "anthropic", model.Script{Steps: []*model.Step{
@@ -256,6 +257,11 @@ func TestRedlinesFlat(t *testing.T) {
 		if _, err := k.S.DB.Exec(`WITH RECURSIVE i(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM i WHERE x < ?)
 INSERT INTO loops(kind, step, text, opened_turn, closed_turn, call_turn, call_id)
 SELECT 'redline', 'run systemctl', 'run {"command":"systemctl restart nginx"} → Failed to restart nginx.service: Access denied', x, x+1, x, printf('toolu_%d', x) FROM i`, n); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := k.S.DB.Exec(`WITH RECURSIVE i(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM i WHERE x < ?)
+INSERT INTO inbounds(kind, body, at, done)
+SELECT 'readings', printf('{"turn":%d,"readings":[{"id":"toolu_%d","exit":"0","text":"Wed Dec  2 01:00:00 UTC 2026"}]}', x, x), '2026-11-27T15:00:00Z', 1 FROM i`, n); err != nil {
 			t.Fatal(err)
 		}
 		before := pagesRead(t, k.S)
