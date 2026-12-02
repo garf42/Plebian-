@@ -218,14 +218,22 @@ func (s *Store) Verify(ctx context.Context) (turns, heard int, err error) {
 }
 
 // Snapshot writes a consistent copy of the store (write-ahead log included) to dst
-// while the server keeps serving.
+// while the server keeps serving. It is the one way the store is copied (the backup's
+// stage, an update's replay): dst is created empty, the server account's alone (0600),
+// before VACUUM INTO writes a page into it (SQLite takes an empty file as its target and
+// keeps its mode), so no copy is ever readable by the tools user, wherever it lands.
 func (s *Store) Snapshot(ctx context.Context, dst string) error {
 	os.Remove(dst)
-	_, err := s.DB.ExecContext(ctx, `VACUUM INTO ?`, dst)
+	f, err := os.OpenFile(dst, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
 	if err != nil {
 		return err
 	}
-	return os.Chmod(dst, 0o600)
+	f.Close()
+	if _, err := s.DB.ExecContext(ctx, `VACUUM INTO ?`, dst); err != nil {
+		os.Remove(dst)
+		return err
+	}
+	return nil
 }
 
 // Setting reads one setting; "" when unset.

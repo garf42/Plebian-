@@ -192,7 +192,7 @@ func Prepare(ctx context.Context, r Root, s *store.Store, candidate, since strin
 		commit = f[1]
 	}
 	snap := filepath.Join(dir, "store.db")
-	if _, err := s.DB.ExecContext(ctx, `VACUUM INTO ?`, snap); err != nil {
+	if err := s.Snapshot(ctx, snap); err != nil {
 		return "", "", 0, nil, err
 	}
 	defer os.Remove(snap)
