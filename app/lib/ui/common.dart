@@ -372,12 +372,22 @@ List<Held> heldOf(String shown) {
 /// A URL as a stamp shows it: no scheme.
 String bare(String url) => url.replaceFirst(RegExp(r'^[a-z][a-z0-9+.-]*://'), '');
 
-/// A draft's state as a status: its colour, open or settled, and its word.
-(Kind, bool, String) draftState(Object? state) => switch (state) {
-      'ran' => (Kind.green, false, S.placed),
-      'declined' => (Kind.red, false, S.dropped),
-      'failed' => (Kind.red, false, S.failed),
-      _ => (Kind.yellow, true, S.pending),
+/// Every state the server writes to a draft (server/loop), and nothing else:
+/// test/app/test_draft_states_test.dart reads them from the server's source.
+enum DraftState { waiting, ran, failed, declined, superseded, released }
+
+/// A draft's state as a status: its colour, open or settled, and its word. Only
+/// waiting is open. Released (the loop let it go past the question line) and
+/// superseded (the same call drafted again) are closed unsettled: it never ran,
+/// and no one turned it down, so it is a clear record. A state this build does
+/// not know is never drawn as waiting on the owner.
+(Kind, bool, String?) draftState(Object? state) => switch (DraftState.values.asNameMap()[state]) {
+      DraftState.waiting => (Kind.yellow, true, S.pending),
+      DraftState.ran => (Kind.green, false, S.placed),
+      DraftState.declined => (Kind.red, false, S.dropped),
+      DraftState.failed => (Kind.red, false, S.failed),
+      DraftState.released || DraftState.superseded => (Kind.clear, false, S.dropped),
+      null => (Kind.clear, false, null),
     };
 
 /// A draft's step record: run as drafted, changed, turned down (zero counts left out).

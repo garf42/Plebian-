@@ -78,7 +78,7 @@ void main() {
   });
   late final PhoneNotifier notifier;
   AppModel? model;
-  notifier = PhoneNotifier((id) => model?.openAt(id));
+  notifier = PhoneNotifier((p) => model?.opened(p));
   runApp(PlebianApp(
     boot: Boot(
       vault: SecureVault(),

@@ -117,6 +117,7 @@ class OmiControl {
   Future<dynamic> range(bool inRange) => _call('POST', '/control/range', {'in': inRange});
   Future<dynamic> talk(List<Map<String, Object>> lines) => _call('POST', '/control/talk', {'lines': lines});
   Future<dynamic> clock(int deviceUnixMs) => _call('POST', '/control/clock', {'device_unix_ms': deviceUnixMs});
+  Future<dynamic> battery(int level) => _call('POST', '/control/battery', {'level': level});
   Future<Map<String, dynamic>> state() async => await _call('GET', '/control/state') as Map<String, dynamic>;
   Future<Map<String, dynamic>> storage() async => await _call('GET', '/control/storage') as Map<String, dynamic>;
   Future<List<dynamic>> writes() async {

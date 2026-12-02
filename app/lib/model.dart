@@ -91,8 +91,11 @@ class AppModel extends ChangeNotifier {
   bool working = false;
   int revision = 0;
 
-  /// The top-level page: 0 chat, 1 journal, 2 tasks, 3 omi, 4 settings.
-  int tab = 0;
+  /// The top-level pages, in the nav pill's order; [tab] is one of them.
+  static const chatPage = 0, journalPage = 1, tasksPage = 2, omiPage = 3, settingsPage = 4;
+
+  /// The top-level page on view.
+  int tab = chatPage;
   bool navOpen = false;
 
   /// The journal's last tab: days or taps.
@@ -186,7 +189,7 @@ class AppModel extends ChangeNotifier {
   /// answers in their own words.
   void quoteItem(String kind, String id, String text, {String who = '', String when = '', String tone = 'clear'}) {
     quote = Quote(kind, id, text, who: who, when: when, tone: tone);
-    tab = 0;
+    tab = chatPage;
     notifyListeners();
     composerFocus.requestFocus();
   }
@@ -218,7 +221,7 @@ class AppModel extends ChangeNotifier {
 
   /// Journal's taps with [id] open (a search result for a tap).
   void openTap(String id) {
-    tab = 1;
+    tab = journalPage;
     journalTaps = true;
     tapsOpen.add('taps:$id');
     notifyListeners();
@@ -255,9 +258,13 @@ class AppModel extends ChangeNotifier {
   Future<void> makeTap(String at, Json? line) =>
       link.outbox.add('POST', '/v1/taps', {'at': at, 'how': 'app', 'line': line});
 
+  /// A notification was tapped: the Omi page for the Omi's battery, chat at the
+  /// message otherwise.
+  void opened(String payload) => payload == PhoneNotifier.omi ? setTab(omiPage) : openAt(payload);
+
   /// A notification was tapped: chat, at that message.
   void openAt(String eventId) {
-    tab = 0;
+    tab = chatPage;
     focus = eventId;
     notifyListeners();
   }

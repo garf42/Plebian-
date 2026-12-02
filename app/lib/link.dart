@@ -26,10 +26,17 @@ class Backoff {
   void reset() => _d = const Duration(seconds: 1);
 }
 
-/// Raises a phone notification for a message the agent started.
+/// Raises the phone's notifications: a message the agent started, and the Omi's
+/// battery dropping below the line.
 abstract class Notifier {
   Future<void> show(Json event);
+  Future<void> battery(int level);
 }
+
+/// Omi's app notifies once each time the Omi's battery drops below 20%, and again only
+/// after a level above it (omi@2fd0a9d app/lib/providers/device_provider.dart
+/// initiateBleBatteryListener).
+const batteryLow = 20;
 
 String _rand() => List.generate(16, (_) => Random.secure().nextInt(256).toRadixString(16).padLeft(2, '0')).join();
 
@@ -286,6 +293,7 @@ class Link {
     await _detachOmi();
     final d = omi = OmiDevice(t)..listen();
     var down = false; // the transport reported this link dropped
+    var lowTold = false; // this Omi's drop below the battery line is told
     _omiSubs
       ..add(t.connection.listen((up) {
         down = !up;
@@ -303,7 +311,10 @@ class Link {
         await outbox.add('POST', '/v1/taps', {'at': DateTime.now().toUtc().toIso8601String(), 'how': 'omi', 'line': null});
         await d.haptic(hapticShort);
       }))
-      ..add(d.batteryLevels.listen((_) => postOmiState()));
+      ..add(d.batteryLevels.listen((level) {
+        lowTold = _battery(level, lowTold);
+        unawaited(postOmiState());
+      }));
     try {
       await t.connect();
       await _linked(d);
@@ -374,6 +385,17 @@ class Link {
     } finally {
       if (identical(_asking, d)) _asking = null;
     }
+  }
+
+  /// Each level an Omi sends, as Omi's app reads it: below the line it is told once, a
+  /// level above the line lets the next drop be told again, and the line itself does
+  /// neither. [told] is whether this Omi's drop is told already, held per attached Omi (an
+  /// Omi attached in its place has its own battery); returns it after [level].
+  bool _battery(int level, bool told) {
+    if (level > batteryLow) return false;
+    if (level == batteryLow || told) return told;
+    unawaited(notifier.battery(level));
+    return true;
   }
 
   Future<void> postOmiState() async {

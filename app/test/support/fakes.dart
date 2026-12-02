@@ -104,8 +104,11 @@ class FakeApi implements Api {
 
 class FakeNotifier implements Notifier {
   final shown = <Json>[];
+  final batteries = <int>[];
   @override
   Future<void> show(Json event) async => shown.add(event);
+  @override
+  Future<void> battery(int level) async => batteries.add(level);
 }
 
 class FakeSigner implements Signer {
