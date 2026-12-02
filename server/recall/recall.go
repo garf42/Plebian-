@@ -17,6 +17,10 @@ import (
 	"plebian/server/store"
 )
 
+var CoverReach = 1 // SCRATCH
+var CoverWindow = 0 // SCRATCH
+var CoverCands = 0  // SCRATCH
+
 type R struct {
 	S *store.Store
 	G *grammar.G
@@ -223,17 +227,30 @@ func (r *R) Cover(ctx context.Context, frs []grammar.Fragment, turn int64) error
 		// in the one query that finds it: a reached fragment costs no statement of its own.
 		cands := map[int64]reached{}
 		for _, s := range f.Symbols {
-			var c reached
-			err := r.S.DB.QueryRowContext(ctx, `SELECT fs.fragment, fr.turn, fr.start, fr.stop, fr.kind FROM fragment_symbols fs JOIN fragments fr ON fr.id=fs.fragment
-				WHERE fs.symbol=? AND fr.turn IS NOT NULL AND fr.turn < ? AND fr.open=0 ORDER BY fs.fragment DESC LIMIT 1`, s, turn).Scan(&c.id, &c.turn, &c.start, &c.stop, &c.kind)
-			if err == sql.ErrNoRows {
-				continue
+			lim := CoverReach
+			if CoverWindow > 0 {
+				lim = -1
 			}
+			rows, err := r.S.DB.QueryContext(ctx, `SELECT fs.fragment, fr.turn, fr.start, fr.stop, fr.kind FROM fragment_symbols fs JOIN fragments fr ON fr.id=fs.fragment
+				WHERE fs.symbol=? AND fr.turn IS NOT NULL AND fr.turn < ? AND fr.open=0 ORDER BY fs.fragment DESC LIMIT ?`, s, turn, lim)
 			if err != nil {
 				return err
 			}
-			cands[c.id] = c
+			n := 0
+			for rows.Next() {
+				var c reached
+				if rows.Scan(&c.id, &c.turn, &c.start, &c.stop, &c.kind) == nil {
+					if CoverWindow > 0 && n > 0 && c.turn < turn-int64(CoverWindow) {
+						break
+					}
+					n++
+					cands[c.id] = c
+				}
+			}
+			rows.Close()
+			_ = sql.ErrNoRows
 		}
+		CoverCands += len(cands)
 		// The earlier fragment it retraces most (a whole repeat retraces all of it) becomes
 		// its parent (TP-02 step 5); ties go to the newest.
 		var parent int64
