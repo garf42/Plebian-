@@ -131,10 +131,26 @@ func (l *Loop) exchange(ctx context.Context, opener core.Opener, parts []core.Pa
 	// neither runs nor changes by the exchange's end is turned down.
 	var answeredDrafts []int64
 	var answeredAt int64
+	var short []asked // a reply too short to retrace anything: the loops open as it arrived
+	// The held-loop release runs as the ledger settles each round (TP-07). In an exchange the
+	// owner opened it waits until the owner's reply has settled what it settles: the loops
+	// it retraces (their open times join the pools first), the drafts the agent's next move
+	// runs as drafted or changes, and that move's readings, which the next round's ledger
+	// settles. A short reply's newest open loop is read after the release, so a loop past
+	// its line is no longer the newest one open (D48).
+	releasing := func() {
+		l.release(ctx, answeredDrafts)
+		if short != nil {
+			answeredDrafts = append(answeredDrafts, l.newestOpen(ctx, answeredAt, short)...)
+			short = nil
+		}
+	}
 	for round := 0; ; round++ {
 		v := l.inView(start, opener, parts)
 		l.settle(ctx, parts)
-		l.release(ctx)
+		if round > 0 || !ownerOpened {
+			releasing()
+		}
 		spot, shown := open, openShown
 		if round > 0 {
 			spot, shown = l.spotlight(ctx, routes[0], parts)
@@ -187,7 +203,8 @@ func (l *Loop) exchange(ctx context.Context, opener core.Opener, parts []core.Pa
 		ownerIDs = nil
 		if round == 0 && ownerOpened {
 			// The owner's reply closes the questions and drafts it answers (TP-07).
-			answeredAt, answeredDrafts = n, l.answered(ctx, n, l.exOwner)
+			answeredAt = n
+			answeredDrafts, short = l.answered(ctx, n, l.exOwner)
 		}
 		l.spend(ctx, rt.Model.ID, resp.Usage)
 		l.tail = append(l.tail, sh)
@@ -210,6 +227,9 @@ func (l *Loop) exchange(ctx context.Context, opener core.Opener, parts []core.Pa
 			}
 		}
 		if len(calls) == 0 {
+			if round == 0 && ownerOpened {
+				releasing()
+			}
 			l.turnedDown(ctx, answeredAt, answeredDrafts)
 			return nil
 		}
@@ -938,7 +958,9 @@ func (l *Loop) countDraft(ctx context.Context, st string) {
 // settleDraft settles a waiting draft once: its state, the turn that settled it, and the
 // tally of the step it was drafted under (the drafts row's own step, which a composed
 // payload no longer names), by how the owner settled it, in one transaction. A draft no
-// longer waiting is left as it is, so no draft counts twice.
+// longer waiting is left as it is, so no draft counts twice. A draft is a question and
+// closes the way a question does (TP-07): the wall time from its showing to the turn that
+// settled it is a sample of the question pool, the held-loop release's line.
 func (l *Loop) settleDraft(ctx context.Context, id int64, state string, how settlement, turn int64) bool {
 	tx, err := l.S.DB.BeginTx(ctx, nil)
 	if err != nil {
@@ -950,6 +972,15 @@ func (l *Loop) settleDraft(ctx context.Context, id int64, state string, how sett
 	}
 	if _, err := tx.ExecContext(ctx, `UPDATE standing SET `+string(how)+`=`+string(how)+`+1 WHERE step=(SELECT step FROM drafts WHERE id=?)`, id); err != nil {
 		return false
+	}
+	var shown, settled string
+	tx.QueryRowContext(ctx, `SELECT d.shown_at, t.at FROM drafts d, turns t WHERE d.id=? AND t.id=?`, id, turn).Scan(&shown, &settled)
+	start, e1 := time.Parse(time.RFC3339Nano, shown)
+	end, e2 := time.Parse(time.RFC3339Nano, settled)
+	if e1 == nil && e2 == nil && !end.Before(start) {
+		if heldSample(ctx, tx, poolKey("question", ""), end.Sub(start)) != nil {
+			return false
+		}
 	}
 	if tx.Commit() != nil {
 		return false
