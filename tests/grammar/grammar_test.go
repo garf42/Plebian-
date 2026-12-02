@@ -7,6 +7,7 @@ import (
 	"go/token"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -121,6 +122,34 @@ func TestFirstSightingCounts(t *testing.T) {
 	r2.Close()
 	if len(turns) < 2 || turns[0] != 1 {
 		t.Fatalf("label %q uses at turns %v: the first sighting was not credited", g.Expansion(label), turns)
+	}
+}
+
+// TP-02 steps 3–5: once a label's second sighting forms it, the fragment of its first
+// sighting holds it on the (symbol, fragment) index, as every fragment indexed since does;
+// each fragment of that turn is respelled when a label first seen in it forms.
+func TestFirstSightingHoldsItsLabel(t *testing.T) {
+	s, g := open(t)
+	lines := []string{"the north gate code is 4417", "bring the long ladder"}
+	first := seal(t, s, g, sheet(core.Owner, lines[0]+"\n"+lines[1]))
+	held := func(query string, arg ...any) (out []int64) {
+		rows, _ := s.DB.Query(query+` ORDER BY symbol`, arg...)
+		defer rows.Close()
+		for rows.Next() {
+			var x int64
+			rows.Scan(&x)
+			out = append(out, x)
+		}
+		return out
+	}
+	for i, line := range lines {
+		n := seal(t, s, g, sheet(core.Agent, line))
+		had := held(`SELECT symbol FROM fragment_symbols WHERE fragment=(SELECT id FROM fragments WHERE turn=? ORDER BY id LIMIT 1 OFFSET ?)`, first, i)
+		for _, sym := range held(`SELECT fs.symbol FROM fragment_symbols fs JOIN fragments f ON f.id=fs.fragment WHERE f.turn=?`, n) {
+			if l, _, _ := g.Node(sym); l != 0 && !slices.Contains(had, sym) {
+				t.Fatalf("told again, %q forms label %q, but the line it was first seen in (turn %d) does not hold it", line, g.Expansion(sym), first)
+			}
+		}
 	}
 }
 
