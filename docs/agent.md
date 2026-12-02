@@ -31,7 +31,11 @@ What runs on the owner's box: the turn loop, models, tools, the browser, safety,
   - The stand-in model is shown one word and its reply's words are written, once, into that word's row: the owner's words new to the thread as the exchange opens (the lamp reads them that turn), the words of open loops after it (the heard wake reads them).
   - With no stand-in model picked, rows wait unwritten; they are written once one is.
 - **Model list from the provider:** Setup reads the provider's own model listing; the owner picks. No model names are built in. The wire format is whichever listing call the endpoint answers.
-- **Counting:** every request is counted in the target model's tokens before it is sent: by the provider's own counter where it has one, else by that model's highest tokens per byte in its usage reports (its first request measures it), so a count never falls short. The context limit comes from the listing, else from an overflow error or a usage report counting fewer input tokens than were sent (a runtime that truncates); B never passes it.
+- **Counting:** every request is counted in the target model's tokens before it is sent, never short of what the model reads.
+  - By the provider's own counter where it has one.
+  - Else one token per byte of the request, raised to that model's highest tokens per byte in its usage reports where one passes it: a token covers at least one byte (byte-level BPE builds every token from the 256 byte symbols; SentencePiece falls back to bytes), so a request denser than every report before it still counts at or above what the model reads.
+  - A span (a band, a reading, the spotlight's share) counts by the same bound; on a model its provider counts, a span plans a fill at the model's highest tokens per byte reported, and the request's own count holds the request to B.
+  - The context limit comes from the listing, else from an overflow error or a usage report counting fewer input tokens than were sent (a runtime that truncates); B never passes it.
 - **Caching:** the band order (TP-04) is a prefix order, so it caches on every provider: explicit breakpoints where the provider uses them (Anthropic), automatic prefix caching elsewhere.
 - **Thinking:** passed back within a tool round where the provider requires it; never stored; dropped when the exchange closes.
 - **Fallback:** an ordered provider list. A failed call is retried as the provider's `Retry-After` says while the wait stays within the owner's usual time to answer the agent; past that, the next provider takes the turn. Each model keeps its own budget state (TP-06).
@@ -226,3 +230,4 @@ Each tool is one line in the tool band (TP-04): a name and what it does. Each st
 - Tailscale pricing (Apr 2026 update: Personal plan free); tsnet: tailscale.com/docs/features/tsnet (a tailnet device embedded in a Go program on a userspace network stack; sign-in link or auth key; any control server).
 - Android developer verification: developer.android.com/developer-verification.
 - Ponytail (MIT): github.com/DietrichGebert/ponytail — the build's decision ladder.
+- Radford et al. (2019), Language models are unsupervised multitask learners, §2.2 (byte-level BPE); SentencePiece byte fallback (github.com/google/sentencepiece, --byte_fallback): a token covers at least one byte.
