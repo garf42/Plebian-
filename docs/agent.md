@@ -93,7 +93,8 @@ Each tool is one line in the tool band (TP-04): a name and what it does. Each st
     - It lists 25 conversations and reads up to 500 texts from each whose last text is newer than the cursor (the bridge's own sizes), and hands them over oldest first; a text both pushed and read back lands once.
     - The cursor is the newest last-text stamp the last successful read-back listed: the phone's own clock, never compared with the server's. A BROWSER_ACTIVE with nothing newer reads no conversation.
     - The first read-back after pairing lands nothing and only sets the cursor.
-    - A read-back that fails ends the stream; the feed connects again at half the owner's usual time to answer and reads back from the same cursor.
+    - A read-back runs beside the stream, as the bridge's resync does: texts pushed while it waits on the phone land at once.
+    - A read-back that fails leaves the stream up and the cursor where it was; the next BROWSER_ACTIVE reads back from it.
   - Google ending the session — the pairing gone, bad credentials, or the long poll answered 401, as mautrix-gmessages reads them — unpairs the link and the Texts row reads `signed out`; any other dropped stream is tried again at half the owner's usual time to answer.
   - If Google refuses the sign-in in Plebian's browser, the Texts row takes the cookies of a session signed in elsewhere (a private window): a JSON object, a Cookie header, or a cURL command copied from that browser's developer tools.
 
