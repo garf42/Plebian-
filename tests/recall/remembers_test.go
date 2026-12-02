@@ -15,7 +15,8 @@ import (
 // is the stand-in that answers only from what its request shows (G036). A re-tell is the
 // owner telling again a fact the store held, because the agent asked for it (TP-06); a
 // repeat of a struck step is a call of a step without the words a redo of it added
-// (TP-07), counted from the sealed sheets.
+// (TP-07), counted from the sealed sheets. Each life keeps its median word every
+// SleepTurns turns, as the sleep pass does, since the lamp's reach reads it.
 func TestTP17Remembers(t *testing.T) {
 	long(t)
 	events := year.Year(1)
@@ -29,6 +30,7 @@ func TestTP17Remembers(t *testing.T) {
 			t0 := time.Now()
 			for i, e := range events {
 				l.live(e)
+				l.sleep(t)
 				// A line a season (the year's month), so a run hours long shows where it is.
 				if i+1 == len(events) || events[i+1].Day/31 != e.Day/31 {
 					t.Logf("%s: day %d, %d turns, %d re-tells (%v)", name, e.Day+1, l.k.Turns(), l.retells, time.Since(t0).Round(time.Second))

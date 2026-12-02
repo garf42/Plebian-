@@ -335,7 +335,7 @@ func TestLampUntilConsolidated(t *testing.T) {
 	newest := say("the reservation was moved to april")
 	say("the ferry was cancelled once")
 	say(fmt.Sprintf("the code for shed %d is", n+1)) // fine is one use rarer than the shed words
-	now := 2*span + 2                               // the turn being assembled
+	now := 2*span + 2                                // the turn being assembled
 	for n < now-span-1 {
 		shed()
 	}

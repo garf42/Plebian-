@@ -26,8 +26,10 @@ import (
 // takes no longer than on a thousand-turn store, within noise. Both stores live the same
 // recent history through the real loop (n.assemble MR-3); the million-turn store has
 // 999,000-odd turns of the synthetic year beneath it, written at the grammar and
-// use-table level (G036). Then the same events are lived on both, one store after the
-// other, and each stage of each turn's memory work is timed: the round trip and index
+// use-table level (G036). Each keeps its median word every SleepTurns turns, as the
+// sleep pass does, since the lamp's reach reads it. Then the same events are lived on
+// both, one store after the other, and each stage of each turn's memory work is timed:
+// the round trip and index
 // (n.grammar), the cover of earlier lines (n.recall), the budget controller's read of the
 // outcomes settled since the last opening and the opening request's spotlight, bands,
 // build and count (n.assemble), and the whole event through the loop.
@@ -48,6 +50,7 @@ func TestTP16FlatPerTurn(t *testing.T) {
 	r := 0
 	for ; s1.k.Turns() < small; r++ {
 		s1.live(events[r])
+		s1.sleep(t)
 	}
 	recent := s1.k.Turns()
 
@@ -59,6 +62,7 @@ func TestTP16FlatPerTurn(t *testing.T) {
 	t0 = time.Now()
 	for _, e := range events[:r] {
 		s2.live(e)
+		s2.sleep(t)
 	}
 	t.Logf("recent history: %d events, %d turns on the small store, %d on the big one (%v)", r, recent, s2.k.Turns(), time.Since(t0).Round(time.Second))
 	if s2.k.Turns() != big {
@@ -119,6 +123,7 @@ func TestTP16FlatPerTurn(t *testing.T) {
 			for _, s := range stages {
 				samples[l][s] = append(samples[l][s], l.cur[s])
 			}
+			l.sleep(t)
 		}
 	}
 	var fails []string

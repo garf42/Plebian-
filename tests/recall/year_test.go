@@ -175,6 +175,22 @@ type life struct {
 	start   time.Time
 	retells int
 	cur     map[string]time.Duration // this event's time per stage, while one is timed
+	slept   int                      // turns at the last sleep
+}
+
+// sleep keeps the store's median word, the part of the sleep pass the lamp's reach reads,
+// as the loop's pass does every SleepTurns turns when the agent never idles. The kit
+// wires no sleep pass (G094), so the covering zero point stays 0. It runs between events,
+// never inside a timed one.
+func (l *life) sleep(t testing.TB) {
+	n := l.k.Turns()
+	if n/core.Defaults.SleepTurns == l.slept/core.Defaults.SleepTurns {
+		return
+	}
+	l.slept = n
+	if err := l.k.R.KeepMedianWord(context.Background()); err != nil {
+		t.Errorf("the sleep pass at turn %d: %v", n, err)
+	}
 }
 
 // newLife opens the store in dir with B pinned at its start (TP-06): neither life runs the
