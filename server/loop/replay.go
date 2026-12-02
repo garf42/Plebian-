@@ -2,6 +2,7 @@ package loop
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"strings"
 	"time"
@@ -62,10 +63,34 @@ func opens(sh core.Sheet, prev *core.Sheet) bool {
 	return true
 }
 
+// carried is what a turn's request held besides the turn's own inbound, kept with its
+// sheet (turns.bands) so the replay rebuilds that request as it was (AG-08): each strata
+// band's sha and how many tail sheets came before the turn. A fold, a cold re-rank and a
+// ceiling's fold each leave the record as it is at the next seal, so nothing is read back
+// from when bands were rebuilt.
+type carried struct {
+	Deep   []byte `json:"deep"`
+	Recent []byte `json:"recent"`
+	Tail   int    `json:"tail"`
+}
+
+// carrying is the record of the request about to be sealed: the bands it read and the tail
+// as it stands, the turn being sealed left out.
+func (l *Loop) carrying(ctx context.Context) string {
+	var deep, recent []byte
+	if l.A != nil {
+		deep, recent = l.A.Bands(ctx)
+	}
+	d, r := core.Hash(deep), core.Hash(recent)
+	b, _ := json.Marshal(carried{Deep: d[:], Recent: r[:], Tail: len(l.tail)})
+	return string(b)
+}
+
 // Opening rebuilds the request that opened an exchange at sealed turn n, for model: the
-// strata bands in effect at n (the bands rows a fold at or before n wrote), the tail since
-// that fold (the newest sheet never folds, so it starts one before the fold's turn), n's
-// inbound, and the tool band as it is now.
+// strata bands and the tail its request carried (turns.bands), n's inbound, and the tool
+// band as it is now. A turn sealed before that record was kept ('[]') is read as before
+// it: the bands rows a fold at or before n wrote, and the tail since that fold (the newest
+// sheet never folds, so it starts one before the fold's turn).
 // shortcut: the spotlight, computed from the store as it stood and not kept per turn, is
 // left out; upgrade: keep each opening's spotlight bytes (a blob, its sha in turns.bands)
 // at seal, and this request is the one the owner lived.
@@ -75,20 +100,29 @@ func (l *Loop) Opening(ctx context.Context, n int64, model string) (models.Reque
 		return models.Request{}, err
 	}
 	in := assemble.Input{Model: model, Tools: l.Tools.Band()}
-	var fold int64
-	l.S.DB.QueryRowContext(ctx, `SELECT COALESCE(MAX(turn),0) FROM bands WHERE turn <= ?`, n).Scan(&fold)
-	for _, layer := range []string{"deep", "recent"} {
-		var b []byte
-		l.S.DB.QueryRowContext(ctx, `SELECT bytes FROM bands WHERE layer=? AND turn <= ? ORDER BY id DESC LIMIT 1`, layer, n).Scan(&b)
-		if layer == "deep" {
-			in.Deep = b
-		} else {
-			in.Recent = b
+	var raw string
+	l.S.DB.QueryRowContext(ctx, `SELECT bands FROM turns WHERE id=?`, n).Scan(&raw)
+	var from int64
+	if c := (carried{}); json.Unmarshal([]byte(raw), &c) == nil {
+		l.S.DB.QueryRowContext(ctx, `SELECT bytes FROM bands WHERE layer='deep' AND sha=? ORDER BY id DESC LIMIT 1`, c.Deep).Scan(&in.Deep)
+		l.S.DB.QueryRowContext(ctx, `SELECT bytes FROM bands WHERE layer='recent' AND sha=? ORDER BY id DESC LIMIT 1`, c.Recent).Scan(&in.Recent)
+		from = n - int64(c.Tail)
+	} else {
+		var fold int64
+		l.S.DB.QueryRowContext(ctx, `SELECT COALESCE(MAX(turn),0) FROM bands WHERE turn <= ?`, n).Scan(&fold)
+		for _, layer := range []string{"deep", "recent"} {
+			var b []byte
+			l.S.DB.QueryRowContext(ctx, `SELECT bytes FROM bands WHERE layer=? AND turn <= ? ORDER BY id DESC LIMIT 1`, layer, n).Scan(&b)
+			if layer == "deep" {
+				in.Deep = b
+			} else {
+				in.Recent = b
+			}
 		}
-	}
-	from := fold - 1
-	if fold == 0 {
-		l.S.DB.QueryRowContext(ctx, `SELECT COALESCE(MIN(id),0) FROM turns`).Scan(&from)
+		from = fold - 1
+		if fold == 0 {
+			l.S.DB.QueryRowContext(ctx, `SELECT COALESCE(MIN(id),0) FROM turns`).Scan(&from)
+		}
 	}
 	for id := from; id < n; id++ {
 		t, err := l.S.Turn(ctx, id)

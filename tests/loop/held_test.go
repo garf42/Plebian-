@@ -32,7 +32,8 @@ func stillOpen(k *kit.Kit) string {
 // TP-07, cold start, n.loop D32, D33, D35: a loop left open longer than any loop of its
 // step, or any question, has stayed open is released; until the store has its own
 // samples, a loop is held a day. A kept order is only the owner's to close. Nothing is
-// released while no turn is taken (TP-T15).
+// released while no turn is taken (TP-T15). The owner's messages here neither retrace the
+// question nor run shorter than the median line, so no reply closes it (TP-07).
 func TestHeldLoopReleased(t *testing.T) {
 	k := kit.New(t, "anthropic", model.Script{Steps: []*model.Step{
 		call("run", `{"command":"systemctl restart nginx"}`),
@@ -47,7 +48,7 @@ func TestHeldLoopReleased(t *testing.T) {
 		t.Fatalf("before any wait: %s", s)
 	}
 	k.Clock.Advance(23 * time.Hour)
-	k.Say("status?")
+	k.Say("how are the fence posts holding up this week")
 	if s := stillOpen(k); s != "redlines [true], questions [true], orders [true]" {
 		t.Fatalf("held under a day, at the cold start: %s", s)
 	}
@@ -58,7 +59,7 @@ func TestHeldLoopReleased(t *testing.T) {
 	if s := stillOpen(k); s != "redlines [true], questions [true], orders [true]" {
 		t.Fatalf("released with no turn taken: %s", s)
 	}
-	k.Say("anything else?")
+	k.Say("anything else on the list for the yard today")
 	if s := stillOpen(k); s != "redlines [false], questions [false], orders [true]" {
 		t.Fatalf("held past a day: %s, want the redline and the question released and the order kept", s)
 	}
@@ -66,6 +67,40 @@ func TestHeldLoopReleased(t *testing.T) {
 	k.S.DB.QueryRow(`SELECT COUNT(*) FROM events WHERE type='question' AND json_extract(body, '$.state')='closed'`).Scan(&closed)
 	if closed != 1 {
 		t.Fatalf("the released question's item was not closed (%d events)", closed)
+	}
+}
+
+// TP-07, n.loop D48: a draft is a question, so one left waiting longer than any question
+// has stayed open (a day at the cold start) is released as the next turn is taken: closed
+// unsettled, no outcome and no tally, so a later short reply turns down nothing it did not
+// see, and the agent repeating the call drafts it anew rather than running the old bytes.
+func TestHeldDraftReleased(t *testing.T) {
+	s := &sends{}
+	invoice := `{"to":"bob@example.test","body":"the culvert invoice"}`
+	k := kit.New(t, "anthropic", model.Script{Steps: []*model.Step{
+		{Match: `post bob the invoice`, Reply: &model.Reply{ToolCalls: []model.ToolCall{{Name: "mail_send", Input: []byte(invoice)}}}},
+		{Match: `drafted`, Reply: &model.Reply{Text: "Drafted."}},
+		{Match: `send bob that invoice`, Reply: &model.Reply{ToolCalls: []model.ToolCall{{Name: "mail_send", Input: []byte(invoice)}}}},
+		{Match: `drafted`, Reply: &model.Reply{Text: "Drafted again."}},
+	}, Default: &model.Reply{Text: "Nothing new."}}, s)
+	const st = "mail_send bob@example.test"
+	k.Say("post bob the invoice for the culvert")
+	k.Clock.Advance(23 * time.Hour)
+	k.Say("how are the fence posts holding up this week")
+	if got := draftStates(k); len(got) != 1 || got[0] != "waiting" {
+		t.Fatalf("held under a day, at the cold start: drafts %v", got)
+	}
+	k.Clock.Advance(49 * time.Hour)
+	k.Say("good night")
+	var fails, released int
+	k.S.DB.QueryRow(`SELECT COUNT(*) FROM outcomes WHERE kind='draft'`).Scan(&fails)
+	k.S.DB.QueryRow(`SELECT COUNT(*) FROM events WHERE type='draft' AND json_extract(body, '$.state')='released'`).Scan(&released)
+	if got, states := tallyOf(k, st), draftStates(k); len(states) != 1 || states[0] != "released" || got != (tally{drafts: 1}) || fails != 0 || released != 1 {
+		t.Fatalf("held three days, then a short reply: drafts %v, tally %+v, %d draft failures, %d released events", states, got, fails, released)
+	}
+	k.Say("send bob that invoice now please")
+	if states := draftStates(k); len(states) != 2 || states[1] != "waiting" || len(s.sent()) != 0 {
+		t.Fatalf("the agent repeated the released draft's call: drafts %v, sent %d", states, len(s.sent()))
 	}
 }
 

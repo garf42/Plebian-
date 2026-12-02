@@ -91,7 +91,7 @@ type TurnMeta struct {
 	OutsideInView bool
 	Model         string
 	RequestID     string
-	Bands         string // JSON list of band shas the request used
+	Bands         string // JSON: what the request held besides the turn's inbound (the loop's record, for replay)
 }
 
 // Durable runs an exec whose commit must be on disk before the caller goes on (a sealed
