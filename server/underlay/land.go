@@ -84,7 +84,9 @@ func (u *U) fragments(ctx context.Context, id int64) ([]int64, error) {
 		}
 		// A heard line's words are indexed apart from the thread's (migration 12).
 		for x := range seen {
-			u.S.DB.ExecContext(ctx, `INSERT OR IGNORE INTO heard_symbols(fragment, symbol) VALUES(?,?)`, fid, x)
+			if _, err := u.S.DB.ExecContext(ctx, `INSERT OR IGNORE INTO heard_symbols(fragment, symbol) VALUES(?,?)`, fid, x); err != nil {
+				return nil, err
+			}
 			all = append(all, x)
 		}
 	}

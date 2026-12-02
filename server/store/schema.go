@@ -195,11 +195,12 @@ CREATE INDEX drafts_call ON drafts(turn, call_id);`,
 	// comes off (source, tick), not its source's every row; whether a row already landed
 	// under its key was since covered by a newer reading, off the rows that cover, not
 	// every row ever landed; a heard line's words are indexed in heard_symbols, apart from
-	// the thread's (the store refuses them in fragment_symbols), so the lamp's newest heard
-	// lines holding a word pass no thread line and the thread's reads pass no heard line;
-	// a success's open redlines come off the open loops of that kind, not every loop ever
-	// opened; and each step of the loop finds the inbounds not yet taken off those alone,
-	// not every inbound ever queued.
+	// the thread's (each index refuses the other's lines), so the lamp's newest heard lines
+	// holding a word pass no thread line and the thread's reads pass no heard line; a talk
+	// stretch takes the taps made while it was heard off the taps by time, not every tap
+	// ever made (a day's taps come off it too); a success's open redlines come off the open
+	// loops of that kind, not every loop ever opened; and each step of the loop finds the
+	// inbounds not yet taken off those alone, not every inbound ever queued.
 	`CREATE INDEX heard_source_tick ON heard(source, tick);
 CREATE INDEX heard_covers ON heard(covers) WHERE covers IS NOT NULL;
 CREATE TABLE heard_symbols(fragment INTEGER NOT NULL, symbol INTEGER NOT NULL, PRIMARY KEY(fragment, symbol));
@@ -209,6 +210,10 @@ DELETE FROM fragment_symbols WHERE fragment IN (SELECT id FROM fragments WHERE h
 CREATE TRIGGER fragment_symbols_thread BEFORE INSERT ON fragment_symbols
   WHEN EXISTS (SELECT 1 FROM fragments WHERE id=NEW.fragment AND heard IS NOT NULL)
   BEGIN SELECT RAISE(ABORT, 'a heard line''s words are indexed in heard_symbols'); END;
+CREATE TRIGGER heard_symbols_heard BEFORE INSERT ON heard_symbols
+  WHEN NOT EXISTS (SELECT 1 FROM fragments WHERE id=NEW.fragment AND heard IS NOT NULL)
+  BEGIN SELECT RAISE(ABORT, 'a thread line''s words are indexed in fragment_symbols'); END;
+CREATE INDEX taps_at ON taps(at);
 CREATE INDEX loops_open_kind ON loops(kind) WHERE closed_turn IS NULL;
 CREATE INDEX inbounds_open ON inbounds(id) WHERE done=0;`,
 }
