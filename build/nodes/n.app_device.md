@@ -6,6 +6,7 @@ spec: PL-02, PL-04; constitution src.omi; Omi app device code (MIT) `app/lib/ser
 [BINDING] origin: specified
 - in: src.omi — the Omi over BLE: audio service 19B10000-E8F2-537E-4F6C-D104768A1214 (data …0001, codec …0002), button 23BA7924-0000-1000-7450-346EAC492E92 (trigger …7925), storage 30295780-4301-EABD-2904-2849ADFEAE43 (data …5781, control …5782), time sync 19B10030-… (write …0031, read …0032), haptic CAB1AB95-2EA5-4F4D-BB56-874B72CFC984 (…AB96), battery 0x180F, device information 0x180A
 - in: n.app — the server's sha256 acknowledgement of each offline file
+- in: n.firmware — the Omi firmware package, through the server: GET /v1/firmware (tag, DIS model, firmware revision, image hashes) and the image bytes, offered only to an Omi of the package's model and revision
 
 ## guarantee
 [BINDING] origin: specified

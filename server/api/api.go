@@ -9,7 +9,6 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/x509"
-	"database/sql"
 	"encoding/base32"
 	"encoding/base64"
 	"encoding/json"
@@ -622,5 +621,3 @@ func (a *Server) blob(w http.ResponseWriter, r *http.Request, _ string) {
 }
 
 var errNotFound = errors.New("not found")
-
-func isNoRows(err error) bool { return errors.Is(err, sql.ErrNoRows) }

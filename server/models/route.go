@@ -52,17 +52,24 @@ func SendWithin(ctx context.Context, p *Provider, r Request, window time.Duratio
 }
 
 // Counter counts requests in each target model's tokens before they are sent: the
-// provider's own counter where it has one, else the model's highest tokens per byte seen
-// in its usage reports. Before any report the ratio is 1 token per byte, an upper bound
-// (a token covers at least one byte), so a count never falls short.
+// provider's own counter where it has one, else one token per byte of the request, raised
+// to the model's highest tokens per byte in its usage reports where one passes it. A token
+// covers at least one byte (byte-level BPE builds every token from one or more of the 256
+// byte symbols; SentencePiece falls back to bytes), so a request's bytes bound its tokens
+// whatever it carries; a lower report never lowers the bound, since a later request can be
+// denser than every report before it (a hex dump after English). A span of text (a band, a
+// reading, the spotlight's cap) counts by the same bound, except for a model its provider
+// counts: there the span's count plans a fill at the highest tokens per byte reported, and
+// the request's own count holds it to B.
 type Counter struct {
-	mu    sync.Mutex
-	Ratio map[string]float64 `json:"ratio"` // model -> highest tokens/byte reported
-	Limit map[string]int     `json:"limit"` // model -> context limit learned from errors or truncation
+	mu      sync.Mutex
+	Ratio   map[string]float64 `json:"ratio"`   // model -> highest tokens/byte reported
+	Limit   map[string]int     `json:"limit"`   // model -> context limit learned from errors or truncation
+	Counted map[string]bool    `json:"counted"` // model -> its provider counts its requests
 }
 
 func NewCounter() *Counter {
-	return &Counter{Ratio: map[string]float64{}, Limit: map[string]int{}}
+	return &Counter{Ratio: map[string]float64{}, Limit: map[string]int{}, Counted: map[string]bool{}}
 }
 
 func (c *Counter) MarshalState() []byte {
@@ -82,11 +89,17 @@ func (c *Counter) LoadState(b []byte) {
 	if c.Limit == nil {
 		c.Limit = map[string]int{}
 	}
+	if c.Counted == nil {
+		c.Counted = map[string]bool{}
+	}
 }
 
-// Count returns the token count of r for p's model.
+// Count returns the token count of r for p's model, never short of the provider's.
 func (c *Counter) Count(ctx context.Context, p *Provider, r Request) (int, error) {
 	if n, ok, err := p.Count(ctx, r); err == nil && ok {
+		c.mu.Lock()
+		c.Counted[r.Model] = true
+		c.mu.Unlock()
 		return n, nil
 	}
 	body, err := p.Body(r)
@@ -94,21 +107,19 @@ func (c *Counter) Count(ctx context.Context, p *Provider, r Request) (int, error
 		return 0, err
 	}
 	c.mu.Lock()
-	ratio, ok := c.Ratio[r.Model]
-	c.mu.Unlock()
-	if !ok {
-		ratio = 1
-	}
-	return int(math.Ceil(float64(len(body)) * ratio)), nil
+	defer c.mu.Unlock()
+	return int(math.Ceil(float64(len(body)) * max(1, c.Ratio[r.Model]))), nil
 }
 
-// CountText counts a span of text for model by the same rule (for budgeting bands).
+// CountText counts a span of text for model (to fill bands and readings): one token per
+// byte or the model's highest report past it; for a model its provider counts, the
+// highest report (one token per byte before any).
 func (c *Counter) CountText(model string, b []byte) int {
 	c.mu.Lock()
+	defer c.mu.Unlock()
 	ratio, ok := c.Ratio[model]
-	c.mu.Unlock()
-	if !ok {
-		ratio = 1
+	if !ok || !c.Counted[model] {
+		ratio = max(1, ratio)
 	}
 	return int(math.Ceil(float64(len(b)) * ratio))
 }

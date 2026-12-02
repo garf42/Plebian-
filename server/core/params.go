@@ -4,7 +4,8 @@ import "time"
 
 // Params are the Parameter schedule's values (docs/tracer-paper-memory.md). Rows marked
 // Default there are conventions awaiting a fit from the store's own history (gap G001);
-// each is a named field so the sleep pass can refit it and a replay can show its effect.
+// each is a named field, so a refit from the store's history can replace it and a replay can
+// show its effect; the sleep pass refits none of them yet (G001).
 type Params struct {
 	ColdStart int // samples before the store's own fits replace the priors
 
@@ -39,7 +40,7 @@ type Params struct {
 	ClockDateWindow time.Duration // same date within a day and three hours
 
 	WakeLines      int           // heard wake: three lines
-	WakeDecoyEvery time.Duration // decoys light about once in four days
+	WakeDecoyEvery time.Duration // decoys light about once in four days (no code reads it: the lamp's line stands in, G001)
 
 	SleepIdle  time.Duration // 10 minutes idle
 	SleepTurns int           // or every 500 turns

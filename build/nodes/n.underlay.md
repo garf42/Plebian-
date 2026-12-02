@@ -7,12 +7,13 @@ spec: TP-01 (underlay lamp), TP-02 step 8 (lookup), TP-03 (`heard`), TP-07 (hear
 - in: n.grammar — the round trip per source, on each source's own edit costs
 - in: n.audio — stretches: lines per speaker (named or an unknown-voice id), wall times, a pointer to the audio original; newer readings of the same audio; taps (wall time, made on the Omi or in the app, the owner's note); questions it raises (an unnamed voice heard twice, the Omi gone silent)
 - in: n.feeds — messages and calendar entries as received, with sender, wall time and a pointer to the original; questions from its silence watch
+- in: n.store — heard rows and heard_symbols: a heard line's words indexed apart from the thread's fragment_symbols, each index refusing the other's lines (migration 12)
 
 ## guarantee
 [BINDING] origin: specified
 - out: heard rows (one per stretch, message or entry; exact; hashed; pointing to the original); landings (batches) naming the loops and kept orders each lit; lookup results as row ids; tap pointer rows; per-source counts, medians and frequencies
 - a landing opens at most one turn however much it holds, and none when it lights nothing
-- a heard line lights a loop only past the decoy line of TP-07; background talk sharing common words lights nothing
+- a heard line lights a loop only as one of three lines of a landing (WakeLines), each lit by the loop's words past the underlay lamp's line (TP-01: 14 bits with one word past 10), the stand-in for TP-07's decoy line until a landing records what closed loops score (G001); background talk sharing common words lights nothing
 - nothing heard settles a line, closes a loop, gives an order or counts as a re-tell
 - lookup returns ids; the rows it found are quoted for that request only and never copied into the stack; given a message's row id, lookup puts that message's attachments, as files, in the tools' outside folder, and its reading lists what it put there; the body stays a heard row and is never put out
 - a row that arrives late or out of order lands at its wall time; a later transcript of the same audio, or an edit to a message or entry, covers the earlier row
@@ -56,9 +57,14 @@ fixtures: `tests/underlay/` scripted moments (two spoken answers, an overheard g
   kill_test: tests/underlay/standin_test.go TestStandInsStayOffTheHeardLamp
   negative_check: seen red (2026-12-01, Lit passing stand-ins) — standin_test.go:53: a stand-in reached the heard lamp
   status: killed
+- D7: one lit line of a landing wakes a loop (the wake's three lines dropped)
+  kill_test: tests/underlay/standin_test.go TestStandInsReachTheWake
+  negative_check: seen red (2026-12-02, local amd64 go test on wf/r7-contracts 6c443b1, Land waking on any one lit line) — standin_test.go:29: stand-in row written false: the landing opened 1 turns, want 0; with the wake line alone dropped (wakeLine 0) every underlay test stays green: each lit line already carries the lamp's LampBits, so three lit lines always reach LampBits × WakeLines and the line adds nothing to the three lines
+  status: killed
 
 ## clauses
-(none yet)
+- [BINDING] origin: derived — TP-07 heard wake as built: a landing lights an open loop or kept order when three of its lines (WakeLines) are each lit by the loop's words past the lamp's line (LampBits with one word past LampWordBits, stand-ins at half weight); TP-07's decoy line (closed loops lighting about once in WakeDecoyEvery) is not built, since no landing records what closed loops score, and nothing reads WakeDecoyEvery (G001) (kill_test: tests/underlay/standin_test.go TestStandInsReachTheWake)
 
 ## open gaps
+- G001 — default parameters are conventions awaiting refit (the lamp's line on three lines stands in for the decoy line)
 - G005 — calendar feed refresh delay

@@ -206,7 +206,7 @@ There is no knee: retrieval holds deep into a long window, while reasoning over 
   - Re-tell of a line that was in view → the model missed what it was shown (the taper itself). Those, failed calls and redos feed a CUSUM (Page's test) that catches a rise too small for any window of 20 to separate; B shrinks by a quarter when it crosses.
   - Any other re-tell is the lamp's miss and leaves B alone; so does a correction of a line written from heard speech (that miss is the recognizer's, so speech's edit costs are refit instead).
   - Growth waits for a signal because harm from length is quiet (unlike TCP, where loss is loud).
-  - When the model behind the agent changes, B restarts at 32K and the controller finds the new taper on its own. Each model keeps its own controller state.
+  - A model new to the agent starts at 32K and the controller finds its taper on its own. Each model keeps its own controller state, so a model switched back to resumes the B its state holds.
 
 ---
 
@@ -345,7 +345,7 @@ How the harness meets the rest of Plebian. Each line extends a rule above withou
 | Standing | the owner's line | Offered once a step's τ reaches the lowest at which the owner has granted a step of the same tool; holds while τ stays at or above where granted; granted only by the owner |
 | Stop window · lead | the owner's time to answer | Fit by the sleep pass; until the store has its own, a calendar entry comes due at the reminder set on it |
 | Budget floor / start / ceiling | 16K / 32K / 200K | NoLiMa best effective length / RULER effective length / a stop |
-| Budget moves | +8K, ×0.75 | Default. Up on a re-tell the next step would have shown, at most once per 20 outcomes; down when a CUSUM on failures, redos and in-view re-tells detects a 10-point rise over their rate at 32K, tuned to about one false alarm per 1,000 outcomes (Page). Corrections of heard-speech lines refit speech's edit costs and never reach the CUSUM. A new model restarts at 32K |
+| Budget moves | +8K, ×0.75 | Default. Up on a re-tell the next step would have shown, at most once per 20 outcomes; down when a CUSUM on failures, redos and in-view re-tells detects a 10-point rise over their rate at 32K, tuned to about one false alarm per 1,000 outcomes (Page). Corrections of heard-speech lines refit speech's edit costs and never reach the CUSUM. A new model starts at 32K; a model switched back to keeps its own |
 | Strata fill after a merge | half of the rest | Default. Half of what B leaves after tool list, system prompt and spotlight cap; 40% deep / 60% recent; kept orders first in deep, then ranked by v (scaled down for lines lighter than the median line, readings excluded); the tail grows into the other half |
 | Promotion | every 4th merge | LSM-tree size ratio of 4 |
 | Deadband | 5% | Default. Stops fragments at the line from flickering and breaking the cache |

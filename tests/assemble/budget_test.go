@@ -136,6 +136,20 @@ func TestBudgetPerModel(t *testing.T) {
 	if a, b := bFor(s, "model-a"), bFor(s, "model-b"); a >= core.Defaults.BudgetStart || b != core.Defaults.BudgetStart {
 		t.Fatalf("model-a's failures left B at %d for model-a and %d for model-b", a, b)
 	}
+	// D38: B starts at 32K for a model with no row (a new model, TP-06); a model switched
+	// back to reads the B its own row holds, never the start again on a change of model.
+	held := bFor(s, "model-a")
+	outcomes(t, s, "model-b", repeat(true, 5)...)
+	if err := c.Open(ctx, nil); err != nil {
+		t.Fatal(err)
+	}
+	outcomes(t, s, "model-a", repeat(true, 5)...)
+	if err := c.Open(ctx, nil); err != nil {
+		t.Fatal(err)
+	}
+	if a := bFor(s, "model-a"); a != held {
+		t.Fatalf("switched back to model-a after model-b, model-a's B is %d, want the %d its row held", a, held)
+	}
 }
 
 // TP-06: B never shrinks past the floor and never grows past the ceiling; each is capped

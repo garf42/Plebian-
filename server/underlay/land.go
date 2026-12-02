@@ -317,10 +317,13 @@ func (u *U) Land(ctx context.Context, ids ...int64) error {
 	return u.Open(ctx, b.String())
 }
 
-// wakeLine is the score a landing's lines must reach: where closed loops (decoys nothing
-// can answer) would light about once in WakeDecoyEvery. shortcut: until the store has
-// a decoy history of its own, the underlay lamp's line (LampBits per line, three lines)
-// stands in (gap G001).
+// wakeLine is the score a landing's lines must reach: the underlay lamp's line on each of
+// the wake's lines (LampBits × WakeLines), which any WakeLines lit lines reach, each lit
+// past LampBits: the wake as built is three lines each past the lamp's line.
+// shortcut: TP-07 sets the line where closed loops (decoys nothing can answer) would light
+// about once in WakeDecoyEvery; no landing records what the closed loops score, so the
+// store holds no decoy history to set it from and the lamp's line stands in (G001);
+// upgrade once each landing records its best decoy score.
 func (u *U) wakeLine(ctx context.Context) float64 {
 	return u.P.LampBits * float64(u.P.WakeLines)
 }

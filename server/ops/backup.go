@@ -30,7 +30,7 @@ type BackupConfig struct {
 	Repos []string `json:"repos"`
 }
 
-// Backup is the nightly backup: a consistent snapshot of the store (VACUUM INTO, so no
+// Backup is the nightly backup: a consistent snapshot of the store (Store.Snapshot, so no
 // write-ahead log can be left behind) and the blob store, sent by restic to every
 // repository, encrypted with the owner's key. `plebian backup` runs the same backup now.
 type Backup struct {
@@ -129,7 +129,7 @@ func (b *Backup) Once(ctx context.Context) error {
 	}
 	defer os.RemoveAll(st)
 	snap := filepath.Join(st, "store.db")
-	if _, err := b.S.DB.ExecContext(ctx, `VACUUM INTO ?`, snap); err != nil {
+	if err := b.S.Snapshot(ctx, snap); err != nil {
 		return fmt.Errorf("store snapshot: %w", err)
 	}
 	paths := []string{st}
