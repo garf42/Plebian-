@@ -19,7 +19,7 @@
 //	POST /control/redeliver  {"on"} whether a long poll opened later is handed what was pushed while none was open (on at start)
 //	POST /control/browser_active  the phone tells the active session again that it is the active one
 //	GET  /control/sent       texts the phone sent for the link
-//	GET  /control/state      {"signed_in","pairing","paired","listeners","refreshes","holding","emoji","reads"}
+//	GET  /control/state      {"signed_in","pairing","paired","listeners","refreshes","holding","emoji","reads","lists"}
 //	GET  /control/requests   every request, byte-exact
 //
 // The phone keeps every conversation's texts and answers the link's reads of them
@@ -137,6 +137,7 @@ type GM struct {
 	poll       int  // the long poll's answer while not 0
 	redeliver  bool // a long poll opened later is handed what no open one took
 	reads      int  // ListMessages the phone answered
+	lists      int  // ListConversations the phone answered
 	changed    chan struct{}
 	seq        int
 	log        *fixtures.Log
@@ -401,7 +402,7 @@ func (g *GM) Handler() http.Handler {
 			emoji = g.pair.emoji
 		}
 		fixtures.WriteJSON(w, 200, map[string]any{"signed_in": g.cookies != nil, "pairing": g.pair != nil, "paired": g.keys != nil,
-			"listeners": g.listeners, "refreshes": g.refreshes, "holding": g.holding, "emoji": emoji, "reads": g.reads})
+			"listeners": g.listeners, "refreshes": g.refreshes, "holding": g.holding, "emoji": emoji, "reads": g.reads, "lists": g.lists})
 	})
 	mux.HandleFunc("GET /control/requests", func(w http.ResponseWriter, r *http.Request) {
 		fixtures.WriteJSON(w, 200, g.log.List())
@@ -737,6 +738,7 @@ func (g *GM) handle(d *gmproto.OutgoingRPCData, ttl time.Duration) {
 			slices.SortFunc(cs, func(a, b *gmproto.Conversation) int {
 				return cmp.Compare(b.LastMessageTimestamp, a.LastMessageTimestamp)
 			})
+			g.lists++
 			g.respond(d, &gmproto.ListConversationsResponse{Conversations: cs[:min(len(cs), int(q.Count))]})
 		case gmproto.ActionType_LIST_MESSAGES:
 			var q gmproto.ListMessagesRequest

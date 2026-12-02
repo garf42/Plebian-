@@ -60,6 +60,7 @@ func (g *gm) state(t *testing.T) (s struct {
 	Refreshes int
 	Holding   int
 	Reads     int
+	Lists     int
 	Listeners int
 }) {
 	resp, err := http.Get(g.url + "/control/state")
@@ -329,7 +330,9 @@ func TestTextsRestartBeforeAnyText(t *testing.T) {
 	g.control(t, "/control/redeliver", map[string]bool{"on": false}, nil)
 	g.pair(t)
 	stop := g.run(t)
-	until(t, 30*time.Second, "the link's first read-back", func() bool { return mark(t, g) != "" })
+	// The phone answered the first read-back, so the link's session was the active one: a
+	// text after the stop is pushed to that closed session and never handed on.
+	until(t, 30*time.Second, "the link's first read-back", func() bool { return g.state(t).Lists > 0 && mark(t, g) != "" })
 	stop()
 	until(t, 30*time.Second, "Google to see the link's stream closed", func() bool { return g.state(t).Listeners == 0 })
 	g.fake.Inject(texts.Message{ConversationID: "c1", MessageID: "a", Sender: "+15550100", Text: "first", TsMs: g.e.clock.Now().Add(-time.Hour).UnixMilli()})
