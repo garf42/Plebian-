@@ -73,7 +73,9 @@ func TestSignatureCheck(t *testing.T) {
 	}
 	k.Say("which port failed")
 	k.Say("noted")
-	if s := spot(); !strings.Contains(s, `<open kind="redline"`) || strings.Contains(s, "<redline ") {
+	// The open loop carries its own <redline> (the reading, n.assemble D37); the signature
+	// check's recall is a struck call and a <redline> naming when it closed.
+	if s := spot(); !strings.Contains(s, `<open kind="redline"`) || strings.Contains(s, `<struck `) || strings.Contains(s, `closed="`) {
 		t.Fatalf("with the redline open, the signature check brought it back besides the open loop: %s", s)
 	}
 	k.Say("try the other port")

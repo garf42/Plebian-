@@ -33,7 +33,8 @@ type Cue struct {
 // filled in order: open loops, kept orders among them; strikes waiting for a rebuild;
 // what followed; then lit lines and heard lines lit past chance (a third each, room heard
 // lines leave going to lit lines); use counts ride with lit lines. Every line is a
-// byte-exact span or a count the harness computed.
+// byte-exact span or a count the harness computed: an open redline is its failed call and
+// the reading it failed with, each from the turn that holds it (openRedline).
 func (a *Assembler) Spotlight(ctx context.Context, model string, B int, cue Cue, inView map[int64]bool, heard Heard, now float64) ([]byte, []int64) {
 	inbound, lastWords := cue.Inbound, cue.LastWords
 	capTokens := int(float64(B) * a.P.SpotlightShare)
@@ -50,22 +51,33 @@ func (a *Assembler) Spotlight(ctx context.Context, model string, B int, cue Cue,
 		return true
 	}
 	// Open loops first: redlines, questions, kept orders.
-	rows, err := a.S.DB.QueryContext(ctx, `SELECT id, kind, text, opened_turn FROM loops WHERE closed_turn IS NULL ORDER BY id`)
+	rows, err := a.S.DB.QueryContext(ctx, `SELECT id, kind, text, opened_turn, COALESCE(call_turn, 0), COALESCE(call_id, '') FROM loops WHERE closed_turn IS NULL ORDER BY id`)
 	if err == nil {
 		type loop struct {
 			id         int64
 			kind, text string
-			turn       int64
+			turn, call int64
+			callID     string
 		}
 		var ls []loop
 		for rows.Next() {
 			var l loop
-			rows.Scan(&l.id, &l.kind, &l.text, &l.turn)
+			rows.Scan(&l.id, &l.kind, &l.text, &l.turn, &l.call, &l.callID)
 			ls = append(ls, l)
 		}
 		rows.Close()
 		for _, l := range ls {
-			if !put(fmt.Sprintf("<open kind=\"%s\" turn=\"%d\">%s</open>\n", l.kind, l.turn, l.text)) {
+			alts := []string{fmt.Sprintf("<open kind=\"%s\" turn=\"%d\">%s</open>\n", l.kind, l.turn, l.text)}
+			if l.kind == "redline" {
+				alts = a.openRedline(ctx, l.turn, l.call, l.callID)
+			}
+			placed := len(alts) == 0 // a redline whose call the store does not hold has no line
+			for _, line := range alts {
+				if placed = put(line); placed {
+					break
+				}
+			}
+			if !placed {
 				break
 			}
 		}
@@ -214,4 +226,39 @@ func (a *Assembler) writing(ctx context.Context, owner []byte) []byte {
 		}
 	}
 	return w
+}
+
+// openRedline renders an open redline as spans (TP-T3, TP-07: an open redline is a
+// reading with first claim on the spotlight): the call that failed, byte for byte from its
+// turn, then the reading it failed with, from the turn that holds it, whole or as its
+// first fragment and a gap marker when the whole does not fit; the caller takes the first
+// that fits. While the reading is still the inbound beside this spotlight (its turn not
+// yet sealed) the call rides alone. Nil when the store holds no such call.
+func (a *Assembler) openRedline(ctx context.Context, opened, callTurn int64, callID string) []string {
+	sh, err := a.S.Turn(ctx, callTurn)
+	if err != nil {
+		return nil
+	}
+	var call *core.Part
+	for i := range sh.Parts {
+		if p := &sh.Parts[i]; p.Kind == core.PartCall && strings.HasPrefix(p.Meta, callID+" ") {
+			call = p
+			break
+		}
+	}
+	if call == nil {
+		return nil
+	}
+	_, tool, _ := strings.Cut(call.Meta, " ")
+	head := fmt.Sprintf("<open kind=\"redline\" turn=\"%d\" tool=\"%s\">%s</open>\n", callTurn, tool, call.Text)
+	readTurn, reading := a.R.FailedReading(ctx, opened, callTurn, callID)
+	if reading == nil {
+		return []string{head}
+	}
+	red := func(r string) string { return head + fmt.Sprintf("<redline turn=\"%d\">%s</redline>\n", readTurn, r) }
+	alts := []string{red(string(reading))}
+	if frs := grammar.Fragments(reading); len(frs) > 1 {
+		alts = append(alts, red(string(reading[frs[0][0]:frs[0][1]])+"\n"+Gap(len(frs)-1)))
+	}
+	return alts
 }
