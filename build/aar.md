@@ -4,27 +4,23 @@ Written from the records: `build/ledger.jsonl` (L-ids), `build/gaps.md` (G-ids),
 
 ## Counts
 
-- **Nodes:** 17.
-- **Ledger:** 134 entries (L0001–L0134), 83 of them since v0.0.1 (L0052–L0134).
-  - By node: n.app 22, n.proof 14, n.ops 14, n.app_device 11, n.loop 11, n.browser 9, n.recall 8, n.feeds 7, n.api 7, n.models 5, n.firmware 5, n.tools 4, n.underlay 4, n.grammar 3, n.audio 3, n.store 3, n.assemble 2.
-- **Gaps:** 101 opened (G001–G101), 12 closed: G027, G033, G036, G045, G046, G047, G052, G072, G073, G075, G076, G080.
-- **Seams:** 36 driven, 0 pending.
-  - n.app->n.proof was driven by app run 46643021100: the APK on the emulator ran against the server built from the same commit.
-  - n.firmware->n.proof was driven by firmware run 46643021005, which built the package.
-- **Demons:** 149 killed, 0 pending; each has the red line seen in its node's `negative_check`.
-  - The 10 acceptance-level demons in `tests/demons/` were all caught again in demons run 46643141642.
-  - `tests/demons/apply_test.go` checks on every push that each patch still applies (L0132).
-- **Prefabs:** 18 rows, 10 probed.
-  - The phase-boundary audit found dependencies in use with no row (listed under Open).
-- **Tests:** 192 Go test functions, 236 Flutter tests, 20 screen renders, and 2 emulator integration tests. The 20 acceptance scenarios each run twice per architecture.
-- **Scenarios:** server run 46652679513, commit da2fe01, released as v0.0.2; identical on amd64 and arm64, both runs agreeing.
+- At v0.0.3 (commit 3d7b51e), from `build/scripts/aar_counts.py`:
+  - **Nodes:** 17.
+  - **Ledger:** 208 entries (L0001–L0208); 74 since v0.0.2 (L0135–L0208).
+  - **Gaps:** 169 opened (G001–G169), 29 closed: G027, G030, G033, G035, G036, G045, G046, G047, G052, G072, G073, G075, G076, G080, G093, G107, G108, G109, G110, G113, G114, G115, G116, G118, G120, G121, G122, G123, G125.
+  - **Seams:** 39 driven, 0 pending; new since v0.0.2: n.firmware->n.ops, n.api->n.tools, n.underlay->n.recall.
+  - **Demons:** 263 killed, 0 pending.
+    - check.py now fails a clause whose kill test no demon of its own node names (L0202); 7 such tests are still listed as owed in its NO_DEMON_YET.
+  - **Prefabs:** 36 rows, 28 probed; the 8 unprobed are first-run rows (the owner's phone, Omi, accounts, bucket, Claude Code on the box, GitHub's forms).
+  - **First reds:** every acceptance assertion's red is keyed to its predicate's stamp (L0201); re-stamping found 5 assertions whose recorded red no longer stood for their predicate.
+  - **Tests:** 246 Go test functions, 32 Flutter test files (242 tests on the host), 4 emulator integration tests; the 20 acceptance scenarios each run twice per architecture.
+- **Scenarios:** server run 46782758851 and app run 46782758904, commit 3d7b51e, released as v0.0.3; identical on amd64 and arm64, both runs agreeing.
   - Pass: A01–A18, A20, Manifest, NonVacuity, VersionIsCommitUnderTest.
   - Blocked: A19 (no live key in CI).
-  - A05 and A06 pass on both halves. The app half runs on the emulator, from the Omi simulator through the app to the server under test (app run 46652679767).
-  - The install path passes on Debian 13 arm64 (pi job).
+  - The install path passes on Debian 12 and Debian 13 arm64 (pi jobs).
 - **TP tests:** TP-T1…T17 pass.
-  - TP-T17 (memory run 46643021008, both architectures): over a synthetic year, 7 re-tells and 14 repeats of a struck step in 192 calls, against 68 and 70 in 252 calls under a plain recent window of the same B.
-  - TP-T16: on a million-turn store, the median time to assemble a request stays within the thousand-turn store's spread.
+  - TP-T17 (memory run 46741707961, both architectures): over a synthetic year, 9 re-tells and 11 repeats of a struck step in 196 calls, against 68 and 70 in 255 calls under a plain recent window of the same B.
+  - TP-T16 passes on both architectures, but cover's median on the million-turn store is about twice the thousand-turn store's (amd64 24.6 vs 13.1 ms, arm64 32.5 vs 16.6 ms); it passes on the young store's spread (L0162).
 
 ## Rediscovery rate
 
@@ -37,6 +33,12 @@ Written from the records: `build/ledger.jsonl` (L-ids), `build/gaps.md` (G-ids),
   - L0116: the sign-in view was heard as a hand-back.
   - L0122: two branches each took the next migration number, twice.
   - L0132: a demon patch drifted under the ops merge.
+- Since v0.0.2 (L0135–L0208):
+  - Unread parameters and unwritten values, the same class four times: TP-06's controller (L0136), Params.LoopHeld (L0188), Params.Deadband (L0192), outcomes kind 'redo' (L0187).
+  - Two records of one fact after a merge: the bands' Lines and DeepLines (L0193), and the Omi's facts in the setup skill and the omi skill (L0163).
+  - Fixtures drifting from what the server sends: the omi event's model (L0167, L0171), the class of n.app D12.
+  - A test that waits on time instead of a signal, again: TestTextsRefreshKept (round 5, on wf/r5-texts) and TestWaitingInboundIsNoArrival's cleanup (L0208).
+  - CI-only steps failing on their first run: the pi jobs' dry run (L0161); the emulator's ANR dialog (L0206).
 
 ## Predictions named before implementation
 

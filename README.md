@@ -11,7 +11,7 @@ An agent you own. One ongoing conversation with an AI that works for you, rememb
 
 ## Status
 
-From CI runs 46652679513 (server) and 46652679767 (app) on commit da2fe01, released as v0.0.2, the same on amd64 and arm64, each scenario run twice; the install path also passes on Debian 13 arm64; TP-T1…T17 pass (TP-T16 and TP-T17 in memory run 46643021008, both architectures):
+From CI runs 46782758851 (server) and 46782758904 (app) on commit 3d7b51e, released as v0.0.3, the same on amd64 and arm64, each scenario run twice; the install path also passes on Debian 12 and Debian 13 arm64; TP-T1…T17 pass (TP-T16 and TP-T17 in memory run 46741707961, both architectures):
 
 | Scenario | What it proves | State |
 |---|---|---|
@@ -42,7 +42,7 @@ With Claude Code on the box: over SSH, install git (`sudo apt install -y git`) a
 
 1. **Server**: on a Raspberry Pi 5 (or any Debian/Ubuntu machine with systemd):
    ```
-   v=v0.0.2                            # the newest tag on the Releases page
+   v=v0.0.3                            # the newest tag on the Releases page
    arch=$(dpkg --print-architecture)   # arm64 on a Pi 5, amd64 on a PC or VM
    curl -LO https://github.com/garf42/Plebian-/releases/download/$v/plebian-linux-$arch.tar.gz
    curl -LO https://github.com/garf42/Plebian-/releases/download/$v/plebian-linux-$arch.tar.gz.sha256
