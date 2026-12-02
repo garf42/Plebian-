@@ -24,7 +24,15 @@ var churn = []string{"/proc", "/sys", "/dev", "/run", "/tmp", "/var/tmp", "/var/
 	"/var/lib/systemd/coredump", "/var/lib/apt", "/var/lib/dpkg", "/home", "/root", "/snap", "/mnt", "/media",
 	"/var/lib/docker", "/var/lib/containerd", "/opt/hostedtoolcache", "/opt/runner", "/usr/share/rust", "/swapfile",
 	"/var/lib/waagent", "/var/lib/cloud", "/var/lib/sudo", "/var/lib/private", "/var/lib/polkit-1",
-	"/opt/hca"} // the hosted runner's compute agent logs there (CI run 46562714227)
+	"/opt/hca", // the hosted runner's compute agent logs there (CI run 46562714227)
+	// systemd's stamps for system timers with Persistent= (systemd.timer(5)), touched when any
+	// system timer fires (CI run 46862703043, arm64: stamp-fstrim.timer); Plebian's timers are
+	// the accounts' user units, whose stamps stay under their homes
+	"/var/lib/systemd/timers",
+	// Ubuntu Pro client's state: its private apt root (apt-esm) that esm-cache.service refreshes
+	// when stale, started without waiting by apt's APT::Update::Pre-Invoke hook, and ua-timer's
+	// (CI run 46862713998, amd64: apt-esm/var/cache/apt/pkgcache.bin, its lists)
+	"/var/lib/ubuntu-advantage"}
 
 // What install may write outside its root: the two accounts and their linger flags; and the
 // system packages the box lacks for what Plebian runs (addedPkgs).

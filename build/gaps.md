@@ -1016,3 +1016,8 @@ Decisions taken by default. Reviewed in batch at phase boundaries, never mid-bui
   Reading of the idle gap (TP-04 Cache lifetimes, TP-05): the gap is wall time since the newest sheet's seal, which is the reply to the last request to read the strata breakpoints. The re-rank happens at the next exchange's opening, never on a timer, so idle time decides only when a re-rank happens, never what it shows (TP-T15).
   Assumed: As built. Reversible: yes.
   Blocks: nothing.
+
+- G195 — node: n.proof — volatility: medium — last_reviewed: phase-5
+  A01 tells install's writes from a host's own by a churn list of trees, each added once a run shows its writer (/var/lib/systemd/timers, /var/lib/ubuntu-advantage at L0239). Other system timers on the runner images and on Raspberry Pi OS (logrotate, dpkg-db-backup's /var/backups, fwupd, snapd, update-notifier's downloads) have not fired inside an A01 run yet and can still turn one run red. Better approach in one sentence: attribute each change to its writer (fanotify's pid per modification, kept when the writer descends from install or is a unit install started) instead of listing trees.
+  Assumed: Host timers fire rarely inside A01's two minutes; the two-run agreement check shows each one. Reversible: yes.
+  Blocks: a one-run false red on A01 when a host timer not yet listed fires during it.

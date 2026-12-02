@@ -130,6 +130,16 @@ Map<String, Object?> _script({String? tap, String? speaker}) => {
             ],
           },
         },
+        {
+          // Asked after the owner's last message, so nothing the owner says later closes it
+          // (n.loop D40): the open question GET /v1/open carries.
+          'match': r'<owner [^>]*>\s*yes, dale quoted the culvert pipe',
+          'reply': {
+            'tool_calls': [
+              {'name': 'ask', 'input': {'question': 'Does the culvert pipe go to the quarry or to the yard?'}},
+            ],
+          },
+        },
       ],
       'default': {'text': 'Noted.'},
     };
@@ -253,6 +263,8 @@ Future<Lived> liveTheDay(RealServer s) async {
   expect(await until(() async => (await entry()).length == 2, within: const Duration(seconds: 90)), isTrue, reason: 'the agent wrote the entry:\n${s.log}');
   final line = (await entry()).first;
   await say(l, 'yes, dale quoted the culvert pipe', quote: Quote('line', line['id'] as String, line['text'] as String, who: 'heard', tone: 'yellow'));
+  expect(await until(() async => (((await l.get('/v1/open'))['questions'] as List?) ?? const []).isNotEmpty, within: const Duration(seconds: 90)),
+      isTrue, reason: 'the question asked after the last message stays open:\n${s.log}');
 
   // A tap made in the app on a heard line, and its note.
   await m.makeTap(((talkRow['lines'] as List).last as Json)['at'] as String, {'kind': 'heard', 'id': talkRow['id']});
