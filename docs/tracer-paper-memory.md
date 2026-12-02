@@ -118,7 +118,7 @@ The paper is the picture; the store is one SQLite file per agent. Each AI turn i
 
 | Table | One row per | Changes when |
 |---|---|---|
-| `turns` | Model call: inbound, output, ids the spotlight showed, spelling, hash of exact bytes | Bytes never change; respelled only in the sleep pass, checked against the hash |
+| `turns` | Model call: inbound, output, ids the spotlight showed, spelling, hash of exact bytes, what its request carried besides the inbound (the bands' sha256 and the tail's length) | Bytes never change; respelled only in the sleep pass, checked against the hash |
 | `fragments` | Span of a turn or of a heard stretch: offsets, tokens, writer (owner, agent, tool, or a voice/sender overheard), whether heard words opened its turn | Written at seal; light, parent and open flag update on events |
 | `symbols` | Word or label: expansion, uses, information, record in calls | At seal when seen twice; record when a call settles |
 | `pairs` | Adjacent pair of symbols and where it occurs | At seal |

@@ -88,7 +88,7 @@ func (l *Loop) carrying(ctx context.Context) string {
 
 // Opening rebuilds the request that opened an exchange at sealed turn n, for model: the
 // strata bands and the tail its request carried (turns.bands), n's inbound, and the tool
-// band as it is now. A turn sealed before that record was kept ('[]') is read as before
+// band as it is now. A turn sealed before that record was kept (empty, or '[]') is read as before
 // it: the bands rows a fold at or before n wrote, and the tail since that fold (the newest
 // sheet never folds, so it starts one before the fold's turn).
 // shortcut: the spotlight, computed from the store as it stood and not kept per turn, is

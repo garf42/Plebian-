@@ -452,6 +452,7 @@ Decisions taken by default. Reviewed in batch at phase boundaries, never mid-bui
   A replayed model switch (Loop.ReplayModel, server/loop/replay.go) rebuilds each opening request from bands, tail and inbound but leaves out the spotlight. The spotlight is computed from the store as it stood and is not kept per turn, so the candidate model answers without the spotlight the owner's model had.
   Assumed: a switch decided on exchanges without spotlight still shows a step difference where one exists. Reversible: yes (keep each opening's spotlight bytes as a blob, its sha in turns.bands).
   Blocks: a byte-faithful model replay.
+  Amended (2026-12-02): Amend G086: turns.bands now holds what each opening's request carried ({deep, recent: sha256; tail: sheets before it}), so the spotlight's sha joins it when G086 is built. A replayed opening also carries the tail's readings whole where the lived request had them filled to the line (TP-08, l.cuts kept per exchange only). That is a second byte difference of the same kind, and the same upgrade covers it: keep the cut bytes' sha.
 
 - G087 — node: n.api — volatility: medium — last_reviewed: phase-5
   No spec says what the server does with a body field API.md does not name for that endpoint.
@@ -482,6 +483,7 @@ Decisions taken by default. Reviewed in batch at phase boundaries, never mid-bui
   Reach caps: the lamp takes the newest 64 holders per cue word and the cover the newest 32 per label. Both numbers are unsourced (since 9056bdd), and they are why TP-T16's big store does 1.4-2.0x the young store's cover and assemble work. Better approach in one sentence: derive the reach from B (as many lines as the lamp's third of the spotlight can show), and run TP-T16 against a store whose reach is already full, or measure noise on repeated identical work.
   Assumed: The fixed caps stand and TP-T16's bound absorbs the ramp. Reversible: yes.
   Blocks: a reliable TP-T16 on quiet runners.
+  Closed (2026-12-02): the cover half. Cover's reach (TP-01 L, TP-08). Each label in a new thread fragment reaches its holders laid fewer than SleepTurns turns before, plus its newest holder however old. A word or mark reaches its newest holder. This reads TP-01's 'product over later sheets' as bounded by consolidation: one sleep pass's span, counted in turns (SleepTurns, Default 500, G001), never in sleep passes run, so idle time never decides what fades (TP-T15). Known limit: a copy older than the span that is repeated whole goes back to full light, and later sheets then reach the newer copy instead of it (marked shortcut in recall.go). Better approach in one sentence: count the span from a line's latest whole repeat (reconsolidation), so a repeated old copy takes covers again. Assumed: The sleep-pass cadence is the consolidation span, and a refit of SleepTurns moves it. The lamp half stands as G183.
 
 - G093 — node: n.assemble — volatility: medium — last_reviewed: phase-5
   TP-06's budget controller is not built: B never grows by 8K on a re-tell the next step up would have shown, never shrinks by a quarter on the CUSUM, and BudgetFloor is never applied. Nothing writes the budget table.
@@ -778,6 +780,7 @@ Decisions taken by default. Reviewed in batch at phase boundaries, never mid-bui
   TP-07's owner-side loop closings are not built. A question never closes on the owner's reply: TP-07 says it closes when the reply retraces it, or, if the reply is too short to retrace anything, when it is the newest one open. G022 assumes the reply closes it, but no code writes closed_turn on a question except the G120 release. The owner cannot dismiss a loop (no API), and a draft the owner turns down is not settled as failed.
   Assumed: Questions stay open until the release (a day). The question pool gets no samples, so its line stays at the prior. Reversible: Yes.
   Blocks: TP-07 question closing; the question pool of the held-loop release; the owner's dismissal; TP-07's 'turned down → failed' for drafts.
+  Closed in part (2026-12-02): The owner's reply closes questions and drafts, a draft the owner turns down is settled as a failure, and a draft waiting longer than any question has stayed open is released unsettled. Still not built: the owner's dismissal of a loop (no API). G148 can be narrowed to the dismissal. Assumed now: Loops close only by reply, success, retrace or release; the owner cannot dismiss one.
 
 - G149 — node: n.loop — volatility: medium — last_reviewed: phase-5
   TP-07's approval by the owner's next message is not built: 'whatever it passes over is approved (one success shared across those lines by their information)'. The TP-03 trust table (lines other than calls) is never written, and outcomes of kind 'owner' have no writer. So the agent's lines other than calls are never charged by the owner's next message (TP-07 table: 'the agent's lines also by the owner's next message').
@@ -793,6 +796,7 @@ Decisions taken by default. Reviewed in batch at phase boundaries, never mid-bui
   TP-05's idle re-rank is not made: after an idle gap past the cache lifetime (1 h, Cache lifetimes row), both strata should be re-ranked (TP-04, TP-05). server/assemble offers Assembler.Rebuild(ctx, model, B, up, fixed, now), which re-ranks both strata from their pools at the turn clock and folds and promotes nothing, but the loop never calls it.
   Assumed: Bands rebuild only at merges and promotions. Reversible: Yes.
   Blocks: TP-05's last bullet and TP-04's 'the harness re-ranks both strata at no extra cost'.
+  Closed (2026-12-02): built. TP-05's idle re-rank is built: as an exchange opens after the newest sheet has aged past CacheLong (1 h), both strata are re-ranked (Assembler.Rebuild) at the opening B, at one step up and at the turn clock; nothing folds. The re-rank's bands rows are no fold: replay reads each turn's own record of what its request carried (n.loop D47).
 
 - G152 — node: n.assemble — volatility: medium — last_reviewed: phase-5
   Kept orders ride in the spotlight on every request, even once the deep band renders them: Spotlight puts every open loop first, kept orders included. The Parameter schedule fills the cap 'open loops; strikes and kept orders waiting for a rebuild; ...', and TP-04 puts 'a newly kept order' in the spotlight only until the next rebuild. Read that way, a kept order the deep band already shows takes spotlight room twice. Not built: no demon numbers were left for it this round.
@@ -808,6 +812,7 @@ Decisions taken by default. Reviewed in batch at phase boundaries, never mid-bui
   The standing tally TP-07 shows with each draft is wrong. The first draft of a step is counted 0: exchange.go:904 inserts standing(step) with drafts at its default and increments only on conflict. Nothing writes changed or turned_down: only as_drafted is incremented, at exchange.go:917. A draft changed (a redo) or turned down never moves the tally that the draft event's record, what followed and the admin brief (server/ops/brief.go:248) read.
   Assumed: What followed renders the tally as the table keeps it: as_drafted, changed, turned_down. Reversible: Yes.
   Blocks: TP-07's draft tally (changed / turned down); standing offers read from the same table.
+  Closed (2026-12-02): built. The tally shown with each draft counts every draft of its step (the first, and a browser's held requests under browser_send) and how each was settled: as drafted, changed (a redo: state failed) or turned down (state declined, a failure of kind draft charged to its call's wording; a browser's held requests charge no wording). Each draft is settled once, in one transaction, under the drafts row's own step.
 
 - G155 — node: n.assemble — volatility: medium — last_reviewed: phase-5
   <open kind="redline"> spotlight lines render loops.text. That text is composed at server/loop/exchange.go:662 (tool name, call, ' → ', reading cut at 400 bytes with no gap marker) and is not a byte-exact span of a sealed turn (TP-T3). Better approach in one sentence: render an open redline as the failed call and the reading it failed with, each a span, as the signature check's recalled redline already is.
@@ -950,4 +955,64 @@ Decisions taken by default. Reviewed in batch at phase boundaries, never mid-bui
 - G182 — node: n.proof — volatility: medium — last_reviewed: phase-5
   The Omi simulator's release package image is fixed at 264,724 bytes: omi.signed.bin in Omi_CV1_OTA_v3.0.24.zip, sha256 ade1697c…69d73. TestPackageImageIsReleaseSize holds that size apart from ImageBytes, but if firmware/omi.pin moves to another tag, no test notices that the real size changed.
   Assumed: The release's size at the pin, as measured, stands for the size of the update. Reversible: yes.
+  Blocks: nothing.
+
+- G183 — node: n.recall — volatility: medium — last_reviewed: phase-5
+  The Reach of 64 newest holders per word used by the lamp, by what followed and by the signature check (server/recall/followed.go) is still unsourced; this is G092's lamp half. A young store fills 64 only for common words. The assemble stage nevertheless measures flat: in CI memory run 46741707961 the 1M median was below the 1K median on both arches; locally it was 42.7 against 36.0 ms; in the review's run 45.8 against 37.8 ms (1K largest 64.5). Better approach in one sentence: bound the lamp by a span any store fills, as the cover now is, or derive the reach from what the lamp's third of the spotlight can show.
+  Assumed: Reach 64 stands; assemble's measured flatness absorbs it. Reversible: yes.
+  Blocks: nothing a test names.
+
+- G184 — node: n.recall — volatility: medium — last_reviewed: phase-5
+  Nothing sets fragments.open. Cover skips fr.open=1 lines, but no code in server/ writes 1 to that column (grep finds none), so an open redline's reading is covered like any other line. TP-01 L and TP-07 say an open loop is covered only by a newer reading of the same failure.
+  Assumed: Open loops ride the spotlight from the loops table whatever their light. Reversible: yes.
+  Blocks: TP-01 L's open-loop bullet; TP-07 'later sheets don't cover it'.
+
+- G185 — node: n.recall — volatility: medium — last_reviewed: phase-5
+  Lineage is not built. 'Successes flow down a lineage on shared words' (TP-01 τ) and 'the sleep pass links lineage across the store' (TP-08) have no code. The parent (TP-02 step 5) is set each turn from the cover's reach, and the budget controller reads it as a re-tell lands. Moving the parent to the sleep pass would miss those re-tells, because the controller reads them before any sleep pass runs.
+  Assumed: The parent is the most-retraced line in the cover's reach. Reversible: yes.
+  Blocks: τ for non-call lines inheriting successes.
+
+- G186 — node: n.recall — volatility: medium — last_reviewed: phase-5
+  Cover's per-line cost is bounded by the span, not by history, but the bound is wide where wording repeats inside it. Every in-span holder of a label is read and updated: the review measured 19.1 against 1.9 ms per line under the cap of 32, on 600 lines sharing 'the code for shed N is fine'. Heard holders are stepped past on the shared (symbol, fragment) index (23.3 against 4.1 ms with 12,000 heard fragments interleaved), so cover work also grows with how much talk landed since a symbol's newest thread holder. Nothing is measured on a Pi. Migration 12 (heard words in heard_symbols) is merged, so the scan passes no heard line. Better approach in one sentence: read the memory workflow's arm64 TP-T16 and, if cover dominates a Pi turn, write the in-span covers of a sheet in one statement per label and keep each reached line's words across sheets between sleep passes.
+  Assumed: The cover's absolute cost on a Pi fits between exchanges. Reversible: yes.
+  Blocks: nothing a test names (TP-T16 measures flatness, not absolute time; it lands no heard rows).
+
+- G187 — node: n.grammar — volatility: medium — last_reviewed: phase-5
+  The cost half of Index's first-sighting holders (the n.grammar ADVISORY note: only the fragments holding a label first seen there are respelled) has no kill test: with the fragment filter removed (every fragment of the first sighting's turn respelled, 5abe4a7's behaviour), tests/grammar and every n.recall kill test stay green, and the filtered and unfiltered outputs differ only in labels first seen in other turns, which an unfiltered respell adds as a side effect (round 5 verify). Better approach in one sentence: a TestFirstSightingHoldsItsLabel case whose first-sighting turn has a second fragment holding a label formed elsewhere since, asserting it gains nothing, as an n.grammar demon.
+  Assumed: The measured cost stands (6.8 against 510 ms median on a 2,000-line reading) and TP-T17 is unchanged to the call. Reversible: yes.
+  Blocks: nothing a scenario names.
+
+- G188 — node: n.loop — volatility: medium — last_reviewed: phase-5
+  Reading of TP-07 'a question closes when the owner's reply retraces it, or, if the reply is too short to retrace anything, when it is the newest one open'. Retraces means at least FollowedShare (one third) of the question's information in labels, the same share at which a success closes a failure. A lone shared word is no retrace, and slot classes are never read. Too short means fewer words than the median line (MedianLineWords), the same reading that 'what followed' takes of a reply too short to match. A short reply that does retrace something closes what it retraces. The newest one open means every question and waiting draft shown by the newest sheet that holds any. A draft counts as a question and is read against its call as written.
+  Assumed: As built and stated in n.loop's owner-side closing clause. Reversible: yes.
+  Blocks: nothing.
+
+- G189 — node: n.loop — volatility: medium — last_reviewed: phase-5
+  Reading of 'turned down' (TP-07): the owner's reply closed the draft, and the exchange neither ran it as drafted nor changed it in its first sheet. Redos read only the agent's next move (TP-02 step 2), so a draft changed in a later round of the same exchange counts as turned down, not changed. An exchange that ends on a model error after its first sheet leaves the closed drafts waiting, so no failure is charged to a move the agent never finished.
+  Assumed: As built. Reversible: yes.
+  Blocks: nothing.
+
+- G190 — node: n.loop — volatility: medium — last_reviewed: phase-5
+  Reading of TP-07's release for drafts ('a draft is a question and closes the way a question does'): a waiting draft is released on the question pool's line, counted from its shown_at. The pool is the questions closed by reply; drafts add no samples to it. Released means closed unsettled: state released (beside waiting, ran, failed, declined and superseded; the migration-1 comment on drafts.state is left as written), a draft event with that state, no outcome, no tally, no settled_turn. Its bytes never run, because only a waiting draft matches a repeat. Release runs only as a turn is taken (TP-T15). Two consequences (round 5 verify): a draft released at the same turn whose owner's message redoes its step still takes the redo's failure, while its tally counts no change, so the tally and the outcomes disagree for that draft; and release runs at round 0, before the reply is read, so a draft or question answered after the line adds no sample, the line stays where the first ColdStart (20) answers left it, and an approval arriving later than that drafts the call anew (exactly-once holds; nothing is sent). Better approach in one sentence: read release after the owner's reply is applied, and let a draft the owner settles add its open time to the question pool, since it closes the way a question does.
+  Assumed: As built (n.loop D48). Reversible: yes.
+  Blocks: an owner's approval later than the learned question line; the tally of a draft released and redone at one turn.
+
+- G191 — node: n.loop — volatility: medium — last_reviewed: phase-5
+  A browser's held requests turned down are a failure outcome charged to no wording. Their call {"held":N} is the harness's: the word held and the draft's number, never the agent's words. The browse call that set them off is not blamed, because the browser's Draft hook (server/browser/guard.go Draft(ctx, group, reqs)) does not carry that call's turn and id. Better approach in one sentence: pass the browse call's turn and call id through the Draft hook and charge its wording.
+  Assumed: The CUSUM still sees the owner's turn-down; no step's wording learns from it. Reversible: yes.
+  Blocks: Blame for a browse task whose held requests the owner turns down.
+
+- G192 — node: n.app — volatility: medium — last_reviewed: phase-5
+  A draft event with state released (a draft the loop released past the question line, n.loop D48) is shown as pending: draftState in app/lib/ui/common.dart maps any state it does not name to (Kind.yellow, open, S.pending). A superseded draft (which emits no event) stays pending the same way. Better approach in one sentence: map released, like superseded, to a closed status with an existing word.
+  Assumed: The open-items projection (drafts WHERE state='waiting') already drops a released draft. Reversible: yes.
+  Blocks: The thread's status for a released draft.
+
+- G193 — node: n.loop — volatility: medium — last_reviewed: phase-5
+  Under TP-07's redo rule, suppose the owner leaves a draft waiting and then asks again in a way that leads the agent to call the same step with other arguments. The draft is settled as changed: a failure on the step's wording, which can drop the step's standing below the line a grant drew after the draft. A14's script now has its owner turn the pre-grant draft down ('not yet') before granting. Better approach in one sentence: none; this is what TP-07 specifies.
+  Assumed: As specified. Reversible: yes.
+  Blocks: a step's standing after an unanswered draft is redone.
+
+- G194 — node: n.loop — volatility: medium — last_reviewed: phase-5
+  Reading of the idle gap (TP-04 Cache lifetimes, TP-05): the gap is wall time since the newest sheet's seal, which is the reply to the last request to read the strata breakpoints. The re-rank happens at the next exchange's opening, never on a timer, so idle time decides only when a re-rank happens, never what it shows (TP-T15).
+  Assumed: As built. Reversible: yes.
   Blocks: nothing.
