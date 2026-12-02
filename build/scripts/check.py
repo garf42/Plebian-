@@ -341,6 +341,13 @@ def check_first_red(root, errors):
         errors.append(f"assertion {k} has no first_red for its predicate (@stamp). A test never "
                       "seen red is not known to be a test: see it red (a demon, the undriven run, "
                       "or the run that broke it) and record that run with tests/acceptance/first_red.py")
+    for r in m.foreign() if m else []:
+        errors.append(f"first_red.jsonl holds a record first_red.py did not write: {r.get('assertion')}@"
+                      f"{r.get('stamp')} with fields {sorted(r)}. It counts for nothing: record the red "
+                      "from its run's log (first_red.py fetch RUN or add LOG --where TEXT)")
+    if m and m.dart_stamps() != (m.SEAM_STAMPS.read_text() if m.SEAM_STAMPS.exists() else ""):
+        errors.append(f"{m.SEAM_STAMPS.name} is not what first_red.py dart writes from {m.SEAM.name}: the app "
+                      "halves' RESULT lines would carry stamps of other predicates. Run tests/acceptance/first_red.py dart")
 
 
 # A test a kill_test names: a Go test, a quoted test name, an acceptance assertion

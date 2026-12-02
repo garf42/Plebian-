@@ -20,9 +20,13 @@ void main() {
     final omi = OmiControl(s.at('omi'));
     final m = (await (await seamBoot(base, code, s.at('omi'))).open())!;
     addTearDown(m.link.close);
-    await a05DoubleTap(m, omi);
-    await a06OutOfRange(m, omi);
+    final check = SeamChecks();
+    await a05DoubleTap(m, omi, check);
+    await a06OutOfRange(m, omi, check);
+    check.verify();
     await firmwareUpdate(m, omi);
-    // Three minutes as before, with the stored file's 60 s wait now the heard row's 90 s.
-  }, skip: realServerSkip ?? false, timeout: const Timeout(Duration(seconds: 210)));
+    // The sum of its polls' windows (six of 30 s, the heard row's 90 s) and one 30 s window
+    // more for the work between them (16 s in a run that passes): a run in which every check
+    // fails still prints every RESULT line.
+  }, skip: realServerSkip ?? false, timeout: const Timeout(Duration(seconds: 300)));
 }
