@@ -18,8 +18,9 @@
 //	POST /control/poll       {"status"} Google ends the open long polls and answers new ones with this status (0: as usual)
 //	POST /control/redeliver  {"on"} whether a long poll opened later is handed what was pushed while none was open (on at start)
 //	POST /control/browser_active  the phone tells the active session again that it is the active one
+//	POST /control/fail_lists {"count","silent"} the phone fails its next count ListConversations: it answers what the link cannot read, or (silent) nothing
 //	GET  /control/sent       texts the phone sent for the link
-//	GET  /control/state      {"signed_in","pairing","paired","listeners","refreshes","holding","emoji","reads","lists"}
+//	GET  /control/state      {"signed_in","pairing","paired","listeners","refreshes","holding","emoji","reads","lists","failed"}
 //	GET  /control/requests   every request, byte-exact
 //
 // The phone keeps every conversation's texts and answers the link's reads of them
@@ -138,6 +139,9 @@ type GM struct {
 	redeliver  bool // a long poll opened later is handed what no open one took
 	reads      int  // ListMessages the phone answered
 	lists      int  // ListConversations the phone answered
+	failLists  int  // ListConversations the phone fails from now on
+	failSilent bool // failing, the phone answers nothing (else what the link cannot read)
+	failed     int  // ListConversations the phone failed
 	changed    chan struct{}
 	seq        int
 	log        *fixtures.Log
@@ -358,6 +362,19 @@ func (g *GM) Handler() http.Handler {
 		g.mu.Unlock()
 		fixtures.WriteJSON(w, 200, map[string]bool{"ok": true})
 	})
+	mux.HandleFunc("POST /control/fail_lists", func(w http.ResponseWriter, r *http.Request) {
+		var x struct {
+			Count  int
+			Silent bool
+		}
+		if !fixtures.ReadJSON(w, r, &x) {
+			return
+		}
+		g.mu.Lock()
+		g.failLists, g.failSilent = x.Count, x.Silent
+		g.mu.Unlock()
+		fixtures.WriteJSON(w, 200, map[string]bool{"ok": true})
+	})
 	mux.HandleFunc("POST /control/sign_out", func(w http.ResponseWriter, r *http.Request) {
 		g.mu.Lock()
 		session := g.session
@@ -402,7 +419,7 @@ func (g *GM) Handler() http.Handler {
 			emoji = g.pair.emoji
 		}
 		fixtures.WriteJSON(w, 200, map[string]any{"signed_in": g.cookies != nil, "pairing": g.pair != nil, "paired": g.keys != nil,
-			"listeners": g.listeners, "refreshes": g.refreshes, "holding": g.holding, "emoji": emoji, "reads": g.reads, "lists": g.lists})
+			"listeners": g.listeners, "refreshes": g.refreshes, "holding": g.holding, "emoji": emoji, "reads": g.reads, "lists": g.lists, "failed": g.failed})
 	})
 	mux.HandleFunc("GET /control/requests", func(w http.ResponseWriter, r *http.Request) {
 		fixtures.WriteJSON(w, 200, g.log.List())
@@ -729,6 +746,14 @@ func (g *GM) handle(d *gmproto.OutgoingRPCData, ttl time.Duration) {
 			g.update(&gmproto.UpdateEvents{Event: &gmproto.UpdateEvents_UserAlertEvent{UserAlertEvent: &gmproto.UserAlertEvent{AlertType: gmproto.AlertType_BROWSER_ACTIVE}}})
 			g.flushWaiting()
 		case gmproto.ActionType_LIST_CONVERSATIONS:
+			if g.failLists > 0 {
+				g.failLists--
+				g.failed++
+				if !g.failSilent { // the request's answer as another action's: libgm reads the wrong type
+					g.respond(&gmproto.OutgoingRPCData{RequestID: d.RequestID, Action: gmproto.ActionType_LIST_MESSAGES}, &gmproto.ListMessagesResponse{})
+				}
+				return
+			}
 			var q gmproto.ListConversationsRequest
 			proto.Unmarshal(plain, &q)
 			var cs []*gmproto.Conversation

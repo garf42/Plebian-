@@ -61,6 +61,7 @@ func (g *gm) state(t *testing.T) (s struct {
 	Holding   int
 	Reads     int
 	Lists     int
+	Failed    int
 	Listeners int
 }) {
 	resp, err := http.Get(g.url + "/control/state")
@@ -298,20 +299,23 @@ func TestTextsRestartCatchUp(t *testing.T) {
 		d := g.fake.Inject(texts.Message{ConversationID: "c1", MessageID: "d", Sender: "+15550100", Text: "here"})
 		until(t, 30*time.Second, fmt.Sprintf("redeliver %v: the text after the read-back", redeliver), func() bool { return len(rows(t, g.e.s, "text")) == 4 })
 		// The phone makes the session the active one again (libgm asked for its updates
-		// after a gap): the read-back covers d, pushed since the last one, then nothing new.
+		// after a gap): the read-back covers d, pushed since the last one.
 		g.control(t, "/control/browser_active", nil, nil)
 		until(t, 30*time.Second, fmt.Sprintf("redeliver %v: the read-back to cover the pushed text", redeliver), func() bool { return mark(t, g) == stamp(d) })
+		// Two texts the open stream carries: e stamped before that mark, f after it, each in
+		// a conversation of its own. The next read-back reads back f's conversation alone,
+		// never e's nor any other the last one covered; it has run once the mark is f's.
 		reads = g.state(t).Reads
-		g.control(t, "/control/browser_active", nil, nil)
-		// A text pushed after that BROWSER_ACTIVE lands after its read-back has run; stamped
-		// before the read-back's mark, no read-back ever fetches its conversation.
 		g.fake.Inject(texts.Message{ConversationID: "c3", MessageID: "e", Sender: "+15550102", Text: "the jars", TsMs: d.TsMs - 1})
-		until(t, 30*time.Second, fmt.Sprintf("redeliver %v: the text after the second read-back", redeliver), func() bool { return len(rows(t, g.e.s, "text")) == 5 })
-		if n := g.state(t).Reads - reads; n != 0 {
-			t.Fatalf("redeliver %v: a BROWSER_ACTIVE with nothing new read %d conversations back", redeliver, n)
+		f := g.fake.Inject(texts.Message{ConversationID: "c4", MessageID: "f", Sender: "+15550103", Text: "lids too"})
+		until(t, 30*time.Second, fmt.Sprintf("redeliver %v: the texts after the read-back", redeliver), func() bool { return len(rows(t, g.e.s, "text")) == 6 })
+		g.control(t, "/control/browser_active", nil, nil)
+		until(t, 30*time.Second, fmt.Sprintf("redeliver %v: the read-back to cover f", redeliver), func() bool { return mark(t, g) == stamp(f) })
+		if n := g.state(t).Reads - reads; n != 1 {
+			t.Fatalf("redeliver %v: a BROWSER_ACTIVE with one conversation newer than its mark read %d conversations back", redeliver, n)
 		}
-		if n := landings(t, g); n != 5 {
-			t.Fatalf("redeliver %v: 5 texts landed %d times", redeliver, n)
+		if n := landings(t, g); n != 6 {
+			t.Fatalf("redeliver %v: 6 texts landed %d times", redeliver, n)
 		}
 		for _, r := range rows(t, g.e.s, "text") {
 			if r.ext == "c1/b" && !bytes.Contains(r.b, []byte("Dale")) {
@@ -338,6 +342,53 @@ func TestTextsRestartBeforeAnyText(t *testing.T) {
 	g.fake.Inject(texts.Message{ConversationID: "c1", MessageID: "a", Sender: "+15550100", Text: "first", TsMs: g.e.clock.Now().Add(-time.Hour).UnixMilli()})
 	g.restart(t)
 	until(t, 30*time.Second, "a text sent while the link was down, before any text landed", func() bool { return len(rows(t, g.e.s, "text")) == 1 })
+}
+
+// D23: a read-back that fails leaves the stream up and the cursor where it was, as the
+// bridge's (handlegmessages.go: go syncMissedEvents): a text pushed meanwhile lands at once,
+// never after the feed's retry (half the owner's usual time to answer; the fake clock
+// stands still), whether the phone answers the read-back with what the link cannot read or
+// never answers it (libgm gives up after 60 s); the next BROWSER_ACTIVE reads back from
+// the same cursor and lands the text the failed one missed.
+func TestTextsReadBackFails(t *testing.T) {
+	for _, silent := range []bool{false, true} {
+		t.Run(fmt.Sprintf("silent=%v", silent), func(t *testing.T) { readBackFails(t, silent) })
+	}
+}
+
+func readBackFails(t *testing.T, silent bool) {
+	g := newGM(t)
+	g.control(t, "/control/redeliver", map[string]bool{"on": false}, nil)
+	g.pair(t)
+	stop := g.run(t)
+	g.fake.Inject(texts.Message{ConversationID: "c1", MessageID: "a", Sender: "+15550100", Text: "first"})
+	until(t, 30*time.Second, "the first text", func() bool { return len(rows(t, g.e.s, "text")) == 1 })
+	until(t, 30*time.Second, "the link's first read-back", func() bool { return mark(t, g) != "" })
+	stop()
+	until(t, 30*time.Second, "Google to see the link's stream closed", func() bool { return g.state(t).Listeners == 0 })
+	g.fake.Inject(texts.Message{ConversationID: "c1", MessageID: "b", Sender: "+15550100", Text: "missed"})
+	g.control(t, "/control/fail_lists", map[string]any{"count": 1, "silent": silent}, nil)
+	before := mark(t, g)
+	g.restart(t)
+	until(t, 30*time.Second, fmt.Sprintf("silent %v: the phone to fail the read-back", silent), func() bool { return g.state(t).Failed == 1 })
+	c := g.fake.Inject(texts.Message{ConversationID: "c2", MessageID: "c", Sender: "+15550101", Text: "pushed"})
+	landed := func(ext string) func() bool {
+		return func() bool {
+			for _, r := range rows(t, g.e.s, "text") {
+				if r.ext == ext {
+					return true
+				}
+			}
+			return false
+		}
+	}
+	until(t, 30*time.Second, fmt.Sprintf("silent %v: a text pushed while the read-back failed", silent), landed("c2/c"))
+	if m := mark(t, g); m != before || landed("c1/b")() {
+		t.Fatalf("silent %v: the failed read-back moved the cursor from %s to %s or landed what it missed", silent, before, m)
+	}
+	g.control(t, "/control/browser_active", nil, nil)
+	until(t, 30*time.Second, fmt.Sprintf("silent %v: the next BROWSER_ACTIVE to land what the failed read-back missed", silent), landed("c1/b"))
+	until(t, 30*time.Second, fmt.Sprintf("silent %v: the cursor to move past the pushed text", silent), func() bool { return mark(t, g) == stamp(c) })
 }
 
 // D6: texts that reach the long poll together all land (libgm parses one payload per
