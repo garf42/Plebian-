@@ -24,13 +24,13 @@ func TestOwnerWordsPastBGoWhole(t *testing.T) {
 	reqs := k.Requests()
 	last := reqs[len(reqs)-1]
 	B, n := bFor(k.S, k.Route.Model.ID), count(t, k, last)
+	if !strings.Contains(texts(last), words.String()) {
+		t.Fatalf("the owner's %d bytes were cut to hold the opening to B %d (it counted %d tokens)", words.Len(), B, n)
+	}
 	if n <= B {
 		t.Fatalf("the opening counted %d tokens within B %d: the owner's %d bytes did not pass it", n, B, words.Len())
 	}
 	if n > core.Defaults.BudgetCeiling {
 		t.Fatalf("the opening counted %d tokens past the ceiling %d", n, core.Defaults.BudgetCeiling)
-	}
-	if !strings.Contains(texts(last), words.String()) {
-		t.Fatal("the owner's words were cut to hold the opening to B")
 	}
 }
