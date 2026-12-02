@@ -6,6 +6,7 @@ spec: AG-02 (spend), AG-06 (watchdog, backups, health), AG-08, AG-09; PL-06 (pro
 [BINDING] origin: specified
 - in: n.api — the server program and its version endpoint
 - in: n.store — snapshot and restore of the store and the blob store; Store.Snapshot, the one way the store is copied, owner-only from its first byte
+- in: n.loop — an exchange's opening request as the owner lived it (Loop.Opening, Loop.ReplayModel), rebuilt from each turn's record of what its request carried (turns.bands), without the spotlight (G086)
 - in: n.firmware — the release's omi skill (server/tools/skills/omi/SKILL.md), held to the pin: the setup skill's one source for what the Omi itself does
 - in: src.host — a Debian/Ubuntu or Raspberry Pi OS host with systemd; the owner's Tailscale (or Headscale) tailnet; optionally an S3-compatible bucket
 - in: src.github — tags, CI, releases, issues
@@ -18,7 +19,7 @@ spec: AG-02 (spend), AG-06 (watchdog, backups, health), AG-08, AG-09; PL-06 (pro
 - the server joins the owner's tailnet as its own device through Tailscale's embedded library (state under the root; install prints the sign-in link, Tailscale's or a Headscale's, or takes an auth key from a file wherever root reads it); a pairing link names the tailnet address, and none is made before the box has joined; the API listens only there and on localhost; every port bound on the host is one found free, and the tailnet port is HTTP's 80 on tsnet's own stack (L0036)
 - with a bucket configured, audio and originals live in the bucket and nothing else changes
 - nightly backups (restic) go to a second disk and an offsite destination, encrypted with the owner's key; a restore into a fresh root replays a page byte-identical
-- an update replays every page and request since the last deploy; any difference blocks the deploy until the owner approves it in Settings → Proposals; a failed start after deploy rolls back to the previous version
+- an update replays since the last deploy what it changes, as AG-08 splits it: a program candidate replays every page (the running program's and the candidate's projections of one snapshot of the store); a switch of the main model replays every exchange's opening request on the candidate model, rebuilt from its bands, tail and inbound, without the spotlight and with the tail's and the inbound's readings whole where the lived request filled them to the line (G086); any difference blocks the deploy until the owner approves exactly that difference in Settings → Proposals; a failed start after deploy rolls back to the previous version
 - the brief shows each feed's last landing, model reachability, spend per model per day, disk space and days left at the current rate, the last backup and the last restore drill
 - release builds are reproducible from the tagged commit in public CI
 
@@ -207,7 +208,7 @@ fixtures: scenarios A01, A17, A18, A20; probe `tests/probes/backup`; TestOwnerPa
 - [BINDING] origin: derived — what install lays down from a pinned download keeps a sha256sum-format sums file beside it (the pin, then each file); update keeps it only when the release's pin (the browser's: the stamped sum, else the published .sha256) is the recorded one and every file hashes as recorded (kill_test: tests/ops/speech_test.go TestSpeechKeptByPins; tests/ops/browser_test.go TestBrowserKeptOnlyAsReleased)
 - [BINDING] origin: derived — the brief comes to the owner through the loop's question inbound (AG-07), at the state moves that need the owner: u ready, d waiting, a change failed (mechanic, CI, replay) or filed as an issue, a mechanic's session link; never on the owner's own approval (kill_test: tests/ops/brief_test.go TestOwnerToldWhatWaits, TestOwnerToldWhatFailed)
 - [BINDING] origin: derived — the sweep's step is `propose`; its cadence is loop.Window over propose's answered runs, else a week since the last sweep; the loop's clock leaves `propose` (Loop.OwnClock) (kill_test: tests/ops/brief_test.go TestSweepLearnsCadence; tests/loop/clock_own_test.go)
-- [BINDING] origin: derived — a change whose candidate is `model:<provider> <model>` is replayed by Loop.ReplayModel on every exchange since the last deploy (opening requests rebuilt from bands, tail and inbound; no spotlight: a proposed gap) and recorded as u/d like a program; deploying it calls SwitchModel (api.SetRole main) without a second replay; a model candidate outside a ready item is refused (kill_test: tests/ops/brief_test.go TestModelSwitchReplayedFirst; tests/loop/replay_model_test.go)
+- [BINDING] origin: derived — a change whose candidate is `model:<provider> <model>` is replayed by Loop.ReplayModel on every exchange since the last deploy (opening requests rebuilt from bands, tail and inbound; no spotlight, and readings whole: G086) and recorded as u/d like a program; deploying it calls SwitchModel (api.SetRole main) without a second replay; a model candidate outside a ready item is refused (kill_test: tests/ops/brief_test.go TestModelSwitchReplayedFirst; tests/loop/replay_model_test.go)
 - [BINDING] origin: derived — n.store → n.ops snapshot: every copy n.ops makes of the store (Backup.Once's stage, Prepare's replay copy under run/candidate) is Store.Snapshot's, owner-only from its first byte, so the programs an update replays read a copy the tools user cannot open; no file of the server but server/store's names VACUUM INTO (kill_test: tests/ops/copy_test.go TestStoreCopiedThroughSnapshot)
 - [ADVISORY] origin: derived — a mechanic's hands-on link is the first https URL on its stdout (scrubbed of secrets), kept in the item's issue column and served as Item.link; the box pushes the branch only when HEAD moved, so a remote session pushes plebian/brief-<id> itself (kill_test: tests/ops/brief_test.go TestMechanicSessionLink)
 
@@ -217,6 +218,7 @@ fixtures: scenarios A01, A17, A18, A20; probe `tests/probes/backup`; TestOwnerPa
 - [BINDING] origin: derived — the setup skill answers the owner's Omi questions, and says what the Omi itself does, from the release's omi skill (`server/tools/skills/omi/SKILL.md`, the file the agent answers from, held to the pin by n.firmware's TestOmiSkillMatchesPin): it cites no Omi source of its own, takes every line about Omi's own app from that skill, and names only sections it has (kill_test: tests/ops/setup_test.go TestSetupTakesOmiFactsFromTheOmiSkill)
 
 ## open gaps
+- G086 — a replayed model switch carries no spotlight, and readings whole
 - G007 — unprivileged sandbox on Raspberry Pi OS
 - G008 — release signing key custody
 - G009 — Android developer verification registration

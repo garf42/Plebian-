@@ -7,6 +7,7 @@ spec: TP-01 (underlay lamp), TP-02 step 8 (lookup), TP-03 (`heard`), TP-07 (hear
 - in: n.grammar — the round trip per source, on each source's own edit costs
 - in: n.audio — stretches: lines per speaker (named or an unknown-voice id), wall times, a pointer to the audio original; newer readings of the same audio; taps (wall time, made on the Omi or in the app, the owner's note); questions it raises (an unnamed voice heard twice, the Omi gone silent)
 - in: n.feeds — messages and calendar entries as received, with sender, wall time and a pointer to the original; questions from its silence watch
+- in: n.store — heard rows and heard_symbols: a heard line's words indexed apart from the thread's fragment_symbols, each index refusing the other's lines (migration 12)
 
 ## guarantee
 [BINDING] origin: specified

@@ -143,7 +143,7 @@ Each tool is one line in the tool band (TP-04): a name and what it does. Each st
   - Identical pages: the candidate is ready to deploy. Differing pages: the difference waits in the brief; the owner's approval of exactly that difference makes it ready. The deploy replays again and goes only on identical pages or the approved difference.
 - The replay that gates updates gates a model switch: an approved change that names a model (`propose` with `model`, the provider and model id as the owner's models list them) replays every exchange since the last deploy on that model.
   - Each exchange's opening request is rebuilt from the store (the strata bands in effect at its turn, the tail since the fold before it, its inbound, the tool band as it is now) and sent to the model; the step it takes (its first call's step, or a reply) is set beside the step the owner lived. Nothing it writes is kept or run; its tokens count in Spend.
-  - The spotlight, computed from the store as it stood and not kept per turn, is not in a replayed request (`build/gaps.md`).
+  - Not kept per turn, so not in a replayed request: the spotlight (computed from the store as it stood); the cuts of readings the lived request filled to the line (TP-08), so the tail's and the inbound's readings go whole (`build/gaps.md`).
   - Every exchange the step lived: ready to deploy. Otherwise the exchanges that differ wait in the brief for approval of exactly that difference. Deploying makes the model the main one, as Settings → Model does, on the replay approved; a model named in a deploy with no replay behind it is refused.
 
 ## AG-09 · Install
