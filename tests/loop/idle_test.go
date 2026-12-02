@@ -3,6 +3,7 @@ package loop_test
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -55,11 +56,14 @@ func between(s, open, close string) string {
 	return s
 }
 
-// TP-04 cache lifetimes, TP-05, n.loop D43, D44: the bands stay frozen between rebuilds
+// TP-04 cache lifetimes, TP-05, AG-08, n.loop D43, D44: the bands stay frozen between rebuilds
 // while their cache can still be read; after an idle gap past the strata's cache lifetime
 // (the first three breakpoints' hour) both strata are re-ranked as the next exchange
 // opens, so a strike the frozen deep band could not show is rendered there and leaves the
 // spotlight. A gap past the tail's five minutes but within the hour keeps them frozen.
+// The opening after a re-rank, replayed for a model switch, is the request the owner
+// lived: the replay reads the bands and tail each request carried, not when bands were
+// last rebuilt.
 func TestIdleReRank(t *testing.T) {
 	k := kit.New(t, "anthropic", model.Script{Steps: []*model.Step{
 		{Match: `the pump`, Reply: &model.Reply{Text: "pumpctl restart port 8080"}},
@@ -105,4 +109,45 @@ func TestIdleReRank(t *testing.T) {
 	if after := k.S.Setting(ctx, "tail_from"); after != tail {
 		t.Fatalf("the idle re-rank folded the tail: tail from %q, then %q", tail, after)
 	}
+
+	// AG-08: the opening after a re-rank, replayed, carries the bands and the tail the lived
+	// request carried: a re-rank folds nothing, so the tail since the last fold stays.
+	r := kit.New(t, "anthropic", model.Script{Default: &model.Reply{Text: "noted"}})
+	r.S.DB.Exec(`INSERT INTO budget(model, b) VALUES(?, 16000)`, r.Route.Model.ID)
+	for i := 0; i < 12; i++ { // long enough that the openings fold
+		var b strings.Builder
+		for j := 0; j < 900; j++ {
+			fmt.Fprintf(&b, "w%dx%d ", i, j)
+		}
+		r.Say(b.String())
+	}
+	r.Say("the short one before the gap")
+	r.Say("another short one before the gap")
+	r.Clock.Advance(61 * time.Minute)
+	r.Say("and the drain")
+	n := int64(r.Turns())
+	reqs := r.Requests()
+	req, err := r.L.Opening(ctx, n, r.Route.Model.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _ := r.Route.Provider.Body(req)
+	lived, replayed := messages(reqs[len(reqs)-1]), messages(body)
+	if len(lived) != len(replayed) || !strings.Contains(string(body), "the short one before the gap") {
+		t.Fatalf("the replayed opening of turn %d after an idle re-rank carries %d messages, the lived one %d (the tail since the last fold: tail from %s)", n, len(replayed), len(lived), r.S.Setting(ctx, "tail_from"))
+	}
+	for i := 0; i < len(lived)-1; i++ { // the last is the inbound, the spotlight beside it
+		if string(lived[i]) != string(replayed[i]) {
+			t.Fatalf("the replayed opening of turn %d differs from the lived one at message %d of %d", n, i, len(lived))
+		}
+	}
+}
+
+// messages are a request body's messages as sent.
+func messages(body []byte) []json.RawMessage {
+	var m struct {
+		Messages []json.RawMessage `json:"messages"`
+	}
+	json.Unmarshal(body, &m)
+	return m.Messages
 }
