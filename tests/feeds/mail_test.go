@@ -3,6 +3,7 @@ package feeds_test
 import (
 	"bytes"
 	"context"
+	"errors"
 	"io"
 	"net"
 	"sync"
@@ -10,6 +11,7 @@ import (
 	"time"
 
 	"plebian/server/feeds"
+	"plebian/server/store"
 	fmail "plebian/tests/fixtures/mail"
 )
 
@@ -28,11 +30,20 @@ func waitMail(e *env, n int) int {
 	return mailCount(e)
 }
 
+// runMail runs the feed until the test ends; a Run that does not return then, within the
+// suite's standing 10 s, is reported rather than waited on.
 func runMail(t *testing.T, mf *feeds.Mail) {
 	rctx, cancel := context.WithCancel(ctx)
 	done := make(chan struct{})
 	go func() { mf.Run(rctx); close(done) }()
-	t.Cleanup(func() { cancel(); <-done })
+	t.Cleanup(func() {
+		cancel()
+		select {
+		case <-done:
+		case <-time.After(10 * time.Second):
+			t.Error("the mail feed's Run did not return once stopped")
+		}
+	})
 }
 
 // holdAfterFirst proxies IMAP to addr, holding the server's bytes from its second FETCH
@@ -156,4 +167,62 @@ func TestMailAccountChange(t *testing.T) {
 			t.Fatalf("after connecting account %d: %d mail rows; want %d", i+1, n, i+1)
 		}
 	}
+}
+
+// failOnce is the blob store refusing one write, the first of bytes holding marker: a
+// disk full for a moment.
+type failOnce struct {
+	store.Blobs
+	marker []byte
+	once   sync.Once
+	failed chan struct{} // closed at the refusal
+}
+
+func (f *failOnce) Put(ctx context.Context, b []byte) (string, error) {
+	refuse := false
+	if bytes.Contains(b, f.marker) {
+		f.once.Do(func() { refuse = true; close(f.failed) })
+	}
+	if refuse {
+		return "", errors.New("no space left on device")
+	}
+	return f.Blobs.Put(ctx, b)
+}
+
+// D21: a landing that fails mid-sync, with the server's answer still coming, ends the
+// session: the client is closed from another goroutine, since go-imap's Close waits for
+// its reader and the reader waits for this consumer to take the next message
+// (imapclient client.go Close, fetch.go handleFetch). The feed then goes on at its own
+// pace, half the owner's usual time to answer (G026): each turn of the fake clock by
+// that much is a chance, taken once the failed session has ended (G163).
+func TestMailLandingFailsMidSync(t *testing.T) {
+	fail := &failOnce{marker: []byte("Subject: Invoice 1042"), failed: make(chan struct{})}
+	e := newEnv(t, func(b store.Blobs) store.Blobs { fail.Blobs = b; return fail })
+	m := fmail.New("owner@example.com", "pw")
+	srv, err := m.Start("127.0.0.1:0", "127.0.0.1:0", "127.0.0.1:0", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer srv.Close()
+	for i, s := range []string{"Gravel Wednesday", "Invoice 1042", "Culvert pipe"} {
+		if _, err := m.Append("INBOX", []byte(message("Dale <dale@quarry.example>", s, "Fifteen yards.")), time.Date(2026, 12, 1, 14+i, 0, 0, 0, time.UTC)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	mf := &feeds.Mail{L: e.l, Secrets: e.sec, Usual: hour}
+	runMail(t, mf)
+	if err := mf.Connect(ctx, feeds.Account{IMAP: srv.Info["imap"].(string), SMTP: srv.Info["smtp"].(string), User: "owner@example.com", Password: "pw"}); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-fail.failed:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the store never refused the second message")
+	}
+	// 10 s is the suite's standing wait for a landing (waitMail); a local session lands
+	// two messages in milliseconds.
+	until(t, 10*time.Second, "the feed's next session to land the rest", func() bool {
+		e.clock.Advance(hour(ctx) / 2) // the feed's retry (feeds.retry)
+		return mailCount(e) == 3
+	})
 }

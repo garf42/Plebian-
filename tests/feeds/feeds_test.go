@@ -31,9 +31,15 @@ type env struct {
 	landed []int64
 }
 
-func newEnv(t *testing.T) *env {
+// newEnv is a store, secrets and lander in a temporary directory; wrap, if given, stands
+// between the store and its blobs.
+func newEnv(t *testing.T, wrap ...func(store.Blobs) store.Blobs) *env {
 	dir := t.TempDir()
-	s, err := store.Open(filepath.Join(dir, "store.db"), store.DirBlobs{Dir: filepath.Join(dir, "blobs")})
+	var blobs store.Blobs = store.DirBlobs{Dir: filepath.Join(dir, "blobs")}
+	for _, w := range wrap {
+		blobs = w(blobs)
+	}
+	s, err := store.Open(filepath.Join(dir, "store.db"), blobs)
 	if err != nil {
 		t.Fatal(err)
 	}

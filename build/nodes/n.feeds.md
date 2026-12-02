@@ -110,6 +110,10 @@ fixtures: fixture IMAP/SMTP server (`tests/fixtures/mail`), fixture iCal feed wi
   kill_test: tests/feeds/texts_test.go TestTextsRestartCatchUp
   negative_check: seen red (2026-12-02, go test ./tests/feeds locally, the read-back's sender left as the participant id) — texts_test.go:268: redeliver false: a text read back lands under "plebian-heard 1\nsource text\nline p%2D+15550100 …"; (2026-12-02, the same demon, the redelivered half alone) — texts_test.go:264: redeliver true: 4 texts landed 6 times
   status: killed
+- D21: a landing that fails mid-sync closes the go-imap client in line; Close waits for go-imap's reader, which waits for this consumer to take the next message, so the session never ends and no mail lands again (G163)
+  kill_test: tests/feeds/mail_test.go TestMailLandingFailsMidSync
+  negative_check: seen red (2026-12-02, go test ./tests/feeds locally, c.Close() in line for go c.Close(), 5 runs of 5) — mail_test.go:224: waited 10s: the feed's next session to land the rest; mail_test.go:44: the mail feed's Run did not return once stopped
+  status: killed
 
 ## clauses
 - [ADVISORY] origin: derived — libgm's long-poll reader (longpoll.go readLongPoll) parses each read, or reads it accumulates, as one JSON value; two payloads in one read never parse and the stream stalls until it times out. The link re-frames the stream one payload per read (server/feeds/messages.go payloads). Kill test: TestTextsBurst
@@ -125,6 +129,7 @@ fixtures: fixture IMAP/SMTP server (`tests/fixtures/mail`), fixture iCal feed wi
 - [ADVISORY] origin: derived — each time the phone makes a session of the link the active one (BROWSER_ACTIVE), the link reads back the texts that reached the phone after the newest text landed (before any lands: after the feed first streamed), as the bridge resyncs a new session (handlegmessages.go handleUserAlert): ListConversations of 25 (the bridge's initial_chat_sync_count) and, for each conversation newer than that, FetchMessages of 500 (bridgev2's max_catchup_messages), handed over oldest first; Google may not push again what it pushed while no session listened (libgm longpoll.go). Kill test: TestTextsRestartCatchUp
 - [ADVISORY] origin: derived — a pushed text and a read-back text are read by one function (messages.go text) into the same row bytes, so Lander, keying a text by conversation and message id, lands a text seen both ways once. Kill test: TestTextsRestartCatchUp
 - [ADVISORY] origin: derived — a mail sync lands each message as go-imap hands it over (FetchCommand.Next), never Collect, so it holds one message however large the mailbox; go-imap reads no further until a literal is taken. Kill test: TestMailSyncStreams; probe: tests/probes/imap at two sizes
+- [ADVISORY] origin: derived — a landing error mid-FETCH closes the go-imap client from another goroutine and then drains the command (Close waits for go-imap's reader, which waits for the consumer: imapclient client.go, fetch.go); the session ends and the feed tries again at its retry. Kill test: TestMailLandingFailsMidSync
 - [ADVISORY] origin: derived — the mail cursor and each row's key name the account (IMAP server and user), since UIDs are one account's own (RFC 3501 2.3.1.1); a Connect ends the running session in any phase and the next starts at once. Kill test: TestMailAccountChange
 
 ## open gaps
