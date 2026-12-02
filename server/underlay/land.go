@@ -158,7 +158,9 @@ func (u *U) light(ctx context.Context, cue []byte, rows map[int64]bool, standIns
 	}
 	var out []hit
 	for sym := range weight {
-		frs, err := u.S.DB.QueryContext(ctx, `SELECT fr.id, fr.heard, fr.part, fr.tokens FROM fragment_symbols fs JOIN fragments fr ON fr.id=fs.fragment WHERE fs.symbol=? AND fr.heard IS NOT NULL ORDER BY fr.id DESC LIMIT 256`, sym)
+		// The newest heard lines holding the word, off the store's index of heard lines
+		// alone (migration 12): no walk past the thread's lines holding it.
+		frs, err := u.S.DB.QueryContext(ctx, `SELECT fr.id, fr.heard, fr.part, fr.tokens FROM fragment_symbols fs JOIN fragments fr ON fr.id=fs.fragment WHERE fs.symbol=? AND fs.heard=1 ORDER BY fs.fragment DESC LIMIT 256`, sym)
 		if err != nil {
 			continue
 		}

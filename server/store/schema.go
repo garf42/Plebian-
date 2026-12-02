@@ -189,6 +189,24 @@ CREATE TRIGGER fragments_counted_update AFTER UPDATE OF turn ON fragments
 	// draft ever written (TP-T16).
 	`CREATE INDEX loops_call ON loops(call_turn, call_id);
 CREATE INDEX drafts_call ON drafts(turn, call_id);`,
+	// 12: a landing, the heard lamp each landing and each reply lights, and a turn whose
+	// call succeeds read the same few pages however much has landed or been said before
+	// (tests/store/flat_test.go): a landing's tick (its source's newest tick plus one)
+	// comes off (source, tick), not its source's every row; whether a row already landed
+	// under its key was since covered by a newer reading, off the rows that cover, not
+	// every row ever landed; the newest heard lines holding a word, off an index of heard
+	// lines alone, not a sort of or walk past every thread line holding it, each symbol of
+	// a fragment marked heard by the store itself as it is written; and a success's open
+	// redlines, off the open loops of that kind, not every loop ever opened.
+	`CREATE INDEX heard_source_tick ON heard(source, tick);
+CREATE INDEX heard_covers ON heard(covers) WHERE covers IS NOT NULL;
+ALTER TABLE fragment_symbols ADD COLUMN heard INTEGER NOT NULL DEFAULT 0;
+UPDATE fragment_symbols SET heard=1 WHERE fragment IN (SELECT id FROM fragments WHERE heard IS NOT NULL);
+CREATE TRIGGER fragment_symbols_heard AFTER INSERT ON fragment_symbols
+  WHEN EXISTS (SELECT 1 FROM fragments WHERE id=NEW.fragment AND heard IS NOT NULL)
+  BEGIN UPDATE fragment_symbols SET heard=1 WHERE rowid=NEW.rowid; END;
+CREATE INDEX fragment_symbols_heard ON fragment_symbols(symbol, fragment) WHERE heard=1;
+CREATE INDEX loops_open_kind ON loops(kind) WHERE closed_turn IS NULL;`,
 }
 
 func (s *Store) migrate() error {
