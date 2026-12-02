@@ -293,6 +293,7 @@ class Link {
     await _detachOmi();
     final d = omi = OmiDevice(t)..listen();
     var down = false; // the transport reported this link dropped
+    var lowTold = false; // this Omi's drop below the battery line is told
     _omiSubs
       ..add(t.connection.listen((up) {
         down = !up;
@@ -311,7 +312,7 @@ class Link {
         await d.haptic(hapticShort);
       }))
       ..add(d.batteryLevels.listen((level) {
-        _battery(level);
+        lowTold = _battery(level, lowTold);
         unawaited(postOmiState());
       }));
     try {
@@ -386,18 +387,15 @@ class Link {
     }
   }
 
-  /// Told of the drop below [batteryLow]; a level above it lets the next drop tell again.
-  bool _lowTold = false;
-
-  /// Each level the Omi sends, as Omi's app reads it: below the line once, armed again
-  /// above it (the line itself does neither).
-  void _battery(int level) {
-    if (level < batteryLow && !_lowTold) {
-      _lowTold = true;
-      unawaited(notifier.battery(level));
-    } else if (level > batteryLow) {
-      _lowTold = false;
-    }
+  /// Each level an Omi sends, as Omi's app reads it: below the line it is told once, a
+  /// level above the line lets the next drop be told again, and the line itself does
+  /// neither. [told] is whether this Omi's drop is told already, held per attached Omi (an
+  /// Omi attached in its place has its own battery); returns it after [level].
+  bool _battery(int level, bool told) {
+    if (level > batteryLow) return false;
+    if (level == batteryLow || told) return told;
+    unawaited(notifier.battery(level));
+    return true;
   }
 
   Future<void> postOmiState() async {

@@ -29,11 +29,11 @@ class _ShellState extends State<Shell> {
     final pad = MediaQuery.paddingOf(context);
     // Each page is a layer of the stage; Journal holds two (days and taps).
     final panes = [
-      SceneLayer('chat', shown: m.tab == 0, child: ChatPane(bottom: _composer + 2 * G.margin)),
-      JournalPane(shown: m.tab == 1),
-      SceneLayer('tasks', shown: m.tab == 2, child: const TasksPane()),
-      SceneLayer('omi', shown: m.tab == 3, child: const OmiPane()),
-      SceneLayer('settings', shown: m.tab == 4, child: const SettingsPane()),
+      SceneLayer('chat', shown: m.tab == AppModel.chatPage, child: ChatPane(bottom: _composer + 2 * G.margin)),
+      JournalPane(shown: m.tab == AppModel.journalPage),
+      SceneLayer('tasks', shown: m.tab == AppModel.tasksPage, child: const TasksPane()),
+      SceneLayer('omi', shown: m.tab == AppModel.omiPage, child: const OmiPane()),
+      SceneLayer('settings', shown: m.tab == AppModel.settingsPage, child: const SettingsPane()),
     ];
     return Scaffold(
       backgroundColor: Colors.transparent,
@@ -46,10 +46,10 @@ class _ShellState extends State<Shell> {
           top: G.top + pad.top,
           bottom: G.margin + pad.bottom,
           child: Shown(
-            on: m.tab == 0,
+            on: m.tab == AppModel.chatPage,
             child: SceneLayer(
               'chat',
-              shown: m.tab == 0,
+              shown: m.tab == AppModel.chatPage,
               float: true,
               child: Align(
                 alignment: Alignment.bottomCenter,

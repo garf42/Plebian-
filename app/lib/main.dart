@@ -78,7 +78,7 @@ void main() {
   });
   late final PhoneNotifier notifier;
   AppModel? model;
-  notifier = PhoneNotifier((p) => p == PhoneNotifier.omi ? model?.setTab(3) : model?.openAt(p));
+  notifier = PhoneNotifier((p) => model?.opened(p));
   runApp(PlebianApp(
     boot: Boot(
       vault: SecureVault(),

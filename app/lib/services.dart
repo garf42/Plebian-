@@ -122,15 +122,21 @@ class PhoneNotifier implements Notifier {
         ),
       );
 
+  /// The battery notification's title and body: a label and the level, nothing explained.
+  static (String, String) batteryText(int level) => (S.omi, '${S.battery} $level%');
+
   /// As Omi's app raises it (its one channel at the default importance), in labels and counts.
   @override
-  Future<void> battery(int level) => _p.show(
-        id: _n++,
-        title: S.omi,
-        body: '${S.battery} $level%',
-        payload: omi,
-        notificationDetails: const NotificationDetails(android: AndroidNotificationDetails('battery', S.battery)),
-      );
+  Future<void> battery(int level) {
+    final (title, body) = batteryText(level);
+    return _p.show(
+      id: _n++,
+      title: title,
+      body: body,
+      payload: omi,
+      notificationDetails: const NotificationDetails(android: AndroidNotificationDetails('battery', S.battery)),
+    );
+  }
 }
 
 /// The foreground service (type connectedDevice) that keeps this engine — and

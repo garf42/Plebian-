@@ -1,15 +1,22 @@
 // n.app D22, D23 kill test: the Omi's battery dropping below Omi's own app's line (20%,
 // omi@2fd0a9d app/lib/providers/device_provider.dart) raises one phone notification from
 // the background link, with no screen built; levels below it after that raise none, and
-// only a level above it lets the next drop notify again. Driven by the Omi simulator's
-// battery level (tests/fixtures `fixture omi`, POST /control/battery), which it notifies
-// to the subscribed phone as the Omi's battery service does.
+// only a level above it lets the next drop notify again; an Omi attached in another's place
+// has its own drop. Driven by the Omi simulator's battery level (tests/fixtures `fixture
+// omi`, POST /control/battery), which it notifies to the subscribed phone as the Omi's
+// battery service does. The notification reads a label and the level, and tapping it opens
+// the Omi page.
 import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:plebian/device/transport.dart';
 import 'package:plebian/link.dart';
+import 'package:plebian/model.dart';
+import 'package:plebian/services.dart';
+import 'package:plebian/ui/admin.dart';
+import 'package:plebian/ui/common.dart';
+import 'package:plebian/ui/shell.dart';
 
 import '../support/fake_server.dart';
 import '../support/fakes.dart';
@@ -19,9 +26,9 @@ import '../support/fakes.dart';
 String? get simSkip =>
     (Platform.environment['FIXTURE_BIN'] ?? '').isNotEmpty || Platform.environment['CI'] == 'true' ? null : 'FIXTURE_BIN is not set';
 
-/// A fresh Omi simulator on loopback: the process and its address.
-Future<(Process, Uri)> simulator() async {
-  final p = await Process.start(Platform.environment['FIXTURE_BIN']!, ['omi', '-addr', '127.0.0.1:0']);
+/// A fresh Omi simulator on loopback, its battery at [battery]%: the process and its address.
+Future<(Process, Uri)> simulator({int battery = 100}) async {
+  final p = await Process.start(Platform.environment['FIXTURE_BIN']!, ['omi', '-addr', '127.0.0.1:0', '-battery', '$battery']);
   final line = await p.stdout.transform(utf8.decoder).transform(const LineSplitter()).first;
   return (p, Uri.parse('http://${(jsonDecode(line) as Map)['addr']}'));
 }
@@ -73,4 +80,39 @@ void main() {
     expect(await until(() => notifier.batteries.isNotEmpty), isTrue, reason: 'the Omi at 12% raised a notification');
     expect(notifier.batteries, [12]);
   }, skip: simSkip ?? false);
+
+  test('an Omi attached in place of one that told its drop tells its own', () async {
+    final notifier = FakeNotifier();
+    final (link, first, api) = await linked(notifier);
+    await first.battery(12);
+    expect(await until(() => notifier.batteries.isNotEmpty), isTrue);
+    // The second Omi is below the line from the start: no level above it ever comes.
+    final (sim, base) = await simulator(battery: 15);
+    addTearDown(sim.kill);
+    await link.attachOmi(SimTransport(base));
+    expect(link.omiConnected, isTrue);
+    final n = api.sent('/v1/omi/state').length;
+    await OmiControl(base).battery(14);
+    expect(await until(() => api.sent('/v1/omi/state').skip(n).any((c) => (c.body as Map)['battery'] == 14)), isTrue,
+        reason: 'the link took 14% from the second Omi');
+    expect(notifier.batteries, [12, 14], reason: "the second Omi's drop is its own");
+  }, skip: simSkip ?? false);
+
+  test('the notification reads a label and the level', () {
+    expect(PhoneNotifier.batteryText(19), ('Omi', 'Battery 19%'));
+  });
+
+  testWidgets('tapping the notification opens the Omi page', (t) async {
+    phone(t);
+    final m = await model(FakeApi());
+    await t.pumpWidget(host(m, const Shell()));
+    await t.pumpAndSettle();
+    m.opened(PhoneNotifier.omi);
+    await t.pumpAndSettle();
+    final omiPage = find.ancestor(of: find.byType(OmiPane, skipOffstage: false), matching: find.byType(Shown, skipOffstage: false));
+    expect(t.widget<Shown>(omiPage.first).on, isTrue, reason: 'the Omi page is on view');
+    m.opened('1');
+    await t.pumpAndSettle();
+    expect(m.tab, AppModel.chatPage, reason: "a message's notification still opens chat");
+  });
 }
