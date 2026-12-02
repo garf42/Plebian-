@@ -65,10 +65,45 @@ func draw(m [][]bool, scale int) image.Image {
 	return img
 }
 
-func TestPairingQR(t *testing.T) {
+// modules is the library's own bitmap (with its quiet zone), light as true.
+func modules(q *qrcode.QRCode) [][]bool {
+	bm := q.Bitmap()
+	m := make([][]bool, len(bm))
+	for y := range bm {
+		m[y] = make([]bool, len(bm[y]))
+		for x := range bm[y] {
+			m[y][x] = !bm[y][x]
+		}
+	}
+	return m
+}
+
+// located reports whether ZXing's detector (finder patterns, as a scanner meets a code in
+// a picture) finds and reads the printed code at 4 pixels a module.
+func located(m [][]bool, uri string) bool {
+	bmp, err := gozxing.NewBinaryBitmapFromImage(draw(m, 4))
+	if err != nil {
+		return false
+	}
+	res, err := zqr.NewQRCodeReader().Decode(bmp, nil)
+	return err == nil && res.GetText() == uri
+}
+
+func newCode() string {
 	b := make([]byte, 16) // NewPairCode's 128 bits
 	rand.Read(b)
-	code := strings.TrimRight(base32.StdEncoding.EncodeToString(b), "=")
+	return strings.TrimRight(base32.StdEncoding.EncodeToString(b), "=")
+}
+
+// The gate is what the printed characters carry: exactly the library's modules (the extra
+// half row a terminal line adds is background), and those modules decode to the link.
+// ZXing's detector is a different matter: it misses about 1 in 300 of these codes drawn
+// pixel-perfect although each decodes from its modules (10 of 3,000, 2026-12-02), so how
+// often it locates the code is measured over many codes and recorded, not gated; a phone's
+// scanner is another detector, met at first run (phone.pair), and the link the same
+// screen prints pairs when pasted.
+func TestPairingQR(t *testing.T) {
+	code := newCode()
 	for _, addr := range []string{"100.127.255.254:80", "127.0.0.1:65535"} {
 		uri := fmt.Sprintf("plebian://pair?addr=%s&code=%s", addr, code)
 		q, err := qrcode.New(uri, qrcode.Medium)
@@ -76,20 +111,37 @@ func TestPairingQR(t *testing.T) {
 			t.Fatal(err)
 		}
 		printed := q.ToSmallString(false)
-		m := fromTerminal(printed)
-		bmp, err := gozxing.NewBinaryBitmapFromImage(draw(m, 4))
+		m, lib := fromTerminal(printed), modules(q)
+		same := len(m) >= len(lib) && len(m)-len(lib) <= 1 && len(m[0]) == len(lib[0])
+		for y := 0; same && y < len(m); y++ {
+			for x := range m[y] {
+				want := y < len(lib) && lib[y][x]
+				if m[y][x] != want {
+					same = false
+				}
+			}
+		}
+		if !same {
+			t.Errorf("%s: the printed characters are not the library's modules", addr)
+		}
+		bmp, err := gozxing.NewBinaryBitmapFromImage(draw(lib, 4))
 		if err != nil {
 			t.Fatal(err)
 		}
-		res, err := zqr.NewQRCodeReader().Decode(bmp, nil)
-		if err != nil {
-			t.Errorf("%s: the printed code does not decode: %v", addr, err)
-			continue
+		res, err := zqr.NewQRCodeReader().Decode(bmp, map[gozxing.DecodeHintType]interface{}{gozxing.DecodeHintType_PURE_BARCODE: true})
+		decoded := err == nil && res.GetText() == uri
+		if !decoded {
+			t.Errorf("%s: the printed modules do not decode to the link: %v", addr, err)
 		}
-		fmt.Printf("PROBE {\"addr\":%q,\"version\":%d,\"terminal_rows\":%d,\"columns\":%d,\"decoded\":%v}\n",
-			addr, q.VersionNumber, strings.Count(printed, "\n"), len(m[0]), res.GetText() == uri)
-		if res.GetText() != uri {
-			t.Errorf("%s: decoded %q, printed %q", addr, res.GetText(), uri)
+		const n = 1000
+		found := 0
+		for i := 0; i < n; i++ {
+			u := fmt.Sprintf("plebian://pair?addr=%s&code=%s", addr, newCode())
+			if q, err := qrcode.New(u, qrcode.Medium); err == nil && located(fromTerminal(q.ToSmallString(false)), u) {
+				found++
+			}
 		}
+		fmt.Printf("PROBE {\"addr\":%q,\"version\":%d,\"terminal_rows\":%d,\"columns\":%d,\"printed_is_modules\":%v,\"decoded\":%v,\"zxing_located\":\"%d/%d\"}\n",
+			addr, q.VersionNumber, strings.Count(printed, "\n"), len(m[0]), same, decoded, found, n)
 	}
 }
