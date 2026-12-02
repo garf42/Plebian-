@@ -829,7 +829,7 @@ func (l *Loop) run(ctx context.Context, turn int64, id, name string, class tools
 	}
 	j := l.newJob(ctx, turn, id, "running", time.Time{}, 0)
 	l.emit(ctx, "step", map[string]any{"tool": name, "summary": "job " + j + ": " + summarize(input), "state": "job", "browser": name == "browse"}, turn)
-	go l.runJob(ctx, j, turn, id, name, class, input, done)
+	l.goJob(func() { l.runJob(ctx, j, turn, id, name, class, input, done) })
 	return reading(l.now(), id, 0, class, false, false, jobStarted(j)), j
 }
 

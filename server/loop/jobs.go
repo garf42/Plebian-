@@ -138,6 +138,20 @@ func (l *Loop) callInput(ctx context.Context, turn int64, id string) []byte {
 	return nil
 }
 
+// goJob runs a job on its own goroutine, counted so Wait can wait for it.
+func (l *Loop) goJob(f func()) {
+	l.jobs.Add(1)
+	go func() {
+		defer l.jobs.Done()
+		f()
+	}()
+}
+
+// Wait returns once every job this loop started has ended: a call's job when the call
+// returns and its result is recorded, a standing step's when it runs or its context ends
+// (the row keeps the wait for a restart).
+func (l *Loop) Wait() { l.jobs.Wait() }
+
 // runJob runs a call the loop no longer waits for, then records its result.
 func (l *Loop) runJob(ctx context.Context, job string, turn int64, id, name string, class tools.Class, input []byte, done <-chan tools.Result) {
 	res := <-done
@@ -215,7 +229,7 @@ func (l *Loop) recoverJobs(ctx context.Context) error {
 		class := l.Tools.ClassOf(name, input)
 		if j.state == "waiting" {
 			runsAt, _ := time.Parse(time.RFC3339Nano, j.runsAt.String)
-			go l.standingJob(ctx, j.id, j.turn, j.callID, name, class, input, runsAt, j.event)
+			l.goJob(func() { l.standingJob(ctx, j.id, j.turn, j.callID, name, class, input, runsAt, j.event) })
 			continue
 		}
 		l.S.DB.ExecContext(ctx, `UPDATE calls SET state='interrupted' WHERE turn=? AND call_id=?`, j.turn, j.callID)

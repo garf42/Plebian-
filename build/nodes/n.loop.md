@@ -182,8 +182,13 @@ fixtures: scripted fixture provider (`tests/fixtures/model`) and the acceptance 
   kill_test: tests/tools/omi_test.go TestOmiQuestionReadsSkillAndLiveState (a scripted reader, not an echo)
   negative_check: seen red (2026-12-01, go test ./tests/tools locally, readOutput's task naming the tool alone) — omi_test.go:164: the reader of load 1 lacks how much battery is left on my omi?
   status: killed
+- D46: a job's goroutine is not counted, so Loop.Wait returns while a job still runs and writes its result; a test's directory is then removed under it (server run 46775841146: TestWaitingInboundIsNoArrival's cleanup found its directory not empty)
+  kill_test: tests/loop/jobs_test.go TestWaitEndsWithJobs
+  negative_check: seen red (2026-12-02, go test -count=3 ./tests/loop locally, goJob starting f with no count) — jobs_test.go:338: Wait returned while job 1 still ran (3 of 3)
+  status: killed
 
 ## clauses
+- [BINDING] origin: derived — every job goroutine the loop starts is counted, and Loop.Wait returns only once each has ended (a call's job when its result is recorded; a standing step's when it runs or its context ends); the test kit ends its context and waits on its live loop (one a Restart abandoned stands for a killed process) before the test's directory is removed (kill_test: tests/loop/jobs_test.go TestWaitEndsWithJobs)
 - [BINDING] origin: derived — each request's B is read from its model's own budget row (the start when the model has none), capped at the model's context limit; the controller runs only as an exchange opens, before the fold, so every request of an exchange is sent under the B it opened with; an owner-opened exchange reads its first sheet's re-tells against the request the owner answered, with the model that read it (kill_test: tests/acceptance A15 budget_per_model; tests/assemble/budget_test.go TestRetellInViewIsMissed)
 - [BINDING] origin: derived — a sub-agent's reading part is at most half of what B leaves after the request it joins (the strata fill's "half of the rest"); a dropped reading takes every thinking block with it, since the provider binds thinking to an unchanged history (kill_test: tests/loop/sub_test.go TestSubAgentDropsOldest)
 - [BINDING] origin: derived — rows a lookup returns that run longer than half of what B leaves after the request are read by a sub-agent with the open loops and kept orders; its notes are the reading, still heard (kill_test: tests/loop/sub_test.go TestLongLookupReadBySubAgent)

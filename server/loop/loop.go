@@ -61,7 +61,8 @@ type Loop struct {
 
 	wake     chan struct{}
 	mu       sync.Mutex
-	tail     []core.Sheet // sheets since the last merge, oldest first
+	jobs     sync.WaitGroup // the job goroutines this loop started (Wait)
+	tail     []core.Sheet   // sheets since the last merge, oldest first
 	tailFrom int64
 	busy     bool
 

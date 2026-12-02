@@ -3,6 +3,7 @@ package loop_test
 import (
 	"context"
 	"encoding/json"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -309,5 +310,37 @@ func TestWaitingInboundIsNoArrival(t *testing.T) {
 	}
 	if n.n() != 1 {
 		t.Fatalf("the quick call ran %d times in its own exchange", n.n())
+	}
+}
+
+// Loop.Wait waits for the jobs the loop started: a test's directory is removed only after
+// they stop writing there (server run 46775841146: TestWaitingInboundIsNoArrival's
+// cleanup found its directory not empty while job 1 still wrote its result).
+func TestWaitEndsWithJobs(t *testing.T) {
+	b := newSlow("build", tools.Local, false, "built")
+	k := kit.New(t, "anthropic", model.Script{Steps: []*model.Step{
+		{Match: `build everything`, Reply: &model.Reply{ToolCalls: []model.ToolCall{{Name: "build", Input: json.RawMessage(`{"x":"all"}`)}}}},
+	}, Default: &model.Reply{Text: "ok"}}, b)
+	k.Post("build everything")
+	k.Clock.Advance(2 * time.Minute)
+	go func() { <-b.started; k.Post("and the weather") }()
+	k.Run()
+	if jobState(k, "1") != "running" {
+		t.Fatalf("job 1 is %q, want running", jobState(k, "1"))
+	}
+	waited := make(chan struct{})
+	go func() { k.L.Wait(); close(waited) }()
+	for i := 0; i < 1000; i++ {
+		runtime.Gosched()
+	}
+	select {
+	case <-waited:
+		t.Fatal("Wait returned while job 1 still ran")
+	default:
+	}
+	close(b.release)
+	<-waited
+	if s := jobState(k, "1"); s != "done" {
+		t.Fatalf("after Wait, job 1 is %q, want done", s)
 	}
 }

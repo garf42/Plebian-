@@ -86,6 +86,11 @@ type Kit struct {
 	Route    models.Route
 	mu       sync.Mutex
 	n        int
+	// ctx is what the kit runs the loop with; ended, then the live loop's jobs waited for,
+	// before the test's directory is removed (a job still writing there fails the cleanup).
+	// A loop Restart abandons is a killed process's and is not waited for.
+	ctx    context.Context
+	cancel context.CancelFunc
 }
 
 // New builds a store and a loop whose one route is the fixture model in the given format.
@@ -155,6 +160,12 @@ func NewIn(t testing.TB, dir, format string, script model.Script, wrap func(http
 	if err := k.L.Init(ctx); err != nil {
 		t.Fatal(err)
 	}
+	// Registered after t.TempDir's own cleanup and the model servers', so it runs first.
+	k.ctx, k.cancel = context.WithCancel(context.Background())
+	t.Cleanup(func() {
+		k.cancel()
+		k.L.Wait()
+	})
 	return k
 }
 
@@ -205,7 +216,7 @@ func (k *Kit) SubRequests() [][]byte {
 func (k *Kit) Run() {
 	for i := 0; i < 50; i++ {
 		before := k.Turns()
-		if err := k.L.Step(context.Background()); err != nil {
+		if err := k.L.Step(k.ctx); err != nil {
 			k.T.Fatalf("loop: %v", err)
 		}
 		if k.Turns() == before {

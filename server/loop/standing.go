@@ -60,7 +60,7 @@ func (l *Loop) standingRun(ctx context.Context, turn int64, id, name string, cla
 	when := runsAt.UTC().Format(time.RFC3339)
 	ev, _ := l.S.Emit(ctx, l.now(), "step", map[string]any{"tool": name, "summary": "runs at " + when + ": " + summarize(input), "state": "announced"}, turn)
 	j := l.newJob(ctx, turn, id, "waiting", runsAt, ev)
-	go l.standingJob(ctx, j, turn, id, name, class, input, runsAt, ev)
+	l.goJob(func() { l.standingJob(ctx, j, turn, id, name, class, input, runsAt, ev) })
 	return reading(l.now(), id, 0, class, false, false, []byte(fmt.Sprintf("announced: runs at %s unless the owner writes before then; job %s: its result opens a later turn", when, j)))
 }
 
