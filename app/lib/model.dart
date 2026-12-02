@@ -189,7 +189,7 @@ class AppModel extends ChangeNotifier {
   /// answers in their own words.
   void quoteItem(String kind, String id, String text, {String who = '', String when = '', String tone = 'clear'}) {
     quote = Quote(kind, id, text, who: who, when: when, tone: tone);
-    tab = 0;
+    tab = chatPage;
     notifyListeners();
     composerFocus.requestFocus();
   }
@@ -221,7 +221,7 @@ class AppModel extends ChangeNotifier {
 
   /// Journal's taps with [id] open (a search result for a tap).
   void openTap(String id) {
-    tab = 1;
+    tab = journalPage;
     journalTaps = true;
     tapsOpen.add('taps:$id');
     notifyListeners();
@@ -264,7 +264,7 @@ class AppModel extends ChangeNotifier {
 
   /// A notification was tapped: chat, at that message.
   void openAt(String eventId) {
-    tab = 0;
+    tab = chatPage;
     focus = eventId;
     notifyListeners();
   }
