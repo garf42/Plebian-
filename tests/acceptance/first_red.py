@@ -13,6 +13,7 @@ the scenario's assertion and is marked undriven.
   first_red.py add LOG... --where TEXT   a local run's go test -v output
   first_red.py missing                   assertions with no first_red; exit 1 if any
   first_red.py stamps                    every site's id and stamp (TestCheckStamps reads it)
+  first_red.py sites                     every site's scenario ('*' for a helper's), id and stamp
 
 An assertion is a c.Check("<id>", ...) site in this directory's Go sources. A site inside
 a scenario's register(Scenario{...}) block belongs to that scenario; a site in a helper
@@ -176,6 +177,10 @@ def main(argv):
     if cmd == "stamps":
         for line in sorted({f"{a} {st}" for _, a, st in sites()}):
             print(line)
+        return 0
+    if cmd == "sites":
+        for sc, a, st in sorted(sites()):
+            print(sc, a, st)
         return 0
     rec = load()
     if cmd == "fetch":

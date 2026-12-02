@@ -45,10 +45,16 @@ type C struct {
 	Scenario string
 	Errors   []string
 	Passed   []string
+	Seen     map[string]bool // the stamps of the sites evaluated
 }
 
 func (c *C) Check(id string, ok bool, format string, args ...any) bool {
-	line := map[string]any{"scenario": c.Scenario, "assertion": id, "pass": ok, "stamp": stampAt(1, id)}
+	stamp := stampAt(1, id)
+	if c.Seen == nil {
+		c.Seen = map[string]bool{}
+	}
+	c.Seen[stamp] = true
+	line := map[string]any{"scenario": c.Scenario, "assertion": id, "pass": ok, "stamp": stamp}
 	if !ok {
 		msg := fmt.Sprintf(format, args...)
 		c.Errors = append(c.Errors, id+": "+msg)
