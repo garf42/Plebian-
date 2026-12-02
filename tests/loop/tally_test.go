@@ -98,4 +98,11 @@ func TestDraftTally(t *testing.T) {
 	if s := c.sent(); len(s) != 1 || string(s[0]) != `{"raw":"To: bob@example.test\r\n\r\ninvoice B\r\n"}` {
 		t.Fatalf("sent %q, want the second draft's bytes once", s)
 	}
+	// The browser's held requests are a draft of step browser_send, counted like any.
+	if _, err := k.L.HeldDraft(ctx, "POST https://shop.example/cart"); err != nil {
+		t.Fatal(err)
+	}
+	if got := tallyOf(k, "browser_send"); got != (tally{drafts: 1}) {
+		t.Fatalf("the browser's held requests: tally %+v, want 1 draft", got)
+	}
 }

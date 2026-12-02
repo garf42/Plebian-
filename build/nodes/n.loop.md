@@ -182,9 +182,9 @@ fixtures: scripted fixture provider (`tests/fixtures/model`) and the acceptance 
   kill_test: tests/tools/omi_test.go TestOmiQuestionReadsSkillAndLiveState (a scripted reader, not an echo)
   negative_check: seen red (2026-12-01, go test ./tests/tools locally, readOutput's task naming the tool alone) — omi_test.go:164: the reader of load 1 lacks how much battery is left on my omi?
   status: killed
-- D37: a step's first draft is counted 0 in its tally (the draft's upsert left drafts at its default and added one only on conflict)
+- D37: a draft shown is counted 0 in its step's tally: a step's first draft (the draft's upsert left drafts at its default and added one only on conflict), and a browser's held requests (HeldDraft counted none)
   kill_test: tests/loop/tally_test.go TestDraftTally
-  negative_check: seen red (2026-12-02, go test ./tests/loop locally, the upsert as it stood at 3d7b51e) — tally_test.go:80: the step's first draft: tally {drafts:0 asDrafted:0 changed:0 turnedDown:0}, want 1 draft
+  negative_check: seen red (2026-12-02, go test ./tests/loop locally, the upsert as it stood at 3d7b51e) — tally_test.go:80: the step's first draft: tally {drafts:0 asDrafted:0 changed:0 turnedDown:0}, want 1 draft; HeldDraft counting none (as at 3d7b51e): tally_test.go:106: the browser's held requests: tally {drafts:0 asDrafted:0 changed:0 turnedDown:0}, want 1 draft
   status: killed
 - D38: a draft the owner's reply closed that the agent neither runs nor changes stays waiting, so its bytes can still run and its step's tally never counts it turned down
   kill_test: tests/loop/tally_test.go TestDraftTally
