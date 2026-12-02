@@ -92,7 +92,7 @@ fixtures: fixture IMAP/SMTP server, which can rebuild a mailbox under a new UIDV
   status: killed
 - D16: an account changed while the feed runs waits half the owner's usual time to answer before its first session, or the old account's cursor skips the new account's UIDs
   kill_test: tests/feeds/mail_test.go TestMailAccountChange
-  negative_check: seen red (2026-12-01, go test ./tests/feeds locally, Run waiting retry after a kicked session) — mail_test.go:156: after connecting account 2: 1 mail rows; want 2; (2026-12-01, the cursor reset on UIDVALIDITY alone) — mail_test.go:156: after connecting account 2: 1 mail rows; want 2
+  negative_check: seen red (2026-12-01, go test ./tests/feeds locally, Run waiting retry after a kicked session) — mail_test.go:156: after connecting account 2: 1 mail rows; want 2; (2026-12-01, the cursor reset on UIDVALIDITY alone) — mail_test.go:156: after connecting account 2: 1 mail rows; want 2; (re-run 2026-12-02 on commit dc384f7's test, the same demon) — mail_test.go:180: same message false: after connecting account 2: 1 mail rows; want 2; mail_test.go:180: same message true: after connecting account 2: 1 mail rows; want 2
   status: killed
 - D17: a recurrence set is read from its RRULE alone (go-ical's RecurrenceSet returns nothing without one), so RDATE instances never come due
   kill_test: tests/feeds/ical_test.go TestCalendarRdates
