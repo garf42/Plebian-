@@ -6,6 +6,7 @@ Decisions taken by default. Reviewed in batch at phase boundaries, never mid-bui
   Tracer Paper rows marked Default are conventions, not derivations: strike line τ < 0.4, deadband 5%, spotlight cap ~10% of B split a third each, strata fill half with 40/60 deep/recent, sleep pass at 10 min idle or 500 turns, budget moves +8K / ×0.75 at most once per 20 outcomes with the CUSUM tuned to a 10-point rise at one false alarm per 1,000 outcomes, cold start at 20 samples with priors (median line 5 words; usual gap one minute, standing in for the owner's time to answer too; a loop held a day), the underlay lamp's 14 bits with one word past 10, stand-ins at half weight, a third shared for what followed and to close a failure, same season ±1 month, the clock's windows (90 minutes; a day and three hours), the heard wake's three lines and once in four days.
   Assumed: implemented exactly as specified, each as a named parameter the sleep pass can refit once the store has its own history. Reversible: yes (named parameters; replay shows any effect).
   Blocks: refit of each parameter on n.assemble, n.recall, n.grammar, n.underlay, n.loop.
+  Amended (2026-12-03): TP-07's decoy line is built, so the heard wake's line is no longer among the conventions awaiting refit. Each landing that scores open loops records the best score of as many of the newest closed loops (migration 15, decoys). The line is the record's k-th best score, k its span over WakeDecoyEvery. The lamp's line LampBits x WakeLines stands in until the record holds ColdStart records and k is at least 1, and the line never falls below it (n.underlay D8 to D11; n.store D13).
 
 - G002 — node: n.recall — volatility: low — last_reviewed: phase-0
   TP-T17 (Remembers) is specified against a real year-long thread, which won't exist for a year.
@@ -453,6 +454,7 @@ Decisions taken by default. Reviewed in batch at phase boundaries, never mid-bui
   Assumed: a switch decided on exchanges without spotlight still shows a step difference where one exists. Reversible: yes (keep each opening's spotlight bytes as a blob, its sha in turns.bands).
   Blocks: a byte-faithful model replay.
   Amended (2026-12-02): Amend G086: turns.bands now holds what each opening's request carried ({deep, recent: sha256; tail: sheets before it}), so the spotlight's sha joins it when G086 is built. A replayed opening also carries the tail's readings whole where the lived request had them filled to the line (TP-08, l.cuts kept per exchange only). That is a second byte difference of the same kind, and the same upgrade covers it: keep the cut bytes' sha.
+  Closed (2026-12-03): built. An exchange's opening turn keeps its spotlight, its reading cuts and its tool band as blobs named in turns.bands, plus the sha256 of the request as built. Loop.Lived rebuilds that request byte for byte. A program candidate's replay prints a 'turn N <sha>' line per opening since the last deploy, and Prepare compares those lines with the running program's (PL-06 whole; n.ops D41, D42, D43). A model switch's replay carries the kept spotlight and cuts. A turn sealed before this record keeps none of it: its rebuild carries no spotlight, its readings go whole, and the program replay prints no line for it (G216).
 
 - G087 — node: n.api — volatility: medium — last_reviewed: phase-5
   No spec says what the server does with a body field API.md does not name for that endpoint.
@@ -555,6 +557,7 @@ Decisions taken by default. Reviewed in batch at phase boundaries, never mid-bui
   An opening request whose owner's or agent's words alone pass B goes out past B, within the ceiling: TP-08 names only tool results as cut, and owner words are never cut. Readings fill to the tail's share, (1 − StrataShare) of what B leaves after tools, system and the spotlight cap. At the ceiling, 'what came before it' is read as the sheets before the exchange, and readings then refill to B.
   Assumed: as built (Loop.fit, Loop.ceiling). Reversible: yes.
   Blocks: n.assemble guarantee 'one that opens an exchange never exceeds B' in that one case.
+  Amended (2026-12-03): the n.assemble guarantee names this as its one exception (an opening whose owner's and agent's words alone pass B goes out with them whole, its readings filled to the line, within the ceiling), held by tests/assemble/owner_words_test.go TestOwnerWordsPastBGoWhole with a tool reading in the tail (D36). It blocks nothing now.
 
 - G107 — node: n.loop — volatility: medium — last_reviewed: phase-5
   TP-07's redo (an owner message leading the same step to rerun with other arguments) writes no outcome, so the CUSUM sees failures and in-view re-tells but no redos. The controller counts outcome rows of kind 'redo' once the ledger writes them.
@@ -822,6 +825,7 @@ Decisions taken by default. Reviewed in batch at phase boundaries, never mid-bui
   <open kind="redline"> spotlight lines render loops.text. That text is composed at server/loop/exchange.go:662 (tool name, call, ' → ', reading cut at 400 bytes with no gap marker) and is not a byte-exact span of a sealed turn (TP-T3). Better approach in one sentence: render an open redline as the failed call and the reading it failed with, each a span, as the signature check's recalled redline already is.
   Assumed: Open redline lines keep the composed text until rebuilt; the new <redline> lines are spans. Reversible: Yes.
   Blocks: TP-T3 for open redline lines.
+  Closed (2026-12-03): built. An open redline renders as spans: the failed call's bytes from its turn, then its reading from the turn that holds it, whole where it fits the spotlight's room, otherwise exactly its first grammar fragment and a gap marker counting the fragments left out (recall.FailedReading; n.assemble D37: TestOpenRedlineIsSpans, TestOpenRedlineCutIsFirstFragment).
 
 - G156 — node: n.recall — volatility: medium — last_reviewed: phase-5
   A job's result opens an exchange of its own (opener job), and l.exOwner is set only for exchanges an owner message opened, so what followed brings nothing back for it. TP-04's 'a tool's result through its exchange's last request' holds only for results inside the exchange whose owner words started the call.
@@ -1130,3 +1134,18 @@ Decisions taken by default. Reviewed in batch at phase boundaries, never mid-bui
   A keep's words count as the owner's when an owner message in the loop's tail (the open exchange included) or an open kept order holds them. Words from a message that has folded out of the tail, and that no kept order holds, can no longer be kept or name a voice: the agent sees them only through the spotlight. Kept orders still release by their words wherever their message is. Better approach in one sentence: check the words through the thread's word index (a word's first and last use, TP-08), which reaches every owner message flat.
   Assumed: A keep answers the order or naming in the exchange that gave it (TP-07: the agent answers it with a keep call). Reversible: yes.
   Blocks: Keeping an order the owner gave before the last fold, when it was not kept then.
+
+- G214 — node: n.assemble — volatility: medium — last_reviewed: phase-5
+  Reading of TP-06 on a model change. TP-06 says each model keeps its own controller state; an earlier sentence said B restarts at 32K when the model behind the agent changes. Both cannot hold. Built per row: a model with no budget row starts at 32K, and a model switched back to keeps its row (server/budget; the parameter schedule's 'A new model'; n.assemble D38, TestBudgetPerModel).
+  Assumed: A model the agent returns to behaves as it did when it left. Reversible: yes.
+  Blocks: nothing.
+
+- G215 — node: n.assemble — volatility: medium — last_reviewed: phase-5
+  A question loop's text is the ask call's question as decoded from the call's JSON (server/loop/coretools.go). It is a byte-exact span of the call part only when the question has no JSON escape, so a question holding a quote or a newline renders bytes no sealed turn holds (TP-T3). Better approach in one sentence: render an open question as the ask call's bytes, as an open redline renders its call.
+  Assumed: Questions without escapes, as in every test. Reversible: yes.
+  Blocks: TP-T3 for open question lines with escaped characters.
+
+- G216 — node: n.ops — volatility: medium — last_reviewed: phase-5
+  A running program older than the request record prints no 'turn' lines from replay, and Prepare counts a line only one side prints as a difference. The first update from such a program (v0.0.4 or earlier) to one with the record therefore waits for the owner's approval, with the request lines listed as differing. Better approach in one sentence: compare request lines only when both programs print them.
+  Assumed: The owner approves that first difference once (the brief shows it). Reversible: yes.
+  Blocks: An unattended first update across this change.
