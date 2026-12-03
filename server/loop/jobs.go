@@ -74,8 +74,10 @@ func (l *Loop) await(ctx context.Context, done <-chan tools.Result, since mark) 
 // newJob records a job for a sealed call: its id, the call, and the opener of the
 // exchange that started it.
 func (l *Loop) newJob(ctx context.Context, turn int64, callID, state string, runsAt time.Time, event int64) string {
+	// Jobs are numbered as they start and never removed: the next number is one past the
+	// table's last row, read off its end however many jobs there have been (TP-08).
 	var n int64
-	l.S.DB.QueryRowContext(ctx, `SELECT COUNT(*) FROM jobs`).Scan(&n)
+	l.S.DB.QueryRowContext(ctx, `SELECT COALESCE(MAX(rowid), 0) FROM jobs`).Scan(&n)
 	id := fmt.Sprint(n + 1)
 	var ra any
 	if !runsAt.IsZero() {

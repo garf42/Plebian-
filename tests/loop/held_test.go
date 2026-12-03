@@ -182,3 +182,26 @@ func TestHeldRepeatRedoesTheCallItHeld(t *testing.T) {
 		t.Fatalf("redos settled %v; exit 2 counts n=%d k=%d: want the failed call %s redone (not the held %s), n=1, k=1", ids, n, r, failed, held)
 	}
 }
+
+// n.loop D101: a held repeat an older version wrote keeps no record of the call it was
+// held against; it ran nothing, so the owner's word leading the agent to redo its step
+// settles nothing as redone and credits nothing.
+func TestHeldRepeatWithNoRecordRedoesNothing(t *testing.T) {
+	k := kit.New(t, "anthropic", model.Script{Steps: []*model.Step{
+		call("run", cmd("make build")), call("run", cmd("make build")), say("It failed."),
+		call("run", cmd("make -B build")), say("Built."),
+	}, Default: &model.Reply{Text: "Nothing new."}},
+		shell{"make build": {Reading: []byte("make: *** [build] Error 2"), Exit: 2}, "make -B build": {Reading: []byte("built")}})
+	k.L.OwnClock = map[string]bool{"run": true}
+	k.Say("build it")
+	if res, err := k.S.DB.Exec(`UPDATE calls SET held_turn=NULL, held_id=NULL WHERE state='held'`); err != nil {
+		t.Fatal(err)
+	} else if c, _ := res.RowsAffected(); c != 1 {
+		t.Fatalf("%d repeats held, want 1", c)
+	}
+	k.Say("try again")
+	n, r := counts(k, "run make", "exit 2")
+	if c, ids := redos(k); c != 0 || n != 1 || r != 0 {
+		t.Fatalf("redos settled %v; exit 2 counts n=%d k=%d: want nothing redone by a held repeat with no record, n=1, k=0", ids, n, r)
+	}
+}

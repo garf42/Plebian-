@@ -77,7 +77,7 @@ func TestMigration12Moves(t *testing.T) {
 	for _, q := range []string{
 		// Migration 17's index and columns, 16's column, 15's and 14's tables and 13's
 		// indexes, so the store is the one version 11 left, with a call and a job in it.
-		`DROP INDEX jobs_call`, `ALTER TABLE calls DROP COLUMN held_id`, `ALTER TABLE calls DROP COLUMN held_turn`,
+		`DROP INDEX IF EXISTS jobs_call`, `ALTER TABLE calls DROP COLUMN redone`, `ALTER TABLE calls DROP COLUMN held_id`, `ALTER TABLE calls DROP COLUMN held_turn`,
 		`ALTER TABLE calls DROP COLUMN taught`, `DROP TABLE signals`, `DROP TABLE decoys`,
 		`INSERT INTO calls(turn, call_id, tool, class, state) VALUES(900, 'old', 'run', 'read', 'failed')`,
 		`INSERT INTO jobs(id, turn, call_id, opener, state) VALUES('old', 900, 'old', 'owner', 'done')`,
@@ -116,12 +116,12 @@ func TestMigration12Moves(t *testing.T) {
 	}
 	// A call an older version wrote taught nothing and was held against nothing; its job is
 	// found by the call, off the index.
-	var taught, plan string
+	var taught, redone, plan string
 	var heldTurn any
-	s.DB.QueryRow(`SELECT taught, held_turn FROM calls WHERE turn=900 AND call_id='old'`).Scan(&taught, &heldTurn)
+	s.DB.QueryRow(`SELECT taught, redone, held_turn FROM calls WHERE turn=900 AND call_id='old'`).Scan(&taught, &redone, &heldTurn)
 	s.DB.QueryRow(`EXPLAIN QUERY PLAN SELECT id FROM jobs WHERE turn=900 AND call_id='old'`).Scan(new(int), new(int), new(int), &plan)
-	if taught != "0" || heldTurn != nil || !strings.Contains(plan, "jobs_call") {
-		t.Errorf("an older version's call upgraded: taught %q, held against turn %v; its job is found by %q: want 0, none, and the index jobs_call", taught, heldTurn, plan)
+	if taught != "0" || redone != "0" || heldTurn != nil || !strings.Contains(plan, "jobs_call") {
+		t.Errorf("an older version's call upgraded: taught %q, redone %q, held against turn %v; its job is found by %q: want 0, 0, none, and the index jobs_call", taught, redone, heldTurn, plan)
 	}
 	var heardFrag, threadFrag int64
 	s.DB.QueryRow(`SELECT MIN(id) FROM fragments WHERE heard IS NOT NULL`).Scan(&heardFrag)

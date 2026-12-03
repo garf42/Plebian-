@@ -278,7 +278,11 @@ func (l *Loop) redos(ctx context.Context, n, since int64, calls []core.Part) {
 		if p.overheard {
 			continue
 		}
-		l.R.Charge(ctx, n, p.id, p.input, false, "redo")
+		// A call is charged its redo once (calls.redone): one redone while its job ran is
+		// reached again, from the repeat held against it, once the job has failed.
+		if closedOne(l.S.DB.ExecContext(ctx, `UPDATE calls SET redone=1 WHERE turn=? AND call_id=? AND redone=0`, p.turn, p.id)) {
+			l.R.Charge(ctx, n, p.id, p.input, false, "redo")
+		}
 		// Whatever the call's state (done, failed, interrupted), what decides k is whether
 		// learn counted its reading (calls.taught).
 		l.redoneLater(ctx, p.turn, p.id, st)

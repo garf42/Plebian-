@@ -420,3 +420,63 @@ func TestHeldRepeatOfAJobRedoesItsCall(t *testing.T) {
 		t.Fatalf("redos settled %v; exit 2 credited k=%d: want the job's call %s redone (not the held %s), k=1", ids, r, job, held)
 	}
 }
+
+// gate is a probe that waits on port 8080 until released and then exits 2; other ports
+// answer at once.
+type gate struct{ started, release chan struct{} }
+
+func (g *gate) Def() models.Tool {
+	return models.Tool{Name: "probe", Description: "probe", Schema: tools.Schema(nil, map[string][2]string{"x": {"string", "x"}})}
+}
+func (g *gate) Class(json.RawMessage) tools.Class { return tools.Read }
+func (g *gate) ReachesOut(json.RawMessage) bool   { return false }
+func (g *gate) Run(_ context.Context, in json.RawMessage) (tools.Result, error) {
+	if strings.Contains(string(in), "8080") {
+		g.started <- struct{}{}
+		<-g.release
+		return tools.Result{Reading: []byte("probe failed: port closed"), Exit: 2}, nil
+	}
+	return tools.Result{Reading: []byte("probe ok: port open")}, nil
+}
+
+// TP-07, n.loop D100: a call is charged its redo once. A probe becomes a job and, while it
+// runs, the owner's word leads the agent to probe another port: the job's call is redone.
+// The job then fails, the agent repeats its call word for word (held against it), and the
+// owner's next word leads to a third port: the redo follows the held repeat to the job's
+// call again, credits the failure its reading has since taught (k=1), and charges nothing
+// more.
+func TestRedoneCallIsChargedOnce(t *testing.T) {
+	g := &gate{started: make(chan struct{}, 8), release: make(chan struct{})}
+	k := kit.New(t, "anthropic", model.Script{Steps: []*model.Step{
+		call("probe", `{"x":"port 8080"}`),
+		{Match: `job 1: still running`, Reply: &model.Reply{Text: "Probing."}},
+		{Match: `kind="landing"`, Reply: &model.Reply{Text: "Noted."}},
+		{Match: `try port 8081`, Reply: &model.Reply{ToolCalls: []model.ToolCall{{Name: "probe", Input: json.RawMessage(`{"x":"port 8081"}`)}}}},
+		{Match: `port open`, Reply: &model.Reply{Text: "8081 is open."}},
+		{Match: `job="1"`, Reply: &model.Reply{ToolCalls: []model.ToolCall{{Name: "probe", Input: json.RawMessage(`{"x":"port 8080"}`)}}}},
+		{Match: `held:`, Reply: &model.Reply{Text: "It failed again."}},
+		{Match: `try port 8082`, Reply: &model.Reply{ToolCalls: []model.ToolCall{{Name: "probe", Input: json.RawMessage(`{"x":"port 8082"}`)}}}},
+	}, Default: &model.Reply{Text: "Done."}}, g)
+	k.Post("probe the port")
+	k.Clock.Advance(2 * time.Minute)
+	go func() { <-g.started; k.L.Enqueue(ctx, "landing", "rows:\nlit: question 1") }()
+	k.Run()
+	k.Clock.Advance(2 * time.Minute)
+	k.Run()
+	k.Say("try port 8081")
+	var job string
+	k.S.DB.QueryRow(`SELECT call_id FROM calls WHERE job='1'`).Scan(&job)
+	if c, ids := redos(k); c != 1 || ids[0] != job {
+		t.Fatalf("the owner's word while the job ran settled %v as redone: want the job's call %s", ids, job)
+	}
+	close(g.release)
+	waitFor(t, func() bool { return jobState(k, "1") == "failed" })
+	k.Run()
+	var held int
+	k.S.DB.QueryRow(`SELECT COUNT(*) FROM calls WHERE state='held'`).Scan(&held)
+	k.Say("try port 8082")
+	n, r := counts(k, "probe port", "exit 2")
+	if c, ids := redos(k); held != 1 || c != 1 || n != 1 || r != 1 {
+		t.Fatalf("%d repeats held; redos settled %v; exit 2 counts n=%d k=%d: want one repeat held, the job's call %s charged its redo once, n=1, k=1", held, ids, n, r, job)
+	}
+}

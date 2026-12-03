@@ -223,3 +223,33 @@ func TestStopWindowFlat(t *testing.T) {
 	}
 	kit.Flat(t, "a standing step's stop window", per[small], per[big], small, big, walked)
 }
+
+// TP-08, n.loop D102: a call that becomes a job takes the next job's number off the end of
+// the jobs, so the turn that starts one reads the same pages however many jobs there have
+// been (a thousand on one store, a million on the other).
+func TestJobStartFlat(t *testing.T) {
+	const order = `{"to":"vendor@example.com","body":"weekly order"}`
+	per := map[int]float64{}
+	var walked float64
+	for _, n := range []int{small, big} {
+		k := kit.New(t, "anthropic", model.Script{Steps: []*model.Step{call("mail_send", order), say("It goes out after the stop window.")},
+			Default: &model.Reply{Text: "Sent."}}, &sends{})
+		if _, err := k.S.DB.Exec(`WITH RECURSIVE i(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM i WHERE x < ?)
+INSERT INTO jobs(id, turn, call_id, opener, state, result, exit_code) SELECT x, 1000000000+x, 'call', 'owner', 'done', 'ok', 0 FROM i`, n); err != nil {
+			t.Fatal(err)
+		}
+		if err := k.L.Grant(ctx, "mail_send vendor@example.com", "test"); err != nil {
+			t.Fatal(err)
+		}
+		before := kit.Pages(t, k.S)
+		k.Say("send the weekly order")
+		per[n] = float64(kit.Pages(t, k.S) - before)
+		if s := jobState(k, fmt.Sprint(n+1)); s == "" {
+			t.Fatalf("no job %d started after %d before it", n+1, n)
+		}
+		if n == big {
+			walked = kit.Walk(t, k.S, "jobs")
+		}
+	}
+	kit.Flat(t, "a turn whose call becomes a job", per[small], per[big], small, big, walked)
+}
