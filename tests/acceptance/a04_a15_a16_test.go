@@ -219,7 +219,7 @@ func init() {
 			}
 			// systemd restarts the server; it writes its address again.
 			st16.restarted = Until(60*time.Second, func() bool {
-				b, err := os.ReadFile(filepath.Join(h.Root, "run", "api.json"))
+				b, err := readRoot(filepath.Join(h.Root, "run", "api.json"))
 				if err != nil {
 					return false
 				}

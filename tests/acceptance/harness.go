@@ -98,6 +98,11 @@ func sudo(args ...string) *exec.Cmd {
 	return exec.Command("sudo", append([]string{"-n"}, args...)...)
 }
 
+// readRoot reads a file of the install that only root or the server's account may read
+// (run/api.json is the server's, 0600): through sudo -n, as the scenarios run on CI's
+// runners as a user that is neither (n.proof D47).
+func readRoot(path string) ([]byte, error) { return sudo("cat", path).Output() }
+
 func runOut(t testing.TB, cmd *exec.Cmd) string {
 	t.Helper()
 	var out bytes.Buffer
@@ -191,7 +196,7 @@ func install(t testing.TB, speech string, extra ...string) *H {
 	if code == nil {
 		t.Fatalf("install printed no pairing code:\n%s", out)
 	}
-	b, err := os.ReadFile(filepath.Join(h.Root, "run", "api.json"))
+	b, err := readRoot(filepath.Join(h.Root, "run", "api.json"))
 	if err != nil {
 		t.Fatalf("no run/api.json: %v", err)
 	}
