@@ -45,15 +45,15 @@ fixtures: synthetic two-voice conversations with known words and speakers (`test
   status: killed
 - D4: every live frame is an arrival, stamped when the server processes it, so the frames' pacing and the server's own stalls while transcribing fill the Omi's quiet history and each new record stall asks again
   kill_test: tests/audio/watch_test.go TestOmiQuietFromStreams (and A16 silent_feed_asks_once)
-  negative_check: seen red (2026-12-01, Live calling Watch.Arrived per frame as at 97ff7f9) — watch_test.go:96: asked 3 times: ["feed omi has been quiet since 2026-12-03T13:00:00Z (1s), longer than its longest quiet so far (0s)" …]; CI run 46552062050 A16: asked about 3 times
+  negative_check: seen red (2026-12-03, wf/r8k-sleeps, Live calling Watch.Arrived for its first frame and each after in place of Opened, More and Closed) — watch_test.go:99: asked 3 times: ["feed omi has been quiet since 2026-12-03T13:00:00Z (1s), longer than its longest quiet so far (0s)" …]; CI run 46552062050 A16: asked about 3 times
   status: killed
 - D5: an offline file landing while a live stream runs ends a quiet, so the stream's pacing joins the history
   kill_test: tests/audio/watch_test.go TestOmiQuietFromStreams
-  negative_check: seen red (2026-12-01, Watch.Arrived recording while a stream is open) — watch_test.go:96: asked 2 times: ["feed omi has been quiet since 2026-12-03T13:00:00Z (1s), longer than its longest quiet so far (0s)" …]
+  negative_check: seen red (2026-12-03, wf/r8k-sleeps, Watch.Arrived recording while a stream is open) — watch_test.go:99: asked 2 times: ["feed omi has been quiet since 2026-12-03T13:00:00Z (1s), longer than its longest quiet so far (0s)" …]
   status: killed
 - D6: a stream's frames after its first are not kept, so the quiet runs from the stream's start and a stream longer than the longest quiet asks while it runs
   kill_test: tests/audio/watch_test.go TestOmiQuietFromStreams
-  negative_check: seen red (2026-12-01, Watch.More a no-op) — watch_test.go:96: asked 1 times: ["feed omi has been quiet since 2026-12-03T13:10:10Z (10m12s), longer than its longest quiet so far (10m11s)"] (mid-stream, from the stream's first frame)
+  negative_check: seen red (2026-12-03, wf/r8k-sleeps, Watch.More a no-op) — watch_test.go:99: asked 1 times: ["feed omi has been quiet since 2026-12-03T13:10:10Z (10m12s), longer than its longest quiet so far (10m11s)"] (mid-stream, from the stream's first frame)
   status: killed
 - D7: a stretch's taps and ribbon minutes are picked by comparing kept times as text with its start and end written as RFC3339Nano writes them; kept times drop trailing zeros and end in 'Z', which sorts after every digit and '.', so a tap just inside the start ("…T10:00:30.52Z" against "…T10:00:30.5Z") is left out, one just past the end ("…T10:04:00.32Z" against "…T10:04:00.3Z") is put in, and the minute holding a fractional end (minute "…T10:04:00Z") keeps no stretch
   kill_test: tests/audio/resolve_test.go TestResolveKeepsItsSpan

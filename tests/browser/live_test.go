@@ -17,6 +17,7 @@ import (
 	"github.com/coder/websocket"
 
 	"plebian/server/browser"
+	"plebian/tests/kit"
 )
 
 // D2: while the owner holds the wheel, what the owner types reaches the page and nothing
@@ -27,7 +28,7 @@ func TestWheelNotRecorded(t *testing.T) {
 	var logs bytes.Buffer
 	lv := &browser.Live{G: e.g, Log: log.New(&logs, "", 0)}
 	e.g.C.Call(ctx, e.page, "Page.navigate", map[string]any{"url": e.url + "/store/signin"}, nil)
-	time.Sleep(800 * time.Millisecond)
+	e.loaded(t, "/store/signin")
 	srv := httptest.NewServer(http.HandlerFunc(lv.Handler))
 	defer srv.Close()
 	c, _, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(srv.URL, "http"), nil)
@@ -59,17 +60,15 @@ func TestWheelNotRecorded(t *testing.T) {
 	send(map[string]any{"type": "key", "key": "Tab"})
 	send(map[string]any{"type": "key", "text": password})
 	send(map[string]any{"type": "key", "key": "Enter"})
-	time.Sleep(1200 * time.Millisecond)
-	send(map[string]any{"type": "give"})
-	signedIn := false
-	for _, r := range e.site.Requests("store") {
-		if r.Method == "POST" && strings.HasPrefix(r.URL, "/store/signin") && bytes.Contains(r.Body, []byte(password)) {
-			signedIn = true
+	kit.Until(t, 10*time.Second, "the owner's sign-in to reach the site", func() bool {
+		for _, r := range e.site.Requests("store") {
+			if r.Method == "POST" && strings.HasPrefix(r.URL, "/store/signin") && bytes.Contains(r.Body, []byte(password)) {
+				return true
+			}
 		}
-	}
-	if !signedIn {
-		t.Fatal("the owner's sign-in did not reach the site")
-	}
+		return false
+	})
+	send(map[string]any{"type": "give"})
 	if frames == 0 {
 		t.Fatal("the live view sent no frames")
 	}

@@ -34,7 +34,7 @@ reference: the fixture provider's request log; MR-1, MR-2
   status: killed
 - D2: switches provider on the first 429 regardless of Retry-After
   kill_test: tests/models/retry_test.go TestRetryWindow
-  negative_check: seen red (re-run 2026-11-27) — retry_test.go:48: Retry-After 7s within 1m0s: same provider answered false (err model retry (429): {"error":{"message":"fixture: scripted error","type":"rate_limit_error"},"request_id":"req_fixture_1"
+  negative_check: seen red (2026-12-03, wf/r8k-sleeps, SendWithin handing on at every retryable error) — retry_test.go:49: Retry-After 7s within 1m0s: same provider answered false (err model retry (429): {"error":{"message":"fixture: scripted error","type":"rate_limit_error"},"request_id":"req_fixture_1","type":"error"})
   status: killed
 - D3: counts every model's tokens with one generic tokenizer, so a request that fits B on paper overflows another model or is silently cut by a runtime that truncates
   kill_test: tests/models/count_test.go TestCountsNeverShort

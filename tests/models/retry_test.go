@@ -35,7 +35,8 @@ func TestRetryWindow(t *testing.T) {
 			resp, err = models.SendWithin(ctx, &p, models.Request{Model: ms[0].ID, Messages: []models.Message{{Role: "user", Content: []models.Block{{Type: "text", Text: "hi"}}}}, MaxTokens: 100}, c.window, clk, nil)
 			done <- err
 		}()
-		time.Sleep(200 * time.Millisecond)
+		// The test's standing 5 s for the send to wait out Retry-After on the clock, or to end.
+		kit.Until(t, 5*time.Second, "the send to wait on the clock or end", func() bool { return clk.Waiting() > 0 || len(done) > 0 })
 		clk.Advance(time.Duration(c.retry) * time.Second)
 		select {
 		case err = <-done:

@@ -98,7 +98,7 @@ fixtures: scripted fixture provider (`tests/fixtures/model`) and the acceptance 
   status: killed
 - D15: the owner handing the browser wheel back opens no turn, or opens one in which the owner's hand counts as a word to go out on
   kill_test: tests/browser/handback_test.go TestHandBackHeard; tests/loop/wheel_test.go TestWheelTurn (and tests/acceptance TestA12)
-  negative_check: seen red (2026-12-01) — hand-back unheard: handback_test.go:63: hand-backs heard: 0 before the owner held the wheel, 0 after; the wheel as a word to go out on: wheel_test.go:33: the wheel's turn (opener "wheel"): fetches run 1, local changes run 0, drafts 1; the page's outside mark left out: wheel_test.go:33: the wheel's turn (opener "wheel"): fetches run 0, local changes run 1, drafts 1
+  negative_check: seen red (2026-12-01) — hand-back unheard (seen again 2026-12-03, wf/r8k-sleeps, Live.give never calling HandBack): handback_test.go:63: waited 10s: the hand-back to be heard; the wheel as a word to go out on: wheel_test.go:33: the wheel's turn (opener "wheel"): fetches run 1, local changes run 0, drafts 1; the page's outside mark left out: wheel_test.go:33: the wheel's turn (opener "wheel"): fetches run 0, local changes run 1, drafts 1
   status: killed
 - D16: the stand-in model is shown more than the one word
   kill_test: tests/loop/standin_test.go TestStandInShownOnlyTheWord

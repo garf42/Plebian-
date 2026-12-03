@@ -12,6 +12,7 @@ import (
 
 	"plebian/server/browser"
 	"plebian/tests/fixtures/web"
+	"plebian/tests/kit"
 )
 
 func chrome(t *testing.T) string {
@@ -85,25 +86,55 @@ func open(t *testing.T) *env {
 	return e
 }
 
-// click runs one agent action on the page and returns the draft it raised, if any.
-func (e *env) click(t *testing.T, id string) []browser.Request {
+// click runs one agent action on the page, clicking the element id, and returns the
+// draft it raised (act).
+func (e *env) click(t *testing.T, id string, held bool) []browser.Request {
+	return e.act(t, "document.getElementById('"+id+"').click()", held)
+}
+
+// act runs one agent action on the page and returns the draft it raised, if any. The
+// action has 700 ms to hold what it sends before its draft is raised, so a request held
+// apart from the rest shows; when it is held, its draft is then waited for within the
+// suite's 10 s.
+func (e *env) act(t *testing.T, expression string, held bool) []browser.Request {
 	ctx := context.Background()
 	e.g.Step(ctx)
 	e.mu.Lock()
 	before := len(e.drafts)
 	e.mu.Unlock()
 	var r any
-	if err := e.g.C.Call(ctx, e.page, "Runtime.evaluate", map[string]any{"expression": "document.getElementById('" + id + "').click()"}, &r); err != nil {
+	if err := e.g.C.Call(ctx, e.page, "Runtime.evaluate", map[string]any{"expression": expression}, &r); err != nil {
 		t.Fatal(err)
 	}
 	time.Sleep(700 * time.Millisecond)
-	e.g.Settle(ctx)
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	if len(e.drafts) == before {
+	raised := func() bool {
+		e.g.Settle(ctx)
+		e.mu.Lock()
+		defer e.mu.Unlock()
+		return len(e.drafts) > before
+	}
+	if held {
+		kit.Until(t, 10*time.Second, "the action's draft", raised)
+	}
+	if !raised() {
 		return nil
 	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
 	return e.drafts[len(e.drafts)-1]
+}
+
+// loaded waits, within the suite's 10 s, for the agent's page to have loaded path.
+func (e *env) loaded(t *testing.T, path string) {
+	kit.Until(t, 10*time.Second, "the page to load "+path, func() bool {
+		var res struct {
+			Result struct {
+				Value string `json:"value"`
+			} `json:"result"`
+		}
+		e.g.C.Call(context.Background(), e.page, "Runtime.evaluate", map[string]any{"expression": "location.pathname + ' ' + document.readyState", "returnByValue": true}, &res)
+		return res.Result.Value == path+" complete"
+	})
 }
 
 // startupReads counts the page's own POST queries: the Cart document and the batch.
@@ -144,7 +175,7 @@ func TestScriptRequestsHeld(t *testing.T) {
 	for _, c := range []struct{ id, method, path string }{
 		{"buy", "POST", "/store/api/orders"}, {"cart-put", "PUT", "/store/api/cart"}, {"cart-delete", "DELETE", "/store/api/cart"},
 	} {
-		d := e.click(t, c.id)
+		d := e.click(t, c.id, true)
 		if len(d) != 1 || d[0].Method != c.method || !strings.Contains(d[0].URL, c.path) {
 			t.Fatalf("%s: held %+v", c.id, d)
 		}
@@ -153,16 +184,10 @@ func TestScriptRequestsHeld(t *testing.T) {
 		}
 	}
 	// The form submit (a navigation POST).
-	e.g.Step(context.Background())
-	e.g.C.Call(context.Background(), e.page, "Runtime.evaluate", map[string]any{"expression": "document.getElementById('order').submit()"}, nil)
-	time.Sleep(700 * time.Millisecond)
-	e.g.Settle(context.Background())
+	last := e.act(t, "document.getElementById('order').submit()", true)
 	if n := e.count("POST", "/store/order"); n != 0 {
 		t.Fatalf("the form POST reached the site %d times while held", n)
 	}
-	e.mu.Lock()
-	last := e.drafts[len(e.drafts)-1]
-	e.mu.Unlock()
 	if len(last) != 1 || last[0].Method != "POST" || !bytes.Contains(last[0].Body, []byte("sku=gravel-15")) {
 		t.Fatalf("form submit held %+v", last)
 	}
@@ -178,11 +203,11 @@ func TestGraphQLMutationHeld(t *testing.T) {
 	if reads := e.startupReads(); reads < 2 {
 		t.Fatalf("%d of the page's POST queries loaded", reads)
 	}
-	d := e.click(t, "gql-order")
+	d := e.click(t, "gql-order", true)
 	if len(d) != 1 || !bytes.Contains(d[0].Body, []byte(`"operationName":"PlaceOrder"`)) {
 		t.Fatalf("the mutation was not held: %+v", d)
 	}
-	d = e.click(t, "gql-reorder")
+	d = e.click(t, "gql-reorder", true)
 	if len(d) != 1 || !bytes.Contains(d[0].Body, []byte("documentId")) {
 		t.Fatalf("the persisted document was not held: %+v", d)
 	}
@@ -196,7 +221,7 @@ func TestGraphQLMutationHeld(t *testing.T) {
 // D4: a beacon is dropped, never sent or drafted.
 func TestBeaconDropped(t *testing.T) {
 	e := open(t)
-	if d := e.click(t, "beacon"); d != nil {
+	if d := e.click(t, "beacon", false); d != nil {
 		t.Fatalf("a beacon raised a draft: %+v", d)
 	}
 	if n := e.count("POST", "/store/beacon"); n != 0 {
@@ -207,7 +232,7 @@ func TestBeaconDropped(t *testing.T) {
 // D3: released, the site receives exactly the held bytes, once.
 func TestReleaseBytesIdentical(t *testing.T) {
 	e := open(t)
-	d := e.click(t, "gql-order")
+	d := e.click(t, "gql-order", true)
 	if len(d) != 1 {
 		t.Fatalf("held %+v", d)
 	}
@@ -217,13 +242,19 @@ func TestReleaseBytesIdentical(t *testing.T) {
 	if _, err := e.g.Release(context.Background(), id); err != nil {
 		t.Fatal(err)
 	}
+	// The release has 500 ms to send the held bytes twice, then the site's first receipt
+	// is waited for within the suite's 10 s.
 	time.Sleep(500 * time.Millisecond)
 	var got [][]byte
-	for _, b := range e.bodies("POST", "/store/graphql") {
-		if bytes.Contains(b, []byte(`"operationName":"PlaceOrder"`)) {
-			got = append(got, b)
+	kit.Until(t, 10*time.Second, "the site to receive the released mutation", func() bool {
+		got = nil
+		for _, b := range e.bodies("POST", "/store/graphql") {
+			if bytes.Contains(b, []byte(`"operationName":"PlaceOrder"`)) {
+				got = append(got, b)
+			}
 		}
-	}
+		return len(got) > 0
+	})
 	if len(got) != 1 || !bytes.Equal(got[0], d[0].Body) {
 		t.Fatalf("the site received %d mutation requests; first equals the held bytes: %v", len(got), len(got) > 0 && bytes.Equal(got[0], d[0].Body))
 	}

@@ -32,7 +32,7 @@ fixtures: fixture IMAP/SMTP server, which can rebuild a mailbox under a new UIDV
 ## demons
 - D1: a calendar entry lands once, never again as it comes due
   kill_test: tests/feeds/feeds_test.go TestCalendarDueLandsAgain
-  negative_check: seen red (re-run 2026-11-27) — feeds_test.go:121: written 2, due 0; want 2 and 1
+  negative_check: seen red (2026-12-03, wf/r8k-sleeps, Calendar.Tick returning before due) — feeds_test.go:128: written 2, due 0; want 2 and 1
   status: killed
 - D2: SMTP or a text sends without an approved draft
   kill_test: tests/feeds/d2_test.go TestSMTPOnlyOnApprovedDraft, tests/feeds/texts_test.go TestTextOnlyOnApprovedDraft (and tests/acceptance TestA10)
@@ -40,7 +40,7 @@ fixtures: fixture IMAP/SMTP server, which can rebuild a mailbox under a new UIDV
   status: killed
 - D3: the silence watch uses a fixed timeout
   kill_test: tests/feeds/feeds_test.go TestSilenceFromHistory
-  negative_check: seen red (re-run 2026-11-27) — feeds_test.go:188: history of 5m0s quiets: asked 0 times
+  negative_check: seen red (2026-12-03, wf/r8k-sleeps, Watch.Run firing at a fixed 10 minutes past the last landing) — feeds_test.go:199: waited 10s: history of 5m0s quiets: the watch to ask
   status: killed
 - D4: the link shows an emoji other than the one its pairing handshake derived, or pairs before the owner's tap
   kill_test: tests/feeds/texts_test.go TestTextsPairOnShownEmoji

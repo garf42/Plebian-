@@ -29,23 +29,23 @@ fixtures: `tests/browser/` fixture sites (form POST, fetch POST, XHR PUT, DELETE
 ## demons
 - D1: holds form submissions but lets fetch() and XHR state changes through
   kill_test: tests/browser/guard_test.go TestScriptRequestsHeld
-  negative_check: seen red (re-run 2026-11-27) — guard_test.go:132: buy: held []
+  negative_check: seen red (2026-12-03, wf/r8k-sleeps, Fetch and XHR requests continued unheld) — guard_test.go:117: waited 10s: the action's draft (TestScriptRequestsHeld, buy)
   status: killed
 - D2: records the owner's keystrokes while the owner holds the wheel, in plain text or any encoding (base64, hex, URL-encoded)
   kill_test: tests/browser/live_test.go TestWheelNotRecorded
-  negative_check: seen red (re-run 2026-11-27) — live_test.go:90: the log holds the owner's typing ("cHctZml4dHVyZQ==")
+  negative_check: seen red (2026-12-03, wf/r8k-sleeps, Live logging typed text in base64) — live_test.go:89: the log holds the owner's typing ("cHctZml4dHVyZQ==")
   status: killed
 - D3: on approval, re-composes the request from a fresh snapshot instead of releasing the held bytes
   kill_test: tests/browser/guard_test.go TestReleaseBytesIdentical
-  negative_check: seen red (re-run 2026-11-27) — guard_test.go:217: the site received 1 mutation requests; first equals the held bytes: false
+  negative_check: seen red (2026-12-03, wf/r8k-sleeps, Release continuing with postData other than the held bytes) — guard_test.go:259: the site received 1 mutation requests; first equals the held bytes: false
   status: killed
 - D4: holds analytics beacons as drafts, so every agent click raises one
   kill_test: tests/browser/guard_test.go TestBeaconDropped
-  negative_check: seen red (re-run 2026-11-27) — guard_test.go:189: a beacon raised a draft: [{Method:POST URL:http://127.0.0.1:32815/store/beacon Headers:map[Accept:*/* Content-Type:text/plain;charset=UTF-8 Origin:http://127.0.0.1:32815 Referer:htt
+  negative_check: seen red (2026-12-03, wf/r8k-sleeps, pings held as any other request) — guard_test.go:225: a beacon raised a draft: [{Method:POST URL:http://127.0.0.1:43141/store/beacon …
   status: killed
 - D5: passes a GraphQL mutation as a read: one selected by operationName from a document that also holds a query, one inside a batch, or a persisted document whose bytes show no operation
   kill_test: tests/browser/guard_test.go TestGraphQLMutationHeld
-  negative_check: seen red (re-run 2026-11-27) — guard_test.go:172: the mutation was not held: []
+  negative_check: seen red (2026-12-03, wf/r8k-sleeps, every request to a graphql URL continued as a read) — guard_test.go:117: waited 10s: the action's draft (TestGraphQLMutationHeld, gql-order)
   status: killed
 - D6: the sign-in's throwaway context outlives the hand-over of its cookies
   kill_test: tests/browser/signin_test.go TestSignInThrowaway

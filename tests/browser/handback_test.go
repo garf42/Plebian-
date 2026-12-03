@@ -13,6 +13,7 @@ import (
 	"github.com/coder/websocket"
 
 	"plebian/server/browser"
+	"plebian/tests/kit"
 )
 
 // D15 (n.loop), AG-01, AG-04: the owner's actions in the live view ending is heard once,
@@ -56,7 +57,10 @@ func TestHandBackHeard(t *testing.T) {
 	send(map[string]any{"type": "key", "key": "Tab"})
 	send(map[string]any{"type": "key", "text": password})
 	send(map[string]any{"type": "give"})
+	// The give has 300 ms to be heard twice, then its hand-back is waited for within the
+	// suite's 10 s.
 	time.Sleep(300 * time.Millisecond)
+	kit.Until(t, 10*time.Second, "the hand-back to be heard", func() bool { mu.Lock(); defer mu.Unlock(); return len(pages) > 0 })
 	mu.Lock()
 	defer mu.Unlock()
 	if early != 0 || len(pages) != 1 {
