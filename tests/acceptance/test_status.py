@@ -216,17 +216,21 @@ with tempfile.TemporaryDirectory() as d:
         tries = int((Path(d) / "n").read_text())
         if (got, tries, waits) != want:
             fails.append(f"gh: a GET failing {fails_first} times: wanted {want} (result, tries, waits), got {(got, tries, waits)}")
-    # Called as fetch calls it, no sleep given: it waits through time.sleep, here a stand-in (D60).
-    (Path(d) / "fails").write_text("2")
+    # Called as fetch calls it, no sleep given: it waits through time.sleep, here a stand-in, every
+    # wait doubling to the last (D60).
+    (Path(d) / "fails").write_text(str(status.RETRIES + 1))
     (Path(d) / "n").unlink(missing_ok=True)
     waits, real_time = [], status.time
     status.time = types.SimpleNamespace(sleep=waits.append)
     try:
         got = status.gh("x/y")
+    except subprocess.CalledProcessError as e:
+        got = type(e).__name__
     finally:
         status.time = real_time
-    if (got, waits) != (b"x/y\n", [1, 2]):
-        fails.append(f"gh: a GET failing 2 times, no sleep given: wanted (b'x/y\\n', [1, 2]) (result, waits through time.sleep), got {(got, waits)}")
+    if (got, waits) != ("CalledProcessError", [1, 2, 4, 8, 16]):
+        fails.append(f"gh: a GET failing {status.RETRIES + 1} times, no sleep given: wanted ('CalledProcessError', [1, 2, 4, 8, 16]) "
+                     f"(result, waits through time.sleep), got {(got, waits)}")
     os.environ["PATH"] = path
 
 status.fetch = lambda run_id: (PUSH, BOTH) if run_id == RUN else (_ for _ in ()).throw(AssertionError(run_id))

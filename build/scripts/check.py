@@ -455,15 +455,23 @@ def check_release_gate(repo, errors):
 
 
 KILL_PASS, KILL_FAIL = "tests/demons/kill.sh pass", "tests/demons/kill.sh fail"
+# The keys demons.yml's workflow, its demon job, that job's env and its steps hold, none of which
+# lets a red control or a red kill test leave the job green or run with the demon installed
+# early: continue-on-error, a job `if:`, defaults or shell (`true {0}` runs nothing), env
+# beyond the matrix's three (BASH_ENV runs a file before every step) and working-directory are
+# not here (n.proof D62, D66, D67).
+DEMON_KEYS = {0: GATE_KEYS[0], 4: {"strategy", "runs-on", "timeout-minutes", "env", "steps"},
+              6: {"DEMON", "KILL_TEST", "KILL_DIR"}, 8: {"name", "uses", "with", "id", "if", "run"}}
 
 
 def check_demons_control(repo, errors):
     """demons.yml's demon job runs its kill test green without the demon before the demon is
     installed, so a red with it is the demon's (n.proof D62): a step whose run is KILL_PASS
-    alone comes before every step that holds `git apply`, a step whose run is KILL_FAIL alone
-    comes after one, those two steps hold only a name and their run, and nothing in the job
-    holds continue-on-error, nor the job an `if:`, that could let a red control by. Read as
-    check_release_gate reads server.yml: the job at two spaces, steps as '- ' at six."""
+    alone comes before every step that installs a demon (holds `git apply` or names a patch),
+    a step whose run is KILL_FAIL alone comes after one, those two steps hold only a name and
+    their run, and the workflow, the job, its env and its steps hold no key outside DEMON_KEYS
+    (D66, D67). Read as check_release_gate reads server.yml: the job at two spaces, its keys at
+    four, its env's at six, steps as '- ' at six up to the job's next key, a step's keys at eight."""
     try:
         text = (Path(repo) / ".github" / "workflows" / "demons.yml").read_text()
     except OSError as e:
@@ -472,23 +480,33 @@ def check_demons_control(repo, errors):
     job = re.search(r"^  demon:\n((?:(?: {4}.*|[ \t]*)\n)*)", text, re.M)
     body = job.group(1) if job else ""
     m = re.search(r"^    steps:[ \t]*\n", body, re.M)
+    head, steps = (body[:m.start()], body[m.end():]) if m else (body, "")
+    rest = re.search(r"^ {0,4}[^ #\n]", steps, re.M)
+    if rest:
+        head, steps = head + steps[rest.start():], steps[:rest.start()]
+    env = re.search(r"^    env:[ \t]*\n((?:(?: {6}.*|[ \t]*)\n)*)", head, re.M)
+    found = [("the workflow", yaml_keys(text.split("\n"), 0), DEMON_KEYS[0]), ("the demon job", yaml_keys(head.split("\n"), 4), DEMON_KEYS[4]),
+             ("the demon job's env", yaml_keys(env.group(1).split("\n"), 6) if env else [], DEMON_KEYS[6])]
     kinds = []
-    for step in re.split(r"^      - ", body[m.end():] if m else "", flags=re.M)[1:]:
+    for step in re.split(r"^      - ", steps, flags=re.M)[1:]:
         lines = ("        " + step).split("\n")
         keys = yaml_keys(lines, 8)
+        found.append((f"the demon job's step `{lines[0].strip()}`", keys, DEMON_KEYS[8]))
         runs = [v for k, v in keys if k == "run"]
         alone = sorted(k for k, _ in keys) == ["name", "run"] and all(
             not ln.strip(" \t") or len(ln) - len(ln.lstrip(" ")) == 8 for ln in lines)
         kinds.append("pass" if alone and runs == [KILL_PASS] else "fail" if alone and runs == [KILL_FAIL]
-                     else "apply" if "git apply" in step else "")
+                     else "apply" if re.search(r"git apply|\bpatch\b", step) else "")
     first_apply = kinds.index("apply") if "apply" in kinds else len(kinds)
     if "pass" not in kinds[:first_apply]:
         errors.append(f"demons.yml's demon job has no step `run: {KILL_PASS}` alone before the demon's install: "
                       "a red with the demon would prove nothing (n.proof D62)")
     if "fail" not in kinds[first_apply:]:
         errors.append(f"demons.yml's demon job has no step `run: {KILL_FAIL}` alone after the demon's install (n.proof D62)")
-    if re.search(r"^\s*[\"']?continue-on-error[\"']?\s*:|^    if\s*:", body, re.M):
-        errors.append("demons.yml's demon job holds continue-on-error or a job `if:`, which can let a red control by (n.proof D62)")
+    for where, keys, allowed in found:
+        for k, _ in keys:
+            if k not in allowed:
+                errors.append(f"demons.yml: {where} has `{k}`, which can let a red control or kill test by (n.proof D62, D67)")
 
 
 def check_gaps(path, phase, declared, errors, warnings):

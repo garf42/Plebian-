@@ -3,8 +3,9 @@
 # demon is installed and `fail` after. Each time it builds the release artifact from the tree
 # as it stands and runs the kill test $KILL_TEST in $KILL_DIR (./...). `pass` exits 0 only when
 # that test ran and passed (a -run that matches nothing exits 0 with "no tests to run", which is
-# no control); `fail` only when it failed. So a red with the demon is the demon's, never a red
-# the runner shows without it (n.proof D62). Its verdicts: TestKillVerdicts.
+# no control); `fail` only when it ran and failed, its own `--- FAIL` line printed (a package
+# that did not build exits 1 with no test run, D68). So a red with the demon is the demon's,
+# never a red the runner shows without it (n.proof D62). Its verdicts: TestKillVerdicts.
 # Reads DEMON, KILL_TEST, KILL_DIR and the runner's GITHUB_WORKSPACE, GITHUB_SHA, RUNNER_TEMP,
 # GITHUB_STEP_SUMMARY.
 set -u
@@ -38,4 +39,10 @@ if [ "$want" = pass ]; then
   exit 1
 fi
 if [ $code -eq 0 ]; then echo "the kill test passed with the demon installed"; exit 1; fi
+# the kill test's own FAIL line: a build failure (no test ran) or another test's red is no kill
+if ! grep -qE -- "^\s*--- FAIL: $KILL_TEST \(" "$log"; then
+  tail -5 "$log"
+  echo "the kill test is not seen red with the demon (exit $code, no '--- FAIL: $KILL_TEST' line): a build failure or another test's red is not its kill"
+  exit 1
+fi
 echo "red, as it must be (exit $code)"

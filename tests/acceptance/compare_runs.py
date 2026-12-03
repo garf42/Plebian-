@@ -1,15 +1,19 @@
 #!/usr/bin/env python3
 """Compare two acceptance runs (separate processes): every assertion and every scenario
 must have the same outcome in both, and a scenario passes only when it passes in both.
-Prints one line per scenario, one line per disagreement ("DISAGREE <what>: run1=… run2=…")
-and last a JSON summary line ("SUMMARY {...}"); a name and a why are each printed on one line;
-exits 1 if the runs disagree. A crash while printing (a line that cannot be encoded) leaves no
+Prints, in this order, one line per scenario, one line per failing assertion of run 1
+("RED <scenario>/<assertion>: <why>"), one line per disagreement ("DISAGREE <what>: run1=…
+run2=…") and last a JSON summary line ("SUMMARY {...}"), so the last SUMMARY in its output is
+its own (D64); a name and a why are each printed on one line; exits 1 if the runs disagree. A
+crash while printing (a lone surrogate the stream's encoding does not take: under utf-8 with
+surrogateescape, U+D800–U+DC7F, while U+DC80–U+DCFF print as the raw bytes 0x80–0xff) leaves no
 SUMMARY line.
-`compare_runs.py gate <results>` reads those lines of the printed results alone: it exits 1
-unless the release gate holds on the last SUMMARY line, main's own (gate, n.proof D56), and no
-line is a DISAGREE line, so the gate step, not the exit of the step that printed them, holds
-the runs' disagreement (D55); a results file with no SUMMARY line is red, so the gate fails
-closed on a comparator that crashed (D57, D59)."""
+`compare_runs.py gate <results>` reads those lines of the printed results alone (bytes that are
+no UTF-8 read as U+FFFD): it exits 1 unless the release gate holds on the last SUMMARY line,
+main's own (gate, n.proof D56), and no line is a DISAGREE line, so the gate step, not the exit
+of the step that printed them, holds the runs' disagreement (D55); a results file with no
+SUMMARY line, one that cannot be read, or a last SUMMARY that is no JSON object is red with its
+reason, so the gate fails closed on a comparator that crashed or never ran (D57, D59, D65)."""
 import json
 import re
 import sys
@@ -80,7 +84,8 @@ def check_gate(results, repo):
     """compare_runs.py gate: exit 1 unless the gate holds on the last SUMMARY line in results
     (D56) and results holds no DISAGREE line (D55), expecting every test a shard of repo's
     server.yml matches whole; it fails closed when server.yml or the tests cannot be read or no
-    shard matches a test (D52)."""
+    shard matches a test (D52), and when results cannot be read, hold no SUMMARY line or have a
+    last SUMMARY that is no JSON object (D59, D65)."""
     try:
         shards, _, tests = acceptance(repo)
     except OSError as e:
@@ -90,13 +95,23 @@ def check_gate(results, repo):
     if not expected:
         print("gate: red: no shard of server.yml matches a test of tests/acceptance")
         return 1
-    lines = open(results, encoding="utf-8").read().split("\n")
+    try:  # main prints U+DC80–U+DCFF in a name as raw bytes (surrogateescape): no UTF-8 (D65)
+        lines = open(results, encoding="utf-8", errors="replace").read().split("\n")
+    except OSError as e:
+        print(f"gate: red: the results cannot be read: {e}")
+        return 1
     # The last SUMMARY line is main's own, printed last (D56); none: main never finished (D59).
     summaries = [l for l in lines if l.startswith("SUMMARY ")]
     if not summaries:
         print("gate: red: the results hold no SUMMARY line: the comparison did not finish")
         return 1
-    s = json.loads(summaries[-1][8:])
+    try:
+        s = json.loads(summaries[-1][8:])
+    except ValueError as e:
+        s = e
+    if not isinstance(s, dict):
+        print(f"gate: red: the last SUMMARY line is no JSON object: {summaries[-1][8:200]!r}")
+        return 1
     bad = gate(s, expected)
     disagree = [l[9:] for l in lines if l.startswith("DISAGREE ")]
     if bad:
@@ -133,7 +148,8 @@ def main(a, b):
             print(f"RED {one(sc)}/{one(asn)}: {one(w)[:300]}")
     for d in disagree:
         print("DISAGREE " + one(d))
-    # Last: a crash printing a line above leaves no SUMMARY, which the gate reads as red (D57).
+    # Last, after every RED and DISAGREE line, so a why or a name is never the last SUMMARY
+    # status.py reads (D64); a crash printing a line above leaves no SUMMARY, the gate's red (D57).
     print("SUMMARY " + json.dumps(summary, sort_keys=True))
     return 1 if disagree else 0
 

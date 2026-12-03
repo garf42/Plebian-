@@ -192,6 +192,14 @@ for name, text, want in (
         ("red removed", DEMONS.replace(RED, ""), "after the demon's install"),
         ("red before the install", DEMONS.replace(RED, "").replace(INSTALL, RED + INSTALL), "after the demon's install"),
         ("job with continue-on-error", DEMONS.replace("    timeout-minutes: 40\n", "    timeout-minutes: 40\n    continue-on-error: true\n", 1), "continue-on-error"),
+        # D66, D67: a job `if:` skips every row; defaults or a shell that runs nothing, BASH_ENV,
+        # or the demon installed by `patch` before the control: each could pass the job unread.
+        ("job with if: false", DEMONS.replace("    timeout-minutes: 40\n", "    timeout-minutes: 40\n    if: false\n", 1), "the demon job has `if`"),
+        ("workflow with defaults", DEMONS.replace("\njobs:\n", "\ndefaults:\n  run:\n    shell: true {0}\njobs:\n", 1), "the workflow has `defaults`"),
+        ("job with defaults", DEMONS.replace("    timeout-minutes: 40\n", "    timeout-minutes: 40\n    defaults:\n      run:\n        shell: \"true {0}\"\n", 1), "the demon job has `defaults`"),
+        ("job env with BASH_ENV", DEMONS.replace("      DEMON: ", "      BASH_ENV: tests/demons/exit0\n      DEMON: ", 1), "env has `BASH_ENV`"),
+        ("a step with shell", DEMONS.replace("      - name: Host packages\n", "      - name: Host packages\n        shell: true {0}\n", 1), "has `shell`"),
+        ("demon installed by patch in an earlier step", DEMONS.replace("      - name: Host packages\n        run: ", '      - name: Host packages\n        run: patch -p1 < "tests/demons/${{ matrix.demon }}.patch"; '), "before the demon's install"),
         ("not there", None, "demons.yml cannot be read")):
     if text is not None and text == DEMONS and name != "as it stands":
         bad.append(f"demons.yml {name}: the mutant changed nothing")
