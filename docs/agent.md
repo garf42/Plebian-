@@ -31,11 +31,15 @@ What runs on the owner's box: the turn loop, models, tools, the browser, safety,
   - The stand-in model is shown one word and its reply's words are written, once, into that word's row: the owner's words new to the thread as the exchange opens (the lamp reads them that turn), the words of open loops after it (the heard wake reads them).
   - With no stand-in model picked, rows wait unwritten; they are written once one is.
 - **Model list from the provider:** Setup reads the provider's own model listing; the owner picks. No model names are built in. The wire format is whichever listing call the endpoint answers.
-- **Counting:** every request is counted in the target model's tokens before it is sent, never short of what the model reads.
-  - By the provider's own counter where it has one.
-  - Else one token per byte of the request, raised to that model's highest tokens per byte in its usage reports where one passes it: a token covers at least one byte (byte-level BPE builds every token from the 256 byte symbols; SentencePiece falls back to bytes), so a request denser than every report before it still counts at or above what the model reads.
-  - A span (a band, a reading, the spotlight's share) counts by the same bound; on a model its provider counts, a span plans a fill at the model's highest tokens per byte reported, and the request's own count holds the request to B.
-  - The context limit comes from the listing, else from an overflow error or a usage report counting fewer input tokens than were sent (a runtime that truncates); B never passes it.
+- **Counting:** every request is counted in the target model's tokens before it is sent: by the provider's own counter where it has one, else by that model's highest tokens per byte in its usage reports (its first request measures it), so a count never falls short. The context limit comes from the listing, else from an overflow error or a usage report counting fewer input tokens than were sent (a runtime that truncates); B never passes it.
+  - Before any report a byte counts as a token: byte-level BPE builds every token from the 256 byte symbols, and SentencePiece falls back to bytes, so a token covers at least one byte.
+  - A span (a band, a reading, the spotlight's share) counts by the same ratio.
+  - A provider's refusal (400) is read for what it names: the context limit, the model's own count of the request (a report), the output cap; the same provider is asked once more under what it taught.
+  - A runtime that truncates shows itself within an exchange: a longer request read as no more input tokens than the one before it; what it read is the limit.
+  - A limit learned below the listing's lowers it.
+- **The reply's room:** B and the ceiling cap what is sent, never the reply.
+  - `max_tokens` is all the context limit leaves after the request (the ceiling while the limit is unknown), within the model's output cap: the listing's, else the one a refusal names.
+  - The room a reply needs is the most output tokens one of the model's replies has taken (its usage reports), within the output cap; a request reaches at most the ceiling less that room, and B never passes the context limit less that room.
 - **Caching:** the band order (TP-04) is a prefix order, so it caches on every provider: explicit breakpoints where the provider uses them (Anthropic), automatic prefix caching elsewhere.
 - **Thinking:** passed back within a tool round where the provider requires it; never stored; dropped when the exchange closes.
 - **Fallback:** an ordered provider list. A failed call is retried as the provider's `Retry-After` says while the wait stays within the owner's usual time to answer the agent; past that, the next provider takes the turn. Each model keeps its own budget state (TP-06).
