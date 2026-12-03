@@ -26,11 +26,13 @@ func (e *env) add(t *testing.T, source string, at time.Time, covers int64, lines
 }
 
 // Every lookup of the words, who and source given (each word and speaker in one case and
-// another, a source that holds rows and one that holds none, bounded and not) finds
-// exactly the rows, in time order, a plain filter of the rows written down finds: a row a
-// newer reading covers never, its newer reading in its place; a source's rows only; given
-// who, a row in which that speaker, whatever its case, spoke, the words counted in that
-// speaker's lines alone; every word, whatever its case, in some line of the row.
+// another, a speaker whose name another's begins with, a source that holds rows and one
+// that holds none, bounded and not) finds exactly the rows, in time order and ties in id
+// order (rows of one second at every width, one added after a later one), a plain filter
+// of the rows written down finds: a row a newer reading covers never, its newer reading in
+// its place; a source's rows only; given who, a row in which that speaker, whatever its
+// case, spoke, the words counted in that speaker's lines alone; every word, whatever its
+// case, in some line of the row, never across two of its lines.
 func TestLookupFilters(t *testing.T) {
 	e := open(t)
 	t0 := time.Date(2026, 12, 3, 10, 0, 0, 0, time.UTC)
@@ -59,6 +61,11 @@ func TestLookupFilters(t *testing.T) {
 	add("mail", sec(2), nil, l("Ana", "Gravel invoice attached"))
 	add("text", sec(3), nil, l("BOB", "gravel Wednesday"), l("Ana", "thursday then"))
 	add("calendar", sec(5), nil, l("Ana", "pick up gravel"))
+	add("talk", sec(4).Add(5e8), nil, l("Voice 12", "gravel comes Wednesday"))
+	add("text", sec(4), nil, l("Ana", "the gra"), l("Ana", "vel Thursday"))
+	add("mail", sec(4).Add(52e7), nil, l("ana", "gravel thursday"))
+	inTime := slices.Clone(rows)
+	slices.SortStableFunc(inTime, func(a, b *kept) int { return a.at.Compare(b.at) })
 
 	var wrong []string
 	n := 0
@@ -71,7 +78,7 @@ func TestLookupFilters(t *testing.T) {
 						t.Fatal(err)
 					}
 					var want []int64
-					for _, r := range rows {
+					for _, r := range inTime {
 						if r.covered || source != "" && r.source != source || !span[0].IsZero() && (r.at.Before(span[0]) || !r.at.Before(span[1])) {
 							continue
 						}
@@ -86,7 +93,7 @@ func TestLookupFilters(t *testing.T) {
 							hit = hit && slices.ContainsFunc(said, func(s string) bool { return strings.Contains(s, w) })
 						}
 						if hit {
-							want = append(want, r.id) // rows are added in time order, ties in id order
+							want = append(want, r.id)
 						}
 					}
 					n++

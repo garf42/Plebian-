@@ -55,15 +55,18 @@ func TestLookupEveryWidth(t *testing.T) {
 	}
 }
 
-// D25, D26, D27: a bounded lookup, with a source or without, and an unbounded lookup of a
-// source, read the same pages however many rows were heard before and after its bounds or
-// of other sources (a thousand on one store, a million on the other), every second row a
-// newer reading of the one before (as naming a voice and a feed's edits make them): a
-// bounded lookup takes its rows off heard's at index as a range closed at both ends, an
-// unbounded one of a source off the source's index, and each probes the newer readings
-// once per row it takes. One that compares every row's time, leaves the range open above,
-// takes a bounded lookup's rows off the source's index or an unbounded one's off heard's at
-// index, or reads every newer reading to leave out the rows they cover, walks them all.
+// D25, D26, D27, D33: a bounded lookup, with a source or without, and an unbounded lookup
+// of a source, read the same pages however many rows were heard before and after its
+// bounds (half of them a year away, half in the second before its from and in its to's own
+// second) or of other sources (a thousand on one store, a million on the other), every
+// second row a newer reading of the one before (as naming a voice and a feed's edits make
+// them): a bounded lookup takes its rows off heard's at index as a range closed at both
+// ends, an unbounded one of a source off the source's index, and each probes the newer
+// readings once per row it takes. One that compares every row's time, leaves the range
+// open above, starts it before from's second, ends it in an open whole-second to's own
+// second, takes a bounded lookup's rows off the source's index or an unbounded one's off
+// heard's at index, or reads every newer reading to leave out the rows they cover, walks
+// them all.
 func TestBoundedLookupFlat(t *testing.T) {
 	const small, large = 1000, 1000000
 	at := time.Date(2026, 12, 2, 9, 0, 2, 5e8, time.UTC)
@@ -76,7 +79,7 @@ func TestBoundedLookupFlat(t *testing.T) {
 	for _, held := range []int{small, large} {
 		e := open(t)
 		if _, err := e.s.DB.Exec(`WITH RECURSIVE i(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM i WHERE x < ?)
-INSERT INTO heard(id, source, at, end_at, spelling, sha, landed_at, covers) SELECT x, 'talk', printf('%s.%09dZ', CASE x%2 WHEN 0 THEN '2025-12-01T00:00:00' ELSE '2027-12-01T00:00:00' END, x), '', x'', x'', '', CASE x%2 WHEN 0 THEN x-1 END FROM i`, held); err != nil {
+INSERT INTO heard(id, source, at, end_at, spelling, sha, landed_at, covers) SELECT x, 'talk', printf('%s.%09dZ', CASE x%4 WHEN 0 THEN '2025-12-01T00:00:00' WHEN 1 THEN '2027-12-01T00:00:00' WHEN 2 THEN '2026-12-02T09:00:01' ELSE '2026-12-02T09:00:03' END, x), '', x'', x'', '', CASE x%2 WHEN 0 THEN x-1 END FROM i`, held); err != nil {
 			t.Fatal(err)
 		}
 		line := underlay.Line{Speaker: "voice 1", Text: "the gravel comes Wednesday"}
