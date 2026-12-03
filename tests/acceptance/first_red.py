@@ -38,6 +38,9 @@ import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from status import gh  # noqa: E402  the one caller of gh api: its retries, and the flag a guarding gh wants for a log
+
 HERE = Path(__file__).resolve().parent
 RECORD = HERE / "first_red.jsonl"
 SEAM = HERE.parent.parent / "app" / "test" / "support" / "seam_scenario.dart"
@@ -99,10 +102,6 @@ def merge(rec, text, where, at=None):
         if not old:
             new.append(key)
     return new
-
-
-def gh(path):
-    return subprocess.run(["gh", "api", path], capture_output=True, check=True).stdout
 
 
 def fetch(rec, run_id):

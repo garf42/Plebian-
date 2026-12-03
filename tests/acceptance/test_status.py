@@ -228,6 +228,28 @@ with tempfile.TemporaryDirectory() as d:
             fails.append(f"gh: a GET failing {fails_first} times: wanted {want} (result, tries, waits), got {(got, tries, waits)}")
     os.environ["PATH"] = path
 
+# A gh that refuses to print a body holding terminal escape sequences names the flag that lets
+# it (a job's log holds them): it is given the flag at once, no try spent and no wait. A gh
+# without that guard does not know the flag and is never given it.
+GUARD = ("[ \"$3\" = --allow-escape-sequences ] && printf 'a\\033[36;1mb\\n' && exit 0\n[ -n \"$3\" ] && echo \"unknown flag: $3\" >&2 && exit 1\n"
+         "echo 'the response contains terminal escape sequences; pass --allow-escape-sequences to output it anyway' >&2; exit 1\n")
+PLAIN = "[ -n \"$3\" ] && echo \"unknown flag: $3\" >&2 && exit 1\necho \"$2\"\n"
+for name, body, want in (("a guarding gh", GUARD, (b"a\x1b[36;1mb\n", 2, [])), ("a gh without the guard", PLAIN, (b"x/y\n", 1, []))):
+    with tempfile.TemporaryDirectory() as d:
+        (Path(d) / "gh").write_text(f"#!/bin/sh\nn=$(cat {d}/n 2>/dev/null || echo 0); echo $((n + 1)) > {d}/n\n" + body)
+        os.chmod(Path(d) / "gh", 0o755)
+        path = os.environ["PATH"]
+        os.environ["PATH"] = d + os.pathsep + path
+        waits = []
+        try:
+            got = status.gh("x/y", sleep=waits.append)
+        except subprocess.CalledProcessError as e:
+            got = f"{type(e).__name__}: {e.stderr}"
+        os.environ["PATH"] = path
+        tries = int((Path(d) / "n").read_text())
+        if (got, tries, waits) != want:
+            fails.append(f"gh, {name}: wanted {want} (result, tries, waits), got {(got, tries, waits)}")
+
 status.fetch = lambda run_id: (PUSH, BOTH) if run_id == RUN else (_ for _ in ()).throw(AssertionError(run_id))
 for name, got, want in [
     ("main: a matching README, the commit released", main(readme(TRUE), "--sha", SHA), 0),

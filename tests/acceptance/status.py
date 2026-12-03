@@ -53,16 +53,27 @@ ID_RANGE = re.compile(r"\bA(\d\d)(?:\s*[–-]\s*A(\d\d))?")
 # A failed GET is tried again as release.yml's downloads are (curl --retry 5: five more tries,
 # waiting 1 s and doubling); after the last, its CalledProcessError stands.
 RETRIES = 5
+# A gh that guards its output (cli/cli pkg/cmd/api: a body that is not JSON and holds terminal
+# escape sequences is refused) names this flag in its refusal, and with it copies the body as
+# it is. A job's log holds them (the runner echoes each command coloured). A gh without the
+# guard does not know the flag, so it is given only to a gh that asks for it, at once and
+# with no try spent.
+ESCAPES = "--allow-escape-sequences"
 
 
 def gh(path, sleep=time.sleep):
-    for i in range(RETRIES + 1):
+    cmd, i = ["gh", "api", path], 0
+    while True:
         try:
-            return subprocess.run(["gh", "api", path], capture_output=True, check=True).stdout
-        except subprocess.CalledProcessError:
+            return subprocess.run(cmd, capture_output=True, check=True).stdout
+        except subprocess.CalledProcessError as e:
+            if ESCAPES not in cmd and ESCAPES.encode() in (e.stderr or b""):
+                cmd.append(ESCAPES)
+                continue
             if i == RETRIES:
                 raise
             sleep(2 ** i)
+            i += 1
 
 
 def fetch(run_id):
