@@ -158,7 +158,18 @@ func lookup(s *store.Store, putOut func(ctx context.Context, row int64) ([]strin
 				}
 				return tools.Result{Reading: []byte(b.String())}, nil
 			}
-			ids, err := underlay.Find(ctx, s, q.Words, q.Who, q.Source, q.From, q.To)
+			var span [2]time.Time
+			for i, b := range []string{q.From, q.To} {
+				if b == "" {
+					continue
+				}
+				t, err := time.Parse(time.RFC3339, b)
+				if err != nil {
+					return tools.Result{Reading: []byte("bad input: " + err.Error()), Exit: 2}, nil
+				}
+				span[i] = t
+			}
+			ids, err := underlay.Find(ctx, s, q.Words, q.Who, q.Source, span[0], span[1])
 			if err != nil {
 				return tools.Result{}, err
 			}

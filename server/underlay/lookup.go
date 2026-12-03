@@ -5,27 +5,34 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"time"
 
 	"plebian/server/store"
 )
 
+// Sortable writes t to compare with a kept time c as rtrim(c,'Z'). Kept times are UTC RFC
+// 3339 with trailing zeros dropped, so they differ in width, and the 'Z' after the last digit
+// sorts after every digit and '.' ("…T10:00:00Z" after "…T10:00:00.52Z"); without it they sort
+// as text in time order, a whole second before every fraction of it.
+func Sortable(t time.Time) string { return strings.TrimSuffix(t.UTC().Format(time.RFC3339Nano), "Z") }
+
 // Find returns heard row ids matching all given filters. shortcut: scans rows in time
 // order and matches words by substring; the underlay lamp (TP-01) replaces the words
 // match with surprise scoring.
-func Find(ctx context.Context, s *store.Store, words, who, source, from, to string) ([]int64, error) {
+func Find(ctx context.Context, s *store.Store, words, who, source string, from, to time.Time) ([]int64, error) {
 	q := `SELECT id FROM heard WHERE id NOT IN (SELECT covers FROM heard WHERE covers IS NOT NULL)`
 	var args []any
 	if source != "" {
 		q += ` AND source=?`
 		args = append(args, source)
 	}
-	if from != "" {
-		q += ` AND at >= ?`
-		args = append(args, from)
+	if !from.IsZero() {
+		q += ` AND rtrim(at,'Z') >= ?`
+		args = append(args, Sortable(from))
 	}
-	if to != "" {
-		q += ` AND at < ?`
-		args = append(args, to)
+	if !to.IsZero() {
+		q += ` AND rtrim(at,'Z') < ?`
+		args = append(args, Sortable(to))
 	}
 	rows, err := s.DB.QueryContext(ctx, q+` ORDER BY at, id`, args...)
 	if err != nil {

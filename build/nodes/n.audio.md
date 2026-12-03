@@ -55,9 +55,14 @@ fixtures: synthetic two-voice conversations with known words and speakers (`test
   kill_test: tests/audio/watch_test.go TestOmiQuietFromStreams
   negative_check: seen red (2026-12-01, Watch.More a no-op) — watch_test.go:96: asked 1 times: ["feed omi has been quiet since 2026-12-03T13:10:10Z (10m12s), longer than its longest quiet so far (10m11s)"] (mid-stream, from the stream's first frame)
   status: killed
+- D7: a stretch's taps and ribbon minutes are picked by comparing kept times as text with its start and end written as RFC3339Nano writes them; kept times drop trailing zeros and end in 'Z', which sorts after every digit and '.', so a tap just inside the start ("…T10:00:30.52Z" against "…T10:00:30.5Z") is left out, one just past the end ("…T10:04:00.32Z" against "…T10:04:00.3Z") is put in, and the minute holding a fractional end (minute "…T10:04:00Z") keeps no stretch
+  kill_test: tests/audio/resolve_test.go TestResolveKeepsItsSpan
+  negative_check: seen red (2026-12-03, go test ./tests/audio locally on a38ba29's comparisons, Resolve's taps compared as `at >= ? AND at <= ?` and its minutes `minute <= ?` with RFC3339Nano bounds, as land did) — resolve_test.go:53: the stretch 2026-12-03T10:00:30.5Z to 2026-12-03T10:04:00.3Z kept the wrong ones: [minute 2026-12-03T10:04:00Z kept=false tap 2026-12-03T10:00:30.52Z kept=false tap 2026-12-03T10:04:00.32Z kept=true tap 2026-12-03T10:04:00Z kept=false]; the taps' end strict (`<`): [tap 2026-12-03T10:04:00.3Z kept=false]; the minutes' start untruncated: [minute 2026-12-03T10:00:00Z kept=false]
+  status: killed
 
 ## clauses
 - [ADVISORY] origin: derived — probe (two espeak-ng voices, Parakeet-TDT 0.6B v2 int8, pyannote segmentation 3.0, TitaNet-small): two speakers found, labels and words identical across two runs; real-time factor 0.09 for ASR and 0.08 for diarization on two x86 cores; numbers come out as digits ("340") (ledger: L0002, L0005)
+- [BINDING] origin: derived — a stretch keeps the taps from its start to its end inclusive, to the nanosecond, and the ribbon minutes from its start's minute to its end's: taps are compared without their 'Z' (rtrim(at,'Z') against underlay.Sortable), minutes as whole minutes written alike (audio.Resolve, D7) (kill_test: tests/audio/resolve_test.go TestResolveKeepsItsSpan)
 
 ## open gaps
 - G003 — Omi offline storage protocol by firmware version
