@@ -1078,7 +1078,7 @@ Decisions taken by default. Reviewed in batch at phase boundaries, never mid-bui
   Blocks: nothing.
 
 - G202 — node: n.loop — volatility: medium — last_reviewed: phase-5
-  A superseded draft emits no event: makeDraft (server/loop/exchange.go:1002) runs UPDATE drafts SET state='superseded' without an emit. The app's thread therefore keeps the earlier draft as waiting (yellow, Pending), even though the app now maps superseded to a closed status. Better approach in one sentence: emit {draft_id, state: superseded} for each draft makeDraft supersedes, as the question line does for released.
+  A superseded draft emits no event: makeDraft (server/loop/exchange.go) runs UPDATE drafts SET state='superseded' without an emit. The app's thread therefore keeps the earlier draft as waiting (yellow, Pending), even though the app now maps superseded to a closed status. Better approach in one sentence: emit {draft_id, state: superseded} for each draft makeDraft supersedes, as the question line does for released.
   Assumed: The open-items projection (WHERE state='waiting') already drops it from Tasks; only the thread shows it open. Reversible: yes.
   Blocks: The thread's status for a superseded draft (the superseded half of G192).
 

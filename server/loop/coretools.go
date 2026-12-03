@@ -13,8 +13,9 @@ import (
 	"plebian/server/underlay"
 )
 
-// CoreTools are the band's harness-level tools: ask, keep and lookup. They write no
-// memory table; the harness records each call like any call.
+// CoreTools are the band's harness-level tools: ask, keep, lookup and entry. Of the store
+// they write a question or a kept order and its release (loops), the entry's event and a
+// tap's title; the harness records each call like any call.
 // putOut, given a message's row id, puts its attachments in the outside folder and
 // returns the paths it put there (nil on a box with no feeds).
 func CoreTools(s *store.Store, nameVoice func(ctx context.Context, id int64, words string, owner bool) error, putOut func(ctx context.Context, row int64) ([]string, error)) []tools.Tool {

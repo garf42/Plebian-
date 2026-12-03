@@ -16,6 +16,7 @@ on:
       - 'server/ink/**'
       - 'server/recall/**'
       - 'server/assemble/**'
+      - 'server/budget/**' # TP-T16 times the controller's read of an opening
       - 'server/loop/**' # both lives run through the loop (tests/kit)
       - 'server/core/**'
       - 'tests/recall/**'
