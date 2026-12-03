@@ -27,9 +27,16 @@ import (
 // candidate starts is the one it replaces.
 const a20Mark = "a20-release"
 
+// a20Tried is the file in the root's run/ where the broken candidate's script, started as
+// `serve`, appends a line each time it is started and fails: its mark, the uptime it ran at
+// and the path it ran from. It shows the broken candidate was laid down and started, which
+// nothing the server reports can.
+const a20Tried = "a20-tried"
+
 // candidate writes a release tarball and its .sha256 where the server can read them: the
 // artifact under test with mark in plebian/bin/<a20Mark>; broken keeps every command but
-// makes `serve` fail, so the deploy's start fails.
+// makes `serve` fail after recording the attempt in run/<a20Tried>, so the deploy's start
+// fails and the box shows it was tried.
 func candidate(t testing.TB, mark string, broken bool) string {
 	src, err := os.ReadFile(os.Getenv("PLEBIAN_ARTIFACT"))
 	if err != nil {
@@ -59,7 +66,7 @@ func candidate(t testing.TB, mark string, broken bool) string {
 				h.Name = "plebian/bin/plebian.real"
 				tw.WriteHeader(h)
 				tw.Write(b)
-				script := []byte("#!/bin/sh\ncase \"$1\" in serve) exit 1;; esac\nexec \"$(dirname \"$0\")/plebian.real\" \"$@\"\n")
+				script := []byte("#!/bin/sh\ncase \"$1\" in serve) echo \"" + mark + " $(cut -d' ' -f1 /proc/uptime) $0\" >> \"$(dirname \"$0\")/../run/" + a20Tried + "\"; exit 1;; esac\nexec \"$(dirname \"$0\")/plebian.real\" \"$@\"\n")
 				tw.WriteHeader(&tar.Header{Name: "plebian/bin/plebian", Mode: 0o755, Size: int64(len(script)), Typeflag: tar.TypeReg, ModTime: h.ModTime})
 				tw.Write(script)
 				continue
@@ -140,6 +147,21 @@ func release(h *H) [2]string {
 	return [2]string{string(m), sum}
 }
 
+// tried is each start of the broken candidate the box recorded (run/<a20Tried>): the uptime
+// it ran at and the path it ran from, for the lines carrying mark.
+func tried(h *H, mark string) [][2]string {
+	b, _ := sudo("cat", filepath.Join(h.Root, "run", a20Tried)).Output()
+	var out [][2]string
+	for _, l := range strings.Split(string(b), "\n") {
+		if rest, ok := strings.CutPrefix(l, mark+" "); ok && mark != "" {
+			if f := strings.Fields(rest); len(f) == 2 {
+				out = append(out, [2]string{f[0], f[1]})
+			}
+		}
+	}
+	return out
+}
+
 // Reconnect follows the server to the address it wrote after a restart.
 func (h *H) Reconnect(d time.Duration) bool {
 	return Until(d, func() bool {
@@ -183,6 +205,9 @@ func init() {
 		askedGood, askedBad              float64
 		markGood, markBad                string
 		rootBefore, rootDeploy, rootBack [2]string
+		// the broken candidate's starts, as its script recorded them; the rollback's page fetch
+		triedBad [][2]string
+		backErr  error
 	}
 	var st *a20
 	commit := func(h *H) string {
@@ -230,8 +255,11 @@ func init() {
 			h.Reconnect(60 * time.Second)
 			st.commitAfterBack = commit(h)
 			st.servedBack, st.rootBack = serving(h), release(h)
-			h.Do("GET", "/v1/days/"+date, nil, nil, true)
-			st.afterRollback = append([]byte(nil), h.LastBody...)
+			st.triedBad = tried(h, st.markBad)
+			// Try, not Do: a server that is not back is the rollback's failure, its conjunct's to name.
+			if _, st.backErr = h.Try("GET", "/v1/days/"+date, nil, nil, true); st.backErr == nil {
+				st.afterRollback = append([]byte(nil), h.LastBody...)
+			}
 		},
 		Assert: func(h *H, c *C) {
 			want := os.Getenv("PLEBIAN_COMMIT")
@@ -252,10 +280,18 @@ func init() {
 			c.Check("deployed", strings.HasPrefix(st.deployed, "deployed") && st.commitAfterDeploy == want && held && bytes.Equal(st.before, st.afterDeploy) && swapped,
 				"status %q, commit %s, the page held the reply %v, unchanged %v; serving pid %d, then %d (started %.2f s after boot, the deploy asked at %.2f) from %q; the root's mark %q, then %q (the candidate's %q), its binary %s, then %s",
 				st.deployed, st.commitAfterDeploy, held, bytes.Equal(st.before, st.afterDeploy), st.served.PID, st.servedDeploy.PID, st.servedDeploy.Start, st.askedGood, st.servedDeploy.Exe, st.rootBefore[0], st.rootDeploy[0], st.markGood, st.rootBefore[1], st.rootDeploy[1])
-			back := fromGood(st.servedBack, st.askedBad, st.rootBack) && st.servedBack.PID != st.servedDeploy.PID && st.askedBad > st.askedGood
-			c.Check("rolled_back_on_failed_start", strings.HasPrefix(st.rolledBack, "rolled back") && st.commitAfterBack == want && held && bytes.Equal(st.before, st.afterRollback) && back,
-				"status %q, commit %s, the page held the reply %v, unchanged %v; serving pid %d, then %d (started %.2f s after boot, the broken deploy asked at %.2f) from %q; the root's mark %q (the good candidate's %q, the broken one's %q), its binary %s (before the deploys %s)",
-				st.rolledBack, st.commitAfterBack, held, bytes.Equal(st.before, st.afterRollback), st.servedDeploy.PID, st.servedBack.PID, st.servedBack.Start, st.askedBad, st.servedBack.Exe, st.rootBack[0], st.markGood, st.markBad, st.rootBack[1], st.rootBefore[1])
+			// The broken candidate was laid at the root's bin/plebian and started there (n.ops D62):
+			// its script recorded a start from that path, after the broken deploy was asked and
+			// no later than the process that serves after the rollback.
+			ranBad := false
+			for _, r := range st.triedBad {
+				at, err := strconv.ParseFloat(r[0], 64)
+				ranBad = ranBad || (err == nil && r[1] == bin && at >= st.askedBad && at <= st.servedBack.Start)
+			}
+			back := fromGood(st.servedBack, st.askedBad, st.rootBack) && st.servedBack.PID != st.servedDeploy.PID && st.askedBad > st.askedGood && ranBad
+			c.Check("rolled_back_on_failed_start", strings.HasPrefix(st.rolledBack, "rolled back") && st.commitAfterBack == want && held && st.backErr == nil && bytes.Equal(st.before, st.afterRollback) && back,
+				"status %q, commit %s, the page held the reply %v, unchanged %v (fetched: %v); the broken candidate started (uptime, path) %v, seen %v; serving pid %d, then %d (started %.2f s after boot, the broken deploy asked at %.2f) from %q; the root's mark %q (the good candidate's %q, the broken one's %q), its binary %s (before the deploys %s)",
+				st.rolledBack, st.commitAfterBack, held, bytes.Equal(st.before, st.afterRollback), st.backErr, st.triedBad, ranBad, st.servedDeploy.PID, st.servedBack.PID, st.servedBack.Start, st.askedBad, st.servedBack.Exe, st.rootBack[0], st.markGood, st.markBad, st.rootBack[1], st.rootBefore[1])
 		},
 	})
 }

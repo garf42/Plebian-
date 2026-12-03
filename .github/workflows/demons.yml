@@ -32,6 +32,7 @@ jobs:
           - {demon: n.api-D2, scenario: TestA01}
           - {demon: n.ops-D3, scenario: TestA20}
           - {demon: n.ops-D61, scenario: TestA20}
+          - {demon: n.ops-D62, scenario: TestA20}
           - {demon: n.ops-D28, scenario: TestA01}
           - {demon: n.ops-D29, scenario: TestA01}
           - {demon: n.ops-D30, scenario: TestA01}
