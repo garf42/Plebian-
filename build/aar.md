@@ -1,27 +1,29 @@
 # After-action review
 
-Written from the records: `build/ledger.jsonl` (L-ids), `build/gaps.md` (G-ids), `build/seams.jsonl`, `build/nodes/*.md`, `build/prefabs.jsonl`, and CI runs on `ccr-cd23abe1-3j2vc0`. Counts come from `build/scripts/aar_counts.py` at the v0.0.6 release commit.
+Written from the records: `build/ledger.jsonl` (L-ids), `build/gaps.md` (G-ids), `build/seams.jsonl`, `build/nodes/*.md`, `build/prefabs.jsonl`, and CI runs on `ccr-cd23abe1-3j2vc0`. Counts come from `build/scripts/aar_counts.py` at the v0.0.7 release commit.
 
 ## Counts
 
-- At v0.0.6, from `build/scripts/aar_counts.py` (gap closures from the `Closed (` lines of `build/gaps.md`):
+- At v0.0.7, from `build/scripts/aar_counts.py` (gap closures from the `Closed (` lines of `build/gaps.md`):
   - **Nodes:** 17.
-  - **Ledger:** 380 entries (L0001–L0380); 63 since v0.0.5 (L0318–L0380): n.proof 24, n.loop 14, n.underlay 14, n.audio 3, n.ops 2, n.store 2, n.api 1, n.app_device 1, n.feeds 1, n.recall 1.
-  - **Gaps:** 254 opened (G001–G254), 32 since v0.0.5 (G223–G254). 55 closed: G027, G030, G033, G035, G036, G045, G046, G047, G052, G072, G073, G075, G076, G080, G086, G092, G093, G107, G108, G109, G110, G113, G114, G115, G116, G118, G120, G121, G122, G123, G124, G125, G142, G150, G151, G154, G155, G160, G162, G163, G164, G167, G172, G177, G179, G183, G190, G192, G202, G221, G233, G235, G241, G246, G247.
-    - Closed since v0.0.5 (6): G221 (the install rows' runner reds), G233 (n.ops D61's runner red), G235 (a held repeat's redo, opened and closed in the same round, L0334, L0341), G241 (a demon's red beside its control on one runner; n.loop D63's own red there), G246 (lookup's filter of covered rows, L0369–L0373), G247 (the comparator's order and the gate's reds, L0374, L0375).
-    - Extended since v0.0.5: G229 (a landing is one heard row). In part: G148 and G180 (`Closed in part`), unchanged, and G243 (the gate's expected tests, L0353). Narrowed: G195.
-  - **Seams:** 42 driven, 0 pending; none new since v0.0.5. 7 rows' drivers changed since 2d2325d (diff of `build/seams.jsonl`): n.loop->n.recall, n.store->n.loop, n.store->n.grammar (L0345), and four into n.underlay (from n.grammar, n.audio, n.feeds, n.store).
-  - **Demons:** 491 killed, 0 pending (411 at v0.0.5); 80 new: n.loop 28 (D75–D102), n.proof 28 (D46–D73), n.underlay 18 (D16–D33), n.ops 3 (D61–D63), n.api 1 (D13), n.audio 1 (D7), n.feeds 1 (D30). 42 demon patches in `tests/demons` (37 at v0.0.5); new: n.app_device-D9, n.ops-D61, D62, D63, n.underlay-D20.
-  - **Prefabs:** 39 rows, 31 probed; one new since v0.0.5: the runners' gh as the release's check calls it, probed by server.yml's status job on every push (L0368). The phone plugins' row now cites its checklist items phone.pair, phone.notify and phone.play (audit of 6b0a7e0; G223). The 8 unprobed are first-run rows: the model provider APIs, texts on the owner's account, Omi over BLE, universal_ble, the phone's plugins, Claude Code on the box, GitHub's forms and the owner's bucket.
-  - **Tests:** 359 Go test functions under `tests/` (327 at v0.0.5), from the script; 31 Flutter test files under `app/test` (31 at v0.0.5) and 4 emulator integration tests in `app/integration_test`, by file count; the 20 acceptance scenarios each run twice per architecture.
+  - **Ledger:** 397 entries (L0001–L0397); 17 since v0.0.6 (L0381–L0397): n.proof 10, n.underlay 4, n.api 3.
+  - **Gaps:** 259 opened (G001–G259), 5 since v0.0.6 (G255–G259). 58 closed: G027, G030, G033, G035, G036, G045, G046, G047, G052, G072, G073, G075, G076, G080, G086, G092, G093, G107, G108, G109, G110, G113, G114, G115, G116, G118, G120, G121, G122, G123, G124, G125, G142, G150, G151, G154, G155, G160, G162, G163, G164, G167, G172, G177, G179, G183, G190, G192, G202, G221, G233, G235, G241, G246, G247, G250, G253, G254.
+    - Opened since v0.0.6: G255 (search and a voice's walk), G256 (what the proof's repairs leave), G257 (the fold knows no language), G258 (negative_check lines moved), G259 (module fetches tried again in server.yml alone).
+    - Closed since v0.0.6 (3): G250 (the day page's read of covered rows, L0381–L0383), G253 (the proof's holes found by the check of baa2d34, L0384–L0390), G254 (lookup's fold, L0391–L0394).
+    - Amended since v0.0.6: G244 (a third time: the day page's heard list), G249 (the one-sided lookup's measured counts), G251, G252 (the third ask published), G256 (the runner's sight, then the limits of the walker of seam drivers), G248 (when the status job runs). G220's count is 64 of 128.
+  - **Seams:** 42 driven, 0 pending; none new since v0.0.6. n.underlay->n.loop crosses lookup's rows as well, and seven driver texts name the files that hold their tests (L0395).
+  - **Demons:** 510 killed, 0 pending (491 at v0.0.6); 19 new: n.proof 12 (D74–D85), n.api 5 (D14–D18), n.underlay 2 (D34, D35). 42 demon patches in `tests/demons`, as at v0.0.6.
+  - **Prefabs:** 39 rows, 31 probed, as at v0.0.6. The 8 unprobed are first-run rows: the model provider APIs, texts on the owner's account, Omi over BLE, universal_ble, the phone's plugins, Claude Code on the box, GitHub's forms and the owner's bucket.
+  - **Tests:** 361 Go test functions under `tests/` (359 at v0.0.6), from the script; 31 Flutter test files under `app/test` and 4 emulator integration tests in `app/integration_test`, by file count; the 20 acceptance scenarios each run twice per architecture.
   - **Plan:** `check.py build/` clean, 8 warnings, all BLOCKED first-run prefabs.
-- **Scenarios:** server run 47159668085 (push) on 064de0a and app run 47154770541 on baa2d34, released as v0.0.6 from 064de0a, whose app, server and firmware trees are baa2d34's (server runs 47145449806 on fcd3751 and 47127351429 on 31a2b4f show the same states); each scenario's state read from the gate jobs' SUMMARY on both architectures by `tests/acceptance/status.py`.
-  - Pass: A01–A18, A20, each in two runs on amd64 and arm64; the 17 tests of the proof in those runs (the gate holds them too, L0351); the install path on Debian 12 and Debian 13 arm64 (pi jobs).
+- **Scenarios:** server run 47212427006 (push) on ed19b16 and app run 47198404142 on 9f34222, from which ed19b16 differs in no file app.yml's paths name, released as v0.0.7; each scenario's state read from the gate jobs' SUMMARY on both architectures by `tests/acceptance/status.py`.
+  - Pass: A01–A18, A20, each in two runs on amd64 and arm64; the tests of the proof in those runs (the gate holds them too, L0351); the install path on Debian 12 and Debian 13 arm64 (pi jobs).
   - Blocked: A19 (no live key in CI).
-  - Demons run 47154770424 on baa2d34, the first with a control: 37 of 37 demon jobs and the firmware job green, each kill test green without its demon and then red with it on one runner; n.loop D63's red there is the demon's own (G241's Closed line). In demons run 47067048566 on 4820be5 every row was red and n.loop D63's red was not the demon's.
+  - Demons run 47190371987 on 0c9311a: 37 of 37 demon jobs and the firmware job green, each log holding the kill test's own `--- PASS` line without its demon and its own `--- FAIL` line with it; app run 47190372001 on 0c9311a: a killed line naming the failed test for each of the app's five demons (G256's amendment). The first run with a control was 47154770424 on baa2d34 (G241's Closed line).
+  - At v0.0.6: server run 47159668085 on 064de0a, app run 47154770541 on baa2d34; the same states.
   - At v0.0.5: server run 47031998770 on 4f018ff, app run 47028965058 on 6b0a7e0. A15 failed on both architectures and was listed as passing (L0348, L0350); the rest as here.
   - At v0.0.3: server run 46782758851 on 3d7b51e shows A14 failing on both architectures; it was listed as passing (L0350).
-- **TP tests:** TP-T1…T17 pass; TP-T16 and TP-T17 in memory run 47127351359 on 31a2b4f, both architectures.
+- **TP tests:** TP-T1…T17 pass; TP-T16 and TP-T17 in memory run 47127351359 on 31a2b4f, both architectures. No file under memory.yml's paths differs between 31a2b4f and ed19b16.
   - TP-T17: 0 re-tells and 0 repeats of a struck step in 185 calls over 20,169 turns, against 68 and 70 in 255 calls over 20,307 turns under a plain recent window of the same B, the same on amd64 and arm64.
   - TP-T16: flat in all four stages on both architectures. Medians at 1K against 1M turns, arm64: assemble 10.7 against 9.5 ms, index 15.4 against 16.0 ms, cover 40.2 against 25.8 ms, event 500 against 346 ms; amd64: 6.7 against 6.2, 9.5 against 9.1, 28.7 against 14.5, 288 against 207.
   - At v0.0.5 (memory run 47028965050 on 6b0a7e0): TP-T17 at 0 re-tells and 0 repeats of a struck step in 185 calls, against 68 and 70 in 255 calls under a plain recent window of the same B; TP-T16 flat in all four stages (G183's Closed line, L0295).
@@ -90,6 +92,13 @@ Written from the records: `build/ledger.jsonl` (L-ids), `build/gaps.md` (G-ids),
     - L0379: a release's ask changing a workflow file, refused at publish. The cause had been met at v0.0.2's first ask and stood in this file's What held as a practice kept by hand (L0380).
     - 1 wrong statement in the records: L0379 and G252 said the first refusal was recorded nowhere; L0380 corrects it.
     - New: L0369 and L0370 (what G246's text had wrong, and a plan held by the planner's choice alone), L0374, L0376, L0378 (a scratch path too long for a unix socket).
+- Since v0.0.6 (L0381–L0397): 9 rediscoveries in 17 entries, counted where an earlier entry had already resolved the same cause: L0383, L0384, L0385, L0386, L0387, L0388, L0394, L0395, L0396.
+  - A kept time compared as text, the cause of L0356–L0358, L0372 and L0373 at a sixth site: the day page's heard rows came out later first within a second (L0383). The fixes in lookup and at the page's cuts had not reached the page's ORDER BY; G244's third amendment names the lists still ordered as text.
+  - A kill test or a check a mutant survives, found by an independent check of the fix before it, the class of L0335, L0363, L0371, L0375 and L0377: the page's order and its tie (L0383), the demon job's steps and a row's pattern (L0385), four of check.py's refusals (L0386), kill.sh's control at exit 1 (L0387), lookup's invalid bytes and a trimmed speaker (L0394), the walker of seam drivers, in its first form and in its repair (L0396).
+  - A red counted as a demon's that was not its own, the class of L0266 and L0377: app.yml's step counted any non-zero flutter exit as a kill, for all five app demons (L0388).
+  - A check matching a name anywhere and not in its place, the class of L0251, L0305 and L0310: check.py's line patterns over the workflows (L0384), and a seam's driver held only to a test defined somewhere (L0395).
+  - 2 statements in the records that were not measured, the class of L0369 and L0380: G250 written from the code (L0381); G249's count from another store, and a confirmed finding of the check of baa2d34 refuted by measurement (L0393).
+  - New: L0382 (the probe that made one reader flat costs a full walk four times the pages), L0389, L0390 (the build's own tools: an escape written as its character, and Python's bytecode cache running the previous mutant), L0391 (a test's reference lowering as the code did), L0392 (a repair that lost a match the release made and recorded the loss as a guarantee), L0397 (a fault of the module proxy emptied one shard's run, and the gate was red on a green tree).
 
 ## Predictions named before implementation
 
@@ -110,6 +119,12 @@ Written from the records: `build/ledger.jsonl` (L-ids), `build/gaps.md` (G-ids),
   - **n.underlay's MR-1 and MR-2.** Restated to what holds and driven (L0329, L0330, L0339; G229, G230); the work found the wake line of 0 (L0328) and a row landing twice (L0340).
   - Reach's walk past other-kind holders: left as built, 6.0M pages at 1M holders against 3K at 1K (L0332, G231).
 - Gaps' one-sentence better approaches built since: G235's (follow a held repeat by the hold's own record), the next commit (L0341).
+- Named at v0.0.6's tag as known and unfixed (its notes and this file's Caveats), built since:
+  - Lookup's words across the two lower-case forms of a letter: built, one fold for words, text and who (G254 closed, L0391). The first fold built lost what v0.0.6 found for İ; the closure of the simple case mappings replaced it in the same round (L0392, G257 for its cost).
+  - The day page reading every newer reading, and two rows of one second in reverse order: built (G250 closed, L0381, L0383). Measuring first showed the gap's text wrong in its particulars (L0381) and the remedy wrong for search (L0382, G255).
+  - The proof's holes in G253: built (closed, L0384–L0389).
+  - A lookup of a source with one bound: not built. The remedy the check proposed reads fewer pages only where the bound leaves most rows in (L0393, G249's amendment).
+- From the v0.0.6 ranking: item 3's last-but-one bullet (check.py's reading of the workflows, kill.sh's control, app.yml's D27 line) is built; item 14 (kept times of differing width) has one more site fixed and its structural remedy unbuilt (G244).
 
 ## Non-events recovered
 
@@ -237,6 +252,15 @@ Written from the records: `build/ledger.jsonl` (L-ids), `build/gaps.md` (G-ids),
     - For 39 minutes README.md on the branch said "released as v0.0.6" and its install lines named a tag that did not exist (c999f33 to 064de0a).
     - Made structural: release.yml's first step refuses such an ask before anything is built (n.proof D73, tests/acceptance/test_release_ask.py). What is read from seven runs and not from GitHub's documentation is G252.
   - **Caught by the check of baa2d34, running at the tag:** G253 (the proof) and G254 (lookup); of a second checker's four verdicts so far, three kept the finder's severity, one lowered it and none refuted.
+- Since v0.0.6:
+  - **Caught by an independent check of a fix** (round 11: each repair attacked by a skeptic that had not written it, and the repair of its findings attacked once more):
+    - The day page: its order held by no test, then its tie (L0383, two skeptics in turn).
+    - The demons' rule: what holding only the order of three steps left, then each repair held only for the case shown (L0385, two skeptics in turn).
+    - The walker of seam drivers: six ways a driver naming nothing still read driven, then four more on the repair (L0396, two skeptics in turn).
+    - Lookup: the first fold's loss of a match v0.0.6 made, found by running the released Find, copied word for word, beside the new one (L0392); four mutants on invalid bytes and a space beside a name (L0394).
+  - **Caught by measuring before building:** G250's own account of the page's read (L0381); the probe's cost for a full walk (L0382); a confirmed finding on the probe's place in the WHERE, and the hint proposed for a one-sided lookup (L0393).
+  - **Caught by two mutants printing one case:** the integrator's sweep of check.py had run the previous mutant from Python's bytecode cache (L0390). Run again with the cache off, 22 of 22 were red, each for its own case.
+  - **Caught by the audit of 8ef0321** (four readers over the seven checks, each non-clean finding given to a skeptic): eight findings, all in the records or in comments and none in code or in what a test asserts; seven held and one was refuted (n.underlay D33's line). Seam drivers naming files that do not hold their tests, a crossing no seam named, two comments on when the status job runs, a citation of the wrong gap, and 245 of 561 negative_check lines moved (L0395, G258). check.py reads a driver as it reads a kill test now (n.proof D84, L0396).
 
 ## What held
 
@@ -272,6 +296,18 @@ Written from the records: `build/ledger.jsonl` (L-ids), `build/gaps.md` (G-ids),
     - The release's read of a run is made by a runner on every push (server.yml's status job, L0368), and its ask is refused when its commit changes a workflow file (n.proof D73, L0379).
     - A lookup's rows, order and pages are held by 490 enumerated lookups against a plain filter and a flat test whose store holds newer readings (L0369–L0373).
   - **Settled stays settled:** TP-02's step order (G226), the redo TP-07 names (G224) and the three lines of one landing (G229) were built as specified or restated, with the better approach left in a gap.
+- Since v0.0.6:
+  - **The plan's books.** 510 demons killed and 0 pending, 42 of 42 seams driven, check.py clean with 8 warnings, all BLOCKED first-run prefabs.
+  - **The release path.** v0.0.6's third ask published with release.yml's refusal step run and passed (release run 47166586607; G252's second amendment: six of six asks without a workflow change published, two of two with one refused). v0.0.7 is asked the same way, by a commit that changes no workflow file. The first server run of the tree to release was red for a fault of the module proxy in one shard (run 47203349797 on 6132354); the gate refused it, and a job now fetches its modules first, a failed fetch tried again (n.proof D85, L0397, G259).
+  - **Demons on the runners,** with the line each verdict read printed: demons run 47190371987, 37 of 37; app run 47190372001, five of five (G256's amendment).
+  - **Classes turned into structure:**
+    - check.py reads server.yml and demons.yml through one reader that refuses every form it does not read (n.proof D74, L0384), and holds the demon job whole: its steps before the control word for word, then the control, the install and the red (D75, D80–D83, L0385).
+    - An app demon counts as killed only on the reporter's line for its own failed test; a patch that does not apply, a fixture that does not build and a test that does not load are named and red (D78, L0388).
+    - status.py ends on gh's own reason (D79, L0389).
+    - Lookup's fold is one function for words, text and who, held over every rune against a union of Unicode's four simple mappings (n.underlay D34, L0392).
+    - The day page's heard rows are one ordered list held whole, over a second written at every width (n.api D16–D18, L0383).
+    - A seam's driver and a kill test are read by one walker: every path in the repository, every test defined in what the path before it resolves to (n.proof D84, L0395, L0396).
+  - **Settled stays settled:** G244's one fixed width and G249's index stay in their gaps as the better approach; the hint on a one-sided lookup was kept after measuring (L0393).
 
 ## What to change, ranked by damage still possible
 
@@ -285,10 +321,12 @@ Written from the records: `build/ledger.jsonl` (L-ids), `build/gaps.md` (G-ids),
    - The Status check runs only on release/next and reads logs GitHub keeps 90 days (G242).
    - Its read of a run was first made on a runner by a release's ask and failed there (L0368); a job drives it on every push now, and no check holds that job in place (G248).
    - A test of the proof dropped from both runs' SUMMARY is not missed; the structural check does not follow a closure's parameters (G243).
-   - 65 of 128 assertion sites hold undriven reds alone (G220).
+   - 64 of 128 assertion sites hold undriven reds alone (G220).
    - A unit test's negative windows are fixed sleeps, weaker under load; one arm64 red was reproduced only from an injected delay (G245).
    - The comparator trusts the run's log: a result line printed by anything but the harness is read as the harness's (G242).
-   - check.py reads workflows as text: a demon job's env under a commented `env:` line is not read, and four of its refusals are held by no test; kill.sh's control is held at one exit code; app.yml's D27 line counts a patch that no longer applies as a kill (G253, G251).
+   - check.py's reader of the workflows is no YAML parser, and nothing checks its tree against one; demons.yml's firmware job is held by its name alone; the reporter's line for a kill test that fails to load is unseen in a run (G256, G251).
+   - A module fetch is tried again in server.yml alone, nothing holds the step in its jobs, and each shard still fetches and compiles (G259).
+   - 245 of 561 file and line citations in the negative_checks no longer point at a failure call in the committed file (G258).
    - GitHub's rule for the tag a release run may create is read from seven runs (G252).
 4. **The clock's pass is not flat (G196).** It runs before every reply and every idle pass: 1.59 s after a year of 20 daily habits, 14.0 s after three (L0248). TP-T16 and TP-T17 build no long step history, so no test sees it.
 5. **Learned failure signals on a long-lived store.** Every tool result now settles by what its step has learned.
@@ -305,8 +343,9 @@ Written from the records: `build/ledger.jsonl` (L-ids), `build/gaps.md` (G-ids),
 11. **A local model behind a listing.** A runtime that serves less than its listing fails or cuts every turn past its real window (G207); a cache-hit usage report may teach a false low limit (G211); stand-ins wait until the owner picks a model (G090).
 12. **The lit exchange's walk and count.** Finding a lit line's newest whole copy walks its same-length holders, bounded by the median word, not the span (G217); 8 lit lines per beam is a number no source gives (G218); two of its guards have no demon (G222).
 13. **Updates.** A rollback leaves files only the failed candidate carried, on the loader path for a library under a new name (G227); the first update from v0.0.4 or earlier waits for the owner (G216); a store from v0.0.1–v0.0.4 whose mail server rebuilds INBOX and moves dates lands that older mail again (G200).
-14. **Kept times differ in width (G244).** One function writes a range over them now; elsewhere text order is wrong for two times inside one second (recall's last heard, the clock's answered runs, the brief's since, the ORDER BYs). One fixed width written by one store function, with a migration, ends the class.
+14. **Kept times differ in width (G244).** One function writes a range over them, and lookup and the day page's heard rows are ordered by time (L0372, L0383); elsewhere text order is wrong for two times inside one second (recall's last heard, the clock's answered runs, the brief's since, search's hits and its first and last, taps and the ribbon). One fixed width written by one store function, with a migration, ends the class.
 15. **A01 can still go red on a host writer** outside what dpkg and the helper records cover (G195, L0288).
+16. **Lookup and search on a long-lived store, and in other languages.** A lookup of a source bounded on one side reads every source's rows past the bound: 2,505,364 pages for half a million talk rows past it (G249). Search reads every heard row, and naming a voice walks every talk row, with no test on their cost (G255). The fold knows no language: dotted and dotless i are one letter, ß never matches ss, and letters are compared as written (G257).
 
 ## Caveats
 
@@ -317,9 +356,10 @@ Written from the records: `build/ledger.jsonl` (L-ids), `build/gaps.md` (G-ids),
 - The install rows added on 2026-12-03 went red in CI on 6b0a7e0 as they must (demons run 47028965034: n.loop D19, n.ops D60, n.proof D41 twice, D42; app run 47028965058: n.firmware D12; probes run 47028965025: s3demon); G221 closed on those runs.
 - v0.0.6 is its third ask: the first was refused by the status check's read on a runner (L0368), the second at publish (L0379). It is built from 064de0a: its server run is on that commit, its app run on baa2d34 and its memory run on 31a2b4f, whose app, server, firmware and memory trees 064de0a carries unchanged (G248).
 - The published release pages of v0.0.3 and v0.0.5 still list A14 and A15 as passing: GitHub refuses release edits from the build's session. `release/v0.0.3.md`, `release/v0.0.5.md` and v0.0.6's notes carry the correction.
-- The check of baa2d34 was still running at the tag. What it had found, v0.0.6 carries unfixed: a lookup's words do not match across the two lower-case forms of a letter ("οδος" against "ΟΔΟΣ"), a lookup of a source with one bound reads every heard row past it (G254); a day page with a heard row reads every newer reading in the store and can show two rows of one second in reverse order (G250, G244); and the proof's holes in G253. The lookup and page items are in the release's notes.
+- The check of baa2d34 was still running at v0.0.6's tag; its lookup, day-page and proof findings are fixed in v0.0.7 (G250, G253 and G254 closed) but for the one-sided lookup (G249) and G244's other lists. What it had found, v0.0.6 carries unfixed: a lookup's words do not match across the two lower-case forms of a letter ("οδος" against "ΟΔΟΣ"), a lookup of a source with one bound reads every heard row past it (G254); a day page with a heard row reads every newer reading in the store and can show two rows of one second in reverse order (G250, G244); and the proof's holes in G253. The lookup and page items are in the release's notes.
 - TestOmiQuietFromStreams' red on the arm64 runner was not reproduced from load on the build's box; the waits that replace its sleeps were shown under an injected delay (L0366, G245).
-- Every demon job's red beside its control is from demons run 47154770424 on baa2d34, whose server and tests trees 064de0a carries unchanged but for one test of the release's ask.
+- Every demon job's red beside its control is from demons run 47190371987 on 0c9311a; ed19b16 changes no file under tests/demons and not demons.yml since, and no demon's patch touches the files it does change under server/ (underlay/lookup.go, api/projections.go); every patch still applies (tests/demons TestEveryDemonApplies in the server run).
+- v0.0.7 is built from ed19b16: its server run is on that commit, its app run on 9f34222, from which it differs in no file app.yml's paths name, its memory run on 31a2b4f, whose memory trees it carries unchanged, and its demons run on 0c9311a.
 - A20 reads the box through ss, readlink, getconf, sha256sum and cat; on a box without them it goes red, never green (G228). The pi jobs run A01–A03 only.
 - Migrations 16 and 17 add calls.taught, calls.redone, calls.held_turn and held_id, and the index jobs_call (L0333, L0341–L0343); calls written before 17 carry no redo record (G240).
 - TP-T16 and TP-T17 run in CI's memory workflow only. Their deep past writes only the grammar and use tables (G178), and the year replays with no sleep pass (G094) against a synthetic year (G002).
