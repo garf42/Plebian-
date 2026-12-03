@@ -2,7 +2,9 @@ name: release
 
 # A release is cut by pushing a tag, or by committing release/next ("<tag> <commit>")
 # with its notes in release/<tag>.md: the release is then built from that commit and the
-# tag is created with the release. A release made by hand in GitHub gets its assets added.
+# tag is created with the release. A tag pushed, or a release made, by hand is refused unless
+# README.md at the released commit passes tests/acceptance/status.py --sha (it cannot, since
+# a README cannot cite a run of the commit that holds it): ask with release/next instead.
 on:
   push:
     tags: ['v*']

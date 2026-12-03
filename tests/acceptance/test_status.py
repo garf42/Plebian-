@@ -1,8 +1,11 @@
 #!/usr/bin/env python3
 """D48 (n.proof): the Status table or a release's notes never give a scenario a state the
 cited server run does not show. Run: python3 -I tests/acceptance/test_status.py"""
+import contextlib
+import io
 import os
 import sys
+import tempfile
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import status  # noqa: E402
@@ -60,6 +63,35 @@ expect("a run of another commit", status.disagreements(RUN, BOTH, readme(TRUE), 
        f"tested {'0' * 40}, not {SHA}")
 expect("a run of another workflow", status.disagreements(RUN, BOTH, readme(TRUE), None, SHA, ".github/workflows/demons.yml", SHA),
        "not of .github/workflows/server.yml")
+expect("a scenario given two rows", status.disagreements(RUN, BOTH, readme(TRUE).replace("| A01 |", "| A15 | what it proves | pass |\n| A01 |", 1)),
+       "A15: given 2 states in README.md ('pass', 'fail')")
+expect("a scenario on two lines of the notes", status.disagreements(RUN, BOTH, readme(TRUE), notes("A01–A20", "A19", fail="A15")),
+       "A15: given 2 states in the notes ('pass', 'fail')", "A19: given 2 states in the notes ('pass', 'blocked')")
+
+
+def main(text, *args):
+    """status.main on README text, the run fetched as server run RUN of SHA."""
+    with tempfile.TemporaryDirectory() as d:
+        path = os.path.join(d, "README.md")
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(text)
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            code = status.main(["check", path, *args])
+    return code, out.getvalue()
+
+
+status.fetch = lambda run_id: (SHA, ".github/workflows/server.yml", BOTH) if run_id == RUN else (_ for _ in ()).throw(AssertionError(run_id))
+for name, got, want in [
+    ("main: a matching README, the commit released", main(readme(TRUE), "--sha", SHA), 0),
+    ("main: the run tested another commit", main(readme(TRUE), "--sha", "0" * 40), 1),
+    ("main: a README citing two runs", main(readme(TRUE).replace("on 6b0a7e0:", "on 6b0a7e0, server run 47076226106:"), "--sha", SHA), 1),
+]:
+    if got[0] != want:
+        fails.append(f"{name}: wanted exit {want}, got {got[0]}: {got[1]}")
+expect("a Status paragraph citing two runs", status.disagreements(RUN, BOTH, readme(TRUE).replace("on 6b0a7e0:", "on 6b0a7e0, server run 47076226106:")),
+       "cites server run 47031998770, 47076226106, not 47031998770")
+if status.summary('SUMMARY {"TestA15": "pass"}\n' + LOG) != S:
+    fails.append("a log whose last SUMMARY line shows A15 fail read by an earlier one")
 if status.summary("no summary here\n") is not None:
     fails.append("a log with no SUMMARY line read as one")
 if fails:

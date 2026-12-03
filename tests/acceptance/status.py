@@ -8,13 +8,15 @@ release's notes give each scenario that state (n.proof D48).
   status.py check README [--run RUN_ID] [--notes release/<tag>.md] [--sha SHA]
       exit 1, one DISAGREE line each, when:
       - the Status table gives a scenario a state (its State cell's first word: pass, fail
-        or blocked) other than the run's on either architecture, or a run's scenario has
-        no row, or a row names a scenario the run lacks;
+        or blocked) other than the run's on either architecture, or more than one row, or
+        a run's scenario has no row, or a row names a scenario the run lacks;
       - an architecture's SUMMARY is missing from the run;
       - the Status paragraph cites a server run ("run N (server)", "server run N") other
         than RUN_ID, or none; without --run, RUN_ID is the one it cites;
       - with --notes holding "- Pass:", "- Blocked:" or "- Fail:" lines (ids and ranges,
-        "A01–A18, A20"): the same for those lines, and the notes must cite RUN_ID too;
+        "A01–A18, A20"): the same for those lines (a scenario on two of them, or twice on
+        one, is a disagreement), and the notes must cite RUN_ID too; notes that state the
+        scenarios in prose alone, or a tag message, are not read;
       - with --sha: the run is not a server.yml run whose head commit is SHA. The rule is
         exact: the run cited tested the very commit released (release.yml), so a state is
         never carried over from a run of another tree. A README cannot cite a run of the
@@ -71,14 +73,14 @@ def summary(log):
 
 
 def table(readme):
-    """The Status section's text and its rows {scenario: state cell}."""
+    """The Status section's text and its rows {scenario: [state cell, ...]}."""
     m = re.search(r"^## Status\n(.*?)(?=^## |\Z)", readme, re.M | re.S)
     sec = m.group(1) if m else ""
     rows = {}
     for line in sec.splitlines():
         r = re.match(r"^\|\s*(A\d\d)\s*\|.*\|\s*([^|]*?)\s*\|\s*$", line)
         if r:
-            rows[r.group(1)] = r.group(2)
+            rows.setdefault(r.group(1), []).append(r.group(2))
     return sec, rows
 
 
@@ -87,7 +89,7 @@ def notes_rows(notes):
     for state, ids in NOTE_LINE.findall(notes):
         for a, b in ID_RANGE.findall(ids):
             for n in range(int(a), int(b or a) + 1):
-                rows[f"A{n:02d}"] = state.lower()
+                rows.setdefault(f"A{n:02d}", []).append(state.lower())
     return rows
 
 
@@ -107,10 +109,12 @@ def compare(where, rows, run_id, summaries):
                 out.append(f"{sc}: in {where}, not in server run {run_id} on {arch}")
             elif sc not in rows:
                 out.append(f"{sc}: server run {run_id} shows {s[sc]} on {arch}; no {sc} in {where}")
+            elif len(rows[sc]) > 1:
+                out.append(f"{sc}: given {len(rows[sc])} states in {where} ({', '.join(map(repr, rows[sc]))})")
             else:
-                said = (rows[sc].split() or [""])[0].strip(".,;:()").lower()
+                said = (rows[sc][0].split() or [""])[0].strip(".,;:()").lower()
                 if said not in STATES or said != s[sc]:
-                    out.append(f"{sc}: {rows[sc]!r} in {where}; server run {run_id} shows {s[sc]} on {arch}")
+                    out.append(f"{sc}: {rows[sc][0]!r} in {where}; server run {run_id} shows {s[sc]} on {arch}")
     return out
 
 
