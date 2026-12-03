@@ -62,8 +62,8 @@ fixtures: the Omi simulator (`tests/fixtures/omi`) replaying synthetic speech as
   negative_check: seen red (2026-12-01, flutter test, ask on power-on only when a connect waits) — Expected: [false, true] Actual: [false]
   status: killed
 - D9: a double-tap the Omi notifies while the link is still being set up (the button subscribed, the clock not yet synced) is dropped as if out of range (app run 46648072800 on the emulator: "a double-tap posts a tap")
-  kill_test: app/test/app_device/test_relink_test.dart "a double-tap while the link is still being set up (the button already subscribed) makes a tap"
-  negative_check: seen red (2026-12-01, the tap guarded on the link's setup being done) — Expected: true Actual: <false> "the tap is posted before the time sync ends"
+  kill_test: app/test/app_device/test_relink_test.dart "a double-tap while the link is still being set up (the button already subscribed) makes a tap" (tests/demons/n.app_device-D9.patch)
+  negative_check: seen red (2026-12-01, the tap guarded on the link's setup being done) — Expected: true Actual: <false> "the tap is posted before the time sync ends"; that guard is now tests/demons/n.app_device-D9.patch (the button listener in app/lib/link.dart returns while !omiConnected), installed by app.yml's demons step (red n.app_device-D9, flutter test test/app_device/test_relink_test.dart --plain-name on this test alone) on every app run; checked by reading on a box without Flutter (2026-12-03: git apply --check clean, the closure whole, omiConnected false until the held time read completes, so the 5 s until() returns false and only this test's expectation fails); the CI red is owed on the next app run
   status: killed
 
 ## clauses
