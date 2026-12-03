@@ -497,3 +497,4 @@ fixtures: scripted fixture provider (`tests/fixtures/model`) and the acceptance 
 - G236 — a reading's settle cost grows with its distinct words; no cap
 - G239 — a redo's credit reads the reading again where the settle found it
 - G240 — a redo's once-record and its charge are separate writes; a call redone before the record existed
+- G241 — demons.yml's kill step passes on any red (D63's red on a runner)

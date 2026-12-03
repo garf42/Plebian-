@@ -29,7 +29,7 @@ From CI run 47031998770 (server) on commit 4f018ff and app run 47028965058 on 6b
 | A12 | a browser order is held and drafted | pass |
 | A13 | the clock opens the night's entry | pass |
 | A14 | standing needs a signature and waits the owner's usual time | pass |
-| A15 | both wire formats; fallback; per-model budget | pass |
+| A15 | both wire formats; fallback; per-model budget | fail (its check could not open the store as CI's user) |
 | A16 | kill -9 mid-turn loses nothing; a silent feed asks once | pass |
 | A17 | a backup restores byte-identical | pass |
 | A18 | A05 with an S3 bucket | pass |

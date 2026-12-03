@@ -268,3 +268,6 @@ fixtures: the manifest itself; CI history of `first_red`
 - G002 — Remembers on a real year-long thread
 - G220 — 65 of 128 sites hold undriven reds alone
 - G228 — A20 reads the box through iproute2, coreutils and getconf
+- G241 — demons.yml's kill step passes on any red
+- G242 — the Status check runs only on release/next and reads logs kept 90 days
+- G243 — what the fixes for D47, D48 and D50 leave open

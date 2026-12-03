@@ -16,7 +16,8 @@ Written from the records: `build/ledger.jsonl` (L-ids), `build/gaps.md` (G-ids),
   - **Tests:** 327 Go test functions under `tests/` (270 at v0.0.4), from the script; 31 Flutter test files under `app/test` (28 at c763c21) and 4 emulator integration tests in `app/integration_test`, by file count; the 20 acceptance scenarios each run twice per architecture.
   - **Plan:** `check.py build/` clean, 8 warnings, all BLOCKED first-run prefabs.
 - **Scenarios:** server run 47031998770 on 4f018ff and app run 47028965058 on 6b0a7e0 (the same app and server code), released as v0.0.5; identical on amd64 and arm64, both runs agreeing.
-  - Pass: A01–A18, A20, Manifest, NonVacuity, VersionIsCommitUnderTest.
+  - Pass: A01–A14, A16–A18, A20, Manifest, NonVacuity, VersionIsCommitUnderTest.
+  - Fail: A15, on both architectures: its check opened the store from the test process, which CI's user cannot (L0348). This review first listed it as passing (L0350).
   - Blocked: A19 (no live key in CI).
   - The install path passes on Debian 12 and Debian 13 arm64 (pi jobs), red on both at 6b0a7e0 (server run 47028965015, L0317).
 - **TP tests:** TP-T1…T17 pass (memory run 47028965050 on 6b0a7e0, both architectures; the memory code is unchanged to 4f018ff).
