@@ -19,7 +19,9 @@ def parse(path):
         f = re.match(r"^\s+(\w+\.go:\d+: .*)", line)
         if f and current:
             said.setdefault(current, []).append(f.group(1)[:400])
-        m = re.match(r"^\s*--- (PASS|FAIL|SKIP): (Test\w+)", line)
+        # A top-level test's result only: go test -v indents a subtest's ("    --- PASS:
+        # TestNonVacuity/A20 (1.49s)"), printed after its parent's own line (n.proof D50).
+        m = re.match(r"--- (PASS|FAIL|SKIP): (Test\w+) \(", line)
         if m:
             tests[m.group(2)] = m.group(1)
             if m.group(1) == "FAIL" and m.group(2) in said:

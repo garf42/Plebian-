@@ -72,6 +72,29 @@ for r, name in SEAMS:
         bad.append(f"{r['seam']}'s driver names only what exists, yet: {mine}")
     if name is not None and not any(f"names {name}," in e for e in mine):
         bad.append(f"{r['seam']}'s driver names {name}, which does not exist, and nothing said so (said: {mine})")
+# D51 (n.proof): a test of tests/acceptance that no shard or -run pattern of server.yml reaches
+# is reported; one a shard matches whole or the pi job's -test.run names is not, and neither
+# is TestMain nor a test a shard matches only in part.
+WF = ("jobs:\n  acceptance:\n    strategy:\n      matrix:\n        shard: ['TestA0[1-4]|TestSites', 'TestB']\n"
+      "    steps:\n      - run: go test -run '^(${{ matrix.shard }})$' ./...\n"
+      "  pi:\n    steps:\n      - run: /acceptance.test -test.run '^(TestOwnerPath|TestA01)$' -test.v\n")
+ACC = {"TestA01": None, "TestSites": None, "TestOwnerPath": None, "TestB": None, "TestMain": None,
+       "TestSitesKeyedBySite": "TestSitesKeyedBySite", "TestA05": "TestA05", "TestBB": "TestBB"}
+with tempfile.TemporaryDirectory() as d:
+    repo = Path(d)
+    (repo / ".github" / "workflows").mkdir(parents=True)
+    (repo / ".github" / "workflows" / "server.yml").write_text(WF)
+    (repo / "tests" / "acceptance").mkdir(parents=True)
+    (repo / "tests" / "acceptance" / "x_test.go").write_text(
+        "package acceptance\n\n" + "".join(f"func {t}(t *testing.T) {{}}\n" for t in ACC))
+    run_errors = []
+    check.check_acceptance_runs(repo, run_errors)
+for t, name in ACC.items():
+    mine = [e for e in run_errors if e.split(": ")[0].endswith(f" {t}")]
+    if name is None and mine:
+        bad.append(f"{t} is run by server.yml, yet: {mine}")
+    if name is not None and not mine:
+        bad.append(f"{t} is run by no pattern of server.yml, and nothing said so (said: {run_errors})")
 if bad:
     sys.exit("test_check.py: " + "\n".join(bad))
 print("ok")
