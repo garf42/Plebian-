@@ -1,7 +1,8 @@
 // Package demons holds the demons (one patch each) that the workflows install to see their
 // kill tests go red: .github/workflows/demons.yml the acceptance-level ones and those whose
-// kill test is a module's Go test or firmware/build.sh, app.yml n.proof D26, D27, D33 and
-// n.firmware D12 (the app's seam against the server under test), probes.yml n.proof D31
+// kill test is a module's Go test or firmware/build.sh, app.yml n.proof D26, D27, D33,
+// n.firmware D12 (the app's seam against the server under test) and n.app_device D9 (the
+// device layer's own test), probes.yml n.proof D31
 // (the S3 probe against MinIO).
 package demons
 

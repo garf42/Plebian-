@@ -1,0 +1,19 @@
+diff --git a/server/ops/deploy.go b/server/ops/deploy.go
+index 92cfc34..00c2a74 100644
+--- a/server/ops/deploy.go
++++ b/server/ops/deploy.go
+@@ -331,6 +331,14 @@ func started(r Root, expect string, d time.Duration) bool {
+ // DeployHelper keeps the running program, puts the candidate's in its place, restarts
+ // the server and waits for it; a failed start puts the kept program back.
+ func DeployHelper(r Root, from, expect string, replayed int) error {
++	if cand, err := os.ReadFile(filepath.Join(from, "bin", "plebian")); err == nil { // DEMON n.ops D61: records the outcome without swapping or restarting
++		if run, _ := os.ReadFile(r.Bin()); bytes.Equal(cand, run) {
++			writeDeploy(r, DeployState{State: "deployed", Version: strings.TrimSpace(expect), Detail: fmt.Sprintf("replayed %d pages and requests identical", replayed)})
++		} else {
++			writeDeploy(r, DeployState{State: "rolled back", Version: strings.TrimSpace(expect), Detail: "the candidate did not start; the previous program is back"})
++		}
++		return nil
++	}
+ 	prev := r.P("run", "previous")
+ 	os.RemoveAll(prev)
+ 	for _, sub := range []string{"bin", "lib"} {

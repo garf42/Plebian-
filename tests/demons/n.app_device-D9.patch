@@ -1,0 +1,13 @@
+diff --git a/app/lib/link.dart b/app/lib/link.dart
+index c25d4ae..769ed9b 100644
+--- a/app/lib/link.dart
++++ b/app/lib/link.dart
+@@ -307,7 +307,7 @@ class Link {
+       // A double-tap counts from the moment the button is subscribed, before the rest of the
+       // link's setup is done, until the transport reports the link dropped.
+       ..add(d.buttons.listen((code) async {
+-        if (code != buttonDouble || down) return;
++        if (code != buttonDouble || down || !omiConnected) return; // DEMON n.app_device D9: a tap waits for the link's setup to be done
+         await outbox.add('POST', '/v1/taps', {'at': DateTime.now().toUtc().toIso8601String(), 'how': 'omi', 'line': null});
+         await d.haptic(hapticShort);
+       }))
