@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """Compare two acceptance runs (separate processes): every assertion and every scenario
 must have the same outcome in both, and a scenario passes only when it passes in both.
-Prints one line per scenario and a JSON summary line; exits 1 if the runs disagree."""
+Prints one line per scenario and a JSON summary line; exits 1 if the runs disagree.
+`compare_runs.py gate <results>` reads that summary line and exits 1 unless the release
+gate holds (gate)."""
 import json
 import re
 import sys
@@ -34,6 +36,17 @@ def parse(path):
     return tests, asserts, why
 
 
+GATE = ("TestA01", "TestA02", "TestA03")
+
+
+def gate(summary):
+    """What fails the release gate (n.proof D50): of A01–A03 and of every test that is not a
+    scenario (TestA and two digits), a test about the proof itself, those not pass in both
+    runs; blocked (skipped) is not pass. Any other scenario's red is not a gate."""
+    return [t for t in sorted(set(summary) | set(GATE))
+            if (t in GATE or not re.fullmatch(r"TestA\d\d", t)) and summary.get(t) != "pass"]
+
+
 def main(a, b):
     ta, aa, wa = parse(a)
     tb, ab, _ = parse(b)
@@ -59,4 +72,9 @@ def main(a, b):
 
 
 if __name__ == "__main__":
+    if sys.argv[1] == "gate":
+        s = json.loads([l for l in open(sys.argv[2], encoding="utf-8") if l.startswith("SUMMARY ")][0][8:])
+        bad = gate(s)
+        print("gate:", "red " + " ".join(f"{t}={s.get(t)}" for t in bad) if bad else "green")
+        sys.exit(1 if bad else 0)
     sys.exit(main(sys.argv[1], sys.argv[2]))

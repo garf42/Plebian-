@@ -2,6 +2,7 @@ package acceptance
 
 import (
 	"database/sql"
+	"encoding/json"
 	"fmt"
 	"path/filepath"
 	"testing"
@@ -23,17 +24,31 @@ func heldB(h *H, model string) (b int, row bool, ok bool) {
 // scenarios run as a user that is not (n.proof D47). A read that fails is ok false, never
 // "no row".
 func budgetRow(t testing.TB, store, model string) (b int, row bool, ok bool) {
-	var r budgetRead
-	if err := asRoot("budget", [2]string{store, model}, &r); err != nil {
+	r, err := budgetOf(asRoot("budget", [2]string{store, model}))
+	if err != nil {
 		t.Logf("budget row of %s: %v", model, err)
 		return 0, false, false
 	}
 	return r.B, r.Row, true
 }
 
+// budgetRead is what root prints of a row; Read is true only in what readBudgetRow printed.
 type budgetRead struct {
-	B   int
-	Row bool
+	B         int
+	Row, Read bool
+}
+
+// budgetOf is the read root printed (b) or why there is none (err): output that does not
+// decode whole, or decodes without Read, is no read, never "no row" (n.proof D47).
+func budgetOf(b []byte, err error) (budgetRead, error) {
+	var r budgetRead
+	if err == nil {
+		err = json.Unmarshal(b, &r)
+	}
+	if err == nil && !r.Read {
+		err = fmt.Errorf("no read in %q", b)
+	}
+	return r, err
 }
 
 // readBudgetRow is budgetRow's other half, in the binary run as root: the row read from the
@@ -44,7 +59,7 @@ func readBudgetRow(store, model string) (any, error) {
 		return nil, err
 	}
 	defer db.Close()
-	var r budgetRead
+	r := budgetRead{Read: true}
 	switch err := db.QueryRow(`SELECT b FROM budget WHERE model=?`, model).Scan(&r.B); err {
 	case nil:
 		r.Row = true

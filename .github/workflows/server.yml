@@ -122,7 +122,7 @@ jobs:
       matrix:
         runner: [ubuntu-22.04, ubuntu-22.04-arm]
         # Shards run in parallel; each run is a separate process on its own runner.
-        shard: ['TestA0[1-4]|TestA1[013-5]|TestManifest|TestVersionIsCommitUnderTest|TestCheckStamps|TestSitesReachEveryAssertion|TestAttempt|TestTreeReadsPastSkippedFile|TestAddedKeepsToWhatTheBoxLacks|TestAddedRunsWithAptsHooks|TestAddedUnitRecords|TestPackageStateIsNotInstalls|TestProcsReadProc|TestReadsTheOwnersFiles|TestNoInstallFileReadInProcess', 'TestA0[5-9]|TestA16|TestA18', 'TestA12|TestA17|TestA19|TestA20|TestNonVacuity']
+        shard: ['TestA0[1-4]|TestA1[013-5]|TestManifest|TestVersionIsCommitUnderTest|TestCheckStamps|TestSitesReachEveryAssertion|TestAttempt|TestTreeReadsPastSkippedFile|TestAddedKeepsToWhatTheBoxLacks|TestAddedRunsWithAptsHooks|TestAddedUnitRecords|TestPackageStateIsNotInstalls|TestProcsReadProc|TestReadsTheOwnersFiles|TestNoInstallFileReadInProcess|TestNoReadIsNoRow', 'TestA0[5-9]|TestA16|TestA18', 'TestA12|TestA17|TestA19|TestA20|TestNonVacuity']
         run: [1, 2]
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 70
@@ -305,10 +305,9 @@ jobs:
           cat logs/*-run1/run.log > run1.log
           cat logs/*-run2/run.log > run2.log
           python3 -I tests/acceptance/compare_runs.py run1.log run2.log | tee results.txt; exit ${PIPESTATUS[0]}
-      - name: Release gate (A01–A03 pass in both runs)
+      - name: Release gate (A01–A03 and every test of the proof pass in both runs)
         if: always()
-        run: |
-          grep SUMMARY results.txt | sed 's/^SUMMARY //' | python3 -I -c 'import json,sys; s=json.load(sys.stdin); bad=[t for t in ("TestA01","TestA02","TestA03") if s.get(t)!="pass"]; print("gate:", "green" if not bad else "red " + " ".join(bad)); sys.exit(1 if bad else 0)'
+        run: python3 -I tests/acceptance/compare_runs.py gate results.txt
       - name: Unit and node tests passed
         if: always()
         run: |

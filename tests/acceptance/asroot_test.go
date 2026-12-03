@@ -53,28 +53,25 @@ type treeArgs struct {
 	Skip        []string
 }
 
-// asRoot does op with in through this binary run again under sudo -n and decodes its result
-// into out. A read that fails is an error with root's reason, never an empty result.
-func asRoot(op string, in, out any) error {
+// asRoot does op with in through this binary run again under sudo -n and returns what it
+// printed. A read that fails is an error with root's reason, never an empty result.
+func asRoot(op string, in any) ([]byte, error) {
 	self, err := os.Executable()
 	if err != nil {
-		return err
+		return nil, err
 	}
 	arg, err := json.Marshal(in)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	cmd := sudo("env", asRootEnv+"="+op, self)
 	cmd.Stdin = bytes.NewReader(arg)
 	b, err := cmd.Output()
-	if err == nil {
-		err = json.Unmarshal(b, out)
-	}
 	var x *exec.ExitError
 	if errors.As(err, &x) {
 		err = fmt.Errorf("%v: %s", err, bytes.TrimSpace(x.Stderr))
 	}
-	return err
+	return b, err
 }
 
 // rootTree is tree walked as root (asRoot): a user that is not root walks past every
@@ -83,7 +80,11 @@ func asRoot(op string, in, out any) error {
 func rootTree(t testing.TB, dir string, skip []string, prefix string) map[string]string {
 	t.Helper()
 	var m map[string]string
-	if err := asRoot("tree", treeArgs{dir, prefix, skip}, &m); err != nil {
+	b, err := asRoot("tree", treeArgs{dir, prefix, skip})
+	if err == nil {
+		err = json.Unmarshal(b, &m)
+	}
+	if err != nil {
 		t.Fatalf("tree of %s as root: %v", dir, err)
 	}
 	return m
@@ -154,39 +155,74 @@ func TestReadsTheOwnersFiles(t *testing.T) {
 	if _, row, ok := budgetRow(t, filepath.Join(data, "absent.db"), "held"); ok || row {
 		t.Errorf("a store that cannot be opened read as ok %v, row %v", ok, row)
 	}
-	// A01's snapshot: what lies in a directory only root may search is read.
+	// A01's snapshot: what lies in a directory only root may search is read; the same walk in
+	// this process is denied there, and the walk refuses a denial, never reads it as nothing.
 	if got := rootTree(t, filepath.Dir(data), nil, "/opt/plebian-acc-"); got[api] == "" || got[store] == "" {
 		t.Errorf("a walk read %d paths and not %s or %s, in a directory only root may search", len(got), api, store)
 	}
+	in, _ := json.Marshal(treeArgs{Dir: filepath.Dir(data), Prefix: "/opt/plebian-acc-"})
+	if m, err := rootOps["tree"](in); err == nil || !strings.Contains(err.Error(), data) {
+		t.Errorf("a walk by uid %d of a directory holding %s, root's, 0700, read %v and refused with %v", os.Geteuid(), data, m, err)
+	}
 }
 
-// TestNoInstallFileReadInProcess (n.proof D47): no read in this package (os.ReadFile, os.Open,
-// os.OpenFile, os.ReadDir, sql.Open, filepath.Walk, filepath.WalkDir) is of a path built from
-// an install's root (an H's Root), directly, through a variable, or through a parameter of
-// the function it is in; those reads go through sudo -n (readRoot, asRoot). Runs without a box.
+// TestNoReadIsNoRow (n.proof D47): a budget read root did not print whole (an error, output
+// that does not decode, or decodes without its Read) is no read, never "no row". Runs
+// without a box.
+func TestNoReadIsNoRow(t *testing.T) {
+	for _, c := range []struct {
+		out string
+		err error
+	}{{"", errors.New("exit status 1")}, {"unable to open database file", nil}, {"null", nil}, {"{}", nil},
+		{`{"B":0,"Row":false}`, nil}, {`{"Read":true,"B":"40960"}`, nil}, {`{"/":"dir drwxr-xr-x"}`, nil}} {
+		if r, err := budgetOf([]byte(c.out), c.err); err == nil {
+			t.Errorf("root printed %q (%v), read as %+v", c.out, c.err, r)
+		}
+	}
+	if r, err := budgetOf([]byte(`{"B":0,"Row":false,"Read":true}`), nil); err != nil || r.Row {
+		t.Errorf("no row, read whole, came out %+v, %v", r, err)
+	}
+}
+
+// TestNoInstallFileReadInProcess (n.proof D47, D48): in this package no read (os.ReadFile,
+// os.Open, os.OpenFile, os.ReadDir, os.DirFS, sql.Open) and no exec.Command or
+// exec.CommandContext but sudo's own and those running "sudo" is given a path built from an
+// install's root (an H's Root): directly, through a variable, through a parameter of a
+// function declared in the package, or through what such a function returns; and nothing
+// walks a tree (filepath.Walk, filepath.WalkDir, fs.WalkDir) but tree, which nothing calls
+// but the root ops and tree_test.go. Those reads go through sudo -n (readRoot, asRoot). Runs
+// without a box.
 func TestNoInstallFileReadInProcess(t *testing.T) {
 	src := "package acceptance\n\n" +
 		"func a(h *H) { os.ReadFile(filepath.Join(h.Root, \"run\", \"api.json\")) }\n" +
 		"func b(h *H) { p := filepath.Join(h.Root, \"data\", \"store.db\"); sql.Open(\"sqlite\", \"file:\"+p) }\n" +
 		"func c(h *H) { rd(filepath.Join(h.Root, \"workspace\")) }\n" +
 		"func rd(p string) { os.ReadFile(p) }\n" +
-		"func d(t *testing.T) { os.ReadFile(filepath.Join(t.TempDir(), \"x\")) }\n"
-	if got := rootReads(fstest.MapFS{"x.go": {Data: []byte(src)}}); strings.Join(got, "; ") != "x.go:3: os.ReadFile; x.go:4: sql.Open; x.go:6: os.ReadFile" {
-		t.Fatalf("of three reads of an install's file in the test process (x.go:3, 4, 6) and one of a temporary file, found %v", got)
+		"func d(t *testing.T) { os.ReadFile(filepath.Join(t.TempDir(), \"x\")) }\n" +
+		"func e(h *H) { fs.ReadFile(os.DirFS(h.Root), \"run/api.json\") }\n" +
+		"func (h *H) at(p string) string { return filepath.Join(h.Root, p) }\n" +
+		"func f(h *H) { os.ReadFile(h.at(\"run/api.json\")); exec.Command(\"cat\", h.at(\"x\")); exec.Command(\"sudo\", \"-n\", \"cat\", h.at(\"x\")) }\n" +
+		"func snapshot() { tree(\"/\", nil, \"\"); filepath.WalkDir(\"/\", nil) }\n" +
+		"func tree() { filepath.WalkDir(\"/\", nil) }\n" +
+		"var rootOps = map[string]func(){\"tree\": func() { tree(\"/\", nil, \"\") }}\n"
+	want := "x.go:10: exec.Command; x.go:10: os.ReadFile; x.go:11: filepath.WalkDir; x.go:11: tree; x.go:3: os.ReadFile; x.go:4: sql.Open; x.go:6: os.ReadFile; x.go:8: os.DirFS"
+	if got := rootReads(fstest.MapFS{"x.go": {Data: []byte(src)}}); strings.Join(got, "; ") != want {
+		t.Fatalf("of reads of an install's file in the test process (x.go:3, 4, 6, 8, 10 twice), a walk and a tree outside tree and the root ops (x.go:11), and none in a temporary file, through sudo, in tree or in the root ops, found %v", got)
 	}
 	if src, _ := filepath.Glob("*.go"); len(src) == 0 {
 		t.Fatal("no sources of this package where the test runs")
 	}
 	if got := rootReads(os.DirFS(".")); len(got) > 0 {
-		t.Fatalf("read in the test process, which on CI's runners is not root, from an install's root: %v", got)
+		t.Fatalf("read in the test process, which on CI's runners is not root, from an install's root, or walked there: %v", got)
 	}
 }
 
-// rootReads lists, as file:line: call, the reads in the Go files of fsys whose path is built
-// from a Root field.
+// rootReads lists, as file:line: call, the reads and commands in the Go files of fsys given a
+// path built from a Root field, and the walks outside tree and the root ops.
 func rootReads(fsys fs.FS) []string {
 	reads := map[string]bool{"os.ReadFile": true, "os.Open": true, "os.OpenFile": true, "os.ReadDir": true,
-		"sql.Open": true, "filepath.Walk": true, "filepath.WalkDir": true}
+		"os.DirFS": true, "sql.Open": true, "exec.Command": true, "exec.CommandContext": true}
+	walks := map[string]bool{"filepath.Walk": true, "filepath.WalkDir": true, "fs.WalkDir": true}
 	fset := token.NewFileSet()
 	var files []*ast.File
 	names, _ := fs.Glob(fsys, "*.go")
@@ -201,10 +237,21 @@ func rootReads(fsys fs.FS) []string {
 		at int
 	}
 	params := map[*ast.Field]param{} // a parameter's field → its function, its first index
+	funcs := map[string][]*ast.FuncDecl{}
 	calls := map[string][]*ast.CallExpr{}
+	name := func(c *ast.CallExpr) string {
+		switch fn := c.Fun.(type) {
+		case *ast.Ident:
+			return fn.Name
+		case *ast.SelectorExpr:
+			return fn.Sel.Name
+		}
+		return ""
+	}
 	for _, f := range files {
 		for _, d := range f.Decls {
 			if fd, ok := d.(*ast.FuncDecl); ok {
+				funcs[fd.Name.Name] = append(funcs[fd.Name.Name], fd)
 				i := 0
 				for _, fl := range fd.Type.Params.List {
 					params[fl] = param{fd.Name.Name, i}
@@ -214,17 +261,12 @@ func rootReads(fsys fs.FS) []string {
 		}
 		ast.Inspect(f, func(n ast.Node) bool {
 			if c, ok := n.(*ast.CallExpr); ok {
-				switch fn := c.Fun.(type) {
-				case *ast.Ident:
-					calls[fn.Name] = append(calls[fn.Name], c)
-				case *ast.SelectorExpr:
-					calls[fn.Sel.Name] = append(calls[fn.Sel.Name], c)
-				}
+				calls[name(c)] = append(calls[name(c)], c)
 			}
 			return true
 		})
 	}
-	seen := map[any]bool{}
+	seen, bound := map[any]bool{}, map[string]bool{}
 	var fromRoot func(e ast.Expr) bool
 	fromRoot = func(e ast.Expr) bool {
 		found := false
@@ -232,6 +274,24 @@ func rootReads(fsys fs.FS) []string {
 			switch x := n.(type) {
 			case *ast.SelectorExpr:
 				found = found || x.Sel.Name == "Root"
+			case *ast.CallExpr: // what a function of the package returns, its parameters this call's arguments (read as part of e)
+				for _, fd := range funcs[name(x)] {
+					if fd.Body == nil || seen[fd] {
+						continue
+					}
+					seen[fd], bound[fd.Name.Name] = true, true
+					ast.Inspect(fd.Body, func(n ast.Node) bool {
+						if r, ok := n.(*ast.ReturnStmt); ok {
+							for _, e := range r.Results {
+								found = found || fromRoot(e)
+							}
+						}
+						_, lit := n.(*ast.FuncLit)
+						return !lit && !found
+					})
+					delete(seen, fd)
+					delete(bound, fd.Name.Name)
+				}
 			case *ast.Ident:
 				if x.Obj == nil || seen[x.Obj] {
 					return true
@@ -251,7 +311,7 @@ func rootReads(fsys fs.FS) []string {
 						}
 					}
 				case *ast.Field:
-					if p, ok := params[d]; ok {
+					if p, ok := params[d]; ok && !bound[p.fn] {
 						for i, id := range d.Names {
 							if id.Name != x.Name {
 								continue
@@ -272,28 +332,55 @@ func rootReads(fsys fs.FS) []string {
 	}
 	var out []string
 	for _, f := range files {
-		ast.Inspect(f, func(n ast.Node) bool {
-			c, ok := n.(*ast.CallExpr)
-			if !ok {
-				return true
-			}
-			s, ok := c.Fun.(*ast.SelectorExpr)
-			if !ok {
-				return true
-			}
-			pkg, ok := s.X.(*ast.Ident)
-			if !ok || !reads[pkg.Name+"."+s.Sel.Name] {
-				return true
-			}
-			for _, a := range c.Args {
-				if fromRoot(a) {
-					p := fset.Position(c.Pos())
-					out = append(out, fmt.Sprintf("%s:%d: %s.%s", p.Filename, p.Line, pkg.Name, s.Sel.Name))
-					break
+		for _, d := range f.Decls {
+			in := "" // the function, or the package-level var, d declares
+			switch d := d.(type) {
+			case *ast.FuncDecl:
+				in = d.Name.Name
+			case *ast.GenDecl:
+				if v, ok := d.Specs[0].(*ast.ValueSpec); ok && len(d.Specs) == 1 {
+					in = v.Names[0].Name
 				}
 			}
-			return true
-		})
+			ast.Inspect(d, func(n ast.Node) bool {
+				c, ok := n.(*ast.CallExpr)
+				if !ok {
+					return true
+				}
+				call := name(c)
+				if s, ok := c.Fun.(*ast.SelectorExpr); ok {
+					if pkg, ok := s.X.(*ast.Ident); ok {
+						call = pkg.Name + "." + s.Sel.Name
+					}
+				}
+				at := fset.Position(c.Pos())
+				bad := false
+				switch {
+				case walks[call]:
+					bad = in != "tree"
+				case call == "tree":
+					_, isIdent := c.Fun.(*ast.Ident)
+					bad = isIdent && in != "rootOps" && at.Filename != "tree_test.go"
+				case reads[call]:
+					args := c.Args
+					if strings.HasPrefix(call, "exec.") {
+						if call == "exec.CommandContext" && len(args) > 0 {
+							args = args[1:]
+						}
+						if l, ok := args[0].(*ast.BasicLit); in == "sudo" || ok && l.Value == `"sudo"` {
+							args = nil
+						}
+					}
+					for _, a := range args {
+						bad = bad || fromRoot(a)
+					}
+				}
+				if bad {
+					out = append(out, fmt.Sprintf("%s:%d: %s", at.Filename, at.Line, call))
+				}
+				return true
+			})
+		}
 	}
 	sort.Strings(out)
 	return out
