@@ -61,9 +61,7 @@ func CoreTools(s *store.Store, nameVoice func(ctx context.Context, id int64, wor
 				if json.Unmarshal(in, &k) != nil || strings.TrimSpace(k.Words) == "" {
 					return tools.Result{Reading: []byte("keep needs the owner's words"), Exit: 2}, nil
 				}
-				var n int
-				s.DB.QueryRowContext(ctx, `SELECT COUNT(*) FROM owner_messages WHERE instr(text, ?) > 0`, k.Words).Scan(&n)
-				if n == 0 {
+				if !ownersWords(ctx, s, k.Words) {
 					return tools.Result{Reading: []byte("not the owner's words: keep points only at words the owner wrote"), Exit: 1}, nil
 				}
 				var turn int64
@@ -96,6 +94,30 @@ func CoreTools(s *store.Store, nameVoice func(ctx context.Context, id int64, wor
 		lookup(s, putOut),
 		entry(s),
 	}
+}
+
+type inViewKey struct{}
+
+// withOwnerInView hands a call the owner's messages the loop holds in view: those of its
+// tail, the open exchange's among them.
+func withOwnerInView(ctx context.Context, words [][]byte) context.Context {
+	return context.WithValue(ctx, inViewKey{}, words)
+}
+
+// ownersWords says whether words are the owner's own (TP-07): within an owner message the
+// loop holds in view, or within an order kept in the owner's words. Both are what a keep
+// can point at, and both are read flat (TP-08): the tail in memory, the open orders off
+// their partial index; neither scans every message the owner ever wrote.
+func ownersWords(ctx context.Context, s *store.Store, words string) bool {
+	inView, _ := ctx.Value(inViewKey{}).([][]byte)
+	for _, m := range inView {
+		if strings.Contains(string(m), words) {
+			return true
+		}
+	}
+	var n int
+	s.DB.QueryRowContext(ctx, `SELECT COUNT(*) FROM loops WHERE kind='order' AND closed_turn IS NULL AND instr(text, ?) > 0`, words).Scan(&n)
+	return n > 0
 }
 
 // lookup is the one read on the underlay: by words, who, source and time. It returns

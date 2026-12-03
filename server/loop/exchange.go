@@ -885,8 +885,17 @@ func (l *Loop) run(ctx context.Context, turn int64, id, name string, class tools
 	l.S.Durable(ctx, `UPDATE calls SET state='running' WHERE turn=? AND call_id=?`, turn, id)
 	l.emit(ctx, "step", map[string]any{"tool": name, "summary": summarize(input), "state": "running", "browser": name == "browse"}, turn)
 	since := l.markNow(ctx)
+	var inView [][]byte
+	for _, sh := range l.tail {
+		for _, p := range sh.Parts {
+			if p.Kind == core.PartOwner && p.Writer == core.Owner {
+				inView = append(inView, p.Text)
+			}
+		}
+	}
+	tctx := withOwnerInView(ctx, inView)
 	done := make(chan tools.Result, 1)
-	go func() { done <- runTool(ctx, t, input) }()
+	go func() { done <- runTool(tctx, t, input) }()
 	if res, ok := l.await(ctx, done, since); ok {
 		return l.finish(ctx, turn, id, name, class, input, res), ""
 	}
