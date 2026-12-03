@@ -353,6 +353,30 @@ def check_workflows(repo, errors):
                     errors.append(f"workflow {wf.name} job {job}: line {n} reads steps.{sid}, a step at or after its own")
 
 
+ACC_TEST = re.compile(r"^func (Test\w+)\(", re.M)
+SHARDS = re.compile(r"^\s*shard:\s*\[(.*)\]\s*$", re.M)
+RUN_FLAG = re.compile(r"-(?:test\.)?run '([^']+)'")
+
+
+def check_acceptance_runs(repo, errors):
+    """Every func Test* in tests/acceptance/*_test.go but TestMain is run by server.yml: matched
+    whole by one of the acceptance matrix's shards (run as -run '^(<shard>)$') or by a literal
+    -run / -test.run pattern elsewhere in it (the pi job's). tests/acceptance is its own module,
+    so a test no pattern reaches runs nowhere but demons.yml (TestSitesKeyedBySite: n.proof D51).
+    shortcut: a pattern is read as Python re and a test name as one level (no '/'), which holds
+    for every pattern server.yml has; read Go's -run splitting if a pattern names subtests."""
+    wf = repo / ".github" / "workflows" / "server.yml"
+    text = wf.read_text() if wf.exists() else ""
+    pats = []
+    for line in SHARDS.findall(text):
+        pats += [f"^({p})$" for p in re.findall(r"'([^']*)'", line)]
+    pats += [p for p in RUN_FLAG.findall(text) if "${{" not in p]
+    for f in sorted((repo / "tests" / "acceptance").glob("*_test.go")):
+        for name in ACC_TEST.findall(f.read_text()):
+            if name != "TestMain" and not any(re.search(p, name) for p in pats):
+                errors.append(f"tests/acceptance/{f.name} {name}: no shard or -run pattern of server.yml runs it (n.proof D51)")
+
+
 def check_gaps(path, phase, declared, errors, warnings):
     if not path.exists():
         warnings.append("gaps.md missing — agents have nowhere to escalate")
@@ -640,6 +664,7 @@ def main(argv):
     check_prefab_coverage(load_jsonl(root / "prefabs.jsonl", errors), root.resolve().parent, errors)
     check_prefab_probes(load_jsonl(root / "prefabs.jsonl", errors), root.resolve().parent, errors)
     check_workflows(root.resolve().parent, errors)
+    check_acceptance_runs(root.resolve().parent, errors)
     check_gaps(root / "gaps.md", phase, declared, errors, warnings)
     check_ledger(load_jsonl(root / "ledger.jsonl", errors), clause_ids, errors, warnings)
     check_first_red(root, errors)

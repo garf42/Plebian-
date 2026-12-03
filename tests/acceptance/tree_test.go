@@ -19,7 +19,7 @@ func TestTreeReadsPastSkippedFile(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	got := tree(root, []string{swap}, "/opt/plebian-acc-")
+	got, _ := tree(root, []string{swap}, "/opt/plebian-acc-")
 	if _, ok := got[bin]; !ok {
 		t.Fatalf("a skipped file hid what follows it in its directory: %s not read (read %d paths)", bin, len(got))
 	}

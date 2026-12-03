@@ -70,10 +70,7 @@ func init() {
 				return
 			}
 			st.restoreRan = true
-			ab, _ := os.ReadFile(filepath.Join(b.Root, "run", "api.json"))
-			if ab == nil {
-				ab, _ = sudo("cat", filepath.Join(b.Root, "run", "api.json")).Output()
-			}
+			ab, _ := readRoot(filepath.Join(b.Root, "run", "api.json"))
 			if i := bytes.Index(ab, []byte(`"addr":"`)); i >= 0 {
 				rest := ab[i+len(`"addr":"`):]
 				b.Addr = string(rest[:bytes.IndexByte(rest, '"')])

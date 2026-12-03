@@ -165,7 +165,7 @@ func tried(h *H, mark string) [][2]string {
 // Reconnect follows the server to the address it wrote after a restart.
 func (h *H) Reconnect(d time.Duration) bool {
 	return Until(d, func() bool {
-		b, err := os.ReadFile(filepath.Join(h.Root, "run", "api.json"))
+		b, err := readRoot(filepath.Join(h.Root, "run", "api.json"))
 		if err != nil {
 			return false
 		}
