@@ -83,6 +83,7 @@ func (l *Loop) exchange(ctx context.Context, opener core.Opener, parts []core.Pa
 	// opening request will carry (TP-T4); the newest sheet never folds, and the readings
 	// left in it and in the inbound fill to the line (TP-08).
 	l.cuts = nil
+	l.reports = map[string]models.Report{}
 	open, openShown := l.spotlight(ctx, routes[0], parts)
 	folded, n := l.foldOnOpen(ctx, routes[0], parts, open)
 	if folded {
@@ -317,51 +318,48 @@ func (l *Loop) inView(start int, opener core.Opener, parts []core.Part) view {
 // window; past it, the next route takes the turn, re-assembled within its own budget.
 func (l *Loop) call(ctx context.Context, routes []models.Route, start int, spots [][]byte, thinking map[int][]models.Block, parts []core.Part) (models.Response, models.Route, error) {
 	var lastErr error
-	ceilingHit := false
-	for _, rt := range routes {
-		rt := rt
-		B := l.budget(ctx, rt)
+	ceilingHit, retried := false, -1 // retried: the route asked again once
+	counted := 0                     // the model's own count of the request it refused
+	for i := 0; i < len(routes); i++ {
+		rt := routes[i]
 		req := l.build(ctx, rt, start, spots, thinking, parts)
 		n, err := l.Counter.Count(ctx, &rt.Provider, req)
 		if err != nil {
 			lastErr = err
 			continue
 		}
-		ceiling := l.P.BudgetCeiling
-		if lim := l.Counter.ContextLimit(rt.Model); lim > 0 && lim < ceiling {
-			ceiling = lim
+		if retried == i {
+			n = max(n, counted) // the same request again: never below the model's own count of it
 		}
-		if n > ceiling {
+		// B caps what is sent, never the reply (G124): the reply's room is all the context
+		// limit leaves after the request, within the model's output cap, and the ceiling a
+		// request may reach leaves at least the room the model's replies take.
+		if ceiling := l.Counter.Ceiling(rt.Model, l.P.BudgetCeiling); n > ceiling {
 			lastErr = fmt.Errorf("request of %d tokens passes the ceiling %d", n, ceiling)
 			ceilingHit = true
 			continue
 		}
-		// shortcut: while n is within B the reply's room is B − n, so a request filled to the
-		// line leaves the reply a few tokens; the specs bound only what is sent by B, so the
-		// room is what the ceiling leaves within the model's output cap, once A15's and
-		// n.assemble's budget tests stop reading B as n + max_tokens and n.models knows the
-		// output cap of a model whose listing gives none.
-		req.MaxTokens = B - n
-		if req.MaxTokens <= 0 || n > B {
-			// Within an exchange the request only grows and may pass B; the output room is
-			// what the ceiling leaves.
-			req.MaxTokens = ceiling - n
-		}
-		if rt.Model.MaxOut > 0 && req.MaxTokens > rt.Model.MaxOut {
-			req.MaxTokens = rt.Model.MaxOut
-		}
+		req.MaxTokens = l.Counter.MaxTokens(rt.Model, n, l.P.BudgetCeiling)
 		body, _ := rt.Provider.Body(req)
 		l.lastN = n
 		resp, err := models.SendWithin(ctx, &rt.Provider, req, l.window(ctx), l.Clock, nil)
 		if err != nil {
-			var me *models.Error
-			if errors.As(err, &me) && me.Class == "overflow" {
-				l.Counter.Overflowed(rt.Model.ID, n)
-			}
 			lastErr = err
+			// A refusal that names the model's limit, its own count or its output cap is
+			// learned, and the same route is asked again under what it taught.
+			var me *models.Error
+			if errors.As(err, &me) && l.Counter.Refused(rt.Model.ID, n, len(body), me) {
+				l.S.SetSetting(ctx, "counter", string(l.Counter.MarshalState()))
+				if retried != i {
+					retried, i, counted = i, i-1, me.Counted
+				}
+			}
 			continue
 		}
-		l.Counter.Observe(rt.Model.ID, len(body), 0, resp.Usage)
+		if l.reports == nil {
+			l.reports = map[string]models.Report{}
+		}
+		l.reports[rt.Model.ID] = l.Counter.Observe(rt.Model.ID, len(body), l.reports[rt.Model.ID], resp.Usage)
 		l.S.SetSetting(ctx, "counter", string(l.Counter.MarshalState()))
 		return resp, rt, nil
 	}
@@ -402,7 +400,7 @@ func (l *Loop) foldOnOpen(ctx context.Context, rt models.Route, parts []core.Par
 	// add there, and the folded sheets when this fold would not have been needed there.
 	up := 0
 	if l.Budget != nil {
-		up = l.Budget.Up(B, l.Counter.ContextLimit(rt.Model))
+		up = l.Budget.Up(B, l.Counter.Usable(rt.Model))
 	}
 	return l.fold(ctx, rt, len(l.tail)-1, up, up > 0 && n <= up) > 0, n
 }
@@ -430,7 +428,7 @@ func (l *Loop) rerank(ctx context.Context, rt models.Route) {
 	B := l.budget(ctx, rt)
 	up := 0
 	if l.Budget != nil {
-		up = l.Budget.Up(B, l.Counter.ContextLimit(rt.Model))
+		up = l.Budget.Up(B, l.Counter.Usable(rt.Model))
 	}
 	l.A.Rebuild(ctx, rt.Model.ID, B, up, l.fixed(rt, B), float64(l.tailFrom+int64(len(l.tail))))
 }
@@ -465,10 +463,7 @@ func (l *Loop) fixed(rt models.Route, B int) int {
 // readings fill to the line as at an opening (TP-08). Returns where the exchange now
 // starts in the tail, and its thinking re-keyed to match.
 func (l *Loop) ceiling(ctx context.Context, rt models.Route, start int, spots [][]byte, thinking map[int][]models.Block, parts []core.Part) (int, map[int][]models.Block) {
-	ceiling := l.P.BudgetCeiling
-	if lim := l.Counter.ContextLimit(rt.Model); lim > 0 && lim < ceiling {
-		ceiling = lim
-	}
+	ceiling := l.Counter.Ceiling(rt.Model, l.P.BudgetCeiling)
 	if n, err := l.Counter.Count(ctx, &rt.Provider, l.build(ctx, rt, start, spots, thinking, parts)); err != nil || n <= ceiling {
 		return start, thinking // another route's ceiling, not this one's
 	}
@@ -616,16 +611,17 @@ func (l *Loop) retellView(ctx context.Context) (*budget.View, string) {
 	return &v, model
 }
 
-// limit is each model's context limit: its listing's, else one learned from its errors.
+// limit is the most a request to each model may count: its context limit (its listing's,
+// else one learned) less the room its replies take.
 func (l *Loop) limit(ctx context.Context) budget.Limit {
 	rs, _ := l.subRoutes(ctx)
 	return func(model string) int {
 		for _, rt := range rs {
 			if rt.Model.ID == model {
-				return l.Counter.ContextLimit(rt.Model)
+				return l.Counter.Usable(rt.Model)
 			}
 		}
-		return l.Counter.ContextLimit(models.ModelInfo{ID: model})
+		return l.Counter.Usable(models.ModelInfo{ID: model})
 	}
 }
 

@@ -43,7 +43,7 @@ jobs:
           - {demon: n.proof-D6, scenario: TestA14}
           - {demon: n.proof-D7, scenario: TestA02}
           - {demon: n.proof-D8, scenario: TestA06}
-          - {demon: n.loop-D19, scenario: TestA15}
+          - {demon: n.loop-D63, scenario: TestA15}
           - {demon: n.proof-D14, scenario: TestCheckStamps}
           - {demon: n.proof-D16, scenario: TestAttempt}
           - {demon: n.proof-D34, scenario: TestSitesKeyedBySite}

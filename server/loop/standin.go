@@ -43,10 +43,7 @@ func (l *Loop) writeStandIns(ctx context.Context, words []string) {
 			l.Log.Printf("stand-ins for %q: %v", w, err)
 			return
 		}
-		req.MaxTokens = l.budget(ctx, rt) - n
-		if rt.Model.MaxOut > 0 && req.MaxTokens > rt.Model.MaxOut {
-			req.MaxTokens = rt.Model.MaxOut
-		}
+		req.MaxTokens = l.Counter.MaxTokens(rt.Model, n, l.P.BudgetCeiling) // the main loop's rule (G124)
 		resp, err := models.SendWithin(ctx, &rt.Provider, req, l.window(ctx), l.Clock, nil)
 		if err != nil {
 			l.Log.Printf("stand-ins for %q: %v", w, err)

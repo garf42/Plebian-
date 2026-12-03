@@ -163,7 +163,7 @@ func init() {
 			for _, s := range w.Spend {
 				st15.spendModels[s.Model] = true
 			}
-			st15.movedFirst, st15.movedLater, st15.keptB = driveBudget(h)
+			st15.movedFirst, st15.movedLater, st15.keptB = driveBudget(h, 32000)
 		},
 		Assert: func(h *H, c *C) {
 			c.Check("a03_openai_reply", len(st15.reply3) == 1 && st15.reply3[0] == "Wednesday, by the culvert.", "OpenAI-format reply %q", st15.reply3)
@@ -172,15 +172,13 @@ func init() {
 			c.Check("fallback_took_turn", st15.fallbackUsed, "the fallback did not take the turn")
 			c.Check("spend_per_model", st15.spendModels["fallback-model"] && len(st15.spendModels) >= 2, "spend kept for models %v", st15.spendModels)
 			// TP-06: twenty settled steps then eight failures move one model's B down at its
-			// next exchange; the other model, asked after, still opens at the start.
+			// next exchange; the other model, asked after, still opens at the start. B is read
+			// where the server holds it, each model's budget row in the store.
 			start, floor := 32000, 16000
-			first := len(st15.movedFirst) > 0
-			for _, b := range st15.movedFirst {
-				first = first && b == start
-			}
+			held := len(st15.movedFirst) == 1 && st15.movedFirst[0] == start
 			moved := len(st15.movedLater) == 1 && st15.movedLater[0] < start && st15.movedLater[0] >= floor
 			kept := len(st15.keptB) == 1 && st15.keptB[0] == start
-			c.Check("budget_per_model", first && moved && kept, "the failing model sent under B %v then %v; the other model under %v", st15.movedFirst, st15.movedLater, st15.keptB)
+			c.Check("budget_per_model", held && moved && kept, "the failing model held B %v through its first exchange, then %v; the other model %v", st15.movedFirst, st15.movedLater, st15.keptB)
 		},
 	})
 

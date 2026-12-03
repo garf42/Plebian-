@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -96,6 +97,9 @@ type Error struct {
 	Status     int
 	RetryAfter time.Duration
 	Msg        string
+	// What a 400 names in its own words (0 where it names none): the model's context
+	// limit, its own count of the request's input tokens, and its output cap.
+	Limit, Counted, Cap int
 }
 
 func (e *Error) Error() string { return fmt.Sprintf("model %s (%d): %s", e.Class, e.Status, e.Msg) }
@@ -124,6 +128,7 @@ func classify(status int, h http.Header, body []byte) *Error {
 		} else {
 			e.Class = "request"
 		}
+		e.Limit, e.Counted, e.Cap = named(e.Msg)
 	default:
 		e.Class = "request"
 	}
@@ -144,6 +149,40 @@ func overflowed(msg string) bool {
 	low := strings.ToLower(msg)
 	return strings.Contains(low, "context") && (strings.Contains(low, "length") || strings.Contains(low, "window") || strings.Contains(low, "too long") || strings.Contains(low, "exceed")) ||
 		strings.Contains(low, "prompt is too long") || strings.Contains(low, "maximum context")
+}
+
+// The numbers a provider's 400 names, in the wording each runtime uses:
+//   - Anthropic: "prompt is too long: 215000 tokens > 200000 maximum"; "input length and
+//     `max_tokens` exceed context limit: 188240 + 21333 > 200000"; "max_tokens: 200000 >
+//     128000, which is the maximum allowed number of output tokens for ...".
+//   - OpenAI: "This model's maximum context length is 128000 tokens. However, you
+//     requested 140000 tokens (130000 in the messages, 10000 in the completion)";
+//     "max_tokens is too large: 200000. This model supports at most 16384 completion tokens".
+//   - vLLM (vllm/renderers/params.py): "This model's maximum context length is 8192
+//     tokens. However, your prompt contains [at least ]9000 input tokens".
+var (
+	namedLimit   = regexp.MustCompile(`(?i)maximum context length is (\d+)|\d+ tokens > (\d+) maximum|exceed context limit: \d+ \+ \d+ > (\d+)`)
+	namedCounted = regexp.MustCompile(`(?i)(\d+) in the messages|contains (?:at least )?(\d+) input tokens|prompt is too long: (\d+) tokens|exceed context limit: (\d+) \+`)
+	namedCap     = regexp.MustCompile(`(?i)max_tokens: \d+ > (\d+), which is the maximum|supports at most (\d+) completion tokens`)
+)
+
+// named reads the context limit, the model's own input count and the output cap a 400's
+// message names (0 for each it does not name).
+func named(msg string) (limit, counted, cap int) {
+	// Both formats carry the words in error.message, where JSON may escape them (> as >).
+	var body struct{ Error struct{ Message string } }
+	if json.Unmarshal([]byte(msg), &body) == nil && body.Error.Message != "" {
+		msg = body.Error.Message
+	}
+	read := func(re *regexp.Regexp) int {
+		for _, g := range re.FindStringSubmatch(msg) {
+			if n, err := strconv.Atoi(g); err == nil {
+				return n
+			}
+		}
+		return 0
+	}
+	return read(namedLimit), read(namedCounted), read(namedCap)
 }
 
 // streamError classes an error event that arrives inside a 200 stream by its type, as
