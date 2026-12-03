@@ -50,7 +50,9 @@ func Within(c string, from, to time.Time, closed bool) (string, []any) {
 // Within), ties in id order. shortcut: scans rows and matches words by substring; the
 // underlay lamp (TP-01) replaces the words match with surprise scoring. Words, a line's text
 // and who match under simple case folding (fold; strings.EqualFold for who), letter for
-// letter: "ΟΔΟΣ" matches "οδος" and "ſtop" "stop", "ß" never "ss". Bounded on both sides,
+// letter: "ΟΔΟΣ" matches "οδος" and "ſtop" "stop", "ß" never "ss"; İ and ı, alone in their
+// orbits, match only themselves (never i or I); an invalid byte folds as U+FFFD, matching an
+// invalid byte or U+FFFD alone. Bounded on both sides,
 // its rows come off heard_at as a range whatever the source (the planner would take
 // heard_source_tick for a source and walk all its rows), and its reads stay flat in heard's
 // size; unbounded with a source, off heard_source_tick (heard_at would walk every source's
@@ -122,7 +124,8 @@ func Find(ctx context.Context, s *store.Store, words, who, source string, from, 
 }
 
 // fold maps each rune of s to the least rune of its unicode.SimpleFold orbit, so two
-// strings of one rune count fold alike exactly when strings.EqualFold matches them.
+// strings of one rune count fold alike exactly when strings.EqualFold matches them; an
+// invalid byte reaches it as U+FFFD, kept, as EqualFold decodes it.
 func fold(s string) string {
 	return strings.Map(func(r rune) rune {
 		least := r

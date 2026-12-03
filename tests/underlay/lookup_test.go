@@ -37,7 +37,9 @@ func (e *env) add(t *testing.T, source string, at time.Time, covers int64, lines
 // a word is in a line where some run of the line's letters as long as the word EqualFold
 // matches it, and rows, words and speakers hold letters whose lower case is not their fold
 // (Σ lowers to σ, never ς; ſ and K, the Kelvin sign, fold with s and k) and ẞ, which folds
-// with ß and never with ss.
+// with ß and never with ss; İ and ı, whose lower and upper case leave their orbits (İ
+// lowers to i, ı uppers to I), match only themselves; an invalid byte matches an invalid
+// byte or U+FFFD alone.
 func TestLookupFilters(t *testing.T) {
 	e := open(t)
 	t0 := time.Date(2026, 12, 3, 10, 0, 0, 0, time.UTC)
@@ -73,13 +75,17 @@ func TestLookupFilters(t *testing.T) {
 	add("talk", sec(7), nil, l("Ana", "κλειστή οδος, gravel Thursday"))
 	add("text", sec(6), nil, l("\u212Aim", "ſtop the gravel"))
 	add("calendar", sec(3).Add(7e8), nil, l("Ana", "STRAẞE gravel"))
+	add("text", sec(2).Add(6e8), nil, l("İrem", "İSTANBUL trip"))
+	add("talk", sec(3).Add(2e8), nil, l("Ana", "ılık gravel"))
+	add("mail", sec(4).Add(1e8), nil, l("Ana", "bad\xffbyte"))
+	add("mail", sec(6).Add(3e8), nil, l("Ana", "a \uFFFD mark"))
 	inTime := slices.Clone(rows)
 	slices.SortStableFunc(inTime, func(a, b *kept) int { return a.at.Compare(b.at) })
 
 	var wrong []string
 	n := 0
-	for _, words := range []string{"", "gravel", "GRAVEL wednesday", "gravel thursday", "comes wednesday", "invoice", "Thursday", "οδος", "ΟΔΟΣ", "STOP", "straße", "strasse"} {
-		for _, who := range []string{"", "ana", "ANA", "Voice 1", "voice 2", "bob", "nobody", "νικος", "kim"} {
+	for _, words := range []string{"", "gravel", "GRAVEL wednesday", "gravel thursday", "comes wednesday", "invoice", "Thursday", "οδος", "ΟΔΟΣ", "STOP", "straße", "strasse", "istanbul", "İSTANBUL", "ISTANBUL", "ılık", "ILIK", "\xff", "bad\xffbyte"} {
+		for _, who := range []string{"", "ana", "ANA", "Voice 1", "voice 2", "bob", "nobody", "νικος", "kim", "irem", "İREM"} {
 			for _, source := range []string{"", "talk", "mail", "text", "nowhere"} {
 				for _, span := range [][2]time.Time{{}, {sec(1), sec(5)}} {
 					got, err := underlay.Find(ctx, e.s, words, who, source, span[0], span[1])
