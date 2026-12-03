@@ -283,6 +283,22 @@ jobs:
             pi.log
             pi-journal.log
 
+  # The release's read of a run, driven on every push with the runner's own token: status.py
+  # must find this run's gate jobs and read each one's SUMMARY from its log, as release.yml
+  # reads the cited run before it builds anything. That read was first made on a runner by a
+  # release's own ask, and failed there with its reason unsaid.
+  status:
+    needs: server
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v7
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -I tests/acceptance/status.py show "$GITHUB_RUN_ID"
+
   server:
     needs: acceptance
     if: always()

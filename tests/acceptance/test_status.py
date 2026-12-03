@@ -166,7 +166,7 @@ def canned(failing=(), jobs_latest=JOBS):
 
     def gh(path):
         if path not in bodies or any(path.endswith(f"/jobs/{i}/logs") for i in failing):
-            raise subprocess.CalledProcessError(1, ["gh", "api", path])
+            raise subprocess.CalledProcessError(1, ["gh", "api", path], stderr=b"gh: Not Found\n(HTTP 404)\n")
         return bodies[path].encode()
     return gh
 
@@ -177,9 +177,20 @@ got = status.fetch(RUN)
 if got != (PUSH, {"amd64": status.summary(log(V005)), "arm64": status.summary(log(ARM))}):
     fails.append(f"fetch: wanted the run and amd64 A03 pass, arm64 A03 fail from the latest attempt's gate jobs, got {got}")
 status.gh = canned(failing=(13,))
-got = status.fetch(RUN)
+with contextlib.redirect_stderr(io.StringIO()) as err:
+    got = status.fetch(RUN)
 if got[1]["arm64"] is not None or got[1]["amd64"] != S:
     fails.append(f"fetch: a log that cannot be fetched read as a summary: {got}")
+# gh's reason for a log it could not fetch is said, on one line, never swallowed.
+if err.getvalue() != "arm64: the log of job 13 could not be fetched: gh: Not Found (HTTP 404)\n":
+    fails.append(f"fetch: a log that cannot be fetched: wanted gh's reason on stderr, got {err.getvalue()!r}")
+# show exits 1 when an architecture has no SUMMARY (server.yml's status job), 0 when both have.
+for failing, want in (((13,), 1), ((), 0)):
+    status.gh = canned(failing=failing)
+    with contextlib.redirect_stdout(io.StringIO()) as out, contextlib.redirect_stderr(io.StringIO()):
+        code = status.main(["show", RUN])
+    if code != want or ("arm64: no SUMMARY" in out.getvalue()) != bool(want):
+        fails.append(f"show, logs failing {failing}: wanted exit {want}, got {code}: {out.getvalue()}")
 expect("fetch: an architecture's log not fetched", status.disagreements(RUN, got[1], readme(TRUE), None, got[0], SHA), "no SUMMARY for arm64")
 status.gh = canned(jobs_latest=[dict(j, conclusion="failure") if j["id"] == 13 else j for j in JOBS])
 got = status.fetch(RUN)

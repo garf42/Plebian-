@@ -4,7 +4,9 @@ release's notes give each scenario that state (n.proof D49).
 
   status.py show RUN_ID
       each scenario's state on amd64 and arm64, from the SUMMARY line compare_runs.py
-      prints in server.yml's gate jobs "server (amd64)" and "server (arm64)" (gh api, REST)
+      prints in server.yml's gate jobs "server (amd64)" and "server (arm64)" (gh api, REST);
+      exit 1 when either has none (server.yml's status job reads its own run so on every
+      push, with the runner's token, as release.yml reads a cited run)
   status.py check README [--run RUN_ID] [--notes release/<tag>.md] [--sha SHA]
       exit 1, one DISAGREE line each, when:
       - the Status table gives a scenario a state (its State cell's first word: pass, fail
@@ -66,7 +68,8 @@ def gh(path, sleep=time.sleep):
 def fetch(run_id):
     """The run (its json: head_sha, path, event; and gate: {job name: conclusion} of the
     latest attempt's gate jobs) and {arch: summary or None}; a log that cannot be fetched
-    gives None, which compare refuses."""
+    gives None, which compare refuses, and gh's reason is said on stderr (unsaid, a fetch
+    GitHub refuses reads as a run that holds no SUMMARY)."""
     run = json.loads(gh(f"repos/{{owner}}/{{repo}}/actions/runs/{run_id}"))
     jobs, page = [], 1
     while True:
@@ -82,8 +85,9 @@ def fetch(run_id):
             run["gate"][j["name"]] = j.get("conclusion")
             try:
                 summaries[arch] = summary(gh(f"repos/{{owner}}/{{repo}}/actions/jobs/{j['id']}/logs").decode("utf-8", "replace"))
-            except subprocess.CalledProcessError:
-                pass
+            except subprocess.CalledProcessError as e:
+                why = " ".join((e.stderr or b"").decode("utf-8", "replace").split())
+                print(f"{arch}: the log of job {j['id']} could not be fetched: {why}", file=sys.stderr)
     return run, summaries
 
 
@@ -196,7 +200,7 @@ def main(argv):
         _, s = fetch(argv[1])
         for arch in ARCHES:
             print(f"{arch}: " + (" ".join(f"{k}={v}" for k, v in sorted(s[arch].items())) if s[arch] else "no SUMMARY"))
-        return 0
+        return 0 if all(s[arch] for arch in ARCHES) else 1
     if len(argv) >= 2 and argv[0] == "check" and len(argv) % 2 == 0:
         opts = dict(zip(argv[2::2], argv[3::2]))
         if set(opts) - {"--run", "--notes", "--sha"}:
