@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"plebian/server/store"
 	"plebian/server/underlay"
@@ -32,7 +33,11 @@ func (e *env) add(t *testing.T, source string, at time.Time, covers int64, lines
 // of the rows written down finds: a row a newer reading covers never, its newer reading in
 // its place; a source's rows only; given who, a row in which that speaker, whatever its
 // case, spoke, the words counted in that speaker's lines alone; every word, whatever its
-// case, in some line of the row, never across two of its lines.
+// case, in some line of the row, never across two of its lines. Case is strings.EqualFold's:
+// a word is in a line where some run of the line's letters as long as the word EqualFold
+// matches it, and rows, words and speakers hold letters whose lower case is not their fold
+// (Σ lowers to σ, never ς; ſ and K, the Kelvin sign, fold with s and k) and ẞ, which folds
+// with ß and never with ss.
 func TestLookupFilters(t *testing.T) {
 	e := open(t)
 	t0 := time.Date(2026, 12, 3, 10, 0, 0, 0, time.UTC)
@@ -64,13 +69,17 @@ func TestLookupFilters(t *testing.T) {
 	add("talk", sec(4).Add(5e8), nil, l("Voice 12", "gravel comes Wednesday"))
 	add("text", sec(4), nil, l("Ana", "the gra"), l("Ana", "vel Thursday"))
 	add("mail", sec(4).Add(52e7), nil, l("ana", "gravel thursday"))
+	add("mail", sec(2).Add(3e8), nil, l("ΝΙΚΟΣ", "Η ΟΔΟΣ ΚΛΕΙΣΤΗ"))
+	add("talk", sec(7), nil, l("Ana", "κλειστή οδος, gravel Thursday"))
+	add("text", sec(6), nil, l("\u212Aim", "ſtop the gravel"))
+	add("calendar", sec(3).Add(7e8), nil, l("Ana", "STRAẞE gravel"))
 	inTime := slices.Clone(rows)
 	slices.SortStableFunc(inTime, func(a, b *kept) int { return a.at.Compare(b.at) })
 
 	var wrong []string
 	n := 0
-	for _, words := range []string{"", "gravel", "GRAVEL wednesday", "gravel thursday", "comes wednesday", "invoice", "Thursday"} {
-		for _, who := range []string{"", "ana", "ANA", "Voice 1", "voice 2", "bob", "nobody"} {
+	for _, words := range []string{"", "gravel", "GRAVEL wednesday", "gravel thursday", "comes wednesday", "invoice", "Thursday", "οδος", "ΟΔΟΣ", "STOP", "straße", "strasse"} {
+		for _, who := range []string{"", "ana", "ANA", "Voice 1", "voice 2", "bob", "nobody", "νικος", "kim"} {
 			for _, source := range []string{"", "talk", "mail", "text", "nowhere"} {
 				for _, span := range [][2]time.Time{{}, {sec(1), sec(5)}} {
 					got, err := underlay.Find(ctx, e.s, words, who, source, span[0], span[1])
@@ -85,12 +94,20 @@ func TestLookupFilters(t *testing.T) {
 						var said []string
 						for _, ln := range r.lines {
 							if who == "" || strings.EqualFold(ln.Speaker, who) {
-								said = append(said, strings.ToLower(ln.Text))
+								said = append(said, ln.Text)
 							}
 						}
 						hit := len(said) > 0
-						for _, w := range strings.Fields(strings.ToLower(words)) {
-							hit = hit && slices.ContainsFunc(said, func(s string) bool { return strings.Contains(s, w) })
+						for _, w := range strings.Fields(words) {
+							hit = hit && slices.ContainsFunc(said, func(s string) bool {
+								rs, n := []rune(s), utf8.RuneCountInString(w)
+								for i := 0; i+n <= len(rs); i++ {
+									if strings.EqualFold(string(rs[i:i+n]), w) {
+										return true
+									}
+								}
+								return false
+							})
 						}
 						if hit {
 							want = append(want, r.id)

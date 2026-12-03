@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	"plebian/server/store"
 )
@@ -47,14 +48,19 @@ func Within(c string, from, to time.Time, closed bool) (string, []any) {
 
 // Find returns heard row ids matching all given filters, in time order (rtrim(at,'Z'), as
 // Within), ties in id order. shortcut: scans rows and matches words by substring; the
-// underlay lamp (TP-01) replaces the words match with surprise scoring. Bounded on either
-// side, its rows come off heard_at as a range whatever the source (the planner would take
-// heard_source_tick for a source and walk all its rows); unbounded with a source, off
-// heard_source_tick (heard_at would walk every source's rows). shortcut: bounded on one
-// side only and given a source, it walks every source's rows past that bound, as no index
-// holds a source's rows in time order; an index on heard(source, at) would serve it.
-// A row a newer reading covers is left out by one probe of heard_covers per row taken, not
-// a read of every newer reading.
+// underlay lamp (TP-01) replaces the words match with surprise scoring. Words, a line's text
+// and who match under simple case folding (fold; strings.EqualFold for who), letter for
+// letter: "ΟΔΟΣ" matches "οδος" and "ſtop" "stop", "ß" never "ss". Bounded on both sides,
+// its rows come off heard_at as a range whatever the source (the planner would take
+// heard_source_tick for a source and walk all its rows), and its reads stay flat in heard's
+// size; unbounded with a source, off heard_source_tick (heard_at would walk every source's
+// rows). shortcut: bounded on one side only, it walks every row past that bound off
+// heard_at, given a source every source's rows past it (heard_at holds no source, and
+// heard_source_tick, holding no time, would walk all of the source's rows instead); an
+// index on heard(source, at) would serve it. A row a newer reading covers is
+// left out by one probe of heard_covers per row the span and the source keep (SQLite runs
+// the correlated probe after the other terms whatever their order), not a read of every
+// newer reading.
 func Find(ctx context.Context, s *store.Store, words, who, source string, from, to time.Time) ([]int64, error) {
 	span, at := Within("at", from, to, false)
 	q := `SELECT id FROM heard`
@@ -80,7 +86,7 @@ func Find(ctx context.Context, s *store.Store, words, who, source string, from, 
 		all = append(all, id)
 	}
 	rows.Close()
-	ws := strings.Fields(strings.ToLower(words))
+	ws := strings.Fields(fold(words))
 	var out []int64
 	for _, id := range all {
 		b, err := s.HeardBytes(ctx, id)
@@ -100,7 +106,7 @@ func Find(ctx context.Context, s *store.Store, words, who, source string, from, 
 				continue
 			}
 			spoke = true
-			text.WriteString(strings.ToLower(l.Text) + "\n")
+			text.WriteString(fold(l.Text) + "\n")
 		}
 		hit := spoke
 		for _, w := range ws {
@@ -113,6 +119,18 @@ func Find(ctx context.Context, s *store.Store, words, who, source string, from, 
 		}
 	}
 	return out, nil
+}
+
+// fold maps each rune of s to the least rune of its unicode.SimpleFold orbit, so two
+// strings of one rune count fold alike exactly when strings.EqualFold matches them.
+func fold(s string) string {
+	return strings.Map(func(r rune) rune {
+		least := r
+		for f := unicode.SimpleFold(r); f != r; f = unicode.SimpleFold(f) {
+			least = min(least, f)
+		}
+		return least
+	}, s)
 }
 
 // Quote renders heard rows for one request: who said each line and when.
