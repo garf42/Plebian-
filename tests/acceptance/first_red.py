@@ -33,13 +33,12 @@ import hashlib
 import json
 import os
 import re
-import subprocess
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from status import gh  # noqa: E402  the one caller of gh api: its retries, and the flag a guarding gh wants for a log
+from status import GhFailed, gh  # noqa: E402  the one caller of gh api: its retries, the flag a guarding gh wants for a log, gh's reason
 
 HERE = Path(__file__).resolve().parent
 RECORD = HERE / "first_red.jsonl"
@@ -117,8 +116,8 @@ def fetch(rec, run_id):
     for j in (j for j in jobs if JOBS.match(j["name"])):
         try:
             text = gh(f"repos/{{owner}}/{{repo}}/actions/jobs/{j['id']}/logs").decode("utf-8", "replace")
-        except subprocess.CalledProcessError as e:
-            print(f"{run_id} {j['name']}: no log ({e.stderr.decode().strip()[:80]})", file=sys.stderr)
+        except GhFailed as e:
+            print(f"{run_id} {j['name']}: no log ({e.reason[:80]})", file=sys.stderr)
             continue
         where = f"{run['name']} run {run_id} attempt {j.get('run_attempt', 1)} ({run['head_sha'][:7]}), job {j['id']} {j['name']}"
         new += merge(rec, text, where, j.get("started_at") or run["created_at"])

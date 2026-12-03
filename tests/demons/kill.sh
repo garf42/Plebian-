@@ -5,7 +5,9 @@
 # that test ran and passed (a -run that matches nothing exits 0 with "no tests to run", which is
 # no control); `fail` only when it ran and failed, its own `--- FAIL` line printed (a package
 # that did not build exits 1 with no test run, D68). So a red with the demon is the demon's,
-# never a red the runner shows without it (n.proof D62). Its verdicts: TestKillVerdicts.
+# never a red the runner shows without it (n.proof D62). The line it read, the kill test's own
+# `--- PASS` or `--- FAIL`, is printed to the job log and the step summary, so a run's reader
+# can quote it (D77). Its verdicts: TestKillVerdicts.
 # Reads DEMON, KILL_TEST, KILL_DIR and the runner's GITHUB_WORKSPACE, GITHUB_SHA, RUNNER_TEMP,
 # GITHUB_STEP_SUMMARY.
 set -u
@@ -33,16 +35,20 @@ grep '"pass":false' "$log" | tee -a "$GITHUB_STEP_SUMMARY"
 grep -E '^\s+([a-z_]+|\w+_test\.go:[0-9]+): ' "$log" | head -20
 if [ "$want" = pass ]; then
   # go test -v prints a subtest's result indented under its parent's
-  if [ $code -eq 0 ] && grep -qE -- "^\s*--- PASS: $KILL_TEST \(" "$log"; then echo "green without the demon, as it must be"; exit 0; fi
+  if [ $code -eq 0 ] && line=$(grep -m1 -E -- "^\s*--- PASS: $KILL_TEST \(" "$log"); then
+    echo "$line" | tee -a "$GITHUB_STEP_SUMMARY"
+    echo "green without the demon, as it must be"; exit 0
+  fi
   tail -5 "$log"
   echo "the kill test is not seen green without the demon (exit $code, no '--- PASS: $KILL_TEST' line or a failure): a red with the demon would prove nothing"
   exit 1
 fi
 if [ $code -eq 0 ]; then echo "the kill test passed with the demon installed"; exit 1; fi
 # the kill test's own FAIL line: a build failure (no test ran) or another test's red is no kill
-if ! grep -qE -- "^\s*--- FAIL: $KILL_TEST \(" "$log"; then
+if ! line=$(grep -m1 -E -- "^\s*--- FAIL: $KILL_TEST \(" "$log"); then
   tail -5 "$log"
   echo "the kill test is not seen red with the demon (exit $code, no '--- FAIL: $KILL_TEST' line): a build failure or another test's red is not its kill"
   exit 1
 fi
+echo "$line" | tee -a "$GITHUB_STEP_SUMMARY"
 echo "red, as it must be (exit $code)"

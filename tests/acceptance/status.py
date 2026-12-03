@@ -51,15 +51,25 @@ ID_RANGE = re.compile(r"\bA(\d\d)(?:\s*[–-]\s*A(\d\d))?")
 
 
 # A failed GET is tried again as release.yml's downloads are (curl --retry 5: five more tries,
-# waiting 1 s and doubling); after the last, its CalledProcessError stands. sleep None: time.sleep,
-# looked up at the call, so a test stands in for it (D60).
+# waiting 1 s and doubling); after the last, it fails for good. sleep None: time.sleep, looked
+# up at the call, so a test stands in for it (D60).
 RETRIES = 5
 # A gh that guards its output (cli/cli pkg/cmd/api: a body that is not JSON and holds terminal
 # escape sequences is refused) names this flag in its refusal, and with it copies the body as
 # it is. A job's log holds them (the runner echoes each command coloured). A gh without the
 # guard does not know the flag, so it is given only to a gh that asks for it, at once and
-# with no try spent.
+# with no try spent, and once: a gh that names it again is refused as any other (D79).
 ESCAPES = "--allow-escape-sequences"
+
+
+class GhFailed(SystemExit):
+    """A GET gh failed for good, or no gh to run: its reason, gh's stderr on one line. Not
+    caught, it ends the command (status.py, first_red.py) with exit 1 and that line on stderr,
+    no traceback (D79); fetch catches it for a job's log."""
+
+    def __init__(self, path, reason):
+        super().__init__(f"gh api {path} failed: {reason}")
+        self.path, self.reason = path, reason
 
 
 def gh(path, sleep=None):
@@ -67,12 +77,14 @@ def gh(path, sleep=None):
     while True:
         try:
             return subprocess.run(cmd, capture_output=True, check=True).stdout
+        except OSError as e:
+            raise GhFailed(path, f"{e.strerror}: {cmd[0]}") from None
         except subprocess.CalledProcessError as e:
             if ESCAPES not in cmd and ESCAPES.encode() in (e.stderr or b""):
                 cmd.append(ESCAPES)
                 continue
             if i == RETRIES:
-                raise
+                raise GhFailed(path, " ".join((e.stderr or b"").decode("utf-8", "replace").split()) or f"exit {e.returncode}") from None
             (sleep or time.sleep)(2 ** i)
             i += 1
 
@@ -81,7 +93,8 @@ def fetch(run_id):
     """The run (its json: head_sha, path, event; and gate: {job name: conclusion} of the
     latest attempt's gate jobs) and {arch: summary or None}; a log that cannot be fetched
     gives None, which compare refuses, and gh's reason is said on stderr (unsaid, a fetch
-    GitHub refuses reads as a run that holds no SUMMARY)."""
+    GitHub refuses reads as a run that holds no SUMMARY); the run or its jobs page that cannot
+    be fetched ends the command with gh's reason (GhFailed)."""
     run = json.loads(gh(f"repos/{{owner}}/{{repo}}/actions/runs/{run_id}"))
     jobs, page = [], 1
     while True:
@@ -97,9 +110,8 @@ def fetch(run_id):
             run["gate"][j["name"]] = j.get("conclusion")
             try:
                 summaries[arch] = summary(gh(f"repos/{{owner}}/{{repo}}/actions/jobs/{j['id']}/logs").decode("utf-8", "replace"))
-            except subprocess.CalledProcessError as e:
-                why = " ".join((e.stderr or b"").decode("utf-8", "replace").split())
-                print(f"{arch}: the log of job {j['id']} could not be fetched: {why}", file=sys.stderr)
+            except GhFailed as e:
+                print(f"{arch}: the log of job {j['id']} could not be fetched: {e.reason}", file=sys.stderr)
     return run, summaries
 
 

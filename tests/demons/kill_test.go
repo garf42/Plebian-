@@ -57,12 +57,18 @@ func TestKillVerdicts(t *testing.T) {
 		{"control skipped", "pass", "TestA19", "--- SKIP: TestA19 (0.00s)\nPASS", "0", false, "would prove nothing", false},
 		{"control red", "pass", "TestA15", "--- FAIL: TestA15 (4.18s)\nFAIL", "1", false, "would prove nothing", false},
 		{"control printing a pass then exiting red", "pass", "TestA15", "--- PASS: TestA15 (4.18s)\npanic: after", "2", false, "would prove nothing", false},
+		// D77: go test's red exit is 1; a PASS-shaped line the test printed before its own FAIL is no control.
+		{"control printing a pass then red at exit 1", "pass", "TestA15", "--- PASS: TestA15 (1.00s)\n--- FAIL: TestA15 (1.00s)\nFAIL", "1", false, "would prove nothing", false},
 		{"demon red", "fail", "TestA15", "--- FAIL: TestA15 (4.18s)\nFAIL", "1", true, "red, as it must be", false},
 		{"demon green", "fail", "TestA15", "--- PASS: TestA15 (4.18s)\nPASS", "0", false, "passed with the demon installed", false},
 		{"demon red, a subtest", "fail", "TestNonVacuity/A10", "--- FAIL: TestNonVacuity (2.4s)\n    --- FAIL: TestNonVacuity/A10 (2.40s)\nFAIL", "1", true, "red, as it must be", false},
 		// D68: a package that does not build exits 1 with no test run; another test's red is not the kill test's.
 		{"demon that broke the build", "fail", "TestDecoyLineFromClosedLoops", "# plebian/tests/underlay\n./decoy_test.go:169:17: undefined: undefinedThing\nFAIL\tplebian/tests/underlay [build failed]\nFAIL", "1", false, "not seen red with the demon", false},
 		{"demon red in another test", "fail", "TestA15", "--- FAIL: TestA150 (1.00s)\nFAIL", "1", false, "not seen red with the demon", false},
+		// D77: the FAIL line is the kill test's own, at its line's start: one quoted inside a log
+		// line, or a test whose name begins the kill test's, is no kill.
+		{"demon whose FAIL is inside a line", "fail", "TestA15", "    x_test.go:3: said --- FAIL: TestA15 (1.00s)\nFAIL", "1", false, "not seen red with the demon", false},
+		{"demon red in a test whose name begins the kill test's", "fail", "TestA15", "--- FAIL: TestA1 (1.00s)\nFAIL", "1", false, "not seen red with the demon", false},
 		// D69: the release artifact not built stops either run; a PASS inside a line is no PASS; a cached run is no run.
 		{"artifact not built", "pass", "TestA15", "=== RUN   TestA15\n--- PASS: TestA15 (4.18s)\nPASS", "0", false, "the release artifact did not build", true},
 		{"control whose PASS is inside a line", "pass", "TestA15", "    x_test.go:3: said --- PASS: TestA15 (1.00s)\nPASS", "0", false, "would prove nothing", false},
@@ -74,9 +80,20 @@ func TestKillVerdicts(t *testing.T) {
 		if c.buildFails {
 			cmd.Env = append(cmd.Env, "STUB_BUILD_FAILS=1")
 		}
+		summary := filepath.Join(ws, "summary.md")
+		os.Remove(summary)
 		out, err := cmd.CombinedOutput()
 		if (err == nil) != c.ok || !strings.Contains(string(out), c.says) {
 			t.Errorf("%s: kill.sh %s exited %v, want ok=%v and %q: %s", c.name, c.want, err, c.ok, c.says, out)
+		}
+		// D77: the kill test's own line read for a verdict is printed to the job log and the
+		// step summary, so a run's reader can quote it.
+		if c.ok {
+			own := map[string]string{"pass": "--- PASS: ", "fail": "--- FAIL: "}[c.want] + c.test + " ("
+			sum, _ := os.ReadFile(summary)
+			if !strings.Contains(string(out), own) || !strings.Contains(string(sum), own) {
+				t.Errorf("%s: kill.sh %s printed no %q line to the log and the summary: %s; summary: %s", c.name, c.want, own, out, sum)
+			}
 		}
 	}
 }
