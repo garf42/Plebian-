@@ -10,11 +10,34 @@ import (
 	"plebian/server/store"
 )
 
-// Sortable writes t to compare with a kept time c as rtrim(c,'Z'). Kept times are UTC RFC
-// 3339 with trailing zeros dropped, so they differ in width, and the 'Z' after the last digit
-// sorts after every digit and '.' ("…T10:00:00Z" after "…T10:00:00.52Z"); without it they sort
-// as text in time order, a whole second before every fraction of it.
-func Sortable(t time.Time) string { return strings.TrimSuffix(t.UTC().Format(time.RFC3339Nano), "Z") }
+// Within writes "kept time column c from from to to" as SQL conditions, each led by " AND ",
+// and their arguments. A zero from or to is no bound; from is inclusive, to inclusive when
+// closed, else exclusive. Kept times are UTC RFC 3339 with trailing zeros dropped, so they
+// differ in width and do not sort as text in time order within a second: the 'Z' after the
+// last digit sorts after every digit and '.' ("…T10:00:00Z" after "…T10:00:00.52Z"). Every
+// kept time of one second sorts from that second written without its Z (a prefix of them
+// all, the lowest) to it written with Z (the highest), so c from from's whole second to to's
+// whole second with Z is a range c's index serves holding exactly the kept times of those
+// seconds; within it, rtrim(c,'Z') sorts as text in time order and cuts inside the edge
+// seconds against the bound written without its Z. c is a column name, never a value.
+func Within(c string, from, to time.Time, closed bool) (string, []any) {
+	bare := func(t time.Time) string { return strings.TrimSuffix(t.UTC().Format(time.RFC3339Nano), "Z") }
+	var q string
+	var args []any
+	if !from.IsZero() {
+		q += " AND " + c + " >= ? AND rtrim(" + c + ",'Z') >= ?"
+		args = append(args, bare(from.Truncate(time.Second)), bare(from))
+	}
+	if !to.IsZero() {
+		op := "<"
+		if closed {
+			op = "<="
+		}
+		q += " AND " + c + " <= ? AND rtrim(" + c + ",'Z') " + op + " ?"
+		args = append(args, bare(to.Truncate(time.Second))+"Z", bare(to))
+	}
+	return q, args
+}
 
 // Find returns heard row ids matching all given filters. shortcut: scans rows in time
 // order and matches words by substring; the underlay lamp (TP-01) replaces the words
@@ -26,14 +49,9 @@ func Find(ctx context.Context, s *store.Store, words, who, source string, from, 
 		q += ` AND source=?`
 		args = append(args, source)
 	}
-	if !from.IsZero() {
-		q += ` AND rtrim(at,'Z') >= ?`
-		args = append(args, Sortable(from))
-	}
-	if !to.IsZero() {
-		q += ` AND rtrim(at,'Z') < ?`
-		args = append(args, Sortable(to))
-	}
+	span, at := Within("at", from, to, false)
+	args = append(args, at...)
+	q += span
 	rows, err := s.DB.QueryContext(ctx, q+` ORDER BY at, id`, args...)
 	if err != nil {
 		return nil, err

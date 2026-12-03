@@ -10,6 +10,7 @@ import (
 
 	"plebian/server/audio"
 	"plebian/server/store"
+	"plebian/tests/kit"
 )
 
 // A stretch keeps the taps and the ribbon's minutes of its span, to the nanosecond, though
@@ -51,5 +52,39 @@ func TestResolveKeepsItsSpan(t *testing.T) {
 	sort.Strings(wrong)
 	if len(wrong) > 0 {
 		t.Fatalf("the stretch %s to %s kept the wrong ones: %v", start.Format(time.RFC3339Nano), end.Format(time.RFC3339Nano), wrong)
+	}
+}
+
+// A stretch keeps exactly the taps from its start to its end, as time.Time compares them,
+// for taps and ends of every width (0 to 9 fractional digits) in the ends' seconds and the
+// seconds either side of them, an end in the same second as the start among them.
+func TestResolveEveryWidth(t *testing.T) {
+	ctx := context.Background()
+	dir := t.TempDir()
+	s, err := store.Open(filepath.Join(dir, "store.db"), store.DirBlobs{Dir: filepath.Join(dir, "blobs")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sec := func(min, sec int) time.Time { return time.Date(2026, 12, 3, 10, min, sec, 0, time.UTC) }
+	taps := kit.Widths(sec(0, 29), sec(0, 30), sec(0, 31), sec(3, 59), sec(4, 0), sec(4, 1))
+	for _, tm := range taps {
+		s.DB.ExecContext(ctx, `INSERT INTO taps(at, how) VALUES(?, 'omi')`, tm.Format(time.RFC3339Nano))
+	}
+	var wrong []string
+	for _, start := range kit.Widths(sec(0, 30)) {
+		for _, end := range kit.Widths(sec(0, 30), sec(4, 0)) {
+			s.DB.ExecContext(ctx, `UPDATE taps SET stretch=NULL`)
+			audio.Resolve(ctx, s, 7, start, end)
+			for _, tm := range taps {
+				var id *int64
+				s.DB.QueryRowContext(ctx, `SELECT stretch FROM taps WHERE at=?`, tm.Format(time.RFC3339Nano)).Scan(&id)
+				if in := !tm.Before(start) && !tm.After(end); (id != nil) != in {
+					wrong = append(wrong, fmt.Sprintf("%s to %s: tap %s kept=%v", start.Format(time.RFC3339Nano), end.Format(time.RFC3339Nano), tm.Format(time.RFC3339Nano), id != nil))
+				}
+			}
+		}
+	}
+	if len(wrong) > 0 {
+		t.Fatalf("%d of the stretches' taps kept wrong, the first: %v", len(wrong), wrong[:min(len(wrong), 3)])
 	}
 }

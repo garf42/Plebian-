@@ -319,11 +319,12 @@ func (n *Node) land(ctx context.Context, segs []seg, frames [][]byte, fs int, st
 
 // Resolve keeps stretch id with the ribbon's minutes and the taps from start to end; the
 // minutes stay as they were. Minutes are whole and written alike, so they compare with the
-// minutes of start and end; taps are kept times of any width (underlay.Sortable).
+// minutes of start and end; taps are kept times of any width (underlay.Within).
 func Resolve(ctx context.Context, s *store.Store, id int64, start, end time.Time) {
 	minute := func(t time.Time) string { return t.Truncate(time.Minute).UTC().Format(time.RFC3339) }
 	s.DB.ExecContext(ctx, `UPDATE speech SET stretch=? WHERE minute >= ? AND minute <= ? AND stretch IS NULL`, id, minute(start), minute(end))
-	s.DB.ExecContext(ctx, `UPDATE taps SET stretch=? WHERE stretch IS NULL AND rtrim(at,'Z') >= ? AND rtrim(at,'Z') <= ?`, id, underlay.Sortable(start), underlay.Sortable(end))
+	span, at := underlay.Within("at", start, end, true)
+	s.DB.ExecContext(ctx, `UPDATE taps SET stretch=? WHERE stretch IS NULL`+span, append([]any{id}, at...)...)
 }
 
 func cosine(a, b []float32) float64 {
