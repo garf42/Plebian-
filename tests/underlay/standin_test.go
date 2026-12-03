@@ -29,6 +29,27 @@ func TestStandInsReachTheWake(t *testing.T) {
 			t.Fatalf("stand-in row written %v: the landing opened %d turns, want %d", written, len(e.opened), want)
 		}
 	}
+	// Three lines, never fewer: WakeLines-1 lines, each lit past the lamp's line and
+	// together past LampBits × WakeLines, wake nothing; the same two and a third wake it.
+	for _, third := range []bool{false, true} {
+		e := open(t)
+		const ask = "ask Marisol whether the hydraulic coupler shipped"
+		n := e.thread(t, core.Owner, ask)
+		e.s.DB.Exec(`INSERT INTO loops(kind, text, opened_turn) VALUES('order', ?, ?)`, ask, n)
+		background(t, e)
+		lines := []string{"Marisol said the hydraulic coupler shipped Tuesday", "okay great", "the hydraulic coupler from Marisol shipped", "the game was good"}
+		if third {
+			lines[3] = "hydraulic parts from Marisol arrive Friday"
+		}
+		e.hear(t, lines...)
+		lit, want := 2, 0
+		if third {
+			lit, want = 3, 1
+		}
+		if len(e.opened) != want {
+			t.Fatalf("a landing lighting the order on %d lines opened %d turns, want %d", lit, len(e.opened), want)
+		}
+	}
 }
 
 // TP-03 lamp, TP-07: stand-ins reach the heard wake only; the lamp crosses to the
