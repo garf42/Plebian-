@@ -836,6 +836,42 @@ def kill_texts(nodes_dir):
     return out
 
 
+def go_tests(repo):
+    """{_test.go path: the Test* funcs it defines} under server/, tests/ and firmware/."""
+    go = {}
+    for d in ("server", "tests", "firmware"):
+        for p in (repo / d).rglob("*_test.go"):
+            go[p] = set(re.findall(r"^func (Test\w+)\(", p.read_text(errors="replace"), re.M))
+    return go
+
+
+def missing_names(text, repo, go, test=r"\bTest[A-Z0-9]\w*"):
+    """(name, which) for each repository path text names (PROBE_PATH's form) that is not in
+    the repository, and each Go test (test's form; a trailing * names a family) that the
+    _test.go file, or a _test.go of the package directory, named before it does not define
+    (else no _test.go does, when no path stands before it). Only PROBE_PATH's form is read
+    as a path: in "app/test/support/a.dart, b.dart" b.dart is not read, and a test after it
+    is held to a.dart's context."""
+    every = set().union(*go.values()) if go else set()
+    ctx = None
+    for m in re.finditer(PROBE_PATH.pattern + "|(" + test + ")", text):
+        path, t = m.group(1), m.group(2)
+        if path:
+            if not list(repo.glob(path)):
+                yield path, "is not in the repository"
+            ctx = repo / path
+            continue
+        if ctx is not None and ctx.name.endswith("_test.go"):
+            have, place = go.get(ctx, set()), f"{ctx.relative_to(repo).as_posix()} does not define"
+        elif ctx is not None and ctx.is_dir():
+            have = set().union(*(v for p, v in go.items() if p.parent == ctx))
+            place = f"no _test.go in {ctx.relative_to(repo).as_posix()} defines"
+        else:
+            have, place = every, "no _test.go file defines"
+        if not (any(x.startswith(t[:-1]) for x in have) if t.endswith("*") else t in have):
+            yield t, place
+
+
 def check_kill_test_names(nodes_dir, repo, assertions, errors):
     """Every test and path a kill_test names exists: a Go Test* func in the _test.go file or
     package directory named before it (else in any _test.go), a quoted test name in a file
@@ -846,32 +882,12 @@ def check_kill_test_names(nodes_dir, repo, assertions, errors):
     that only mapped by convention to a Go func (n.proof D38); an id checked only when it held
     an underscore, against every scenario's, let "A20 deploye" and "A17
     uninstall_ends_every_process" through (n.proof D43)."""
-    go = {}
-    for d in ("server", "tests", "firmware"):
-        for p in (repo / d).rglob("*_test.go"):
-            go[p] = set(re.findall(r"^func (Test\w+)\(", p.read_text(errors="replace"), re.M))
-    every = set().union(*go.values()) if go else set()
+    go = go_tests(repo)
     dart = "\n".join(p.read_text(errors="replace").replace("\\", "")
                      for p in (repo / "app").rglob("*.dart")) if (repo / "app").is_dir() else ""
-    token = re.compile(PROBE_PATH.pattern + r"|(\bTest[A-Z0-9]\w*)")
     for nid, where, text in kill_texts(nodes_dir):
-        ctx = None
-        for m in token.finditer(text):
-            path, t = m.group(1), m.group(2)
-            if path:
-                if not list(repo.glob(path)):
-                    errors.append(f"{nid}/{where}: its kill_test names {path}, which is not in the repository")
-                ctx = repo / path
-                continue
-            if ctx is not None and ctx.name.endswith("_test.go"):
-                have, place = go.get(ctx, set()), f"{ctx.relative_to(repo).as_posix()} does not define"
-            elif ctx is not None and ctx.is_dir():
-                have = set().union(*(v for p, v in go.items() if p.parent == ctx))
-                place = f"no _test.go in {ctx.relative_to(repo).as_posix()} defines"
-            else:
-                have, place = every, "no _test.go file defines"
-            if t not in have:
-                errors.append(f"{nid}/{where}: its kill_test names {t}, which {place}")
+        for name, which in missing_names(text, repo, go):
+            errors.append(f"{nid}/{where}: its kill_test names {name}, which {which}")
         for q in QUOTED.findall(text):
             if q not in dart:
                 errors.append(f'{nid}/{where}: its kill_test names "{q[:60]}", which no file under app/ holds')
@@ -882,17 +898,17 @@ def check_kill_test_names(nodes_dir, repo, assertions, errors):
 
 
 def check_seam_drivers(rows, repo, errors):
-    """Every Go test a seam's driver names exists (a trailing * names a family of them): a
-    seam driven by a test no file defines is driven by nothing, and its row still read
-    'driven' (n.store->n.grammar named TestSealVerify, a test no commit held; n.proof D46)."""
-    every = set()
-    for d in ("server", "tests", "firmware"):
-        for p in (repo / d).rglob("*_test.go"):
-            every |= set(re.findall(r"^func (Test\w+)\(", p.read_text(errors="replace"), re.M))
+    """A seam's driver, whatever its status, is read as a kill test is (missing_names): every
+    repository path it names is in the repository, and every Go test it names (a trailing *
+    names a family of them) is defined in the _test.go file, or a _test.go of the package
+    directory, named before it, else in any _test.go. A seam driven by a test no file defines,
+    or by a file that does not hold it, is driven by nothing, and its row still read 'driven'
+    (n.store->n.grammar named TestSealVerify, a test no commit held: n.proof D46; seven driver
+    texts named files that did not hold their tests: n.proof D84)."""
+    go = go_tests(repo)
     for r in rows:
-        for t in sorted(set(PROBE_TEST.findall(r.get("driver") or ""))):
-            if not (any(e.startswith(t[:-1]) for e in every) if t.endswith("*") else t in every):
-                errors.append(f"seam {r.get('seam', '?')}: its driver names {t}, which no _test.go file defines")
+        for name, which in missing_names(r.get("driver") or "", repo, go, PROBE_TEST.pattern):
+            errors.append(f"seam {r.get('seam', '?')}: its driver names {name}, which {which}")
 
 
 # --- driver ------------------------------------------------------------------

@@ -17,6 +17,7 @@ spec.loader.exec_module(check)
 FILES = {
     "tests/x/x_test.go": "package x\n\nfunc TestReal(t *testing.T) {}\n",
     "tests/y/y_test.go": "package y\n\nfunc TestOther(t *testing.T) {}\n",
+    "tests/x/w_test.go": "package x\n\nfunc TestWide(t *testing.T) {}\n",
     "app/test/a_test.dart": "void main() { testWidgets('a real check', (t) async {}); }\n",
     "tests/demons/n.x-D1.patch": "",
 }
@@ -53,12 +54,23 @@ for w, _, name in CASES:
     if name is not None and not any(name in e for e in mine):
         bad.append(f"{w}'s kill_test names {name}, which does not exist, and nothing said so (said: {mine})")
 
-# D46 (n.proof): a seam's driver naming a Go test no file defines is reported; one naming
-# what exists, a family by its trailing * among them, is not.
+# D46, D84 (n.proof): a seam's driver, whatever its status, is read as a kill test is: a Go
+# test no file defines, a path not in the repository, a test (or a family by its trailing *)
+# that the _test.go file named before it does not define is reported; a test a _test.go of
+# the package directory named before it defines is not. Known limit: only PROBE_PATH's form
+# is a path, so in "app/test/a_test.dart, nothing.dart" nothing.dart is not read (n.app->n.proof
+# named seam_stamps.dart so) and a test after it is held to a_test.dart's context.
 SEAMS = [
     ({"seam": "n.a->n.b", "driver": "tests/x (TestGone and kill tests); tests/x/x_test.go TestReal"}, "TestGone"),
     ({"seam": "n.b->n.c", "driver": "tests/x/x_test.go TestReal; tests/y TestOth*; acceptance A05"}, None),
     ({"seam": "n.c->n.d", "driver": "tests/y TestNone*"}, "TestNone*"),
+    ({"seam": "n.d->n.e", "driver": "tests/z/z_test.go (the walk), tests/x/x_test.go TestReal"}, "tests/z/z_test.go"),
+    ({"seam": "n.e->n.f", "driver": "tests/x/x_test.go TestReal, TestWide"}, "TestWide"),
+    ({"seam": "n.f->n.g", "driver": "tests/x TestReal, TestWide; tests/x/w_test.go TestWide"}, None),
+    ({"seam": "n.g->n.h", "driver": "tests/x/x_test.go TestOth*"}, "TestOth*"),
+    ({"seam": "n.j->n.k", "driver": "tests/x TestReal, TestOther"}, "TestOther"),
+    ({"seam": "n.h->n.i", "driver": "app/test/a_test.dart, nothing.dart TestOther"}, None),
+    ({"seam": "n.i->n.j", "status": "pending", "driver": "tests/y/y_test.go TestReal"}, "TestReal"),
 ]
 with tempfile.TemporaryDirectory() as d:
     repo = Path(d)
