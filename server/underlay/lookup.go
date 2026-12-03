@@ -41,17 +41,20 @@ func Within(c string, from, to time.Time, closed bool) (string, []any) {
 
 // Find returns heard row ids matching all given filters. shortcut: scans rows in time
 // order and matches words by substring; the underlay lamp (TP-01) replaces the words
-// match with surprise scoring.
+// match with surprise scoring. Bounded, its rows come off heard_at as a range whatever the
+// source (the planner would take heard_source_tick for a source and walk all its rows).
 func Find(ctx context.Context, s *store.Store, words, who, source string, from, to time.Time) ([]int64, error) {
-	q := `SELECT id FROM heard WHERE id NOT IN (SELECT covers FROM heard WHERE covers IS NOT NULL)`
-	var args []any
+	span, at := Within("at", from, to, false)
+	q := `SELECT id FROM heard`
+	if span != "" {
+		q += ` INDEXED BY heard_at`
+	}
+	q += ` WHERE id NOT IN (SELECT covers FROM heard WHERE covers IS NOT NULL)` + span
+	args := at
 	if source != "" {
 		q += ` AND source=?`
 		args = append(args, source)
 	}
-	span, at := Within("at", from, to, false)
-	args = append(args, at...)
-	q += span
 	rows, err := s.DB.QueryContext(ctx, q+` ORDER BY at, id`, args...)
 	if err != nil {
 		return nil, err

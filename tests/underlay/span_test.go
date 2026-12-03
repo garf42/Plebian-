@@ -54,30 +54,36 @@ func TestLookupEveryWidth(t *testing.T) {
 	}
 }
 
-// D25: a bounded lookup reads the same pages however many rows were heard before its
-// bounds (a thousand on one store, a million on the other): it takes its rows off heard's
-// at index as a range. One that compares every row's time walks them all.
+// D25: a bounded lookup, with a source or without, reads the same pages however many rows
+// were heard before and after its bounds (a thousand on one store, a million on the other):
+// it takes its rows off heard's at index as a range closed at both ends. One that compares
+// every row's time, leaves the range open above, or takes them off the source's index
+// walks them all.
 func TestBoundedLookupFlat(t *testing.T) {
 	const small, large = 1000, 1000000
 	at := time.Date(2026, 12, 2, 9, 0, 2, 5e8, time.UTC)
-	per := map[int]float64{}
+	per := map[string]map[int]float64{"": {}, "talk": {}}
 	var walked float64
 	for _, held := range []int{small, large} {
 		e := open(t)
 		if _, err := e.s.DB.Exec(`WITH RECURSIVE i(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM i WHERE x < ?)
-INSERT INTO heard(source, at, end_at, spelling, sha, landed_at) SELECT 'talk', printf('2025-12-01T00:00:00.%09dZ', x), '', x'', x'', '' FROM i`, held); err != nil {
+INSERT INTO heard(source, at, end_at, spelling, sha, landed_at) SELECT 'talk', printf('%s.%09dZ', CASE x%2 WHEN 0 THEN '2025-12-01T00:00:00' ELSE '2027-12-01T00:00:00' END, x), '', x'', x'', '' FROM i`, held); err != nil {
 			t.Fatal(err)
 		}
 		id := e.keep(t, at.Format(time.RFC3339Nano))
 		if held == large {
 			walked = kit.Walk(t, e.s, "heard")
 		}
-		before := kit.Pages(t, e.s)
-		ids, err := underlay.Find(ctx, e.s, "gravel", "", "", at.Truncate(time.Second), at.Truncate(time.Second).Add(time.Second))
-		per[held] = float64(kit.Pages(t, e.s) - before)
-		if err != nil || len(ids) != 1 || ids[0] != id {
-			t.Fatalf("at %d rows a lookup over the second of the row at %s found %v (%v), want [%d]", held, at.Format(time.RFC3339Nano), ids, err, id)
+		for source := range per {
+			before := kit.Pages(t, e.s)
+			ids, err := underlay.Find(ctx, e.s, "gravel", "", source, at.Truncate(time.Second), at.Truncate(time.Second).Add(time.Second))
+			per[source][held] = float64(kit.Pages(t, e.s) - before)
+			if err != nil || len(ids) != 1 || ids[0] != id {
+				t.Fatalf("at %d rows a lookup of source %q over the second of the row at %s found %v (%v), want [%d]", held, source, at.Format(time.RFC3339Nano), ids, err, id)
+			}
 		}
 	}
-	kit.Flat(t, "a bounded lookup", per[small], per[large], small, large, walked)
+	for source, p := range per {
+		kit.Flat(t, fmt.Sprintf("a bounded lookup of source %q", source), p[small], p[large], small, large, walked)
+	}
 }
