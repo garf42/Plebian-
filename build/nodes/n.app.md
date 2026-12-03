@@ -128,3 +128,4 @@ fixtures: the seam drivers (app/test/seams) on the host and Flutter integration 
 
 ## open gaps
 - G009 — Android developer verification registration
+- G223 — the phone's three plugins are met by no test on a device

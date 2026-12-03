@@ -12,7 +12,7 @@ spec: PL-02 step 2, PL-04, PL-06 (firmware over Bluetooth); Omi firmware `omi/fi
 - the source diff against the tag touches only the double-tap branch
 - a double-tap with a phone connected behaves exactly as in the stock firmware
 - the package is built in public CI from the pinned tag and installs from the app over the same DFU path Omi's app uses
-- when CI cannot build it, the build ships without it and the app hides the firmware card; nothing else depends on this node
+- when CI cannot build it, the build ships without it and the app hides the firmware card; nothing else depends on the DFU package
 
 ## oracle
 type: derivable

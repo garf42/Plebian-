@@ -1185,3 +1185,8 @@ Decisions taken by default. Reviewed in batch at phase boundaries, never mid-bui
   Two guards of the lit exchange have no demon. latestCopy's until bound (fr.turn < until, server/recall/exchange.go): Spotlight is ExchangeOf's only caller and its now is the turn being built, so no fragment at or after it exists, and Loop.Lived replays the kept spotlight without calling ExchangeOf; only a direct call with an until behind the newest sealed turn would tell the bound from its absence. The lit loop's continue at a fragment already seen (server/assemble/spotlight.go): a break there differs only when beam 1 lights more than eight out-of-view lines and beam 2 ranks a seen line before an unseen later one, which needs distractor turns built to steer the lamp's rank.
   Assumed: Neither mutant is reachable on a production path with a different result. Reversible: yes.
   Blocks: nothing.
+
+- G223 — node: n.app — volatility: medium — last_reviewed: phase-5
+  The phone's three plugins (flutter_local_notifications, just_audio, mobile_scanner) are met by no test on a device: widget tests stub their platform side, Boot stands them in on the emulator, and the scanner page is never opened there. The owner's checklist items phone.pair, phone.notify and phone.play are the only check. Better approach in one sentence: an emulator integration test that raises one notification and plays one fixture clip through the real plugins (the scanner needs a camera image the emulator would have to be fed).
+  Assumed: The plugins behave on the owner's phone as their versions' documentation says. Reversible: yes.
+  Blocks: nothing a test names; a notification or playback fault shows first on the owner's phone.
