@@ -125,3 +125,5 @@ fixtures: `tests/underlay/` scripted moments (two spoken answers, an overheard g
 ## open gaps
 - G001 — default parameters are conventions awaiting refit (the lamp's line on three lines stands in for the decoy line until the decoy record holds a cold start's worth)
 - G005 — calendar feed refresh delay
+- G229 — three lit lines are counted within one landing
+- G230 — a landing is scored in arrival order

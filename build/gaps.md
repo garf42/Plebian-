@@ -1216,3 +1216,18 @@ Decisions taken by default. Reviewed in batch at phase boundaries, never mid-bui
   A20 reads the box's view of a deploy through ss, readlink, getconf, sha256sum and cat, and its broken candidate's script through cut and /proc/uptime: iproute2, coreutils and libc-bin's getconf on every box A20 runs on, as A01's listeners() already assumes of ss. The pi jobs run A01-A03 only, and A01 there reads processes from /proc itself (n.proof D45).
   Assumed: iproute2, coreutils and getconf are on the boxes A20 runs on (the CI runners and the plebian-sysd image). Reversible: yes.
   Blocks: A20 on a box without them: it goes red ("serving pid 0", "started [] seen false"), never green.
+
+- G229 — node: n.underlay — volatility: medium — last_reviewed: phase-5
+  TP-07's "three lines of it hold the loop's words" is read as three lines of one landing (WakeLines), so a landing that arrives split can part a loop's lit lines and light nothing: MR-2 is restated to that (the second part lights a loop only on WakeLines of its own lines), driven by tests/underlay TestSplitLanding and TestPermuteDay (n.underlay D16-D21). The sentence also reads as three lines of what has been heard since the loop opened. Better approach in one sentence: count a loop's lit lines across landings since it opened, so no split parts them.
+  Assumed: Three lines of one landing. Reversible: yes.
+  Blocks: nothing a test names; a question answered across two short stretches wakes nothing.
+
+- G230 — node: n.underlay — volatility: medium — last_reviewed: phase-5
+  A landing is scored on the heard body earlier arrivals left: their uses, and the rules the grammar induced from them in arrival order (one day landed in two orders: heard totals 15064 and 15069, labels 2312 and 2308, per-word uses and pages equal). So which loops a landing lights, near the line, depends on arrival order; MR-1 is restated to what holds (rows, pages and per-word uses; each landing's turns in the fixture's two orders). Better approach in one sentence: score each landing against the body as of its rows' wall time.
+  Assumed: Scoring in arrival order. Reversible: yes.
+  Blocks: nothing.
+
+- G231 — node: n.recall — volatility: medium — last_reviewed: phase-5
+  Reach's walk to the newest holder of the taken kind passes every holder of another kind laid since it: 3,037 pages at 1,000 other-kind holders and 6,010,933 at 1,000,000 (the builder's scratch measurement on wf/r8-underlay; no test in the tree measures it). Better approach in one sentence: kind (and a call's redline flag) on fragment_symbols with an index (symbol, kind, fragment), which needs a new column, a backfill, every writer and the trigger.
+  Assumed: A word's other-kind holders since its newest taken-kind holder stay few. Reversible: yes.
+  Blocks: n.recall's flat-reach guarantee on a store where one word's other-kind holders pile up; TP-T16's year does not build that shape.
