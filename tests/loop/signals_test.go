@@ -249,13 +249,15 @@ func TestHalfRedoneIsNoFailure(t *testing.T) {
 	}
 }
 
-// TP-07 tool results, n.loop D86: a reading read with heard rows in view counts nothing,
-// so its redo on the owner's word adds no k either: k never passes n. make fails and is
-// redone on the owner's word once (n=1, k=1); then make fails again in an exchange whose
-// lookup quoted heard rows (not counted), and is redone on the owner's word again.
+// TP-07 tool results, n.loop D86, D88: k counts only readings n counted. A reading read
+// with heard rows in view counts nothing, so its redo on the owner's word adds no k
+// either, whatever the signal's history. make fails and is redone on the owner's word
+// (n=1, k=1); fails and is left (n=2, k=1); then fails in an exchange whose lookup quoted
+// heard rows (not counted), and is redone on the owner's word: still n=2, k=1.
 func TestRedoneNeverPastReadings(t *testing.T) {
 	k := kit.New(t, "anthropic", model.Script{Steps: []*model.Step{
 		call("run", cmd("make build")), say("It failed."), call("run", cmd("make -B build")), say("Built."), say("Glad to."),
+		call("run", cmd("make build")), say("It failed."), say("Left as it is."),
 		call("lookup", `{"words":"gravel"}`), call("run", cmd("make build")), say("It failed."), call("run", cmd("make -B build")), say("Built."),
 	}, Default: &model.Reply{Text: "Nothing new."}},
 		shell{"make build": {Reading: []byte("make: *** [build] Error 2"), Exit: 2}, "make -B build": {Reading: []byte("built")}})
@@ -270,10 +272,15 @@ func TestRedoneNeverPastReadings(t *testing.T) {
 	if n, r := counts(k, "run make", "exit 2"); n != 1 || r != 1 {
 		t.Fatalf("after one redone failure exit 2 counts n=%d k=%d: want 1 and 1", n, r)
 	}
+	k.Say("build it again")
+	k.Say("leave it")
+	if n, r := counts(k, "run make", "exit 2"); n != 2 || r != 1 {
+		t.Fatalf("after a failure left as it is exit 2 counts n=%d k=%d: want 2 and 1", n, r)
+	}
 	k.Say("what did Dana say about the gravel, then build it")
 	k.Say("try again")
-	if n, r := counts(k, "run make", "exit 2"); n != 1 || r != 1 {
-		t.Fatalf("a failure read with heard rows in view, then redone: exit 2 counts n=%d k=%d: want 1 and 1 (k never past n)", n, r)
+	if n, r := counts(k, "run make", "exit 2"); n != 2 || r != 1 {
+		t.Fatalf("a failure read with heard rows in view, then redone: exit 2 counts n=%d k=%d: want 2 and 1 (k counts only readings n counted)", n, r)
 	}
 }
 
