@@ -13,6 +13,7 @@ Exit 0 = clean, exit 1 = violations found.
 
 import importlib.util
 import json
+import os
 import re
 import sys
 from pathlib import Path
@@ -271,7 +272,7 @@ def check_prefab_coverage(rows, repo, errors):
             errors.append(f"prefab: {path} {ver} ({mod}) is in use but no prefabs.jsonl row names it at that version")
 
 
-PROBE_TEST = re.compile(r"\bTest[A-Z0-9]\w*\*?")
+PROBE_TEST = re.compile(r"\bTest[A-Z0-9_]\w*\*?")
 PROBE_PATH = re.compile(r"(?<![\w./-])((?:tests|app|server|firmware|build|\.github)/[\w.*/-]*[\w*])")
 
 
@@ -759,7 +760,7 @@ def check_first_red(root, errors):
 # A test a kill_test names: a Go test, a quoted test name, an acceptance assertion
 # ("A14 drafted_with_outside_words, ..." read against the assertion ids in tests/acceptance),
 # else the file. A demon names every one of these its kill_test line holds, files included.
-GO_TEST = re.compile(r"\bTest[A-Z0-9]\w*")
+GO_TEST = re.compile(r"\bTest[A-Z0-9_]\w*")
 QUOTED = re.compile(r'"([^"]+)"')
 SCENARIO_IDS = re.compile(r"\b(A\d\d)\s+((?:[a-z][a-z0-9_]*)(?:,\s*[a-z][a-z0-9_]*)*)")
 PATH = re.compile(r"[\w.-]+(?:/[\w.-]+)+")
@@ -836,42 +837,62 @@ def kill_texts(nodes_dir):
     return out
 
 
+def go_tests(repo):
+    """{_test.go path: the Test* funcs it defines} under server/, tests/ and firmware/."""
+    go = {}
+    for d in ("server", "tests", "firmware"):
+        for p in (repo / d).rglob("*_test.go"):
+            go[p] = set(re.findall(r"^func (Test\w+)\(", p.read_text(errors="replace"), re.M))
+    return go
+
+
+def missing_names(text, repo, go, test=GO_TEST.pattern):
+    """(name, which) for each repository path text names (PROBE_PATH's form, a glob or a ..
+    among it allowed) that resolves to nothing in the repository (what a .. climbs out to is
+    not in it), and each Go test (test's form: Test, then a capital, a digit or _; a trailing
+    * names a family) that what the path named before it resolves to does not define: a
+    _test.go its own tests, a directory its package's (the _test.go files directly in it),
+    any other file none, so a test after a .dart, a .sh or a package's other .go file is
+    refused; a test with no path before it is looked up in every _test.go. Only PROBE_PATH's
+    form is read as a path: in "app/test/support/a.dart, b.dart" b.dart is not read, and a
+    test after it is held to a.dart, which holds none."""
+    every = set().union(*go.values()) if go else set()
+    root = os.path.abspath(repo)
+    ctx = None
+    for m in re.finditer(PROBE_PATH.pattern + "|(" + test + ")", text):
+        path, t = m.group(1), m.group(2)
+        if path:
+            ctx, at = [Path(os.path.normpath(p)) for p in repo.glob(path)
+                       if os.path.commonpath([root, os.path.abspath(p)]) == root], path
+            if not ctx:
+                yield path, "is not in the repository"
+            continue
+        if ctx is None:
+            have, place = every, "no _test.go file defines"
+        else:
+            dirs = {p for p in ctx if p.is_dir()}
+            have = set().union(*(go.get(p, set()) for p in ctx), *(v for p, v in go.items() if p.parent in dirs))
+            place = f"no _test.go in {at} defines" if ctx and len(dirs) == len(ctx) else f"{at} does not define"
+        if not (any(x.startswith(t[:-1]) for x in have) if t.endswith("*") else t in have):
+            yield t, place
+
+
 def check_kill_test_names(nodes_dir, repo, assertions, errors):
-    """Every test and path a kill_test names exists: a Go Test* func in the _test.go file or
-    package directory named before it (else in any _test.go), a quoted test name in a file
-    under app/, an assertion id of the scenario it follows (every word after an A## is one:
+    """Every test and path a kill_test names exists: a Go Test* func that what the path named
+    before it resolves to defines (missing_names; any _test.go when no path stands before it), a
+    quoted test name in a file under app/, an assertion id of the scenario it follows (every word after an A## is one:
     assertions holds (scenario, id) pairs, '*' for a helper's site any scenario reaches), a
     repository path (a demon's patch under tests/demons among them). A kill test that names
     nothing kills nothing: the TP nodes named pseudo-paths such as tests/store/test_rebuild_hash
     that only mapped by convention to a Go func (n.proof D38); an id checked only when it held
     an underscore, against every scenario's, let "A20 deploye" and "A17
     uninstall_ends_every_process" through (n.proof D43)."""
-    go = {}
-    for d in ("server", "tests", "firmware"):
-        for p in (repo / d).rglob("*_test.go"):
-            go[p] = set(re.findall(r"^func (Test\w+)\(", p.read_text(errors="replace"), re.M))
-    every = set().union(*go.values()) if go else set()
+    go = go_tests(repo)
     dart = "\n".join(p.read_text(errors="replace").replace("\\", "")
                      for p in (repo / "app").rglob("*.dart")) if (repo / "app").is_dir() else ""
-    token = re.compile(PROBE_PATH.pattern + r"|(\bTest[A-Z0-9]\w*)")
     for nid, where, text in kill_texts(nodes_dir):
-        ctx = None
-        for m in token.finditer(text):
-            path, t = m.group(1), m.group(2)
-            if path:
-                if not list(repo.glob(path)):
-                    errors.append(f"{nid}/{where}: its kill_test names {path}, which is not in the repository")
-                ctx = repo / path
-                continue
-            if ctx is not None and ctx.name.endswith("_test.go"):
-                have, place = go.get(ctx, set()), f"{ctx.relative_to(repo).as_posix()} does not define"
-            elif ctx is not None and ctx.is_dir():
-                have = set().union(*(v for p, v in go.items() if p.parent == ctx))
-                place = f"no _test.go in {ctx.relative_to(repo).as_posix()} defines"
-            else:
-                have, place = every, "no _test.go file defines"
-            if t not in have:
-                errors.append(f"{nid}/{where}: its kill_test names {t}, which {place}")
+        for name, which in missing_names(text, repo, go):
+            errors.append(f"{nid}/{where}: its kill_test names {name}, which {which}")
         for q in QUOTED.findall(text):
             if q not in dart:
                 errors.append(f'{nid}/{where}: its kill_test names "{q[:60]}", which no file under app/ holds')
@@ -882,17 +903,19 @@ def check_kill_test_names(nodes_dir, repo, assertions, errors):
 
 
 def check_seam_drivers(rows, repo, errors):
-    """Every Go test a seam's driver names exists (a trailing * names a family of them): a
-    seam driven by a test no file defines is driven by nothing, and its row still read
-    'driven' (n.store->n.grammar named TestSealVerify, a test no commit held; n.proof D46)."""
-    every = set()
-    for d in ("server", "tests", "firmware"):
-        for p in (repo / d).rglob("*_test.go"):
-            every |= set(re.findall(r"^func (Test\w+)\(", p.read_text(errors="replace"), re.M))
+    """A seam's driver, whatever its status, is read as a kill test is (missing_names): every
+    repository path it names is in the repository, and every Go test it names (a trailing *
+    names a family of them) is defined in what the path named before it resolves to (a
+    _test.go file its own, a directory its package's, any other file none), else in any
+    _test.go. A
+    seam driven by a test no file defines, or by a file that does not hold it, is driven by
+    nothing, and its row still read 'driven'
+    (n.store->n.grammar named TestSealVerify, a test no commit held: n.proof D46; seven driver
+    texts named files that did not hold their tests: n.proof D84)."""
+    go = go_tests(repo)
     for r in rows:
-        for t in sorted(set(PROBE_TEST.findall(r.get("driver") or ""))):
-            if not (any(e.startswith(t[:-1]) for e in every) if t.endswith("*") else t in every):
-                errors.append(f"seam {r.get('seam', '?')}: its driver names {t}, which no _test.go file defines")
+        for name, which in missing_names(r.get("driver") or "", repo, go, PROBE_TEST.pattern):
+            errors.append(f"seam {r.get('seam', '?')}: its driver names {name}, which {which}")
 
 
 # --- driver ------------------------------------------------------------------
