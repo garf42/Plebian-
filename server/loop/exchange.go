@@ -149,7 +149,17 @@ func (l *Loop) exchange(ctx context.Context, opener core.Opener, parts []core.Pa
 	}
 	for round := 0; ; round++ {
 		v := l.inView(start, opener, parts)
-		l.settle(ctx, parts)
+		read := l.settle(ctx, parts)
+		if lastFailed != nil {
+			// A call whose reading the ledger passed is no failure to hold a repeat of.
+			id, _, _ := strings.Cut(lastFailed.Meta, " ")
+			for _, r := range read {
+				if r.id == id && bytes.Equal(r.input, lastFailed.Text) && !r.failed {
+					lastFailed = nil
+					break
+				}
+			}
+		}
 		if round == 0 && ownerOpened {
 			l.release(ctx, false, nil)
 		} else {
@@ -233,6 +243,11 @@ func (l *Loop) exchange(ctx context.Context, opener core.Opener, parts []core.Pa
 			if p.Kind == core.PartCall {
 				calls = append(calls, p)
 			}
+		}
+		if !v.heard {
+			// What the agent's move makes of the readings it read teaches their step's
+			// signals; a move made with heard rows in view teaches nothing (TP-T7).
+			l.learn(ctx, read, calls)
 		}
 		if len(calls) == 0 {
 			if round == 0 && ownerOpened {
@@ -695,12 +710,14 @@ func (l *Loop) spotlight(ctx context.Context, rt models.Route, parts []core.Part
 	return append(landed, spot...), shown
 }
 
-// settle is the outcome ledger, first in each turn: each reading settles its call by its
-// exit code; a failure is a redline (an open loop) that a success of the same step closes,
-// or another success that retraces at least FollowedShare of the failed call (TP-07).
-func (l *Loop) settle(ctx context.Context, parts []core.Part) {
+// settle is the outcome ledger, first in each turn: each reading settles its call by the
+// signals its step has learned mean failure (fails); the call's state becomes that verdict;
+// a failure is a redline (an open loop) that a success of the same step closes, or another
+// success that retraces at least FollowedShare of the failed call (TP-07). It returns what
+// it settled, for learn once the agent's next move is known.
+func (l *Loop) settle(ctx context.Context, parts []core.Part) (read []settled) {
 	if l.R == nil {
-		return
+		return nil
 	}
 	n := l.tailFrom + int64(len(l.tail)) - 1
 	for _, p := range parts {
@@ -738,7 +755,15 @@ func (l *Loop) settle(ctx context.Context, parts []core.Part) {
 		}
 		_, name, _ := strings.Cut(call.Meta, " ")
 		st := step(name, call.Text)
-		ok := exit == "0"
+		sigs := l.signals(ctx, callTurn, id, exit, p.Text)
+		failed := l.fails(ctx, st, sigs)
+		read = append(read, settled{id: id, step: st, input: call.Text, sigs: sigs, failed: failed})
+		ok := !failed
+		state := "failed"
+		if ok {
+			state = "done"
+		}
+		l.S.DB.ExecContext(ctx, `UPDATE calls SET state=? WHERE turn=? AND call_id=? AND state IN ('done', 'failed')`, state, callTurn, id)
 		l.R.Charge(ctx, n, id, call.Text, ok, "exit")
 		if ok {
 			l.resolve(ctx, n, l.openRedlines(ctx, st))
@@ -752,6 +777,7 @@ func (l *Loop) settle(ctx context.Context, parts []core.Part) {
 			l.S.DB.ExecContext(ctx, `INSERT INTO loops(kind, step, text, opened_turn, call_turn, call_id) VALUES('redline', ?, ?, ?, ?, ?)`, st, name+" "+string(call.Text)+" → "+text, n, callTurn, id)
 		}
 	}
+	return read
 }
 
 // closeRetraced closes each open redline whose failed call a success's wording retraces

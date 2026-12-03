@@ -379,8 +379,8 @@ func (r *R) exchangeSteps(ctx context.Context, start, until int64) map[string]st
 		worked, draft bool
 	}
 	var rs []ran
-	rows, err := r.S.DB.QueryContext(ctx, `SELECT c.turn, c.call_id, c.tool, c.state, COALESCE(j.exit_code, -1), COALESCE(d.state, '') FROM calls c
-		LEFT JOIN jobs j ON j.turn=c.turn AND j.call_id=c.call_id LEFT JOIN drafts d ON d.turn=c.turn AND d.call_id=c.call_id
+	rows, err := r.S.DB.QueryContext(ctx, `SELECT c.turn, c.call_id, c.tool, c.state, COALESCE(d.state, '') FROM calls c
+		LEFT JOIN drafts d ON d.turn=c.turn AND d.call_id=c.call_id
 		WHERE c.turn >= ? AND c.turn < ? ORDER BY c.turn`, start, end)
 	if err != nil {
 		return nil
@@ -388,10 +388,10 @@ func (r *R) exchangeSteps(ctx context.Context, start, until int64) map[string]st
 	for rows.Next() {
 		var c ran
 		var state, draft string
-		var jobExit int
-		if rows.Scan(&c.turn, &c.id, &c.tool, &state, &jobExit, &draft) == nil {
-			// A draft run as drafted is a success for its wording and step (TP-07).
-			c.worked = state == "done" || jobExit == 0 || draft == "ran"
+		if rows.Scan(&c.turn, &c.id, &c.tool, &state, &draft) == nil {
+			// A call's state is the ledger's verdict on its reading (n.loop settle), a job's
+			// too; a draft run as drafted is a success for its wording and step (TP-07).
+			c.worked = state == "done" || draft == "ran"
 			c.draft = state == "drafted"
 			rs = append(rs, c)
 		}
