@@ -11,6 +11,7 @@ on:
 
 permissions:
   contents: write
+  actions: read # the cited server run's gate logs (tests/acceptance/status.py)
 
 # One release at a time; a second request for the same tag waits and then finds it made.
 concurrency:
@@ -48,6 +49,18 @@ jobs:
           if t=$(git rev-parse -q --verify "refs/tags/$tag^{commit}"); then [ "$t" = "$sha" ] || { echo "tag $tag is at $t, not $sha"; exit 1; }; fi
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
+      # Nothing is built while README.md's Status table, or the tag's notes, give a scenario a
+      # state the server run they cite does not show, or that run did not test the commit
+      # released (n.proof D48).
+      - name: The Status table and the notes hold the cited server run's states
+        if: steps.w.outputs.skip != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.w.outputs.tag }}
+          SHA: ${{ steps.w.outputs.sha }}
+        run: |
+          notes=(); if [ -f "release/$TAG.md" ]; then notes=(--notes "release/$TAG.md"); fi
+          python3 -I tests/acceptance/status.py check README.md "${notes[@]}" --sha "$SHA"
 
   server:
     needs: which

@@ -1,0 +1,67 @@
+#!/usr/bin/env python3
+"""D48 (n.proof): the Status table or a release's notes never give a scenario a state the
+cited server run does not show. Run: python3 -I tests/acceptance/test_status.py"""
+import os
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import status  # noqa: E402
+
+RUN = "47031998770"
+SHA = "4f018ff6d39c32191d22d14bb586d5e1a3b190a7"
+# The gate jobs' SUMMARY in server run 47031998770 (v0.0.5), A15 red on both architectures.
+V005 = {f"A{n:02d}": "pass" for n in range(1, 21)} | {"A15": "fail", "A19": "blocked"}
+LOG = ("2026-12-03T04:35:33.8216616Z SUMMARY {" + ", ".join(f'"Test{k}": "{v}"' for k, v in sorted(V005.items()))
+       + ', "TestManifest": "pass", "TestNonVacuity": "pass"}\n')
+
+
+def readme(states, run=RUN):
+    rows = "".join(f"| {k} | what it proves | {v} |\n" for k, v in sorted(states.items()))
+    return (f"# Plebian\n\n## Status\n\nFrom CI run {run} (server) on commit 4f018ff and app run 47028965058 on 6b0a7e0:\n\n"
+            f"| Scenario | What it proves | State |\n|---|---|---|\n{rows}\n## Install\n\n| A01 | not the table | fail |\n")
+
+
+def notes(pass_, blocked, run=RUN, fail=""):
+    return (f"Plebian v0.0.5, from commit 4f018ff (server run {run}, gate green).\n\n- Pass: {pass_}.\n"
+            f"- A05 and A06 pass on both halves.\n- Blocked: {blocked} (no live model key in CI).\n" + (f"- Fail: {fail}.\n" if fail else ""))
+
+
+S = status.summary(LOG)
+BOTH = {"amd64": S, "arm64": S}
+TRUE = {k: v + (" (server half)" if k == "A05" else "") for k, v in V005.items()}
+PUBLISHED = dict(TRUE, A15="pass")
+fails = []
+
+
+def expect(name, got, *words):
+    if words and not (got and all(any(w in d for d in got) for w in words)):
+        fails.append(f"{name}: wanted a disagreement naming {words}, said {got}")
+    if not words and got:
+        fails.append(f"{name}: wanted none, said {got}")
+
+
+expect("v0.0.5's table", status.disagreements(RUN, BOTH, readme(PUBLISHED)), "A15: 'pass' in README.md")
+expect("v0.0.5's notes", status.disagreements(RUN, BOTH, readme(TRUE), notes("A01–A18, A20", "A19")), "A15: 'pass' in the notes")
+expect("a matching table", status.disagreements(RUN, BOTH, readme(TRUE)))
+expect("matching notes and sha", status.disagreements(RUN, BOTH, readme(TRUE), notes("A01–A14, A16–A18, A20", "A19", fail="A15"),
+                                                      SHA, ".github/workflows/server.yml", SHA))
+expect("a scenario red on one architecture", status.disagreements(RUN, {"amd64": S, "arm64": dict(S, A03="fail")}, readme(TRUE)),
+       "A03: 'pass' in README.md; server run 47031998770 shows fail on arm64")
+expect("a cell that is no state", status.disagreements(RUN, BOTH, readme(dict(TRUE, A04="green"))), "A04: 'green' in README.md")
+expect("a scenario with no row", status.disagreements(RUN, BOTH, readme({k: v for k, v in TRUE.items() if k != "A07"})), "A07: server run")
+expect("a row the run lacks", status.disagreements(RUN, BOTH, readme(dict(TRUE, A21="pass"))), "A21: in README.md, not in server run")
+expect("an architecture's summary missing", status.disagreements(RUN, {"amd64": S, "arm64": None}, readme(TRUE)), "no SUMMARY for arm64")
+expect("another run cited", status.disagreements(RUN, BOTH, readme(TRUE, run="47076226106")), "cites server run 47076226106, not 47031998770")
+expect("notes citing another run", status.disagreements(RUN, BOTH, readme(TRUE), notes("A01–A14, A16–A18, A20", "A19", run="1", fail="A15")),
+       "the notes cite server run 1")
+expect("a scenario the notes leave out", status.disagreements(RUN, BOTH, readme(TRUE), notes("A01–A14, A16–A18, A20", "A19")),
+       "A15: server run 47031998770 shows fail on amd64; no A15 in the notes")
+expect("a run of another commit", status.disagreements(RUN, BOTH, readme(TRUE), None, "0" * 40, ".github/workflows/server.yml", SHA),
+       f"tested {'0' * 40}, not {SHA}")
+expect("a run of another workflow", status.disagreements(RUN, BOTH, readme(TRUE), None, SHA, ".github/workflows/demons.yml", SHA),
+       "not of .github/workflows/server.yml")
+if status.summary("no summary here\n") is not None:
+    fails.append("a log with no SUMMARY line read as one")
+if fails:
+    sys.exit("test_status.py: " + "\n".join(fails))
+print("ok: the Status table and the notes hold the cited run's states")
