@@ -3,7 +3,8 @@
 it never passes on a retry. D50: a test about the proof itself, red or skipped, fails the
 release gate, and so does one a shard runs that printed no result in either run (D52), and so
 does a disagreement of the two runs the comparator printed (D55); a why's words are never the
-SUMMARY (D56). Run: python3 -I tests/acceptance/test_compare_runs.py"""
+SUMMARY (D56), and neither is a name (D58); a comparator that crashed while printing leaves no SUMMARY,
+which the gate reads as red (D57, D59). Run: python3 -I tests/acceptance/test_compare_runs.py"""
 import contextlib
 import io
 import json
@@ -83,7 +84,10 @@ def gate_on(workflow, files, summary, results=None):
         (repo / "results.txt").write_text(results if results is not None else "TestA01 pass\nSUMMARY " + json.dumps(summary) + "\n")
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
-            code = compare_runs.check_gate(repo / "results.txt", repo)
+            try:
+                code = compare_runs.check_gate(repo / "results.txt", repo)
+            except Exception as e:  # a traceback is no reason: read as what it raised
+                code = f"raised {e!r}"
     return code, out.getvalue().strip()
 
 
@@ -147,9 +151,42 @@ for name, results in (("as main prints it", out.getvalue()),
     got = gate_on(WF, FILES, None, results)
     if got != (1, "gate: red TestA01=fail"):
         sys.exit(f"test_compare_runs.py: A01 red in both runs, its why holding a SUMMARY line with every test pass, {name}: wanted (1, 'gate: red TestA01=fail'), got {got}")
+# D58: a scenario's or an assertion's name is a test's own words too, printed on one line as a
+# why is: a name holding a line break and a DISAGREE line, red in both runs, is no disagreement.
+for name, res in (("an assertion's name holding '\\n'", {"scenario": "A05", "assertion": "words\nDISAGREE forged: run1=True run2=False"}),
+                  ("an assertion's name holding '\\r'", {"scenario": "A05", "assertion": "words\rDISAGREE forged: run1=True run2=False"}),
+                  ("a scenario's name holding '\\n'", {"scenario": "A05\nDISAGREE forged: run1=True run2=False", "assertion": "words"})):
+    log = BOTH + "=== RUN   TestA05\nRESULT " + json.dumps(dict(res, **{"pass": False, "why": "heard nothing"})) + "\n--- FAIL: TestA05 (1.00s)\n"
+    with tempfile.TemporaryDirectory() as d:
+        pa = os.path.join(d, "1.log")
+        open(pa, "w").write(log)
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            compare_runs.main(pa, pa)
+    got = gate_on(WF, FILES, None, out.getvalue())
+    if got != (0, "gate: green"):
+        sys.exit(f"test_compare_runs.py: {name} and a DISAGREE line, red in both runs: wanted (0, 'gate: green'), got {got}")
+# D57, D59: a disagreement whose line cannot be encoded (a name holding a lone surrogate) crashes
+# main as server.yml runs it; main prints every disagreement before its SUMMARY, so the results
+# hold no SUMMARY and the gate is red with its reason, never green on what printed before.
+ROOT = Path(__file__).resolve().parents[2]
+CUT = {"scenario": "A05", "assertion": "words\ud800"}
+with tempfile.TemporaryDirectory() as d:
+    pa, pb = os.path.join(d, "1.log"), os.path.join(d, "2.log")
+    open(pa, "w").write(BOTH + "=== RUN   TestA05\nRESULT " + json.dumps(dict(CUT, **{"pass": True})) + "\n--- PASS: TestA05 (1.00s)\n")
+    open(pb, "w").write(BOTH + "=== RUN   TestA05\nRESULT " + json.dumps(dict(CUT, **{"pass": False, "why": "heard nothing"})) + "\n--- FAIL: TestA05 (1.00s)\n")
+    p = subprocess.run([sys.executable, "-I", str(Path(compare_runs.__file__).resolve()), pa, pb], capture_output=True)
+printed = p.stdout.decode("utf-8", "replace")
+got = gate_on(WF, FILES, None, printed)
+if p.returncode == 0 or got != (1, "gate: red: the results hold no SUMMARY line: the comparison did not finish"):
+    sys.exit(f"test_compare_runs.py: runs that disagree on an assertion whose name cannot be printed: wanted main to fail and the gate "
+             f"(1, 'gate: red: the results hold no SUMMARY line: …'), got exit {p.returncode}, {printed!r}, gate {got}")
+for name, results in (("an empty results file", ""), ("a results file with scenario lines alone", "TestA01 pass run1=PASS run2=PASS\n")):
+    got = gate_on(WF, FILES, None, results)
+    if got != (1, "gate: red: the results hold no SUMMARY line: the comparison did not finish"):
+        sys.exit(f"test_compare_runs.py: {name}: wanted (1, 'gate: red: the results hold no SUMMARY line: …'), got {got}")
 # The gate as server.yml runs it, from another working directory: it reads this repository's
 # server.yml and tests, found from the script's own path.
-ROOT = Path(__file__).resolve().parents[2]
 with tempfile.TemporaryDirectory() as d:
     _, _, tests = compare_runs.acceptance(ROOT)
     (Path(d) / "results.txt").write_text("SUMMARY " + json.dumps({t: "pass" for _, t in tests} | {t: "pass" for t in compare_runs.GATE}) + "\n")

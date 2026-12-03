@@ -49,18 +49,19 @@ ID_RANGE = re.compile(r"\bA(\d\d)(?:\s*[–-]\s*A(\d\d))?")
 
 
 # A failed GET is tried again as release.yml's downloads are (curl --retry 5: five more tries,
-# waiting 1 s and doubling); after the last, its CalledProcessError stands.
+# waiting 1 s and doubling); after the last, its CalledProcessError stands. sleep None: time.sleep,
+# looked up at the call, so a test stands in for it (D60).
 RETRIES = 5
 
 
-def gh(path, sleep=time.sleep):
+def gh(path, sleep=None):
     for i in range(RETRIES + 1):
         try:
             return subprocess.run(["gh", "api", path], capture_output=True, check=True).stdout
         except subprocess.CalledProcessError:
             if i == RETRIES:
                 raise
-            sleep(2 ** i)
+            (sleep or time.sleep)(2 ** i)
 
 
 def fetch(run_id):

@@ -160,6 +160,7 @@ for name, text, want in (
         ("gate with env", SERVER.replace(GATE_IF, "        env:\n          BASH_ENV: /tmp/exit0\n" + GATE_IF), "has `env`"),
         ("job with env", SERVER.replace(JOB, JOB + "    env:\n      BASH_ENV: /tmp/exit0\n"), "has `env`"),
         ("job with timeout-minutes", SERVER.replace(JOB, JOB + "    timeout-minutes: 0\n"), "timeout-minutes"),
+        ("job with container", SERVER.replace(JOB, JOB + "    container: busybox\n"), "has `container`"),
         ("job with continue-on-error after its steps", SERVER + "    continue-on-error: true\n", "has `continue-on-error`"),
         ("not there", None, "server.yml cannot be read")):
     if text is not None and text == SERVER and name != "as it stands":

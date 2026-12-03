@@ -1,12 +1,15 @@
 #!/usr/bin/env python3
 """Compare two acceptance runs (separate processes): every assertion and every scenario
 must have the same outcome in both, and a scenario passes only when it passes in both.
-Prints one line per scenario, a JSON summary line ("SUMMARY {...}") and one line per
-disagreement ("DISAGREE <what>: run1=… run2=…"); exits 1 if the runs disagree.
+Prints one line per scenario, one line per disagreement ("DISAGREE <what>: run1=… run2=…")
+and last a JSON summary line ("SUMMARY {...}"); a name and a why are each printed on one line;
+exits 1 if the runs disagree. A crash while printing (a line that cannot be encoded) leaves no
+SUMMARY line.
 `compare_runs.py gate <results>` reads those lines of the printed results alone: it exits 1
-unless the release gate holds on the first SUMMARY line (gate) and no line is a DISAGREE
-line, so the gate step, not the exit of the step that printed them, holds the runs'
-disagreement (n.proof D55); a results file with no SUMMARY line is red."""
+unless the release gate holds on the last SUMMARY line, main's own (gate, n.proof D56), and no
+line is a DISAGREE line, so the gate step, not the exit of the step that printed them, holds
+the runs' disagreement (D55); a results file with no SUMMARY line is red, so the gate fails
+closed on a comparator that crashed (D57, D59)."""
 import json
 import re
 import sys
@@ -88,8 +91,12 @@ def check_gate(results, repo):
         print("gate: red: no shard of server.yml matches a test of tests/acceptance")
         return 1
     lines = open(results, encoding="utf-8").read().split("\n")
-    # The last SUMMARY line is main's own: what it prints after holds no test's words (D56).
-    s = json.loads([l for l in lines if l.startswith("SUMMARY ")][-1][8:])
+    # The last SUMMARY line is main's own, printed last (D56); none: main never finished (D59).
+    summaries = [l for l in lines if l.startswith("SUMMARY ")]
+    if not summaries:
+        print("gate: red: the results hold no SUMMARY line: the comparison did not finish")
+        return 1
+    s = json.loads(summaries[-1][8:])
     bad = gate(s, expected)
     disagree = [l[9:] for l in lines if l.startswith("DISAGREE ")]
     if bad:
@@ -99,6 +106,11 @@ def check_gate(results, repo):
     if not bad and not disagree:
         print("gate: green")
     return 1 if bad or disagree else 0
+
+
+def one(s):
+    """s on one line: a name or a why is a test's own words (D56, D58)."""
+    return " ".join(str(s).split())
 
 
 def main(a, b):
@@ -118,10 +130,11 @@ def main(a, b):
         print(f"{t:28s} {state:8s} run1={x} run2={y}")
     for (sc, asn), w in sorted(wa.items()):
         if not sc.endswith("/undriven") and "not built" not in w:
-            print(f"RED {sc}/{asn}: {' '.join(w.split())[:300]}")  # a why's words on one line (D56)
-    print("SUMMARY " + json.dumps(summary, sort_keys=True))
+            print(f"RED {one(sc)}/{one(asn)}: {one(w)[:300]}")
     for d in disagree:
-        print("DISAGREE " + " ".join(d.split()))  # an assertion's name on one line, as a why
+        print("DISAGREE " + one(d))
+    # Last: a crash printing a line above leaves no SUMMARY, which the gate reads as red (D57).
+    print("SUMMARY " + json.dumps(summary, sort_keys=True))
     return 1 if disagree else 0
 
 
