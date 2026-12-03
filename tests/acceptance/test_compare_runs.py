@@ -113,6 +113,8 @@ for name, args, want in [
 BOTH = "".join(f"=== RUN   {t}\n--- PASS: {t} (1.00s)\n" for t in ALL)
 for name, a, b, want in [
     ("runs that disagree on A05", BOTH + FAIL, BOTH + PASS, (1, "gate: red: the two runs disagree: assertion A05/words_heard: run1=False run2=True")),
+    ("runs whose assertions agree, TestA05 failing in one", BOTH + FAIL, BOTH + FAIL.replace("--- FAIL", "--- PASS"),
+     (1, "gate: red: the two runs disagree: TestA05: run1=FAIL run2=PASS")),
     ("runs that agree, A05 red in both", BOTH + FAIL, BOTH + FAIL, (0, "gate: green")),
 ]:
     with tempfile.TemporaryDirectory() as d:

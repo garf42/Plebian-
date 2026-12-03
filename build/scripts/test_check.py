@@ -158,6 +158,8 @@ for name, text, want in (
         ("gate with timeout-minutes", SERVER.replace(GATE_IF, "        timeout-minutes: 0\n" + GATE_IF), "timeout-minutes"),
         ("workflow with env", SERVER.replace("\njobs:\n", "\nenv:\n  BASH_ENV: /tmp/exit0\n\njobs:\n"), "has `env`"),
         ("gate with env", SERVER.replace(GATE_IF, "        env:\n          BASH_ENV: /tmp/exit0\n" + GATE_IF), "has `env`"),
+        ("job with env", SERVER.replace(JOB, JOB + "    env:\n      BASH_ENV: /tmp/exit0\n"), "has `env`"),
+        ("job with timeout-minutes", SERVER.replace(JOB, JOB + "    timeout-minutes: 0\n"), "timeout-minutes"),
         ("job with continue-on-error after its steps", SERVER + "    continue-on-error: true\n", "has `continue-on-error`"),
         ("not there", None, "server.yml cannot be read")):
     if text is not None and text == SERVER and name != "as it stands":
