@@ -294,6 +294,65 @@ def check_prefab_probes(rows, repo, errors):
                 errors.append(f"prefab {r.get('prefab', '?')[:60]}: its probe names {path}, which is not in the repository")
 
 
+STEP_REF = re.compile(r"\bsteps\.([A-Za-z_][\w-]*)")
+STEP_ID = re.compile(r"\s*(?:- )?id:\s*['\"]?([\w-]+)")
+
+
+def check_workflows(repo, errors):
+    """In each job of each workflow, no two steps share an id, and every steps.<id> the job
+    reads (a step's run, if, with or env, or the job's outputs) is a step of that job, and,
+    read from a step, one before it. GitHub refuses a workflow with a repeated id and reads a
+    missing or later step's outcome as empty, so either one stopped probes.yml's in-use job
+    or made its Results step read nothing (63fdb93: two steps with id models: n.proof D32).
+    Read line by line, as every workflow here is written: jobs at two spaces, a job's steps
+    as '- ' items under its steps: key."""
+    for wf in sorted((repo / ".github" / "workflows").glob("*.y*ml")):
+        jobs = {}  # job -> (ids: {id: (step, line)}, refs: [(id, step, line)])
+        in_jobs, job, steps_ind, item_ind, step = False, None, None, None, -1
+        for n, line in enumerate(wf.read_text().splitlines(), 1):
+            body = line.lstrip()
+            if not body or body.startswith("#"):
+                continue
+            ind = len(line) - len(body)
+            if ind == 0:
+                in_jobs, job = line.rstrip() == "jobs:", None
+                continue
+            if not in_jobs:
+                continue
+            if ind == 2:
+                job, steps_ind, item_ind, step = line.strip().rstrip(":"), None, None, -1
+                jobs[job] = ({}, [])
+                continue
+            if job is None:
+                continue
+            ids, refs = jobs[job]
+            if body.rstrip() == "steps:":
+                steps_ind = ind
+                continue
+            if steps_ind is not None:
+                if item_ind is None and body.startswith("- "):
+                    item_ind = ind
+                if body.startswith("- ") and ind == item_ind:
+                    step += 1
+                elif ind <= steps_ind:
+                    steps_ind, step = None, -1
+            m = STEP_ID.fullmatch(line.rstrip()) if steps_ind is not None and item_ind is not None and ind in (item_ind, item_ind + 2) else None
+            if m:
+                sid = m.group(1)
+                if sid in ids:
+                    errors.append(f"workflow {wf.name} job {job}: step id {sid} at line {n} repeats line {ids[sid][1]}'s")
+                else:
+                    ids[sid] = (step, n)
+            for sid in STEP_REF.findall(line):
+                refs.append((sid, step if steps_ind is not None else -1, n))
+        for job, (ids, refs) in jobs.items():
+            for sid, step, n in refs:
+                if sid not in ids:
+                    errors.append(f"workflow {wf.name} job {job}: line {n} reads steps.{sid}, which no step of the job defines")
+                elif step >= 0 and ids[sid][0] >= step:
+                    errors.append(f"workflow {wf.name} job {job}: line {n} reads steps.{sid}, a step at or after its own")
+
+
 def check_gaps(path, phase, declared, errors, warnings):
     if not path.exists():
         warnings.append("gaps.md missing — agents have nowhere to escalate")
@@ -503,6 +562,7 @@ def main(argv):
     check_prefabs(load_jsonl(root / "prefabs.jsonl", errors), declared, errors, warnings)
     check_prefab_coverage(load_jsonl(root / "prefabs.jsonl", errors), root.resolve().parent, errors)
     check_prefab_probes(load_jsonl(root / "prefabs.jsonl", errors), root.resolve().parent, errors)
+    check_workflows(root.resolve().parent, errors)
     check_gaps(root / "gaps.md", phase, declared, errors, warnings)
     check_ledger(load_jsonl(root / "ledger.jsonl", errors), clause_ids, errors, warnings)
     check_first_red(root, errors)

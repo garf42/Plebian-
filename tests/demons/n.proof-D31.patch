@@ -1,0 +1,19 @@
+diff --git a/tests/probes/s3/main.go b/tests/probes/s3/main.go
+index dade20e..ee12d77 100644
+--- a/tests/probes/s3/main.go
++++ b/tests/probes/s3/main.go
+@@ -142,12 +142,12 @@ func main() {
+ 	hold(err == nil && !has && gerr != nil && gerr.Error() == "blobs: not found", "the absent object was found or read")
+ 	say("absent: has %v (%v), get: %v", has, err, gerr)
+ 	wrong := b
+-	wrong.B.Secret = secret + "x"
++	wrong.B.Secret = secret
+ 	_, err = wrong.Put(ctx, []byte("signed with another secret"))
+ 	hold(err != nil && err.Error() == "bucket PUT answered 403", "another secret was not answered 403")
+ 	say("another secret: %v", err)
+ 	other := b
+-	other.B.Region = "us-east-1"
++	other.B.Region = region
+ 	_, err = other.Get(ctx, sha)
+ 	hold(err != nil && err.Error() == "bucket GET answered 400", "another region was not answered 400")
+ 	say("another region: %v", err)
