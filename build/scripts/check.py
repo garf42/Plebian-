@@ -400,113 +400,237 @@ GATE_KEYS = {0: {"name", "on", "permissions", "concurrency", "jobs"},
              4: {"needs", "if", "strategy", "runs-on", "steps"},
              8: {"name", "uses", "with", "if", "run"}}
 
+# What the narrow reader refuses anywhere in a file: a tab, CR (CRLF line ends), a BOM, NEL,
+# U+2028/U+2029 (line breaks to one YAML reader and not to another) and every other control.
+NARROW_BAD = re.compile("[\x00-\x09\x0b-\x1f\x7f-\x9f\ufeff\u2028\u2029]")
+NARROW_KEY = re.compile(r"([A-Za-z_][A-Za-z0-9_-]*):(?: +(.*))?")
+NARROW_QUOTED = re.compile(r"'(?:[^']|'')*'|\"(?:[^\"\\]|\\.)*\"")
+_ITEMS = rf"(?:[^\]\['\"{{}}]|{NARROW_QUOTED.pattern})*"
+# a quoted scalar or a flow collection of one level, closed on its line, and the comment after it
+NARROW_CLOSED = re.compile(rf"({NARROW_QUOTED.pattern}|\[{_ITEMS}\]|\{{{_ITEMS}\}})(?: +#.*)?")
 
-def yaml_keys(lines, indent):
-    """(key, value) of each line at this indent that is no comment; a line that is no plain
-    `key: value` (a flow mapping, a quoted key) is (the line, None), so no allowed key matches.
-    Lines are split on "\n" alone (read_text has made CR and CRLF "\n", YAML's line breaks), so
-    a U+2028 or form feed never ends a line here that the workflow's reader reads on."""
-    out = []
-    for ln in lines:
-        if ln.strip(" \t") and not ln.lstrip().startswith("#") and len(ln) - len(ln.lstrip(" ")) == indent:
-            m = re.fullmatch(r" *([\w-]+):(?:[ \t]+(.*?))?[ \t]*", ln)
-            out.append((m.group(1), m.group(2) or "") if m else (ln.strip(), None))
-    return out
+
+class Narrow(dict):
+    """A mapping read by narrow_yaml; at[key] is the line its key is on."""
+    at = None
+
+
+def narrow_yaml(text):
+    """The workflow as nested Narrow mappings, lists and strings, read from the narrow form the
+    workflows here are written in, and ValueError naming the line of anything else, so a form
+    this reader did not foresee is refused, never read past (n.proof D74). Read: block mappings
+    of unquoted `key: value` lines (a comment after `key:` is no value) and block sequences of
+    `- ` items, every line of a block at one indent; a value is a `|` or `>` block scalar, a
+    plain scalar (a ` #` ends it), or a quoted scalar or a flow collection closed on its own
+    line (kept as written). Refused: a key repeated in one mapping (YAML readers keep the
+    last), a quoted or merge key, a second document's or a directive's line, an anchor, alias
+    or tag, a value continued on a deeper line, a line deeper than its block's with no key to
+    hold it, and the characters of NARROW_BAD. shortcut: the runner's python3 -I has no YAML
+    parser; read through one if the plan job installs one."""
+    bad = NARROW_BAD.search(text)
+    if bad:
+        raise ValueError(f"line {text.count(chr(10), 0, bad.start()) + 1} holds {bad.group()!r}")
+    lines = list(enumerate(text.split("\n"), 1))
+    pos = 0
+
+    def indent(ln):
+        return len(ln) - len(ln.lstrip(" "))
+
+    def skip():  # past blank lines and comments
+        nonlocal pos
+        while pos < len(lines) and (not lines[pos][1].strip(" ") or lines[pos][1].lstrip(" ").startswith("#")):
+            pos += 1
+
+    def deeper(i):  # the indent of the next line that holds anything, when it is deeper than i
+        skip()
+        return indent(lines[pos][1]) if pos < len(lines) and indent(lines[pos][1]) > i else None
+
+    def block(i):  # the block deeper than i, or None
+        j = deeper(i)
+        if j is None:
+            return None
+        return seq(j) if re.match(r"-(?: |$)", lines[pos][1][j:]) else mapping(j, None)
+
+    def value(n, i, v):
+        nonlocal pos
+        if not v or v.startswith("#"):
+            return block(i)
+        if re.fullmatch(r"[|>][-+]?", v):
+            start = pos
+            while pos < len(lines) and (not lines[pos][1].strip(" ") or indent(lines[pos][1]) > i):
+                pos += 1
+            body = [ln for _, ln in lines[start:pos]]
+            cut = min((indent(ln) for ln in body if ln.strip(" ")), default=0)
+            return "\n".join(ln[cut:] for ln in body).rstrip("\n") + "\n"
+        if v[0] in "&*!%@`|>?" or re.match(r"-(?: |$)", v):
+            raise ValueError(f"line {n}: `{v}` begins with a YAML indicator this check does not read")
+        if v[0] in "'\"[{":
+            m = NARROW_CLOSED.fullmatch(v)
+            if not m or re.search(r"[\[{,:] *[&*!]", NARROW_QUOTED.sub("", m.group(1))):
+                raise ValueError(f"line {n}: `{v}` is no quoted scalar or flow collection closed on its line")
+            v = m.group(1)
+        else:
+            v = v.split(" #")[0].rstrip(" ")
+        if deeper(i) is not None:
+            raise ValueError(f"line {lines[pos][0]} continues the value of line {n}")
+        return v
+
+    def mapping(i, first):
+        nonlocal pos
+        out = Narrow()
+        out.at = {}
+        while True:
+            if first:
+                n, body = first
+                first = None
+            else:
+                skip()
+                if pos == len(lines) or indent(lines[pos][1]) < i:
+                    return out
+                n, ln = lines[pos]
+                if indent(ln) > i:
+                    raise ValueError(f"line {n} is deeper than its block, under no key")
+                pos += 1
+                body = ln[i:]
+            m = NARROW_KEY.fullmatch(body)
+            if not m:
+                raise ValueError(f"line {n}: `{body.strip()}` is no unquoted `key: value` line")
+            if m.group(1) in out:
+                raise ValueError(f"line {n} repeats the key `{m.group(1)}` of line {out.at[m.group(1)]}")
+            out.at[m.group(1)] = n
+            out[m.group(1)] = value(n, i, (m.group(2) or "").rstrip(" "))
+
+    def seq(i):
+        nonlocal pos
+        out = []
+        while True:
+            skip()
+            if pos == len(lines) or indent(lines[pos][1]) < i:
+                return out
+            n, ln = lines[pos]
+            if indent(ln) > i or not re.match(r"-(?: |$)", ln[i:]):
+                raise ValueError(f"line {n}: `{ln.strip()}` is no `- ` item of the list above it")
+            pos += 1
+            rest = ln[i + 1:].lstrip(" ")
+            j = len(ln) - len(rest)
+            out.append(mapping(j, (n, rest)) if NARROW_KEY.fullmatch(rest) else value(n, i, rest.rstrip(" ")))
+
+    return mapping(0, None)  # reads to the end: every line is at an indent of 0 or more
+
+
+def read_workflow(repo, name, errors, why):
+    """narrow_yaml of .github/workflows/<name>, or None with the reason in errors."""
+    try:
+        return narrow_yaml((Path(repo) / ".github" / "workflows" / name).read_bytes().decode("utf-8"))
+    except OSError as e:
+        errors.append(f"{name} cannot be read: {e} (n.proof {why})")
+    except (UnicodeDecodeError, ValueError) as e:
+        errors.append(f"{name}: {e}: a form check.py does not read, so its keys are unread (n.proof {why}, D74)")
+    return None
+
+
+def refuse_keys(name, where, node, allowed, errors, why):
+    """Every key of node outside allowed is an error naming its line; a node that is no block of
+    `key: value` lines is one too."""
+    if not isinstance(node, Narrow):
+        errors.append(f"{name}: {where} is no block of `key: value` lines, {why}")
+        return Narrow()
+    for k in node:
+        if k not in allowed:
+            errors.append(f"{name}: {where} has `{k}` (line {node.at[k]}), {why}")
+    return node
 
 
 def check_release_gate(repo, errors):
     """server.yml's server job runs the Release gate so that its red fails the job: the job
-    runs under `if: always()`, a step of it is exactly `if: always()` and `run: GATE_RUN` (each
-    alone on its line at the step's indent, nothing continued below), and the workflow, the job
-    and its steps hold no key outside GATE_KEYS; '|| true', continue-on-error, a shell or
-    defaults that exit 0, `if: false`, or no gate step left the job green on a red gate, and
-    status.py --sha reads the job's success (n.proof D54). Read line by line, as
-    check_workflows reads: jobs at two spaces, their keys at four, steps as '- ' at six, a
-    step's keys at eight; only the lines after `steps:` up to the job's next key are steps."""
-    try:
-        text = (Path(repo) / ".github" / "workflows" / "server.yml").read_text()
-    except OSError as e:
-        errors.append(f"server.yml cannot be read: {e} (n.proof D54)")
+    runs under `if: always()`, a step of it is exactly `if: always()` and `run: GATE_RUN`, and
+    the workflow, the job and its steps hold no key outside GATE_KEYS; '|| true',
+    continue-on-error, a shell or defaults that exit 0, `if: false`, or no gate step left the
+    job green on a red gate, and status.py --sha reads the job's success (n.proof D54). Read
+    by narrow_yaml, which refuses any form it does not read (D74)."""
+    why = "which can leave a failing step's job green (n.proof D54)"
+    wf = read_workflow(repo, "server.yml", errors, "D54")
+    if wf is None:
         return
-    job = re.search(r"^  server:\n((?:(?: {4}.*|[ \t]*)\n)*)", text, re.M)
-    body = job.group(1) if job else ""
-    m = re.search(r"^    steps:[ \t]*\n", body, re.M)
-    head, steps = (body[:m.start()], body[m.end():]) if m else (body, "")
-    rest = re.search(r"^ {0,4}[^ #\n]", steps, re.M)
-    if rest:
-        head, steps = head + steps[rest.start():], steps[:rest.start()]
-    job_keys = yaml_keys(head.split("\n"), 4)
-    found = [("the workflow", yaml_keys(text.split("\n"), 0), GATE_KEYS[0]), ("the server job", job_keys, GATE_KEYS[4])]
+    refuse_keys("server.yml", "the workflow", wf, GATE_KEYS[0], errors, why)
+    jobs = wf.get("jobs")
+    job = refuse_keys("server.yml", "the server job", jobs.get("server") if isinstance(jobs, Narrow) else None, GATE_KEYS[4], errors, why)
+    steps = job.get("steps") if isinstance(job.get("steps"), list) else []
     gate = False
-    for step in re.split(r"^      - ", steps, flags=re.M)[1:]:
-        lines = ("        " + step).split("\n")
-        keys = yaml_keys(lines, 8)
-        found.append((f"the server job's step `{lines[0].strip()}`", keys, GATE_KEYS[8]))
-        gate |= sorted(kv for kv in keys if kv[0] in ("if", "run")) == [("if", "always()"), ("run", GATE_RUN)] and all(
-            not ln.strip(" \t") or len(ln) - len(ln.lstrip(" ")) == 8 for ln in lines)
-    for where, keys, allowed in found:
-        for k, v in keys:
-            if k not in allowed:
-                errors.append(f"server.yml: {where} has `{k}`, which can leave a failing step's job green (n.proof D54)")
-    if [v for k, v in job_keys if k == "if"] != ["always()"]:
+    for n, step in enumerate(steps, 1):
+        step = refuse_keys("server.yml", f"the server job's step {n}", step, GATE_KEYS[8], errors, why)
+        gate |= step.get("if") == "always()" and step.get("run") == GATE_RUN
+    if job.get("if") != "always()":
         errors.append("server.yml's server job does not run under `if: always()` alone (n.proof D54)")
     if not gate:
         errors.append(f"server.yml's server job has no step whose run is `{GATE_RUN}` alone, under `if: always()` alone (n.proof D54)")
 
 
 KILL_PASS, KILL_FAIL = "tests/demons/kill.sh pass", "tests/demons/kill.sh fail"
-# The keys demons.yml's workflow, its demon job, that job's env and its steps hold, none of which
-# lets a red control or a red kill test leave the job green or run with the demon installed
-# early: continue-on-error, a job `if:`, defaults or shell (`true {0}` runs nothing), env
-# beyond the matrix's three (BASH_ENV runs a file before every step) and working-directory are
-# not here (n.proof D62, D66, D67).
+KILL_INSTALL = 'git apply "tests/demons/${{ matrix.demon }}.patch" && git diff --stat'
+# The keys demons.yml's workflow, its demon job, its strategy and matrix and its steps hold, none
+# of which lets a red control or a red kill test leave the job green or run with the demon
+# installed early: continue-on-error, a job `if:`, defaults or shell (`true {0}` runs nothing),
+# container, services and working-directory are not here (n.proof D62, D66, D67); the job's env
+# is DEMON_ENV exactly (BASH_ENV runs a file before every step, a KILL_TEST that is a pattern
+# reads another test's red as the kill: D67, D75).
 DEMON_KEYS = {0: GATE_KEYS[0], 4: {"strategy", "runs-on", "timeout-minutes", "env", "steps"},
-              6: {"DEMON", "KILL_TEST", "KILL_DIR"}, 8: {"name", "uses", "with", "id", "if", "run"}}
+              8: {"name", "uses", "with", "id", "if", "run"}, "strategy": {"fail-fast", "matrix"}, "matrix": {"include"}}
+DEMON_ENV = {"DEMON": "${{ matrix.demon }}", "KILL_TEST": "${{ matrix.scenario }}",
+             "KILL_DIR": "${{ matrix.dir || 'tests/acceptance' }}"}
+# A matrix row: a demon (its patch under tests/demons), a Go test name with an optional subtest
+# and no pattern character (kill.sh runs it as -run "^$KILL_TEST$"), and a directory of the
+# repository, every segment a name (D75).
+DEMON_ROW = re.compile(r"\{demon: ([a-z_]+\.[a-z_]+-D[0-9]+), scenario: (Test[A-Za-z0-9_]*(?:/[A-Za-z0-9_]+)?)"
+                       r"(?:, dir: ([A-Za-z0-9_-]+(?:/[A-Za-z0-9_-]+)*))?\}")
 
 
 def check_demons_control(repo, errors):
     """demons.yml's demon job runs its kill test green without the demon before the demon is
-    installed, so a red with it is the demon's (n.proof D62): a step whose run is KILL_PASS
-    alone comes before every step that installs a demon (holds `git apply` or names a patch),
-    a step whose run is KILL_FAIL alone comes after one, those two steps hold only a name and
-    their run, and the workflow, the job, its env and its steps hold no key outside DEMON_KEYS
-    (D66, D67). Read as check_release_gate reads server.yml: the job at two spaces, its keys at
-    four, its env's at six, steps as '- ' at six up to the job's next key, a step's keys at eight."""
-    try:
-        text = (Path(repo) / ".github" / "workflows" / "demons.yml").read_text()
-    except OSError as e:
-        errors.append(f"demons.yml cannot be read: {e} (n.proof D62)")
+    installed, so a red with it is the demon's (n.proof D62): its steps from the control on are
+    exactly three, each a name and its run alone, the runs KILL_PASS, KILL_INSTALL and
+    KILL_FAIL, and no step before the control installs a demon (holds `git apply` or names a
+    patch); the workflow, the job, its strategy, matrix and steps hold no key outside
+    DEMON_KEYS, the job's env is DEMON_ENV, every matrix row is a DEMON_ROW whose patch and
+    directory exist (D66, D67, D75). Read by narrow_yaml, which refuses any form it does not
+    read (D74)."""
+    why = "which can let a red control or kill test by (n.proof D62, D67)"
+    wf = read_workflow(repo, "demons.yml", errors, "D62")
+    if wf is None:
         return
-    job = re.search(r"^  demon:\n((?:(?: {4}.*|[ \t]*)\n)*)", text, re.M)
-    body = job.group(1) if job else ""
-    m = re.search(r"^    steps:[ \t]*\n", body, re.M)
-    head, steps = (body[:m.start()], body[m.end():]) if m else (body, "")
-    rest = re.search(r"^ {0,4}[^ #\n]", steps, re.M)
-    if rest:
-        head, steps = head + steps[rest.start():], steps[:rest.start()]
-    env = re.search(r"^    env:[ \t]*\n((?:(?: {6}.*|[ \t]*)\n)*)", head, re.M)
-    found = [("the workflow", yaml_keys(text.split("\n"), 0), DEMON_KEYS[0]), ("the demon job", yaml_keys(head.split("\n"), 4), DEMON_KEYS[4]),
-             ("the demon job's env", yaml_keys(env.group(1).split("\n"), 6) if env else [], DEMON_KEYS[6])]
-    kinds = []
-    for step in re.split(r"^      - ", steps, flags=re.M)[1:]:
-        lines = ("        " + step).split("\n")
-        keys = yaml_keys(lines, 8)
-        found.append((f"the demon job's step `{lines[0].strip()}`", keys, DEMON_KEYS[8]))
-        runs = [v for k, v in keys if k == "run"]
-        alone = sorted(k for k, _ in keys) == ["name", "run"] and all(
-            not ln.strip(" \t") or len(ln) - len(ln.lstrip(" ")) == 8 for ln in lines)
-        kinds.append("pass" if alone and runs == [KILL_PASS] else "fail" if alone and runs == [KILL_FAIL]
-                     else "apply" if re.search(r"git apply|\bpatch\b", step) else "")
-    first_apply = kinds.index("apply") if "apply" in kinds else len(kinds)
-    if "pass" not in kinds[:first_apply]:
+    refuse_keys("demons.yml", "the workflow", wf, DEMON_KEYS[0], errors, why)
+    jobs = wf.get("jobs")
+    job = refuse_keys("demons.yml", "the demon job", jobs.get("demon") if isinstance(jobs, Narrow) else None, DEMON_KEYS[4], errors, why)
+    env = refuse_keys("demons.yml", "the demon job's env", job.get("env"), DEMON_ENV, errors, why)
+    for k, v in DEMON_ENV.items():
+        if env.get(k) != v:
+            errors.append(f"demons.yml: the demon job's env sets {k} to `{env.get(k)}`, not `{v}` (n.proof D75)")
+    strategy = refuse_keys("demons.yml", "the demon job's strategy", job.get("strategy"), DEMON_KEYS["strategy"], errors, why)
+    matrix = refuse_keys("demons.yml", "the demon job's matrix", strategy.get("matrix"), DEMON_KEYS["matrix"], errors, why)
+    rows = matrix.get("include")
+    if not isinstance(rows, list) or not rows:
+        errors.append("demons.yml: the demon job's matrix has no list of rows under `include` (n.proof D75)")
+    for row in rows if isinstance(rows, list) else []:
+        m = DEMON_ROW.fullmatch(row) if isinstance(row, str) else None
+        if not m:
+            errors.append(f"demons.yml: the matrix row `{row}` is no `{{demon: <node>-D<n>, scenario: Test<name>[/<subtest>][, dir: <dir>]}}` (n.proof D75)")
+        elif not (Path(repo) / "tests" / "demons" / f"{m.group(1)}.patch").is_file():
+            errors.append(f"demons.yml: the matrix row `{row}` names tests/demons/{m.group(1)}.patch, which does not exist (n.proof D75)")
+        elif m.group(3) and not (Path(repo) / m.group(3)).is_dir():
+            errors.append(f"demons.yml: the matrix row `{row}` names the directory {m.group(3)}, which does not exist (n.proof D75)")
+    steps = job.get("steps") if isinstance(job.get("steps"), list) else []
+    runs = []
+    for n, step in enumerate(steps, 1):
+        step = refuse_keys("demons.yml", f"the demon job's step {n}", step, DEMON_KEYS[8], errors, why)
+        runs.append(step.get("run") if sorted(step) == ["name", "run"] else None)
+    control = runs.index(KILL_PASS) if KILL_PASS in runs else len(runs)
+    if any(re.search(r"git apply|\bpatch\b", repr(s)) for s in steps[:control]):  # no control: every step
         errors.append(f"demons.yml's demon job has no step `run: {KILL_PASS}` alone before the demon's install: "
                       "a red with the demon would prove nothing (n.proof D62)")
-    if "fail" not in kinds[first_apply:]:
-        errors.append(f"demons.yml's demon job has no step `run: {KILL_FAIL}` alone after the demon's install (n.proof D62)")
-    for where, keys, allowed in found:
-        for k, _ in keys:
-            if k not in allowed:
-                errors.append(f"demons.yml: {where} has `{k}`, which can let a red control or kill test by (n.proof D62, D67)")
+    elif runs[control + 1:control + 2] != [KILL_INSTALL]:
+        errors.append(f"demons.yml's demon job's step after the control is not `run: {KILL_INSTALL}` alone (n.proof D75)")
+    if control < len(runs) and runs[control + 2:control + 3] != [KILL_FAIL]:
+        errors.append(f"demons.yml's demon job has no step `run: {KILL_FAIL}` alone right after the demon's install (n.proof D62, D75)")
 
 
 def check_gaps(path, phase, declared, errors, warnings):
