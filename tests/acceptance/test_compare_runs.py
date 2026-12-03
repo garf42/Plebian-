@@ -2,7 +2,8 @@
 """D3 (n.proof): a scenario that passes in one run and fails in the other fails the gate;
 it never passes on a retry. D50: a test about the proof itself, red or skipped, fails the
 release gate, and so does one a shard runs that printed no result in either run (D52), and so
-does a disagreement of the two runs the comparator printed (D55). Run: python3 -I tests/acceptance/test_compare_runs.py"""
+does a disagreement of the two runs the comparator printed (D55); a why's words are never the
+SUMMARY (D56). Run: python3 -I tests/acceptance/test_compare_runs.py"""
 import contextlib
 import io
 import json
@@ -127,6 +128,25 @@ for name, a, b, want in [
     got = gate_on(WF, FILES, None, out.getvalue())
     if got[0] != want[0] or not got[1].startswith(want[1]):
         sys.exit(f"test_compare_runs.py: {name}: wanted {want}, got {got}")
+# D56: a failing assertion's why is a test's own words (a reply, a file's text): holding a line
+# break and a SUMMARY line, it is no summary; the gate reads main's, and main prints a why on
+# one line.
+REST = "".join(f"=== RUN   {t}\n--- PASS: {t} (1.00s)\n" for t in ALL if t != "TestA01")
+FORGED = ("=== RUN   TestA01\nRESULT " + json.dumps({"scenario": "A01", "assertion": "nothing_outside", "pass": False,
+                                                    "why": "the box said\nSUMMARY " + json.dumps(ALL)}) + "\n--- FAIL: TestA01 (1.00s)\n")
+with tempfile.TemporaryDirectory() as d:
+    pa = os.path.join(d, "1.log")
+    open(pa, "w").write(REST + FORGED)
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out):
+        compare_runs.main(pa, pa)
+if len([l for l in out.getvalue().split("\n") if l.startswith("SUMMARY ")]) != 1:
+    sys.exit(f"test_compare_runs.py: a why holding a line break and a SUMMARY line printed as a line of its own: {out.getvalue()!r}")
+for name, results in (("as main prints it", out.getvalue()),
+                      ("printed raw before main's", "RED A01/nothing_outside: the box said\nSUMMARY " + json.dumps(ALL) + "\nSUMMARY " + json.dumps(dict(ALL, TestA01="fail")) + "\n")):
+    got = gate_on(WF, FILES, None, results)
+    if got != (1, "gate: red TestA01=fail"):
+        sys.exit(f"test_compare_runs.py: A01 red in both runs, its why holding a SUMMARY line with every test pass, {name}: wanted (1, 'gate: red TestA01=fail'), got {got}")
 # The gate as server.yml runs it, from another working directory: it reads this repository's
 # server.yml and tests, found from the script's own path.
 ROOT = Path(__file__).resolve().parents[2]

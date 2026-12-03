@@ -74,9 +74,10 @@ def gate(summary, expected):
 
 
 def check_gate(results, repo):
-    """compare_runs.py gate: exit 1 unless the gate holds on the SUMMARY line in results and
-    results holds no DISAGREE line (D55), expecting every test a shard of repo's server.yml matches whole; it fails closed when
-    server.yml or the tests cannot be read or no shard matches a test (D52)."""
+    """compare_runs.py gate: exit 1 unless the gate holds on the last SUMMARY line in results
+    (D56) and results holds no DISAGREE line (D55), expecting every test a shard of repo's
+    server.yml matches whole; it fails closed when server.yml or the tests cannot be read or no
+    shard matches a test (D52)."""
     try:
         shards, _, tests = acceptance(repo)
     except OSError as e:
@@ -87,7 +88,8 @@ def check_gate(results, repo):
         print("gate: red: no shard of server.yml matches a test of tests/acceptance")
         return 1
     lines = open(results, encoding="utf-8").read().split("\n")
-    s = json.loads([l for l in lines if l.startswith("SUMMARY ")][0][8:])
+    # The last SUMMARY line is main's own: what it prints after holds no test's words (D56).
+    s = json.loads([l for l in lines if l.startswith("SUMMARY ")][-1][8:])
     bad = gate(s, expected)
     disagree = [l[9:] for l in lines if l.startswith("DISAGREE ")]
     if bad:
@@ -116,10 +118,10 @@ def main(a, b):
         print(f"{t:28s} {state:8s} run1={x} run2={y}")
     for (sc, asn), w in sorted(wa.items()):
         if not sc.endswith("/undriven") and "not built" not in w:
-            print(f"RED {sc}/{asn}: {w[:300]}")
+            print(f"RED {sc}/{asn}: {' '.join(w.split())[:300]}")  # a why's words on one line (D56)
     print("SUMMARY " + json.dumps(summary, sort_keys=True))
     for d in disagree:
-        print("DISAGREE " + d)
+        print("DISAGREE " + " ".join(d.split()))  # an assertion's name on one line, as a why
     return 1 if disagree else 0
 
 
