@@ -16,6 +16,7 @@ import (
 	"plebian/server/feeds"
 	"plebian/server/grammar"
 	"plebian/server/models"
+	"plebian/server/recall"
 	"plebian/server/store"
 	"plebian/server/tools"
 	"plebian/server/underlay"
@@ -271,6 +272,56 @@ func TestThreadFlat(t *testing.T) {
 		}
 	}
 	flat(t, "a turn", per[small], per[big], small, big, walked)
+}
+
+// D4: laying a line reads the same few pages however many thread lines hold its words.
+// The owner says a line; the store then holds it a thousand times over on one store and a
+// million on the other (TP-T16's two sizes), each copy in that turn, written as the
+// grammar's index writes a line's words; a sleep pass's span of turns later the owner says
+// it again, and recall lays it over the lines before it. A cover that finds the newest
+// lines holding a word by sorting every line that ever held it (no (symbol, fragment)
+// index) grows with them.
+func TestHoldersFlat(t *testing.T) {
+	const line = "Can I bring the gravel Wednesday?"
+	sh := core.Sheet{Opener: core.ByOwner, Parts: []core.Part{{Kind: core.PartOwner, Writer: core.Owner, At: "x", Text: []byte(line)}}}
+	per := map[int]float64{}
+	var walked float64
+	for _, n := range []int{small, big} {
+		s, g := open(t, t.TempDir())
+		r := &recall.R{S: s, G: g, P: core.Defaults}
+		said, err := s.Seal(ctx, sh, store.TurnMeta{At: "x", Shown: "[]"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := r.Lay(ctx, said, sh, false); err != nil {
+			t.Fatal(err)
+		}
+		var first, last int64
+		s.DB.QueryRow(`SELECT MIN(id), MAX(id) FROM fragments WHERE turn=?`, said).Scan(&first, &last)
+		if _, err := s.DB.Exec(`WITH RECURSIVE i(x) AS (SELECT 2 UNION ALL SELECT x+1 FROM i WHERE x < ?)
+INSERT INTO fragments(turn, part, start, stop, tokens, writer, kind) SELECT f.turn, f.part, f.start, f.stop, f.tokens, f.writer, f.kind FROM fragments f, i WHERE f.id=? ORDER BY x`, n, first); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.DB.Exec(`INSERT INTO fragment_symbols(fragment, symbol) SELECT c.id, w.symbol FROM fragments c JOIN fragment_symbols w ON w.fragment=? WHERE c.id>? ORDER BY c.id`, first, last); err != nil {
+			t.Fatal(err)
+		}
+		sym, ok := g.Terminal("gravel")
+		var held int
+		s.DB.QueryRow(`SELECT COUNT(*) FROM fragment_symbols WHERE symbol=?`, sym).Scan(&held)
+		if !ok || held != n {
+			t.Fatalf("%d lines hold the line's words, want %d", held, n)
+		}
+		if n == big {
+			walked = walk(t, s, "fragment_symbols")
+		}
+		before := pagesRead(t, s)
+		if err := r.Lay(ctx, said+int64(core.Defaults.SleepTurns)+1, sh, false); err != nil {
+			t.Fatal(err)
+		}
+		per[n] = float64(pagesRead(t, s) - before)
+		s.Close()
+	}
+	flat(t, "laying a line", per[small], per[big], small, big, walked)
 }
 
 // okRun is a call that succeeds.
