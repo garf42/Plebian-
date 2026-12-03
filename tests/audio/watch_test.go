@@ -90,7 +90,8 @@ func TestOmiQuietFromStreams(t *testing.T) {
 	end := clk.Now().UTC().Format(time.RFC3339)
 	settle()
 	clk.Advance(11 * time.Minute)
-	kit.Until(t, kit.Left(t), "the watch to ask about the quiet past the longest", func() bool { return count() > 0 })
+	// The 10 s the feeds suite gives the same watch to ask (tests/feeds TestSilenceFromHistory).
+	kit.Until(t, 10*time.Second, "the watch to ask about the quiet past the longest", func() bool { return count() > 0 })
 	clk.Advance(30 * time.Minute)
 	settle()
 	mu.Lock()

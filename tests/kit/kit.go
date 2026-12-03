@@ -251,12 +251,3 @@ func Until(t testing.TB, d time.Duration, what string, ok func() bool) {
 	}
 	t.Fatalf("waited %s: %s", d, what)
 }
-
-// Left is the time until the test's deadline (go test -timeout), or the longest a
-// Duration holds when it has none.
-func Left(t *testing.T) time.Duration {
-	if end, ok := t.Deadline(); ok {
-		return time.Until(end)
-	}
-	return 1<<63 - 1
-}
