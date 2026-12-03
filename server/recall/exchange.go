@@ -126,9 +126,12 @@ func (r *R) said(ctx context.Context, t int64, i int, p core.Part) Said {
 
 // latestCopy is the newest fragment before turn until whose text is the lit line's, the
 // lit line itself when none is newer: copies hold every word the line holds, so they are
-// found among the newer holders of its rarest word, newest first.
-// shortcut: the walk passes the newer holders of that word that are not copies; keep a
-// line's newest copy on the line when old copies are lit beneath many such holders.
+// found among the newer holders of its rarest word as long as the line, newest first.
+// The holders are read off and the cursor closed before any turn's bytes are: the store
+// has one connection, and a turn not in its cache is rebuilt through it.
+// shortcut: the walk passes the newer holders of that word, of the line's length, that are
+// not copies; keep a line's newest copy on the line when old copies are lit beneath many
+// such holders.
 func (r *R) latestCopy(ctx context.Context, l Lit, until int64) Lit {
 	var rare word
 	for _, w := range r.words(ctx, []byte(l.Text), grammar.Thread) {
@@ -139,21 +142,27 @@ func (r *R) latestCopy(ctx context.Context, l Lit, until int64) Lit {
 	if rare.sym == 0 {
 		return l
 	}
+	type holder struct {
+		Lit
+		start, stop int
+	}
+	var holders []holder
 	rows, err := r.S.DB.QueryContext(ctx, `SELECT fs.fragment, fr.turn, fr.part, fr.start, fr.stop FROM fragment_symbols fs JOIN fragments fr ON fr.id=fs.fragment
-		WHERE fs.symbol=? AND fs.fragment > ? AND fr.turn IS NOT NULL AND fr.turn < ? ORDER BY fs.fragment DESC`, rare.sym, l.Fragment, until)
+		WHERE fs.symbol=? AND fs.fragment > ? AND fr.turn IS NOT NULL AND fr.turn < ? AND fr.stop-fr.start=? ORDER BY fs.fragment DESC`, rare.sym, l.Fragment, until, len(l.Text))
 	if err != nil {
 		return l
 	}
-	defer rows.Close()
 	for rows.Next() {
-		var c Lit
-		var start, stop int
-		if rows.Scan(&c.Fragment, &c.Turn, &c.Part, &start, &stop) != nil || stop-start != len(l.Text) {
-			continue
+		var h holder
+		if rows.Scan(&h.Fragment, &h.Turn, &h.Part, &h.start, &h.stop) == nil {
+			holders = append(holders, h)
 		}
-		if b, err := r.S.TurnBytes(ctx, c.Turn); err == nil && stop <= len(b) && string(b[start:stop]) == l.Text {
-			c.Text, c.Lambda, c.V = l.Text, l.Lambda, l.V
-			return c
+	}
+	rows.Close()
+	for _, h := range holders {
+		if b, err := r.S.TurnBytes(ctx, h.Turn); err == nil && h.stop <= len(b) && string(b[h.start:h.stop]) == l.Text {
+			h.Text, h.Lambda, h.V = l.Text, l.Lambda, l.V
+			return h.Lit
 		}
 	}
 	return l
