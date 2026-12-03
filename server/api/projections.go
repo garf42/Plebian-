@@ -159,8 +159,22 @@ type HeardOut struct {
 	Blob    string          `json:"blob"`
 }
 
+// heardIn is what was heard from start to before end, each row by its newest reading alone
+// (a row a newer reading covers is left out), in time order, ties in id order: by the kept
+// time without its Z, which sorts as time (underlay.Within says why). A page's few rows come
+// off heard's at index as a range, each probes the newer readings once (heard_covers) and
+// the page's own rows are sorted, so a page's read grows no faster than the log of the rows
+// the store holds (n.api D14-D18).
 func (a *Server) heardIn(ctx context.Context, start, end time.Time) ([]HeardOut, error) {
-	return a.heardWhere(ctx, `at >= ? AND at < ? AND id NOT IN (SELECT covers FROM heard WHERE covers IS NOT NULL) ORDER BY at, id`, bound(start), bound(end))
+	return a.heardWhere(ctx, `at >= ? AND at < ? AND NOT EXISTS (SELECT 1 FROM heard c WHERE c.covers=heard.id) ORDER BY rtrim(at,'Z'), id`, bound(start), bound(end))
+}
+
+// heardAll is every heard row by its newest reading alone, as search reads them. It reads
+// every row by its nature, so the rows the newer readings cover are listed once (a walk of
+// heard_covers) rather than probed once per row: on a million rows, every second a newer
+// reading, the list reads 1.01M pages where the probes read 4.01M (measured, G250).
+func (a *Server) heardAll(ctx context.Context) ([]HeardOut, error) {
+	return a.heardWhere(ctx, `at >= ? AND at < ? AND id NOT IN (SELECT covers FROM heard WHERE covers IS NOT NULL) ORDER BY at, id`, bound(time.Unix(0, 0)), bound(time.Unix(1<<40, 0)))
 }
 
 func (a *Server) heardWhere(ctx context.Context, where string, args ...any) ([]HeardOut, error) {
@@ -580,7 +594,7 @@ func (a *Server) search(w http.ResponseWriter, r *http.Request, _ string) {
 				note(&th, map[string]any{"id": e["id"], "kind": "message", "text": t, "at": e["at"], "who": e["from"]})
 			}
 		}
-		hs, _ := a.heardIn(ctx, time.Unix(0, 0), time.Unix(1<<40, 0))
+		hs, _ := a.heardAll(ctx)
 		for _, h := range hs {
 			for _, l := range h.Lines {
 				if strings.Contains(strings.ToLower(l.Text), q) {
