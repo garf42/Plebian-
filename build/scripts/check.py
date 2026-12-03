@@ -13,6 +13,7 @@ Exit 0 = clean, exit 1 = violations found.
 
 import importlib.util
 import json
+import os
 import re
 import sys
 from pathlib import Path
@@ -846,36 +847,37 @@ def go_tests(repo):
 
 
 def missing_names(text, repo, go, test=r"\bTest[A-Z0-9]\w*"):
-    """(name, which) for each repository path text names (PROBE_PATH's form) that is not in
-    the repository, and each Go test (test's form; a trailing * names a family) that the
-    _test.go file, or a _test.go of the package directory, named before it does not define
-    (else no _test.go does, when no path stands before it). Only PROBE_PATH's form is read
-    as a path: in "app/test/support/a.dart, b.dart" b.dart is not read, and a test after it
-    is held to a.dart's context."""
+    """(name, which) for each repository path text names (PROBE_PATH's form, a glob or a ..
+    among it) that is not in the repository, and each Go test (test's form; a trailing *
+    names a family) that what the path named before it holds does not define: a _test.go its
+    own tests, a directory its package's (the _test.go files directly in it), any other path
+    none, so a test after a .dart, a .sh or a package's other .go file is refused; a test with
+    no path before it is looked up in every _test.go. Only PROBE_PATH's form is read as a path:
+    in "app/test/support/a.dart, b.dart" b.dart is not read, and a test after it is held to
+    a.dart, which holds none."""
     every = set().union(*go.values()) if go else set()
     ctx = None
     for m in re.finditer(PROBE_PATH.pattern + "|(" + test + ")", text):
         path, t = m.group(1), m.group(2)
         if path:
-            if not list(repo.glob(path)):
+            ctx, at = [Path(os.path.normpath(p)) for p in repo.glob(path)], path
+            if not ctx:
                 yield path, "is not in the repository"
-            ctx = repo / path
             continue
-        if ctx is not None and ctx.name.endswith("_test.go"):
-            have, place = go.get(ctx, set()), f"{ctx.relative_to(repo).as_posix()} does not define"
-        elif ctx is not None and ctx.is_dir():
-            have = set().union(*(v for p, v in go.items() if p.parent == ctx))
-            place = f"no _test.go in {ctx.relative_to(repo).as_posix()} defines"
-        else:
+        if ctx is None:
             have, place = every, "no _test.go file defines"
+        else:
+            dirs = {p for p in ctx if p.is_dir()}
+            have = set().union(*(go.get(p, set()) for p in ctx), *(v for p, v in go.items() if p.parent in dirs))
+            place = f"no _test.go in {at} defines" if ctx and len(dirs) == len(ctx) else f"{at} does not define"
         if not (any(x.startswith(t[:-1]) for x in have) if t.endswith("*") else t in have):
             yield t, place
 
 
 def check_kill_test_names(nodes_dir, repo, assertions, errors):
-    """Every test and path a kill_test names exists: a Go Test* func in the _test.go file or
-    package directory named before it (else in any _test.go), a quoted test name in a file
-    under app/, an assertion id of the scenario it follows (every word after an A## is one:
+    """Every test and path a kill_test names exists: a Go Test* func that what the path named
+    before it holds defines (missing_names; any _test.go when no path stands before it), a
+    quoted test name in a file under app/, an assertion id of the scenario it follows (every word after an A## is one:
     assertions holds (scenario, id) pairs, '*' for a helper's site any scenario reaches), a
     repository path (a demon's patch under tests/demons among them). A kill test that names
     nothing kills nothing: the TP nodes named pseudo-paths such as tests/store/test_rebuild_hash
@@ -900,9 +902,10 @@ def check_kill_test_names(nodes_dir, repo, assertions, errors):
 def check_seam_drivers(rows, repo, errors):
     """A seam's driver, whatever its status, is read as a kill test is (missing_names): every
     repository path it names is in the repository, and every Go test it names (a trailing *
-    names a family of them) is defined in the _test.go file, or a _test.go of the package
-    directory, named before it, else in any _test.go. A seam driven by a test no file defines,
-    or by a file that does not hold it, is driven by nothing, and its row still read 'driven'
+    names a family of them) is defined in what the path named before it holds (a _test.go
+    file its own, a directory its package's, any other path none), else in any _test.go. A
+    seam driven by a test no file defines, or by a file that does not hold it, is driven by
+    nothing, and its row still read 'driven'
     (n.store->n.grammar named TestSealVerify, a test no commit held: n.proof D46; seven driver
     texts named files that did not hold their tests: n.proof D84)."""
     go = go_tests(repo)

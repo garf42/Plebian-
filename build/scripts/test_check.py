@@ -18,6 +18,9 @@ FILES = {
     "tests/x/x_test.go": "package x\n\nfunc TestReal(t *testing.T) {}\n",
     "tests/y/y_test.go": "package y\n\nfunc TestOther(t *testing.T) {}\n",
     "tests/x/w_test.go": "package x\n\nfunc TestWide(t *testing.T) {}\n",
+    "tests/y/x_test.go": "package y\n\nfunc TestYx(t *testing.T) {}\n",
+    "tests/x/x.go": "package x\n",
+    "tests/x/sub/s_test.go": "package sub\n\nfunc TestSub(t *testing.T) {}\n",
     "app/test/a_test.dart": "void main() { testWidgets('a real check', (t) async {}); }\n",
     "tests/demons/n.x-D1.patch": "",
 }
@@ -31,6 +34,9 @@ CASES = [
     ("D6", 'app/test/a_test.dart "a check nobody wrote"', "a check nobody wrote"),
     ("D7", "tests/x/x_test.go TestReal; tests/y TestOther; tests/x A20 deployed, rolled_back; "
            'tests/x A05 words_heard; app/test/a_test.dart "a real check" (tests/demons/n.x-D1.patch)', None),
+    ("D8", "TestGoneBare", "TestGoneBare"),
+    ("D9", "tests/x/x_test.go TestRe* (a kill test is one test: no family)", "TestRe"),
+    ("D10", "tests/x/x_test.go TestRea", "TestRea"),
 ]
 ASSERTIONS = {("A17", "page_byte_identical"), ("A20", "deployed"), ("A20", "rolled_back"), ("*", "words_heard")}
 
@@ -56,10 +62,11 @@ for w, _, name in CASES:
 
 # D46, D84 (n.proof): a seam's driver, whatever its status, is read as a kill test is: a Go
 # test no file defines, a path not in the repository, a test (or a family by its trailing *)
-# that the _test.go file named before it does not define is reported; a test a _test.go of
-# the package directory named before it defines is not. Known limit: only PROBE_PATH's form
-# is a path, so in "app/test/a_test.dart, nothing.dart" nothing.dart is not read (n.app->n.proof
-# named seam_stamps.dart so) and a test after it is held to a_test.dart's context.
+# that the path named before it does not hold is reported: a _test.go holds its own tests, a
+# directory (or a glob, or a path through ..) its package's, any other path none; a test with
+# no path before it is looked up in every _test.go. Known limit: only PROBE_PATH's form is a
+# path, so in "app/test/a_test.dart, nothing.dart" nothing.dart is not read (n.app->n.proof
+# named seam_stamps.dart so) and a test after it is held to a_test.dart, which holds none.
 SEAMS = [
     ({"seam": "n.a->n.b", "driver": "tests/x (TestGone and kill tests); tests/x/x_test.go TestReal"}, "TestGone"),
     ({"seam": "n.b->n.c", "driver": "tests/x/x_test.go TestReal; tests/y TestOth*; acceptance A05"}, None),
@@ -69,7 +76,14 @@ SEAMS = [
     ({"seam": "n.f->n.g", "driver": "tests/x TestReal, TestWide; tests/x/w_test.go TestWide"}, None),
     ({"seam": "n.g->n.h", "driver": "tests/x/x_test.go TestOth*"}, "TestOth*"),
     ({"seam": "n.j->n.k", "driver": "tests/x TestReal, TestOther"}, "TestOther"),
-    ({"seam": "n.h->n.i", "driver": "app/test/a_test.dart, nothing.dart TestOther"}, None),
+    ({"seam": "n.h->n.i", "driver": "app/test/a_test.dart, nothing.dart TestOther"}, "TestOther"),
+    ({"seam": "n.k->n.l", "driver": "acceptance A05, TestGoneBare"}, "TestGoneBare"),
+    ({"seam": "n.l->n.m", "driver": "acceptance A05, TestWide"}, None),
+    ({"seam": "n.m->n.n", "driver": "tests/x/x_test.go TestRea"}, "TestRea"),
+    ({"seam": "n.n->n.o", "driver": "tests/x TestSub"}, "TestSub"),
+    ({"seam": "n.o->n.p", "driver": "tests/y/x_test.go TestReal"}, "TestReal"),
+    ({"seam": "n.p->n.q", "driver": "tests/x/*_test.go TestWide; tests/y/../x/x_test.go TestReal; tests/x/s*b TestSub"}, None),
+    ({"seam": "n.q->n.r", "driver": "tests/x/x.go TestReal"}, "TestReal"),
     ({"seam": "n.i->n.j", "status": "pending", "driver": "tests/y/y_test.go TestReal"}, "TestReal"),
 ]
 with tempfile.TemporaryDirectory() as d:
