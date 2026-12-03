@@ -1,0 +1,160 @@
+#!/usr/bin/env python3
+"""D49 (n.proof): the Status table or a release's notes never give a scenario a state the
+cited server run does not show. Run: python3 -I tests/acceptance/test_status.py"""
+import contextlib
+import io
+import json
+import os
+import subprocess
+import sys
+import tempfile
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import status  # noqa: E402
+
+RUN = "47031998770"
+SHA = "4f018ff6d39c32191d22d14bb586d5e1a3b190a7"
+# The gate jobs' SUMMARY in server run 47031998770 (v0.0.5), A15 red on both architectures.
+V005 = {f"A{n:02d}": "pass" for n in range(1, 21)} | {"A15": "fail", "A19": "blocked"}
+LOG = ("2026-12-03T04:35:33.8216616Z SUMMARY {" + ", ".join(f'"Test{k}": "{v}"' for k, v in sorted(V005.items()))
+       + ', "TestManifest": "pass", "TestNonVacuity": "pass"}\n')
+
+
+def readme(states, run=RUN):
+    rows = "".join(f"| {k} | what it proves | {v} |\n" for k, v in sorted(states.items()))
+    return (f"# Plebian\n\n## Status\n\nFrom CI run {run} (server) on commit 4f018ff and app run 47028965058 on 6b0a7e0:\n\n"
+            f"| Scenario | What it proves | State |\n|---|---|---|\n{rows}\n## Install\n\n| A01 | not the table | fail |\n")
+
+
+def notes(pass_, blocked, run=RUN, fail=""):
+    return (f"Plebian v0.0.5, from commit 4f018ff (server run {run}, gate green).\n\n- Pass: {pass_}.\n"
+            f"- A05 and A06 pass on both halves.\n- Blocked: {blocked} (no live model key in CI).\n" + (f"- Fail: {fail}.\n" if fail else ""))
+
+
+S = status.summary(LOG)
+SERVER = ".github/workflows/server.yml"
+PUSH = {"head_sha": SHA, "path": SERVER, "event": "push"}
+BOTH = {"amd64": S, "arm64": S}
+TRUE = {k: v + (" (server half)" if k == "A05" else "") for k, v in V005.items()}
+PUBLISHED = dict(TRUE, A15="pass")
+fails = []
+
+
+def expect(name, got, *words):
+    if words and not (got and all(any(w in d for d in got) for w in words)):
+        fails.append(f"{name}: wanted a disagreement naming {words}, said {got}")
+    if not words and got:
+        fails.append(f"{name}: wanted none, said {got}")
+
+
+expect("v0.0.5's table", status.disagreements(RUN, BOTH, readme(PUBLISHED)), "A15: 'pass' in README.md")
+expect("v0.0.5's notes", status.disagreements(RUN, BOTH, readme(TRUE), notes("A01–A18, A20", "A19")), "A15: 'pass' in the notes")
+expect("a matching table", status.disagreements(RUN, BOTH, readme(TRUE)))
+expect("matching notes and sha", status.disagreements(RUN, BOTH, readme(TRUE), notes("A01–A14, A16–A18, A20", "A19", fail="A15"),
+                                                      PUSH, SHA))
+expect("a scenario red on one architecture", status.disagreements(RUN, {"amd64": S, "arm64": dict(S, A03="fail")}, readme(TRUE)),
+       "A03: 'pass' in README.md; server run 47031998770 shows fail on arm64")
+expect("a cell that is no state", status.disagreements(RUN, BOTH, readme(dict(TRUE, A04="green"))), "A04: 'green' in README.md")
+expect("a scenario with no row", status.disagreements(RUN, BOTH, readme({k: v for k, v in TRUE.items() if k != "A07"})), "A07: server run")
+expect("a row the run lacks", status.disagreements(RUN, BOTH, readme(dict(TRUE, A21="pass"))), "A21: in README.md, not in server run")
+expect("an architecture's summary missing", status.disagreements(RUN, {"amd64": S, "arm64": None}, readme(TRUE)), "no SUMMARY for arm64")
+expect("another run cited", status.disagreements(RUN, BOTH, readme(TRUE, run="47076226106")), "cites server run 47076226106, not 47031998770")
+expect("notes citing another run", status.disagreements(RUN, BOTH, readme(TRUE), notes("A01–A14, A16–A18, A20", "A19", run="1", fail="A15")),
+       "the notes cite server run 1")
+expect("a scenario the notes leave out", status.disagreements(RUN, BOTH, readme(TRUE), notes("A01–A14, A16–A18, A20", "A19")),
+       "A15: server run 47031998770 shows fail on amd64; no A15 in the notes")
+expect("a run of another commit", status.disagreements(RUN, BOTH, readme(TRUE), None, dict(PUSH, head_sha="0" * 40), SHA),
+       f"tested {'0' * 40}, not {SHA}")
+expect("a run of another workflow", status.disagreements(RUN, BOTH, readme(TRUE), None, dict(PUSH, path=".github/workflows/demons.yml"), SHA),
+       "not of .github/workflows/server.yml")
+# Run 47076245284: server.yml on pull_request, head_sha b8e0289 (the PR head) beside push run
+# 47076226106 of the same head_sha; it tested refs/pull/N/merge, not b8e0289.
+B8E = "b8e0289e553a4c597d952efb865978910f4e4a21"
+expect("a pull_request run of the commit released", status.disagreements("47076245284", BOTH, readme(TRUE, run="47076245284"), None,
+                                                                          {"head_sha": B8E, "path": SERVER, "event": "pull_request"}, B8E),
+       "server run 47076245284 is a pull_request run, not a push run")
+expect("a state cell capitalised as the notes' lines are", status.disagreements(RUN, BOTH, readme(dict(TRUE, A01="Pass")),
+                                                                                notes("A01–A14, A16–A18, A20", "A19", fail="A15"), PUSH, SHA))
+expect("a scenario given two rows", status.disagreements(RUN, BOTH, readme(TRUE).replace("| A01 |", "| A15 | what it proves | pass |\n| A01 |", 1)),
+       "A15: given 2 states in README.md ('pass', 'fail')")
+expect("a scenario on two lines of the notes", status.disagreements(RUN, BOTH, readme(TRUE), notes("A01–A20", "A19", fail="A15")),
+       "A15: given 2 states in the notes ('pass', 'fail')", "A19: given 2 states in the notes ('pass', 'blocked')")
+expect("state words in lower case", status.disagreements(RUN, BOTH, readme(TRUE), notes("A01–A18, A20", "A19").replace("- Pass:", "- pass:")),
+       "A15: 'pass' in the notes")
+for form in ("* Pass:", "**Pass:**", "Pass:", "- Pass -"):
+    expect(f"notes stating scenarios as {form!r}", status.disagreements(RUN, BOTH, readme(TRUE),
+                                                                        notes("A01–A18, A20", "A19").replace("- Pass:", form).replace("- Blocked:", form.replace("Pass", "Blocked"))),
+           'the notes name a scenario in no line read as a state: "- Pass: "')
+expect("notes naming no scenario", status.disagreements(RUN, BOTH, readme(TRUE), "Plebian v0.0.6: the server and the APK. A100 and BA15 are no ids.\n"))
+
+
+def main(text, *args, notes=None):
+    """status.main on README text (and notes text, as --notes), the run fetched as server run RUN of SHA."""
+    with tempfile.TemporaryDirectory() as d:
+        path, npath = os.path.join(d, "README.md"), os.path.join(d, "v0.0.5.md")
+        for p, t in ((path, text), (npath, notes or "")):
+            with open(p, "w", encoding="utf-8") as f:
+                f.write(t)
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            code = status.main(["check", path, *args] + (["--notes", npath] if notes is not None else []))
+    return code, out.getvalue()
+
+
+# fetch, gh answering from canned bodies: the run, its jobs (filter=all adds the first attempt's,
+# which passed A03 on arm64), and each job's log by id; arm64 alone shows A03 fail.
+ARM = dict(V005, A03="fail")
+JOBS = [{"id": 11, "name": "plan"}, {"id": 12, "name": "server (amd64)"}, {"id": 13, "name": "server (arm64)"}, {"id": 14, "name": "gate"}]
+OLD = [{"id": 2, "name": "server (amd64)"}, {"id": 3, "name": "server (arm64)"}]
+
+
+def log(states):
+    return "SUMMARY " + json.dumps({f"Test{k}": v for k, v in states.items()}) + "\n"
+
+
+def canned(failing=()):
+    base = f"repos/{{owner}}/{{repo}}/actions/runs/{RUN}"
+    bodies = {base: json.dumps(PUSH)}
+    for f, jobs in (("latest", JOBS), ("all", JOBS + OLD)):
+        bodies[f"{base}/jobs?filter={f}&per_page=100&page=1"] = json.dumps({"total_count": len(jobs), "jobs": jobs})
+    for i, states in ((12, V005), (13, ARM), (2, V005), (3, V005)):
+        bodies[f"repos/{{owner}}/{{repo}}/actions/jobs/{i}/logs"] = log(states)
+
+    def gh(path):
+        if path not in bodies or any(path.endswith(f"/jobs/{i}/logs") for i in failing):
+            raise subprocess.CalledProcessError(1, ["gh", "api", path])
+        return bodies[path].encode()
+    return gh
+
+
+real_gh = status.gh
+status.gh = canned()
+got = status.fetch(RUN)
+if got != (PUSH, {"amd64": status.summary(log(V005)), "arm64": status.summary(log(ARM))}):
+    fails.append(f"fetch: wanted the run and amd64 A03 pass, arm64 A03 fail from the latest attempt's gate jobs, got {got}")
+status.gh = canned(failing=(13,))
+got = status.fetch(RUN)
+if got[1]["arm64"] is not None or got[1]["amd64"] != S:
+    fails.append(f"fetch: a log that cannot be fetched read as a summary: {got}")
+expect("fetch: an architecture's log not fetched", status.disagreements(RUN, got[1], readme(TRUE), None, got[0], SHA), "no SUMMARY for arm64")
+status.gh = real_gh
+
+status.fetch = lambda run_id: (PUSH, BOTH) if run_id == RUN else (_ for _ in ()).throw(AssertionError(run_id))
+for name, got, want in [
+    ("main: a matching README, the commit released", main(readme(TRUE), "--sha", SHA), 0),
+    ("main: the run tested another commit", main(readme(TRUE), "--sha", "0" * 40), 1),
+    ("main: a README citing two runs", main(readme(TRUE).replace("on 6b0a7e0:", "on 6b0a7e0, server run 47076226106:"), "--sha", SHA), 1),
+]:
+    if got[0] != want:
+        fails.append(f"{name}: wanted exit {want}, got {got[0]}: {got[1]}")
+got = main(readme(TRUE), "--sha", SHA, notes=notes("A01–A18, A20", "A19"))
+if got[0] != 1 or "DISAGREE A15: 'pass' in the notes" not in got[1]:
+    fails.append(f"main: v0.0.5's notes with a README that agrees, --notes and --sha: wanted exit 1 naming A15, got {got[0]}: {got[1]}")
+expect("a Status paragraph citing two runs", status.disagreements(RUN, BOTH, readme(TRUE).replace("on 6b0a7e0:", "on 6b0a7e0, server run 47076226106:")),
+       "cites server run 47031998770, 47076226106, not 47031998770")
+if status.summary('SUMMARY {"TestA15": "pass"}\n' + LOG) != S:
+    fails.append("a log whose last SUMMARY line shows A15 fail read by an earlier one")
+if status.summary("no summary here\n") is not None:
+    fails.append("a log with no SUMMARY line read as one")
+if fails:
+    sys.exit("test_status.py: " + "\n".join(fails))
+print("ok: the Status table and the notes hold the cited run's states")

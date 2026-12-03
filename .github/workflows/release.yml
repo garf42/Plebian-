@@ -3,6 +3,8 @@ name: release
 # A release is cut by pushing a tag, or by committing release/next ("<tag> <commit>")
 # with its notes in release/<tag>.md: the release is then built from that commit and the
 # tag is created with the release. A release made by hand in GitHub gets its assets added.
+# A release asked through release/next is refused while the README.md or release/<tag>.md of
+# the asking commit disagrees with the server run it cites (tests/acceptance/status.py).
 on:
   push:
     tags: ['v*']
@@ -11,6 +13,7 @@ on:
 
 permissions:
   contents: write
+  actions: read # the cited server run's gate logs (tests/acceptance/status.py)
 
 # One release at a time; a second request for the same tag waits and then finds it made.
 concurrency:
@@ -48,6 +51,19 @@ jobs:
           if t=$(git rev-parse -q --verify "refs/tags/$tag^{commit}"); then [ "$t" = "$sha" ] || { echo "tag $tag is at $t, not $sha"; exit 1; }; fi
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
+      # On a release asked through release/next, nothing is built while the asking commit's
+      # README.md Status table, or its release/<tag>.md, gives a scenario a state the server
+      # run they cite does not show, or that run is not a push run of the commit released
+      # (n.proof D49). A tag pushed by hand is the owner's own act and is not checked.
+      - name: The Status table and the notes hold the cited server run's states
+        if: steps.w.outputs.skip != 'true' && github.ref_type != 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.w.outputs.tag }}
+          SHA: ${{ steps.w.outputs.sha }}
+        run: |
+          notes=(); if [ -f "release/$TAG.md" ]; then notes=(--notes "release/$TAG.md"); fi
+          python3 -I tests/acceptance/status.py check README.md "${notes[@]}" --sha "$SHA"
 
   server:
     needs: which

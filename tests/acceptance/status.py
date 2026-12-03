@@ -1,0 +1,182 @@
+#!/usr/bin/env python3
+"""The scenario states a server run shows, and whether README.md's Status table and a
+release's notes give each scenario that state (n.proof D49).
+
+  status.py show RUN_ID
+      each scenario's state on amd64 and arm64, from the SUMMARY line compare_runs.py
+      prints in server.yml's gate jobs "server (amd64)" and "server (arm64)" (gh api, REST)
+  status.py check README [--run RUN_ID] [--notes release/<tag>.md] [--sha SHA]
+      exit 1, one DISAGREE line each, when:
+      - the Status table gives a scenario a state (its State cell's first word: pass, fail
+        or blocked) other than the run's on either architecture, or more than one row, or
+        a run's scenario has no row, or a row names a scenario the run lacks;
+      - an architecture's SUMMARY is missing from the run;
+      - the Status paragraph cites a server run ("run N (server)", "server run N") other
+        than RUN_ID, or none; without --run, RUN_ID is the one it cites;
+      - with --notes holding "- Pass:", "- Blocked:" or "- Fail:" lines (at the start of a
+        line, the state word in any case; ids and ranges, "A01–A18, A20"): the same for
+        those lines (a scenario on two of them, or twice on one, is a disagreement), and the
+        notes must cite RUN_ID too; notes naming a scenario (A01…) in no such line are
+        refused, so a state written in another form is never published unread; notes
+        naming none, or a tag message, are not read;
+      - with --sha: the run is not a push run of server.yml whose head commit is SHA. The
+        rule is exact: the run cited tested the very commit released (release.yml, on a
+        release asked through release/next, whose commit carries the README and notes), so
+        a state is never carried over from a run of another tree; a pull_request run has the
+        PR head as its head commit but tested refs/pull/N/merge, another tree.
+"""
+import json
+import re
+import subprocess
+import sys
+
+ARCHES = ("amd64", "arm64")
+STATES = ("pass", "fail", "blocked")
+SERVER_RUN = re.compile(r"\brun (\d+) \(server\)|\bserver run (\d+)")
+NOTE_LINE = re.compile(r"^- (Pass|Blocked|Fail): (.*)$", re.M | re.I)
+SCENARIO = re.compile(r"\bA\d\d\b")
+ID_RANGE = re.compile(r"\bA(\d\d)(?:\s*[–-]\s*A(\d\d))?")
+
+
+def gh(path):
+    return subprocess.run(["gh", "api", path], capture_output=True, check=True).stdout
+
+
+def fetch(run_id):
+    """The run (its json: head_sha, path, event) and {arch: summary or None}; a log that
+    cannot be fetched gives None, which compare refuses."""
+    run = json.loads(gh(f"repos/{{owner}}/{{repo}}/actions/runs/{run_id}"))
+    jobs, page = [], 1
+    while True:
+        b = json.loads(gh(f"repos/{{owner}}/{{repo}}/actions/runs/{run_id}/jobs?filter=latest&per_page=100&page={page}"))
+        jobs += b["jobs"]
+        if len(jobs) >= b["total_count"] or not b["jobs"]:
+            break
+        page += 1
+    summaries = {}
+    for arch in ARCHES:
+        summaries[arch] = None
+        for j in (j for j in jobs if j["name"] == f"server ({arch})"):
+            try:
+                summaries[arch] = summary(gh(f"repos/{{owner}}/{{repo}}/actions/jobs/{j['id']}/logs").decode("utf-8", "replace"))
+            except subprocess.CalledProcessError:
+                pass
+    return run, summaries
+
+
+def summary(log):
+    """The scenarios (A01…) of the last SUMMARY line in a gate job's log, or None."""
+    found = None
+    for line in log.splitlines():
+        m = re.search(r"(?:^|\s)SUMMARY (\{.*\})\s*$", line)
+        if m:
+            found = m.group(1)
+    if found is None:
+        return None
+    return {t[4:]: s for t, s in json.loads(found).items() if re.fullmatch(r"TestA\d\d", t)}
+
+
+def table(readme):
+    """The Status section's text and its rows {scenario: [state cell, ...]}."""
+    m = re.search(r"^## Status\n(.*?)(?=^## |\Z)", readme, re.M | re.S)
+    sec = m.group(1) if m else ""
+    rows = {}
+    for line in sec.splitlines():
+        r = re.match(r"^\|\s*(A\d\d)\s*\|.*\|\s*([^|]*?)\s*\|\s*$", line)
+        if r:
+            rows.setdefault(r.group(1), []).append(r.group(2))
+    return sec, rows
+
+
+def notes_rows(notes):
+    rows = {}
+    for state, ids in NOTE_LINE.findall(notes):
+        for a, b in ID_RANGE.findall(ids):
+            for n in range(int(a), int(b or a) + 1):
+                rows.setdefault(f"A{n:02d}", []).append(state.lower())
+    return rows
+
+
+def cited(text):
+    return {a or b for a, b in SERVER_RUN.findall(text)}
+
+
+def compare(where, rows, run_id, summaries):
+    out = []
+    for arch in ARCHES:
+        s = summaries.get(arch)
+        if s is None:
+            out.append(f"server run {run_id} holds no SUMMARY for {arch}")
+            continue
+        for sc in sorted(set(s) | set(rows)):
+            if sc not in s:
+                out.append(f"{sc}: in {where}, not in server run {run_id} on {arch}")
+            elif sc not in rows:
+                out.append(f"{sc}: server run {run_id} shows {s[sc]} on {arch}; no {sc} in {where}")
+            elif len(rows[sc]) > 1:
+                out.append(f"{sc}: given {len(rows[sc])} states in {where} ({', '.join(map(repr, rows[sc]))})")
+            else:
+                said = (rows[sc][0].split() or [""])[0].strip(".,;:()").lower()
+                if said not in STATES or said != s[sc]:
+                    out.append(f"{sc}: {rows[sc][0]!r} in {where}; server run {run_id} shows {s[sc]} on {arch}")
+    return out
+
+
+def disagreements(run_id, summaries, readme, notes=None, run=None, sha=None):
+    run_id = str(run_id)
+    sec, rows = table(readme)
+    out = []
+    c = cited(sec)
+    if c != {run_id}:
+        out.append(f"README.md's Status paragraph cites server run {', '.join(sorted(c)) or 'none'}, not {run_id}")
+    out += compare("README.md", rows, run_id, summaries)
+    if notes is not None and not NOTE_LINE.search(notes) and SCENARIO.search(notes):
+        out.append('the notes name a scenario in no line read as a state: "- Pass: ", "- Blocked: " or "- Fail: " '
+                   'at the start of a line, then its ids')
+    if notes is not None and NOTE_LINE.search(notes):
+        c = cited(notes)
+        if c != {run_id}:
+            out.append(f"the notes cite server run {', '.join(sorted(c)) or 'none'}, not {run_id}")
+        out += compare("the notes", notes_rows(notes), run_id, summaries)
+    if sha is not None:
+        if run["path"] != ".github/workflows/server.yml":
+            out.append(f"run {run_id} is a run of {run['path']}, not of .github/workflows/server.yml")
+        if run["event"] != "push":
+            out.append(f"server run {run_id} is a {run['event']} run, not a push run of the commit released")
+        if run["head_sha"] != sha:
+            out.append(f"server run {run_id} tested {run['head_sha']}, not {sha}, the commit released")
+    return out
+
+
+def main(argv):
+    if len(argv) == 2 and argv[0] == "show":
+        _, s = fetch(argv[1])
+        for arch in ARCHES:
+            print(f"{arch}: " + (" ".join(f"{k}={v}" for k, v in sorted(s[arch].items())) if s[arch] else "no SUMMARY"))
+        return 0
+    if len(argv) >= 2 and argv[0] == "check" and len(argv) % 2 == 0:
+        opts = dict(zip(argv[2::2], argv[3::2]))
+        if set(opts) - {"--run", "--notes", "--sha"}:
+            sys.exit(__doc__)
+        readme = open(argv[1], encoding="utf-8").read()
+        notes = open(opts["--notes"], encoding="utf-8").read() if "--notes" in opts else None
+        run_id = opts.get("--run")
+        if run_id is None:
+            c = cited(table(readme)[0])
+            if len(c) != 1:
+                print(f"DISAGREE README.md's Status paragraph cites server run {', '.join(sorted(c)) or 'none'}, not one")
+                return 1
+            run_id = c.pop()
+        run, s = fetch(run_id)
+        for arch in ARCHES:
+            print(f"{arch}: " + (" ".join(f"{k}={v}" for k, v in sorted(s[arch].items())) if s[arch] else "no SUMMARY"))
+        bad = disagreements(run_id, s, readme, notes, run, opts.get("--sha"))
+        for d in bad:
+            print("DISAGREE " + d)
+        print(f"status: server run {run_id} ({run['head_sha'][:7]}): " + ("disagrees" if bad else "agrees"))
+        return 1 if bad else 0
+    sys.exit(__doc__)
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
