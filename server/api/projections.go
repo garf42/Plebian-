@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -502,30 +503,45 @@ func (a *Server) patchTap(w http.ResponseWriter, r *http.Request, _ string) {
 
 func (a *Server) open(w http.ResponseWriter, r *http.Request, _ string) {
 	ctx := r.Context()
-	items := func(q string) []map[string]any {
+	// A query that fails answers 500, never an empty list: a draft waiting for the owner's
+	// word that drops out of the open items unreported is a loop the owner can no longer
+	// close (G198: the drafts' read names its index, so a missing index is a failure here).
+	items := func(q string) ([]map[string]any, error) {
 		out := []map[string]any{}
 		rows, err := a.S.DB.QueryContext(ctx, q)
 		if err != nil {
-			return out
+			return nil, err
 		}
 		defer rows.Close()
 		for rows.Next() {
 			var id int64
-			var kind, text, at string
-			rows.Scan(&id, &kind, &text, &at)
-			m := map[string]any{"id": strconv.FormatInt(id, 10), "kind": kind, "text": text, "at": at}
+			var kind string
+			var text, at sql.NullString
+			if err := rows.Scan(&id, &kind, &text, &at); err != nil {
+				return nil, err
+			}
+			m := map[string]any{"id": strconv.FormatInt(id, 10), "kind": kind, "text": text.String, "at": at.String}
 			if kind == "draft" {
-				m["shown"] = text
+				m["shown"] = text.String
 			}
 			out = append(out, m)
 		}
-		return out
+		return out, rows.Err()
 	}
-	writeJSON(w, map[string]any{
-		"questions": items(`SELECT id, 'question', text, (SELECT at FROM turns WHERE id=opened_turn) FROM loops WHERE kind='question' AND closed_turn IS NULL ORDER BY id`),
-		"drafts":    items(`SELECT id, 'draft', shown, shown_at FROM drafts INDEXED BY drafts_waiting WHERE state='waiting' ORDER BY id`),
-		"orders":    items(`SELECT id, 'order', text, (SELECT at FROM turns WHERE id=opened_turn) FROM loops WHERE kind='order' AND closed_turn IS NULL ORDER BY id`),
-	})
+	out := map[string]any{}
+	for _, q := range []struct{ key, sql string }{
+		{"questions", `SELECT id, 'question', text, (SELECT at FROM turns WHERE id=opened_turn) FROM loops WHERE kind='question' AND closed_turn IS NULL ORDER BY id`},
+		{"drafts", `SELECT id, 'draft', shown, shown_at FROM drafts INDEXED BY drafts_waiting WHERE state='waiting' ORDER BY id`},
+		{"orders", `SELECT id, 'order', text, (SELECT at FROM turns WHERE id=opened_turn) FROM loops WHERE kind='order' AND closed_turn IS NULL ORDER BY id`},
+	} {
+		v, err := items(q.sql)
+		if err != nil {
+			http.Error(w, "", http.StatusInternalServerError)
+			return
+		}
+		out[q.key] = v
+	}
+	writeJSON(w, out)
 }
 
 // search counts per body. shortcut: scans every row; the lamp (n.recall/n.underlay)

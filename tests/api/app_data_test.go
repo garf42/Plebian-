@@ -339,3 +339,23 @@ func TestTapCarriesItsStretch(t *testing.T) {
 		t.Fatalf("the tap answered %d without its stretch %d: %v", code, id, out)
 	}
 }
+
+// n.api D12: GET /v1/open answers 500 when a projection query fails, never an empty list:
+// the waiting drafts are read off their index by name (G198), so with the index gone the
+// drafts waiting for the owner's word would drop out of the open items with nothing
+// reporting it.
+func TestOpenFailsLoudly(t *testing.T) {
+	p := pairedServer(t, api.Hooks{})
+	if _, err := p.k.S.DB.Exec(`INSERT INTO drafts(turn, call_id, step, tool, call, payload, shown, state, shown_at) VALUES(1, 'toolu_1', 'mail_send bob@example.test', 'mail_send', '{}', '{}', 'to bob: the culvert invoice', 'waiting', '2026-11-27T10:00:00Z')`); err != nil {
+		t.Fatal(err)
+	}
+	if code, out := p.do("GET", "/v1/open", "", false); code != 200 || len(out["drafts"].([]any)) != 1 {
+		t.Fatalf("with its index, the open items: %d %v, want the one waiting draft", code, out)
+	}
+	if _, err := p.k.S.DB.Exec(`DROP INDEX drafts_waiting`); err != nil {
+		t.Fatal(err)
+	}
+	if code, out := p.do("GET", "/v1/open", "", false); code != 500 {
+		t.Fatalf("with the drafts' index gone the open items answered %d %v, want 500", code, out)
+	}
+}
