@@ -175,10 +175,10 @@ func init() {
 			// next exchange; the other model, asked after, still opens at the start. B is read
 			// where the server holds it, each model's budget row in the store.
 			start, floor := 32000, 16000
-			first := len(st15.movedFirst) == 1 && st15.movedFirst[0] == start
+			held := len(st15.movedFirst) == 1 && st15.movedFirst[0] == start
 			moved := len(st15.movedLater) == 1 && st15.movedLater[0] < start && st15.movedLater[0] >= floor
 			kept := len(st15.keptB) == 1 && st15.keptB[0] == start
-			c.Check("budget_per_model", first && moved && kept, "the failing model held B %v through its first exchange, then %v; the other model %v", st15.movedFirst, st15.movedLater, st15.keptB)
+			c.Check("budget_per_model", held && moved && kept, "the failing model held B %v through its first exchange, then %v; the other model %v", st15.movedFirst, st15.movedLater, st15.keptB)
 		},
 	})
 
