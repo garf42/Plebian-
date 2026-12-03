@@ -49,9 +49,11 @@ func openDrafts(t *testing.T, k *kit.Kit) []any {
 	return out.Drafts
 }
 
-// TP-07, n.loop D70: the agent drafting the same call again while its draft waits
-// supersedes the earlier draft: one draft waits, the earlier is closed unsettled
-// (superseded: no outcome, no tally beyond the new draft shown), and the open items hold one.
+// TP-07, n.loop D70, D71 (G202): the agent drafting the same call again while its draft
+// waits supersedes the earlier draft: one draft waits, the earlier is closed unsettled
+// (superseded: no outcome, no tally beyond the new draft shown), the open items hold one,
+// and the earlier draft's new state is sent on a draft event, as the release sends
+// released, so the app's thread closes it.
 func TestRedraftSupersedes(t *testing.T) {
 	s := &sends{}
 	invoice := `{"to":"bob@example.test","body":"the culvert invoice"}`
@@ -61,7 +63,7 @@ func TestRedraftSupersedes(t *testing.T) {
 		{Match: `drafted`, Reply: &model.Reply{Text: "Drafted."}},
 	}, Default: &model.Reply{Text: "Nothing new."}}, s)
 	k.Say("post bob the invoice for the culvert")
-	var outcomes int
+	var outcomes, waitingEvents int
 	k.S.DB.QueryRow(`SELECT COUNT(*) FROM outcomes WHERE kind='draft'`).Scan(&outcomes)
 	if states, got := draftStates(k), tallyOf(k, "mail_send bob@example.test"); len(states) != 2 || states[0] != "superseded" || states[1] != "waiting" ||
 		got != (tally{drafts: 2}) || outcomes != 0 || len(s.sent()) != 0 {
@@ -70,5 +72,20 @@ func TestRedraftSupersedes(t *testing.T) {
 	}
 	if open := openDrafts(t, k); len(open) != 1 || open[0].(map[string]any)["id"] != "2" {
 		t.Fatalf("the open items hold drafts %v, not the one waiting (draft 2)", open)
+	}
+	k.S.DB.QueryRow(`SELECT COUNT(*) FROM events WHERE type='draft' AND json_extract(body, '$.state')='waiting'`).Scan(&waitingEvents)
+	var superseded []int64
+	rows, err := k.S.DB.Query(`SELECT json_extract(body, '$.draft_id') FROM events WHERE type='draft' AND json_extract(body, '$.state')='superseded' ORDER BY id`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for rows.Next() {
+		var id int64
+		rows.Scan(&id)
+		superseded = append(superseded, id)
+	}
+	rows.Close()
+	if len(superseded) != 1 || superseded[0] != 1 || waitingEvents != 2 {
+		t.Fatalf("draft events: superseded %v, %d waiting; want draft 1 superseded once after two shown, so the thread closes it", superseded, waitingEvents)
 	}
 }

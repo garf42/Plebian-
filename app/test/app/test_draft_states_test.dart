@@ -175,21 +175,24 @@ void main() {
     }
   });
 
-  testWidgets('the loop releasing a waiting draft closes it in the thread', (t) async {
-    phone(t);
-    final m = await model(FakeApi());
-    final shown = fx.thread.firstWhere((e) => e['draft_id'] == 12)['shown'] as String;
-    Widget draft() => host(m, Scaffold(body: ListView(children: [EventItem(m.thread.firstWhere((e) => e['draft_id'] == 12))])));
-    await t.pumpWidget(draft());
-    await t.pumpAndSettle();
-    expect(glassOf(t, shown).open, isTrue);
-    // What server/loop emits when the question line passes: the draft's id and its state.
-    m.on({'id': '90', 'at': '2026-11-16T07:11:00-05:00', 'type': 'draft', 'draft_id': 12, 'state': 'released'});
-    await t.pumpWidget(draft());
-    await t.pumpAndSettle();
-    expect((glassOf(t, shown).kind, glassOf(t, shown).open), (Kind.clear, false));
-    expect(find.text('PENDING'), findsNothing, reason: 'a released draft no longer waits on the owner');
-  });
+  // What server/loop emits when the question line passes (released) or when the agent drafts
+  // the same call again (superseded): the draft's id and its state.
+  for (final state in ['released', 'superseded']) {
+    testWidgets('the loop closing a waiting draft as $state closes it in the thread', (t) async {
+      phone(t);
+      final m = await model(FakeApi());
+      final shown = fx.thread.firstWhere((e) => e['draft_id'] == 12)['shown'] as String;
+      Widget draft() => host(m, Scaffold(body: ListView(children: [EventItem(m.thread.firstWhere((e) => e['draft_id'] == 12))])));
+      await t.pumpWidget(draft());
+      await t.pumpAndSettle();
+      expect(glassOf(t, shown).open, isTrue);
+      m.on({'id': '90', 'at': '2026-11-16T07:11:00-05:00', 'type': 'draft', 'draft_id': 12, 'state': state});
+      await t.pumpWidget(draft());
+      await t.pumpAndSettle();
+      expect((glassOf(t, shown).kind, glassOf(t, shown).open), (Kind.clear, false));
+      expect(find.text('PENDING'), findsNothing, reason: 'a $state draft no longer waits on the owner');
+    });
+  }
 
   testWidgets('a state this build does not name is never drawn waiting on the owner', (t) async {
     phone(t);

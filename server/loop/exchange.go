@@ -1041,8 +1041,21 @@ func (l *Loop) makeDraft(ctx context.Context, turn int64, id, name string, class
 			payload, shown = p, sh
 		}
 	}
-	// The repeat that is drafted again supersedes the earlier waiting draft of the same call.
-	l.S.DB.ExecContext(ctx, `UPDATE drafts SET state='superseded' WHERE tool=? AND call=? AND state='waiting'`, name, input)
+	// The repeat that is drafted again supersedes the earlier waiting draft of the same call:
+	// closed unsettled, and its new state sent, as the release sends released (G202).
+	var superseded []int64
+	if rows, err := l.S.DB.QueryContext(ctx, `UPDATE drafts SET state='superseded' WHERE tool=? AND call=? AND state='waiting' RETURNING id`, name, input); err == nil {
+		for rows.Next() {
+			var d int64
+			if rows.Scan(&d) == nil {
+				superseded = append(superseded, d)
+			}
+		}
+		rows.Close()
+	}
+	for _, d := range superseded {
+		l.emit(ctx, "draft", map[string]any{"draft_id": d, "state": "superseded"}, turn)
+	}
 	res, err := l.S.DB.ExecContext(ctx, `INSERT INTO drafts(turn, call_id, step, tool, call, payload, shown, state, shown_at) VALUES(?,?,?,?,?,?,?, 'waiting', ?)`,
 		turn, id, step(name, input), name, input, payload, shown, at)
 	if err != nil {
