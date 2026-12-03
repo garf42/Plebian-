@@ -1,9 +1,12 @@
 #!/usr/bin/env python3
 """Compare two acceptance runs (separate processes): every assertion and every scenario
 must have the same outcome in both, and a scenario passes only when it passes in both.
-Prints one line per scenario and a JSON summary line; exits 1 if the runs disagree.
-`compare_runs.py gate <results>` reads that summary line and exits 1 unless the release
-gate holds (gate)."""
+Prints one line per scenario, a JSON summary line ("SUMMARY {...}") and one line per
+disagreement ("DISAGREE <what>: run1=… run2=…"); exits 1 if the runs disagree.
+`compare_runs.py gate <results>` reads those lines of the printed results alone: it exits 1
+unless the release gate holds on the first SUMMARY line (gate) and no line is a DISAGREE
+line, so the gate step, not the exit of the step that printed them, holds the runs'
+disagreement (n.proof D55); a results file with no SUMMARY line is red."""
 import json
 import re
 import sys
@@ -71,8 +74,8 @@ def gate(summary, expected):
 
 
 def check_gate(results, repo):
-    """compare_runs.py gate: exit 1 unless the gate holds on the SUMMARY line in results,
-    expecting every test a shard of repo's server.yml matches whole; it fails closed when
+    """compare_runs.py gate: exit 1 unless the gate holds on the SUMMARY line in results and
+    results holds no DISAGREE line (D55), expecting every test a shard of repo's server.yml matches whole; it fails closed when
     server.yml or the tests cannot be read or no shard matches a test (D52)."""
     try:
         shards, _, tests = acceptance(repo)
@@ -83,10 +86,17 @@ def check_gate(results, repo):
     if not expected:
         print("gate: red: no shard of server.yml matches a test of tests/acceptance")
         return 1
-    s = json.loads([l for l in open(results, encoding="utf-8") if l.startswith("SUMMARY ")][0][8:])
+    lines = open(results, encoding="utf-8").read().split("\n")
+    s = json.loads([l for l in lines if l.startswith("SUMMARY ")][0][8:])
     bad = gate(s, expected)
-    print("gate:", "red " + " ".join(f"{t}={s.get(t)}" for t in bad) if bad else "green")
-    return 1 if bad else 0
+    disagree = [l[9:] for l in lines if l.startswith("DISAGREE ")]
+    if bad:
+        print("gate: red " + " ".join(f"{t}={s.get(t)}" for t in bad))
+    for d in disagree:
+        print(f"gate: red: the two runs disagree: {d}")
+    if not bad and not disagree:
+        print("gate: green")
+    return 1 if bad or disagree else 0
 
 
 def main(a, b):

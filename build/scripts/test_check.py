@@ -119,7 +119,7 @@ for name, text, want in (("with --sha", STEP % ' --sha "$SHA"', None), ("without
         bad.append(f"release.yml {name}: wanted {want or 'nothing'}, said {rel_errors}")
 # D54: server.yml's Release gate fails the server job: its run is the gate command alone under
 # if: always(), and no key that lets a failing step leave the job green (continue-on-error,
-# shell, defaults, working-directory, ...) is on the workflow, the server job or its steps.
+# shell, defaults, env, working-directory, ...) is on the workflow, the server job or its steps.
 # Mutants of the real file.
 SERVER = (Path(__file__).resolve().parents[2] / ".github" / "workflows" / "server.yml").read_text()
 GATE_STEP = "        run: " + check.GATE_RUN + "\n"
@@ -156,6 +156,9 @@ for name, text, want in (
         ("workflow with defaults", SERVER.replace("\njobs:\n", "\ndefaults:\n  run:\n    shell: sh -c 'exit 0' {0}\n\njobs:\n"), "defaults"),
         ("gate with working-directory", SERVER.replace(GATE_IF, "        working-directory: /tmp\n" + GATE_IF), "working-directory"),
         ("gate with timeout-minutes", SERVER.replace(GATE_IF, "        timeout-minutes: 0\n" + GATE_IF), "timeout-minutes"),
+        ("workflow with env", SERVER.replace("\njobs:\n", "\nenv:\n  BASH_ENV: /tmp/exit0\n\njobs:\n"), "has `env`"),
+        ("gate with env", SERVER.replace(GATE_IF, "        env:\n          BASH_ENV: /tmp/exit0\n" + GATE_IF), "has `env`"),
+        ("job with continue-on-error after its steps", SERVER + "    continue-on-error: true\n", "has `continue-on-error`"),
         ("not there", None, "server.yml cannot be read")):
     if text is not None and text == SERVER and name != "as it stands":
         bad.append(f"server.yml {name}: the mutant changed nothing")
