@@ -139,12 +139,11 @@ func (l *Loop) exchange(ctx context.Context, opener core.Opener, parts []core.Pa
 	// the drafts the agent's next move runs as drafted or changes, and that move's readings,
 	// which the next round's ledger settles. Redlines, which no reply closes, are released
 	// at round 0 whoever opened the exchange. A short reply's newest open loop is read after
-	// the release, leaving out what it released, so a loop past its line is no longer the
-	// newest one open (D48).
+	// the release, so a loop past its line is no longer open to be answered (D48).
 	releasing := func() {
-		released := l.release(ctx, true, answeredDrafts)
+		l.release(ctx, true, answeredDrafts)
 		if short != nil {
-			answeredDrafts = append(answeredDrafts, l.newestOpen(ctx, answeredAt, short, released)...)
+			answeredDrafts = append(answeredDrafts, l.newestOpen(ctx, answeredAt, short)...)
 			short = nil
 		}
 	}
@@ -348,7 +347,7 @@ func (l *Loop) call(ctx context.Context, routes []models.Route, start int, spots
 			// A refusal that names the model's limit, its own count or its output cap is
 			// learned, and the same route is asked again under what it taught.
 			var me *models.Error
-			if errors.As(err, &me) && l.Counter.Refused(rt.Model.ID, n, len(body), me) {
+			if errors.As(err, &me) && l.Counter.Refused(rt.Model, n, len(body), me) {
 				l.S.SetSetting(ctx, "counter", string(l.Counter.MarshalState()))
 				if retried != i {
 					retried, i, counted = i, i-1, me.Counted
@@ -359,7 +358,7 @@ func (l *Loop) call(ctx context.Context, routes []models.Route, start int, spots
 		if l.reports == nil {
 			l.reports = map[string]models.Report{}
 		}
-		l.reports[rt.Model.ID] = l.Counter.Observe(rt.Model.ID, len(body), l.reports[rt.Model.ID], resp.Usage)
+		l.reports[rt.Model.ID] = l.Counter.Observe(rt.Model, len(body), l.reports[rt.Model.ID], resp.Usage)
 		l.S.SetSetting(ctx, "counter", string(l.Counter.MarshalState()))
 		return resp, rt, nil
 	}
@@ -885,8 +884,17 @@ func (l *Loop) run(ctx context.Context, turn int64, id, name string, class tools
 	l.S.Durable(ctx, `UPDATE calls SET state='running' WHERE turn=? AND call_id=?`, turn, id)
 	l.emit(ctx, "step", map[string]any{"tool": name, "summary": summarize(input), "state": "running", "browser": name == "browse"}, turn)
 	since := l.markNow(ctx)
+	var inView [][]byte
+	for _, sh := range l.tail {
+		for _, p := range sh.Parts {
+			if p.Kind == core.PartOwner && p.Writer == core.Owner {
+				inView = append(inView, p.Text)
+			}
+		}
+	}
+	tctx := withOwnerInView(ctx, inView)
 	done := make(chan tools.Result, 1)
-	go func() { done <- runTool(ctx, t, input) }()
+	go func() { done <- runTool(tctx, t, input) }()
 	if res, ok := l.await(ctx, done, since); ok {
 		return l.finish(ctx, turn, id, name, class, input, res), ""
 	}

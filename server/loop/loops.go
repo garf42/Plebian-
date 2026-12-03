@@ -116,12 +116,6 @@ func (l *Loop) openRedlines(ctx context.Context, st string) []int64 {
 	return ids
 }
 
-// loopRef names a question (a loops row) or a draft (a drafts row): their ids count apart.
-type loopRef struct {
-	draft bool
-	id    int64
-}
-
 // release is TP-07's held-loop release, read as the outcome ledger settles each turn: a
 // redline left open longer than any redline of its step has stayed open, or a question
 // longer than any question has, is released (closed at the newest sheet). A draft is a
@@ -133,12 +127,11 @@ type loopRef struct {
 // in an exchange the owner opened they wait until the owner's reply has settled what it
 // settles (exchange), while redlines, which no reply closes, are released at once. The
 // drafts kept are those the owner's reply closed in this exchange, waiting only for the
-// exchange's end to settle them. It returns the questions and drafts it released.
-func (l *Loop) release(ctx context.Context, asked bool, kept []int64) map[loopRef]bool {
-	released := map[loopRef]bool{}
+// exchange's end to settle them.
+func (l *Loop) release(ctx context.Context, asked bool, kept []int64) {
 	n := l.tailFrom + int64(len(l.tail)) - 1
 	if n < 1 {
-		return released
+		return
 	}
 	type open struct {
 		id           int64
@@ -149,7 +142,7 @@ func (l *Loop) release(ctx context.Context, asked bool, kept []int64) map[loopRe
 		WHERE l.closed_turn IS NULL AND l.kind IN ('redline', 'question')
 		UNION ALL SELECT id, 'draft', '', shown_at FROM drafts WHERE state='waiting'`)
 	if err != nil {
-		return released
+		return
 	}
 	for rows.Next() {
 		var o open
@@ -171,19 +164,16 @@ func (l *Loop) release(ctx context.Context, asked bool, kept []int64) map[loopRe
 		switch o.kind {
 		case "draft":
 			if closedOne(l.S.DB.ExecContext(ctx, `UPDATE drafts SET state='released' WHERE id=? AND state='waiting'`, o.id)) {
-				released[loopRef{true, o.id}] = true
 				l.emit(ctx, "draft", map[string]any{"draft_id": o.id, "state": "released"}, n)
 			}
 		case "question":
 			if closedOne(l.S.DB.ExecContext(ctx, `UPDATE loops SET closed_turn=? WHERE id=? AND closed_turn IS NULL`, n, o.id)) {
-				released[loopRef{false, o.id}] = true
 				l.emit(ctx, "question", map[string]any{"question_id": o.id, "state": "closed"}, n)
 			}
 		default:
 			l.S.DB.ExecContext(ctx, `UPDATE loops SET closed_turn=? WHERE id=? AND closed_turn IS NULL`, n, o.id)
 		}
 	}
-	return released
 }
 
 // ownerBefore is the first turn of the exchange the owner's last message opened (0 when
@@ -341,24 +331,22 @@ func (l *Loop) answered(ctx context.Context, n int64, reply []byte) (drafts []in
 
 // newestOpen closes what a reply too short to retrace anything answers: the newest of the
 // loops open as it arrived (answered's short), every question and draft the newest sheet
-// holding any of them showed, leaving out those the exchange's release closed. A loop
-// past its line was released first, so an unrelated short reply turns down no draft, and
-// answers no question, the owner was no longer holding (D48); a draft the agent's next
-// move already ran as drafted or changed is still the newest one the reply answered, so
-// an approval answers no older question. The questions still open close at turn n, the
-// reply's; the drafts are returned, as answered returns them, and only a draft still
-// waiting at the exchange's end is turned down.
-func (l *Loop) newestOpen(ctx context.Context, n int64, short []asked, released map[loopRef]bool) []int64 {
-	var left []asked
+// holding any of them showed. The exchange's release has run first, so an unrelated short
+// reply turns down no draft, and answers no question, the owner was no longer holding
+// (D48): questions and drafts are released on one line, the question pool's, and the
+// newest is the youngest, so when the newest was released every older one was too, and
+// closing it again closes nothing (closeAsked; a draft no longer waiting settles nothing).
+// A draft the agent's next move already ran as drafted or changed is still the newest one
+// the reply answered, so an approval answers no older question. The questions still open
+// close at turn n, the reply's; the drafts are returned, as answered returns them, and
+// only a draft still waiting at the exchange's end is turned down.
+func (l *Loop) newestOpen(ctx context.Context, n int64, short []asked) []int64 {
 	var newest int64
 	for _, a := range short {
-		if !released[loopRef{a.draft, a.id}] {
-			left = append(left, a)
-			newest = max(newest, a.turn)
-		}
+		newest = max(newest, a.turn)
 	}
 	var closed []asked
-	for _, a := range left {
+	for _, a := range short {
 		if a.turn == newest {
 			closed = append(closed, a)
 		}
@@ -366,7 +354,9 @@ func (l *Loop) newestOpen(ctx context.Context, n int64, short []asked, released 
 	return l.closeAsked(ctx, n, closed)
 }
 
-// closeAsked closes the questions the reply at turn n answered, and returns the drafts.
+// closeAsked closes the questions the reply at turn n answered, and returns the drafts. A
+// question the release has already closed is not closed again: resolve finds it closed,
+// adds no sample to the question pool, and no second closed item is emitted (D66).
 func (l *Loop) closeAsked(ctx context.Context, n int64, closed []asked) []int64 {
 	var drafts []int64
 	for _, a := range closed {

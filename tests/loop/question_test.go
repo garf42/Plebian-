@@ -50,4 +50,18 @@ func TestQuestionClosedByReply(t *testing.T) {
 	if n != 2 || closed != 2 {
 		t.Fatalf("the question pool holds %d samples and %d question items closed, want 2 each", n, closed)
 	}
+	// G188: a reply under the median line that retraces a question closes what it
+	// retraces, here the older question, not the newest one open.
+	k = kit.New(t, "anthropic", model.Script{Steps: []*model.Step{
+		ask(`culvert pipe size`, "Which culvert pipe size?"),
+		{Match: `asked`, Reply: &model.Reply{Text: "Asked."}},
+		ask(`when the gravel truck comes`, "When does the gravel truck come?"),
+		{Match: `asked`, Reply: &model.Reply{Text: "Asked."}},
+	}, Default: &model.Reply{Text: "Noted."}})
+	k.Say("ask me the culvert pipe size")
+	k.Say("and ask me when the gravel truck comes")
+	k.Say("twelve, culvert pipe size")
+	if s := fmt.Sprint(openLoops(k, "question")); s != "[false true]" {
+		t.Fatalf("a reply of four words retracing the older question: questions open %s, want the older closed", s)
+	}
 }

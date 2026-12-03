@@ -25,8 +25,8 @@ func TestCountsNeverShort(t *testing.T) {
 		t.Fatalf("before any report a %d-byte request counted %d tokens: a token covers at least one byte", len(body), n)
 	}
 	// Two models with different tokenizers report on the same bytes.
-	c.Observe("dense", len(body), models.Report{}, models.Usage{In: len(body) / 2})
-	c.Observe("sparse", len(body), models.Report{}, models.Usage{In: len(body) / 5})
+	c.Observe(models.ModelInfo{ID: "dense"}, len(body), models.Report{}, models.Usage{In: len(body) / 2})
+	c.Observe(models.ModelInfo{ID: "sparse"}, len(body), models.Report{}, models.Usage{In: len(body) / 5})
 	if n, _ := c.Count(ctx, p, req("dense")); n < len(body)/2 {
 		t.Fatalf("the dense model reported %d tokens for these bytes; counted %d", len(body)/2, n)
 	}
@@ -34,7 +34,7 @@ func TestCountsNeverShort(t *testing.T) {
 		t.Fatalf("the sparse model reported %d tokens for these bytes; counted %d", len(body)/5, n)
 	}
 	// A later, lower report for the dense model does not lower its count.
-	c.Observe("dense", len(body), models.Report{}, models.Usage{In: len(body) / 4})
+	c.Observe(models.ModelInfo{ID: "dense"}, len(body), models.Report{}, models.Usage{In: len(body) / 4})
 	if n, _ := c.Count(ctx, p, req("dense")); n < len(body)/2 {
 		t.Fatalf("after a lower report the dense model counted %d, below its highest %d", n, len(body)/2)
 	}
@@ -68,7 +68,7 @@ func TestCountsByHighestReport(t *testing.T) {
 	c := models.NewCounter()
 	report := func(s string) {
 		body, _ := p.Body(req(s))
-		c.Observe(model, len(body), models.Report{}, models.Usage{In: tokens(s)})
+		c.Observe(models.ModelInfo{ID: model}, len(body), models.Report{}, models.Usage{In: tokens(s)})
 	}
 	// (1) A half-dump request is reported, then sparser English ones; a request as dense
 	// as the half-dump one counts in full.

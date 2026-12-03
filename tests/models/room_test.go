@@ -60,8 +60,8 @@ func TestRefusalTeachesWhatItNames(t *testing.T) {
 			t.Fatalf("%q: not a model error: %v", tc.msg, err)
 		}
 		c := models.NewCounter()
-		learned := c.Refused("m", 12000, bodyBytes, me)
 		m := models.ModelInfo{ID: "m"}
+		learned := c.Refused(m, 12000, bodyBytes, me)
 		if !learned || c.ContextLimit(m) != tc.limit || c.OutCap(m) != tc.cap {
 			t.Fatalf("%q (class %s): learned %v, limit %d (want %d), cap %d (want %d)", tc.msg, me.Class, learned, c.ContextLimit(m), tc.limit, c.OutCap(m), tc.cap)
 		}
@@ -78,17 +78,17 @@ func TestRefusalTeachesWhatItNames(t *testing.T) {
 func TestTruncationTeachesLimit(t *testing.T) {
 	m := models.ModelInfo{ID: "m"}
 	c := models.NewCounter()
-	prev := c.Observe("m", 20000, models.Report{}, models.Usage{In: 5000})
-	prev = c.Observe("m", 16000, prev, models.Usage{In: 4000}) // a fold: fewer bytes, fewer tokens
+	prev := c.Observe(m, 20000, models.Report{}, models.Usage{In: 5000})
+	prev = c.Observe(m, 16000, prev, models.Usage{In: 4000}) // a fold: fewer bytes, fewer tokens
 	if l := c.ContextLimit(m); l != 0 {
 		t.Fatalf("a request of fewer bytes read as fewer tokens taught a limit of %d", l)
 	}
-	prev = c.Observe("m", 30000, prev, models.Usage{In: 7500})
-	prev = c.Observe("m", 34000, prev, models.Usage{In: 8000}) // the first cut: the window holds 8000
+	prev = c.Observe(m, 30000, prev, models.Usage{In: 7500})
+	prev = c.Observe(m, 34000, prev, models.Usage{In: 8000}) // the first cut: the window holds 8000
 	if l := c.ContextLimit(m); l != 0 {
 		t.Fatalf("a longer request read as more tokens taught a limit of %d", l)
 	}
-	c.Observe("m", 40000, prev, models.Usage{In: 8000}) // 6000 bytes more, no tokens more: cut
+	c.Observe(m, 40000, prev, models.Usage{In: 8000}) // 6000 bytes more, no tokens more: cut
 	if l := c.ContextLimit(m); l != 8000 {
 		t.Fatalf("a longer request read as no more tokens than a shorter one taught a limit of %d, want the 8000 it read", l)
 	}
@@ -104,7 +104,7 @@ func TestReplyRoom(t *testing.T) {
 		c := models.NewCounter()
 		for _, out := range []int{0, 300, 4000, 900} {
 			if out > 0 {
-				c.Observe(m.ID, 1000, models.Report{}, models.Usage{In: 250, Out: out})
+				c.Observe(m, 1000, models.Report{}, models.Usage{In: 250, Out: out})
 			}
 			room, top := c.Room(m), c.Ceiling(m, ceiling)
 			if room < 1 || (m.MaxOut > 0 && room > m.MaxOut) {

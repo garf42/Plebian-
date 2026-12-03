@@ -36,7 +36,7 @@ What runs on the owner's box: the turn loop, models, tools, the browser, safety,
   - A span (a band, a reading, the spotlight's share) counts by the same ratio.
   - A provider's refusal (400) is read for what it names: the context limit, the model's own count of the request (a report), the output cap; the same provider is asked once more under what it taught.
   - A runtime that truncates shows itself within an exchange: a longer request read as no more input tokens than the one before it; what it read is the limit.
-  - A limit learned below the listing's lowers it.
+  - A limit or output cap is learned only for a model whose listing gives none; the listing's stands where it gives one. A refusal's count of the request raises the model's tokens per byte either way.
 - **The reply's room:** B and the ceiling cap what is sent, never the reply.
   - `max_tokens` is all the context limit leaves after the request (the ceiling while the limit is unknown), within the model's output cap: the listing's, else the one a refusal names.
   - The room a reply needs is the most output tokens one of the model's replies has taken (its usage reports), within the output cap; a request reaches at most the ceiling less that room, and B never passes the context limit less that room.
