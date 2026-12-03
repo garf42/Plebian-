@@ -288,8 +288,8 @@ fixtures: scripted fixture provider (`tests/fixtures/model`) and the acceptance 
   status: killed
 - D63: a turn is sealed with no model, so no outcome is charged to the model that wrote its calls and no model's B moves (tests/demons/n.loop-D63.patch)
   kill_test: tests/acceptance A15 budget_per_model
-  negative_check: pending
-  status: open
+  negative_check: seen red (2026-12-03, local plebian-sysd:22.04 box, TestA15, release artifact built in plebian-setup-build:22.04 on 912854c with the patch) — budget_per_model: the failing model held B [32000] through its first exchange, then [32000]; the other model [32000] (stamp fa15451a1ea2; the only assertion false)
+  status: killed
 
 ## clauses
 - [BINDING] origin: derived — every job goroutine the loop starts is counted, and Loop.Wait returns only once each has ended (a call's job when its result is recorded; a standing step's when it runs or its context ends); the test kit ends its context and waits on its live loop (one a Restart abandoned stands for a killed process) before the test's directory is removed (kill_test: tests/loop/jobs_test.go TestWaitEndsWithJobs)
