@@ -253,3 +253,4 @@ reference: a naive implementation (every sum taken over every use, every cover r
 - G222 — two guards of the lit exchange without a demon
 - G231 — reach's walk passes every other-kind holder since the newest of its kind
 - G237 — what followed's reading of a call that is neither done nor failed has no test
+- G244 — kept times differ in width; compared as text they misorder within a second

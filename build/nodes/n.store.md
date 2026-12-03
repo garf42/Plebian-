@@ -102,4 +102,4 @@ fixtures: `tests/store/` (synthetic sheets with known bytes); probe `tests/probe
 - [BINDING] origin: derived — migration 14: the heard wake's decoy record (decoys: id, at, score), its score indexed, so a landing ranks the record off the index's end and reads its ends by id, the same few pages however many landings it holds (kill_test: tests/underlay/decoy_test.go TestDecoyLineFlat)
 - [BINDING] origin: derived — a store records each migration it ran by its place in the list, so every migration changes the schema and none holds a place for one to come (a migration later put in a place a store already ran would never run there); a new migration is appended after the last (kill_test: server/store/schema_test.go TestEveryMigrationChangesTheSchema)
 ## open gaps
-- none
+- G244 — kept times differ in width; compared as text they misorder within a second

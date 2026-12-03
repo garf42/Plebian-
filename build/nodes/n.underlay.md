@@ -143,3 +143,4 @@ fixtures: `tests/underlay/` scripted moments (two spoken answers, an overheard g
 - G229 — three lit lines are counted within one landing
 - G230 — a landing is scored in arrival order
 - G238 — a landing is not one transaction; a row cut part-way is not landed again
+- G244 — kept times differ in width; compared as text they misorder within a second
