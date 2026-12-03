@@ -1,6 +1,7 @@
 package loop
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -156,24 +157,51 @@ func (l *Loop) Lived(ctx context.Context, n int64) (req models.Request, kept []b
 	return l.opening(ctx, n, model, band, true)
 }
 
-// Requests is the update replay's half for requests (PL-06): "turn <n> <sha256>" for each
-// exchange opened at or after since, the sha of its opening request rebuilt as lived
-// (Lived, JSON). The running program and the candidate each print these from one snapshot
-// of the store; a line that differs is a request the candidate rebuilds otherwise.
-func (l *Loop) Requests(ctx context.Context, since time.Time) ([]string, error) {
-	rows, err := l.S.DB.QueryContext(ctx, `SELECT id FROM turns WHERE at >= ? ORDER BY id`, since.UTC().Format(time.RFC3339Nano))
+// turnAt is a sealed turn's id and wall time.
+type turnAt struct {
+	id int64
+	at string
+}
+
+// since is every sealed turn from the first sealed at or after t, by id. turns.at is RFC
+// 3339 of varying width, which as text sorts "…:00Z" after "…:00.5Z": the first is found
+// among the turns at or after the second before t's, each read as a time.
+// shortcut: reads every turn's at (no index on turns.at), as each update's replay runs once; index turns.at if that replay grows slow.
+func (l *Loop) since(ctx context.Context, t time.Time) ([]turnAt, error) {
+	rows, err := l.S.DB.QueryContext(ctx, `SELECT id, at FROM turns WHERE id >= (SELECT MIN(id) FROM turns WHERE at >= ?) ORDER BY id`,
+		t.UTC().Truncate(time.Second).Add(-time.Second).Format(time.RFC3339))
 	if err != nil {
 		return nil, err
 	}
-	var ids []int64
+	var ts []turnAt
 	for rows.Next() {
-		var n int64
-		rows.Scan(&n)
-		ids = append(ids, n)
+		var x turnAt
+		rows.Scan(&x.id, &x.at)
+		if len(ts) == 0 {
+			if a, err := time.Parse(time.RFC3339Nano, x.at); err != nil || a.Before(t) {
+				continue
+			}
+		}
+		ts = append(ts, x)
 	}
 	rows.Close()
+	return ts, rows.Err()
+}
+
+// Requests is the update replay's half for requests (PL-06): "turn <n> <sha256>" for each
+// exchange opened at or after since, the sha of its opening request rebuilt as lived
+// (Lived, JSON), and " lived <sha256>" after it when the sha kept at seal is another: that
+// request is not the one the owner lived, whatever the candidate prints. The running
+// program and the candidate each print these from one snapshot of the store; a line that
+// differs is a request the candidate rebuilds otherwise.
+func (l *Loop) Requests(ctx context.Context, since time.Time) ([]string, error) {
+	ts, err := l.since(ctx, since)
+	if err != nil {
+		return nil, err
+	}
 	var out []string
-	for _, n := range ids {
+	for _, t := range ts {
+		n := t.id
 		sh, err := l.S.Turn(ctx, n)
 		if err != nil {
 			return out, err
@@ -185,13 +213,17 @@ func (l *Loop) Requests(ctx context.Context, since time.Time) ([]string, error) 
 		if !opens(sh, prev) {
 			continue
 		}
-		req, _, err := l.Lived(ctx, n)
+		req, kept, err := l.Lived(ctx, n)
 		if err != nil {
 			return out, err
 		}
 		b, _ := json.Marshal(req)
 		h := core.Hash(b)
-		out = append(out, fmt.Sprintf("turn %d %x", n, h))
+		line := fmt.Sprintf("turn %d %x", n, h)
+		if kept != nil && !bytes.Equal(kept, h[:]) {
+			line += fmt.Sprintf(" lived %x", kept)
+		}
+		out = append(out, line)
 	}
 	return out, nil
 }
@@ -289,21 +321,10 @@ func (l *Loop) opening(ctx context.Context, n int64, model string, band []models
 // the owner lived. It returns how many exchanges took the same step and those that did
 // not. What the candidate writes is not kept and runs nothing; its tokens count in Spend.
 func (l *Loop) ReplayModel(ctx context.Context, since time.Time, rt models.Route) (int, []Differ, error) {
-	rows, err := l.S.DB.QueryContext(ctx, `SELECT id, at FROM turns WHERE at >= ? ORDER BY id`, since.UTC().Format(time.RFC3339Nano))
+	ts, err := l.since(ctx, since)
 	if err != nil {
 		return 0, nil, err
 	}
-	type turn struct {
-		id int64
-		at string
-	}
-	var ts []turn
-	for rows.Next() {
-		var t turn
-		rows.Scan(&t.id, &t.at)
-		ts = append(ts, t)
-	}
-	rows.Close()
 	same := 0
 	var differ []Differ
 	for _, t := range ts {
