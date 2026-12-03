@@ -54,13 +54,13 @@ func watch(path string) (stop func() (int, os.FileMode)) {
 	return func() (int, os.FileMode) { close(done); r := <-out; return r[0], os.FileMode(r[1]) }
 }
 
-// D40, D50 (n.ops), n.store -> n.ops: the store is copied one way, Store.Snapshot, so every
+// D40 (n.ops), n.store -> n.ops: the store is copied one way, Store.Snapshot, so every
 // copy n.ops makes (the backup's stage, an update's replay) is the server account's alone
 // from its first byte, like the store itself (TP-T2). The candidate the update replays reads
 // a copy of mode 600, though the copy sits under run/, which the tools user may enter, and
 // the server runs under a umask that keeps nothing back; no file of the server's but the
 // store's own copies the store with VACUUM INTO; and each copy, watched while it is
-// written, is never seen at another mode (D50: a copy made its own way, then made 0600).
+// written, is never seen at another mode (a copy made its own way, then made 0600).
 func TestStoreCopiedThroughSnapshot(t *testing.T) {
 	vacuum := regexp.MustCompile(`(?i)VACUUM\s+INTO`)
 	filepath.Walk("../../server", func(p string, fi os.FileInfo, err error) error {
