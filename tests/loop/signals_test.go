@@ -120,7 +120,7 @@ func TestRedoneSignalsFail(t *testing.T) {
 	quota := tools.Result{Reading: []byte("tar: /backup/a.tgz: Wrote only 4096 of 10240 bytes: disk quota exceeded")}
 	k := kit.New(t, "anthropic", model.Script{Steps: steps, Default: &model.Reply{Text: "Nothing new."}},
 		shell{"make build": {Reading: []byte("make: *** [build] Error 2"), Exit: 2}, "make -B build": {Reading: []byte("built")},
-			"cargo build": {Reading: []byte("error: could not compile"), Exit: 2},
+			"cargo build":                 {Reading: []byte("error: could not compile"), Exit: 2},
 			"tar czf /backup/a.tgz notes": quota, "tar czf /tmp/a.tgz notes": {Reading: []byte("saved")}})
 	k.L.OwnClock = map[string]bool{"run": true}
 	k.Say("build it and save the notes, round 0")
