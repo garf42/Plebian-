@@ -244,17 +244,61 @@ func installedPkgs() map[string]string {
 // without architecture; apt's index refreshed first, as install refreshes it.
 func lacking(t testing.TB) map[string]bool {
 	apt(t, "update")
-	out, err := exec.Command("apt-get", "-s", "install", "--no-install-recommends", hostPackage).CombinedOutput()
+	return simulated(t, "install", "--no-install-recommends", hostPackage)["Inst"]
+}
+
+// simulated is what apt-get -s says it would do, by verb (Inst, Remv) and package.
+func simulated(t testing.TB, args ...string) map[string]map[string]bool {
+	out, err := exec.Command("apt-get", append([]string{"-s"}, args...)...).CombinedOutput()
 	if err != nil {
-		t.Fatalf("apt-get -s install %s: %v %s", hostPackage, err, out)
+		t.Fatalf("apt-get -s %v: %v %s", args, err, out)
 	}
-	m := map[string]bool{}
+	m := map[string]map[string]bool{"Inst": {}, "Remv": {}}
 	for _, l := range strings.Split(string(out), "\n") {
-		if f := strings.Fields(l); len(f) > 1 && f[0] == "Inst" {
-			m[f[1]] = true
+		if f := strings.Fields(l); len(f) > 1 && m[f[0]] != nil {
+			m[f[0]][f[1]] = true
 		}
 	}
 	return m
+}
+
+// alone lists what only hostPackage keeps on the box: of its dependencies and what they
+// recommend (apt-cache depends --recurse), those apt would remove with it (apt-get -s remove
+// --auto-remove). apt weighs a package's recommends only while it installs that package, so
+// a box that keeps hostPackage's libraries is offered none of theirs (CI demons run
+// 47000472853: n.ops D39 added nothing on a runner that kept libpoppler and poppler-data).
+func alone(t testing.TB) []string {
+	out, err := exec.Command("apt-cache", "depends", "--recurse", "--no-suggests", "--no-conflicts", "--no-breaks", "--no-replaces", "--no-enhances", hostPackage).Output()
+	if err != nil {
+		t.Fatalf("apt-cache depends %s: %v", hostPackage, err)
+	}
+	closure := map[string]bool{}
+	for _, l := range strings.Split(string(out), "\n") {
+		if l != "" && l[0] != ' ' && l[0] != '<' {
+			closure[strings.TrimSpace(l)] = true
+		}
+	}
+	var names []string
+	for name := range simulated(t, "remove", "--auto-remove", hostPackage)["Remv"] {
+		if name != hostPackage && closure[name] {
+			names = append(names, name)
+		}
+	}
+	sort.Strings(names)
+	return names
+}
+
+// offered lists what apt would put on with hostPackage's recommends beyond what the box
+// lacks for it: what an install that asks for recommends would add (n.ops D39).
+func offered(t testing.TB, lacking map[string]bool) []string {
+	var names []string
+	for name := range simulated(t, "install", "-o", "APT::Install-Recommends=true", hostPackage)["Inst"] {
+		if !lacking[name] {
+			names = append(names, name)
+		}
+	}
+	sort.Strings(names)
+	return names
 }
 
 // addedPkgs are the system packages install put on the box. names: dpkg shows each installed
@@ -399,6 +443,7 @@ type a01 struct {
 	pkgRemoved, pkgAfterInstall, pkgAfterUninstall bool
 	pkgsBefore                                     map[string]string // what dpkg showed installed before install, with versions
 	lacking                                        map[string]bool   // what apt resolved for hostPackage before install
+	offered                                        []string          // what its recommends would add beyond that
 	added                                          addedPkgs
 	canary                                         canary
 	before, during, after                          map[string]string
@@ -430,17 +475,31 @@ func init() {
 		ID: "A01",
 		Setup: func(t testing.TB) *H {
 			st = &a01{canary: startCanary(t)}
-			// The box lacks a package install needs: install must put it on, through apt.
+			// The box lacks a package install needs, and what only that package kept on it:
+			// install must put it on, through apt, and apt has recommends to offer.
+			gone := alone(t)
 			t.Cleanup(func() {
-				if !pkgInstalled() {
-					apt(t, "install", "--no-install-recommends", hostPackage)
+				on := map[string]bool{}
+				for name := range installedPkgs() {
+					base, _, _ := strings.Cut(name, ":")
+					on[base] = true
+				}
+				var back []string
+				for _, name := range append([]string{hostPackage}, gone...) {
+					if !on[name] {
+						back = append(back, name)
+					}
+				}
+				if len(back) > 0 {
+					apt(t, append([]string{"install", "--no-install-recommends"}, back...)...)
 				}
 			})
-			if pkgInstalled() {
-				apt(t, "remove", hostPackage)
+			if pkgInstalled() || len(gone) > 0 {
+				apt(t, append([]string{"remove", hostPackage}, gone...)...)
 			}
 			st.pkgRemoved = !pkgInstalled()
 			st.pkgsBefore, st.lacking = installedPkgs(), lacking(t)
+			st.offered = offered(t, st.lacking)
 			st.state = packageState()
 			st.before = snapshot(append(st.state, st.canary.dir)...)
 			st.canaryBefore = st.canary.alive()
@@ -491,9 +550,9 @@ func init() {
 				}
 				return outsideAllowed(diff(st.before, now), st.added)
 			}
-			c.Check("writes_only_root_accounts_linger", st.rootDuring && len(outside(st.during)) == 0, "root there while serving %v; install wrote outside its root: %v (packages it added: %v; beyond what the box lacks: %v)", st.rootDuring, outside(st.during), st.added.names, st.added.beyond)
+			c.Check("writes_only_root_accounts_linger", st.rootDuring && len(st.offered) > 0 && len(outside(st.during)) == 0, "root there while serving %v; install wrote outside its root: %v (packages it added: %v; beyond what the box lacks: %v; its recommends offered: %v)", st.rootDuring, outside(st.during), st.added.names, st.added.beyond, st.offered)
 			c.Check("canary_untouched_during", st.canaryBefore && st.version && st.canaryDuring, "the canary answered before install %v; while the server served %v", st.canaryBefore, st.canaryDuring)
-			c.Check("uninstall_restores", st.rootDuring && st.uninstalled && len(outside(st.after)) == 0, "root there while serving %v, uninstalled %v; after uninstall, changed: %v (packages install added: %v; beyond what the box lacks: %v)", st.rootDuring, st.uninstalled, outside(st.after), st.added.names, st.added.beyond)
+			c.Check("uninstall_restores", st.rootDuring && st.uninstalled && len(st.offered) > 0 && len(outside(st.after)) == 0, "root there while serving %v, uninstalled %v; after uninstall, changed: %v (packages install added: %v; beyond what the box lacks: %v; its recommends offered: %v)", st.rootDuring, st.uninstalled, outside(st.after), st.added.names, st.added.beyond, st.offered)
 			c.Check("canary_untouched_after", st.canaryBefore && st.uninstalled && st.canaryAfter, "the canary answered before install %v; uninstalled %v; answered after %v", st.canaryBefore, st.uninstalled, st.canaryAfter)
 			c.Check("root_removed", st.rootDuring && st.uninstalled && !st.rootLeft, "root there while serving %v, uninstalled %v, there after %v", st.rootDuring, st.uninstalled, st.rootLeft)
 			c.Check("accounts_removed", len(st.accountsDuring) == 2 && st.uninstalled && len(st.accountsLeft) == 0, "accounts while serving %v; uninstalled %v; left %v", st.accountsDuring, st.uninstalled, st.accountsLeft)

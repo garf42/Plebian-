@@ -629,6 +629,7 @@ Decisions taken by default. Reviewed in batch at phase boundaries, never mid-bui
   fixture_seam_test's timeout is 210 s and the device seam's heard-row wait is 90 s. These are the earlier 3-minute timeout with its 60 s stored-file wait replaced by the skeleton's 90 s heard-row wait, not a fitted duration.
   Assumed: The host run took about 9 s, so the bound is loose; fit it from CI's app runs. Reversible: yes.
   Blocks: nothing.
+  Amended (2026-12-03): the timeout is 300 s: six 30 s poll windows, the heard row's 90 s window, and one more 30 s window for the work between them. A passing run takes 16 to 34 s; a run where every check fails takes 3:41 (n.proof D26) and prints all 13 RESULT lines, which 210 s cut at 10. The 30 s and 90 s windows and the extra 30 s are not fitted; the app job prints one RESULT set per run to fit them from.
 
 - G120 — node: n.loop — volatility: medium — last_reviewed: phase-5
   TP-07's release of a loop held longer than any loop of its step (or any question) has stayed open is not built: core.Params.LoopHeld ('a loop held a day') has no reader outside params.go.
@@ -1070,3 +1071,23 @@ Decisions taken by default. Reviewed in batch at phase boundaries, never mid-bui
   A superseded draft emits no event: makeDraft (server/loop/exchange.go:1002) runs UPDATE drafts SET state='superseded' without an emit. The app's thread therefore keeps the earlier draft as waiting (yellow, Pending), even though the app now maps superseded to a closed status. Better approach in one sentence: emit {draft_id, state: superseded} for each draft makeDraft supersedes, as the question line does for released.
   Assumed: The open-items projection (WHERE state='waiting') already drops it from Tasks; only the thread shows it open. Reversible: yes.
   Blocks: The thread's status for a superseded draft (the superseded half of G192).
+
+- G203 — node: n.proof — volatility: medium — last_reviewed: phase-5
+  MinIO's version for the S3 probe (tests/probes/s3) is the newest the Go module proxy served on 2026-12-02, v0.0.0-20260212201848-7aac2a2c5b7c. MinIO's Docker Hub repository answers 'object not found' and the build session's proxy refuses quay.io and dl.min.io, so MinIO is built with go install from proxy.golang.org, locally and in probes.yml.
+  Assumed: MinIO's SigV4 verification at that commit stands for an S3 server the build did not write. Reversible: yes.
+  Blocks: nothing.
+
+- G204 — node: n.proof — volatility: medium — last_reviewed: phase-5
+  The S3 probe has MinIO serve eu-central-1. Any AWS region other than us-east-1 (the one S3Blobs falls back to) would serve. The probe checks the refusals by S3Blobs's error text ('bucket PUT answered 403', 'bucket GET answered 400', 'blobs: not found'), so a change to that text turns the probe red.
+  Assumed: One non-default region is enough to show the signed region is read. Reversible: yes.
+  Blocks: nothing.
+
+- G205 — node: n.proof — volatility: medium — last_reviewed: phase-5
+  first_red.py counts a record only when it carries exactly the six fields merge writes (n.proof D28), which is a check of shape: a hand record with those six fields counts. Better approach in one sentence: tie each record to its source with a digest of the RESULT line that add and fetch write, which check.py recomputes where the log is kept.
+  Assumed: Records are written only by first_red.py add and fetch. Reversible: yes.
+  Blocks: nothing.
+
+- G206 — node: n.proof — volatility: medium — last_reviewed: phase-5
+  Sites follows the helpers an Assert hands its *C to by name only. A helper called through a function value is not followed, so Undriven does not require its sites. The box-free TestSitesReachEveryAssertion still fails on such a site, since no Assert reaches it: the build fails, with an error that names the wrong cause.
+  Assumed: Helpers are called by name (assertA04, assertA05). Reversible: yes.
+  Blocks: nothing.

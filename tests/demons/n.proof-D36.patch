@@ -1,0 +1,11 @@
+--- a/tests/acceptance/a01_test.go
++++ b/tests/acceptance/a01_test.go
+@@ -477,7 +477,7 @@
+ 			st = &a01{canary: startCanary(t)}
+ 			// The box lacks a package install needs, and what only that package kept on it:
+ 			// install must put it on, through apt, and apt has recommends to offer.
+-			gone := alone(t)
++			var gone []string // DEMON n.proof D36: only hostPackage is removed, as before; what it alone kept stays
+ 			t.Cleanup(func() {
+ 				on := map[string]bool{}
+ 				for name := range installedPkgs() {
