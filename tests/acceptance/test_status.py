@@ -61,6 +61,13 @@ expect("a scenario with no row", status.disagreements(RUN, BOTH, readme({k: v fo
 expect("a row the run lacks", status.disagreements(RUN, BOTH, readme(dict(TRUE, A21="pass"))), "A21: in README.md, not in server run")
 expect("an architecture's summary missing", status.disagreements(RUN, {"amd64": S, "arm64": None}, readme(TRUE)), "no SUMMARY for arm64")
 expect("another run cited", status.disagreements(RUN, BOTH, readme(TRUE, run="47076226106")), "cites server run 47076226106, not 47031998770")
+expect("notes citing the run and another", status.disagreements(RUN, BOTH, readme(TRUE), notes("A01–A14, A16–A18, A20", "A19", fail="A15")
+                                                                 + "- Built beside server run 47076226106.\n"),
+       "the notes cite server run 47031998770, 47076226106, not 47031998770")
+S15 = dict(S, A15="pass")
+expect("a scenario twice on one state line, the same state", status.disagreements(RUN, {"amd64": S15, "arm64": S15}, readme(dict(TRUE, A15="pass")),
+                                                                                  notes("A01–A18, A20, A15", "A19")),
+       "A15: given 2 states in the notes ('pass', 'pass')")
 expect("notes citing another run", status.disagreements(RUN, BOTH, readme(TRUE), notes("A01–A14, A16–A18, A20", "A19", run="1", fail="A15")),
        "the notes cite server run 1")
 expect("a scenario the notes leave out", status.disagreements(RUN, BOTH, readme(TRUE), notes("A01–A14, A16–A18, A20", "A19")),
@@ -97,7 +104,8 @@ expect("state lines in any case, read whole", status.disagreements(RUN, BOTH, re
                                                                    .replace("- Pass:", "- PASS:").replace("- Fail:", "- fail:")))
 # D53: the cited run's Release gate red (a test of the proof, or A01 failing and the table
 # saying so) on either architecture refuses the release; without --sha it is not read.
-for job, c in (("server (arm64)", "failure"), ("server (amd64)", "cancelled"), ("server (amd64)", None)):
+for job, c in (("server (arm64)", "failure"), ("server (amd64)", "cancelled"), ("server (amd64)", None),
+               ("server (arm64)", "skipped"), ("server (amd64)", "neutral")):
     expect(f"a run whose gate job {job} concluded {c}", status.disagreements(RUN, BOTH, readme(TRUE), None, dict(PUSH, gate=dict(GATE, **{job: c})), SHA),
            f"server run 47031998770's gate job {job} concluded {c}, not success")
 expect("a run with no gate jobs", status.disagreements(RUN, BOTH, readme(TRUE), None, dict(PUSH, gate={}), SHA),
@@ -161,6 +169,12 @@ if got[0].get("gate") != dict(GATE, **{"server (arm64)": "failure"}):
     fails.append(f"fetch: the latest attempt's arm64 gate job concluded failure, read as {got[0].get('gate')}")
 expect("fetch: a gate job red", status.disagreements(RUN, got[1], readme(dict(TRUE, A03="fail")), None, got[0], SHA),
        "gate job server (arm64) concluded failure, not success")
+status.gh = canned(jobs_latest=[dict(j, conclusion=None) if j["id"] == 13 else j for j in JOBS])  # still running
+got = status.fetch(RUN)
+if got[0].get("gate") != dict(GATE, **{"server (arm64)": None}):
+    fails.append(f"fetch: the latest attempt's arm64 gate job not yet concluded, read as {got[0].get('gate')}")
+expect("fetch: a gate job not yet concluded", status.disagreements(RUN, got[1], readme(dict(TRUE, A03="fail")), None, got[0], SHA),
+       "gate job server (arm64) concluded None, not success")
 status.gh = real_gh
 
 status.fetch = lambda run_id: (PUSH, BOTH) if run_id == RUN else (_ for _ in ()).throw(AssertionError(run_id))

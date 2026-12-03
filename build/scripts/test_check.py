@@ -95,6 +95,27 @@ for t, name in ACC.items():
         bad.append(f"{t} is run by server.yml, yet: {mine}")
     if name is not None and not mine:
         bad.append(f"{t} is run by no pattern of server.yml, and nothing said so (said: {run_errors})")
+# D51: a repository whose server.yml is not there is reported, never read as one whose tests all run.
+with tempfile.TemporaryDirectory() as d:
+    (Path(d) / "tests" / "acceptance").mkdir(parents=True)
+    (Path(d) / "tests" / "acceptance" / "x_test.go").write_text("package acceptance\n\nfunc TestA01(t *testing.T) {}\n")
+    run_errors = []
+    check.check_acceptance_runs(Path(d), run_errors)
+if not any("server.yml or tests/acceptance cannot be read" in e for e in run_errors):
+    bad.append(f"a repository without server.yml: wanted 'cannot be read', said {run_errors}")
+# D53: release.yml's check of the cited run runs with --sha "$SHA"; without it, or without
+# release.yml, the run's event, head commit and gate jobs are never read.
+STEP = '      - run: |\n          notes=()\n          python3 -I tests/acceptance/status.py check README.md "${notes[@]}"%s\n'
+for name, text, want in (("with --sha", STEP % ' --sha "$SHA"', None), ("without --sha", STEP % "", "--sha"),
+                         ("not there", None, "release.yml cannot be read")):
+    with tempfile.TemporaryDirectory() as d:
+        (Path(d) / ".github" / "workflows").mkdir(parents=True)
+        if text is not None:
+            (Path(d) / ".github" / "workflows" / "release.yml").write_text(text)
+        rel_errors = []
+        check.check_release_sha(Path(d), rel_errors)
+    if (want is None) != (not rel_errors) or (want and not any(want in e for e in rel_errors)):
+        bad.append(f"release.yml {name}: wanted {want or 'nothing'}, said {rel_errors}")
 if bad:
     sys.exit("test_check.py: " + "\n".join(bad))
 print("ok")

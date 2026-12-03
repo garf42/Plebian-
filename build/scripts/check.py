@@ -375,6 +375,21 @@ def check_acceptance_runs(repo, errors):
             errors.append(f"tests/acceptance/{f} {name}: no shard or -run pattern of server.yml runs it (n.proof D51)")
 
 
+RELEASE_CHECK = re.compile(r'^\s*python3 -I tests/acceptance/status\.py check README\.md .*--sha "\$SHA"\s*$', re.M)
+
+
+def check_release_sha(repo, errors):
+    """release.yml runs status.py check README.md with --sha "$SHA", without which the
+    cited run's event, head commit and gate jobs' conclusions are never read (n.proof D53)."""
+    try:
+        text = (Path(repo) / ".github" / "workflows" / "release.yml").read_text()
+    except OSError as e:
+        errors.append(f"release.yml cannot be read: {e} (n.proof D53)")
+        return
+    if not RELEASE_CHECK.search(text):
+        errors.append('release.yml runs no `python3 -I tests/acceptance/status.py check README.md … --sha "$SHA"` (n.proof D53)')
+
+
 def check_gaps(path, phase, declared, errors, warnings):
     if not path.exists():
         warnings.append("gaps.md missing — agents have nowhere to escalate")
@@ -663,6 +678,7 @@ def main(argv):
     check_prefab_probes(load_jsonl(root / "prefabs.jsonl", errors), root.resolve().parent, errors)
     check_workflows(root.resolve().parent, errors)
     check_acceptance_runs(root.resolve().parent, errors)
+    check_release_sha(root.resolve().parent, errors)
     check_gaps(root / "gaps.md", phase, declared, errors, warnings)
     check_ledger(load_jsonl(root / "ledger.jsonl", errors), clause_ids, errors, warnings)
     check_first_red(root, errors)

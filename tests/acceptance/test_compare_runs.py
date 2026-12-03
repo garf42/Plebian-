@@ -6,6 +6,7 @@ import contextlib
 import io
 import json
 import os
+import subprocess
 import sys
 import tempfile
 from pathlib import Path
@@ -54,6 +55,10 @@ for t, want in (("TestA01", ["TestA01"]), ("TestManifest", ["TestManifest"]), ("
     missing = {k: v for k, v in RUN.items() if k != t}
     if compare_runs.gate(missing, EXPECTED) != want:
         sys.exit(f"test_compare_runs.py: a SUMMARY without {t} fails the gate on {compare_runs.gate(missing, EXPECTED)}, not {want}")
+# A01–A03 are red when absent whether or not a shard runs them (D50).
+if compare_runs.gate({k: v for k, v in RUN.items() if k != "TestA01"}, [t for t in EXPECTED if t not in compare_runs.GATE]) != ["TestA01"]:
+    sys.exit("test_compare_runs.py: a SUMMARY without TestA01, which no shard runs, fails the gate on "
+             f"{compare_runs.gate({k: v for k, v in RUN.items() if k != 'TestA01'}, [t for t in EXPECTED if t not in compare_runs.GATE])}, not ['TestA01']")
 if compare_runs.gate(RUN, EXPECTED + ["TestSitesKeyedBySite"]) != ["TestSitesKeyedBySite"]:
     sys.exit(f"test_compare_runs.py: TestSitesKeyedBySite, which a shard runs, absent from the SUMMARY, fails the gate on "
              f"{compare_runs.gate(RUN, EXPECTED + ['TestSitesKeyedBySite'])}")
@@ -68,6 +73,9 @@ def gate_on(workflow, files, summary):
             (repo / ".github" / "workflows" / "server.yml").write_text(workflow)
         (repo / "tests" / "acceptance").mkdir(parents=True)
         for name, tests in files.items():
+            if tests is None:  # a test file that cannot be read
+                (repo / "tests" / "acceptance" / name).mkdir()
+                continue
             (repo / "tests" / "acceptance" / name).write_text("package acceptance\n\n" + "".join(f"func {t}(t *testing.T) {{}}\n" for t in tests))
         (repo / "results.txt").write_text("TestA01 pass\nSUMMARY " + json.dumps(summary) + "\n")
         out = io.StringIO()
@@ -87,6 +95,9 @@ for name, args, want in [
     ("every test a shard runs pass", (WF, FILES, ALL), (0, "gate: green")),
     ("a test of the proof absent from the SUMMARY", (WF, FILES, {k: v for k, v in ALL.items() if k != "TestSites"}), (1, "gate: red TestSites=None")),
     ("server.yml not there", (None, FILES, ALL), (1, "gate: red: what the shards run cannot be read")),
+    ("a test file that cannot be read", (WF, dict(FILES, **{"zz_test.go": None}), ALL), (1, "gate: red: what the shards run cannot be read")),
+    ("A01–A03 run by no shard and absent", (WF.replace("TestA0[1-3]|", ""), FILES, {k: v for k, v in ALL.items() if not k.startswith("TestA0")}),
+     (1, "gate: red TestA01=None TestA02=None TestA03=None")),
     ("no shard matching a test", (WF.replace("TestA0[1-3]|TestManifest|TestSites", "TestNone").replace("'TestA05'", "'TestA5'"), FILES, ALL),
      (1, "gate: red: no shard of server.yml matches a test of tests/acceptance")),
     ("no test file", (WF, {}, ALL), (1, "gate: red: no shard of server.yml matches a test of tests/acceptance")),
@@ -94,6 +105,16 @@ for name, args, want in [
     got = gate_on(*args)
     if got[0] != want[0] or not got[1].startswith(want[1]):
         sys.exit(f"test_compare_runs.py: {name}: wanted {want}, got {got}")
+# The gate as server.yml runs it, from another working directory: it reads this repository's
+# server.yml and tests, found from the script's own path.
+ROOT = Path(__file__).resolve().parents[2]
+with tempfile.TemporaryDirectory() as d:
+    _, _, tests = compare_runs.acceptance(ROOT)
+    (Path(d) / "results.txt").write_text("SUMMARY " + json.dumps({t: "pass" for _, t in tests} | {t: "pass" for t in compare_runs.GATE}) + "\n")
+    p = subprocess.run([sys.executable, "-I", str(ROOT / "tests" / "acceptance" / "compare_runs.py"), "gate", "results.txt"],
+                       cwd=d, capture_output=True, text=True)
+if p.returncode != 0 or p.stdout.strip() != "gate: green":
+    sys.exit(f"test_compare_runs.py: compare_runs.py gate from another directory on every test of this repository pass: exit {p.returncode}, {p.stdout.strip()!r} {p.stderr.strip()[-300:]!r}")
 # go test -v prints a parent's result line before its subtests' lines, indented: the parent's
 # FAIL is its state, never its last subtest's PASS (n.proof D50).
 SUB = ("=== RUN   TestNonVacuity\n=== RUN   TestNonVacuity/A20\n    rest_test.go:40: A20 passes on an empty store\n"
