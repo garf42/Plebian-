@@ -9,7 +9,10 @@
 // audio.MaxFile, the Omi's 512 MB of storage, which the server puts whole; then what the
 // bucket must refuse or answer absent. MinIO serves a region of its own (MINIO_SITE_REGION),
 // so the region S3Blobs signs with is read too. Run twice; everything but the timings must
-// match (the "same" hash covers it).
+// match (the "same" hash covers it). It exits 1 unless every outcome holds: all moved and
+// none left, the upload read back equal, found, and not written again, the absent object
+// neither found nor read, PUT with another secret answered 403 and GET with another region
+// 400 (the codes S3 gives for SignatureDoesNotMatch and AuthorizationHeaderMalformed).
 //
 //	go run ./tests/probes/s3 -minio <the minio program>
 package main
@@ -53,7 +56,12 @@ func main() {
 	dir, err := os.MkdirTemp("", "s3-probe-")
 	must(err)
 	defer os.RemoveAll(dir)
-	var out []string
+	var out, failed []string
+	hold := func(ok bool, what string) {
+		if !ok {
+			failed = append(failed, what)
+		}
+	}
 	say := func(format string, a ...any) {
 		line := fmt.Sprintf(format, a...)
 		out = append(out, line)
@@ -103,6 +111,7 @@ func main() {
 	n, err := store.MoveToBucket(ctx, dirBlobs, b)
 	must(err)
 	left, _ := dirBlobs.List()
+	hold(n == perDay && len(left) == 0, fmt.Sprintf("moved %d of %d, %d left", n, perDay, len(left)))
 	say("moved %d originals (%d bytes, hashes %x) to the bucket, %d left in the directory", n, day, sums.Sum(nil)[:8], len(left))
 	fmt.Printf("TIME moved a day of originals in %v\n", time.Since(t0).Round(time.Millisecond))
 
@@ -121,6 +130,7 @@ func main() {
 	must(err)
 	again, err := b.Put(ctx, big) // a repeat finds it there (HEAD) and writes nothing
 	must(err)
+	hold(bytes.Equal(back, big) && has && again == sha, "the offline upload did not read back equal, found and not written again")
 	say("offline upload of %d bytes: put %s, read back equal %v, has %v, put again %v", len(big), sha[:16], bytes.Equal(back, big), has, again == sha)
 	fmt.Printf("TIME the offline upload put and read back in %v\n", time.Since(t0).Round(time.Millisecond))
 	back = nil
@@ -129,18 +139,28 @@ func main() {
 	absent := hex.EncodeToString(make([]byte, 32))
 	has, err = b.Has(ctx, absent)
 	_, gerr := b.Get(ctx, absent)
+	hold(err == nil && !has && gerr != nil && gerr.Error() == "blobs: not found", "the absent object was found or read")
 	say("absent: has %v (%v), get: %v", has, err, gerr)
 	wrong := b
 	wrong.B.Secret = secret + "x"
 	_, err = wrong.Put(ctx, []byte("signed with another secret"))
+	hold(err != nil && err.Error() == "bucket PUT answered 403", "another secret was not answered 403")
 	say("another secret: %v", err)
 	other := b
 	other.B.Region = "us-east-1"
 	_, err = other.Get(ctx, sha)
+	hold(err != nil && err.Error() == "bucket GET answered 400", "another region was not answered 400")
 	say("another region: %v", err)
 
 	h := sha256.Sum256([]byte(strings.Join(out, "\n")))
 	fmt.Printf("PROBE same %x\n", h[:8])
+	if len(failed) > 0 {
+		fmt.Printf("PROBE failed: %s\n", strings.Join(failed, "; "))
+		cmd.Process.Kill()
+		cmd.Wait()
+		os.RemoveAll(dir)
+		os.Exit(1)
+	}
 }
 
 // message is the i-th original of a day, A10's two shapes in turn: a plain note, and an
