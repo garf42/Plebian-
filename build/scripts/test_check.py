@@ -117,11 +117,16 @@ for name, text, want in (("with --sha", STEP % ' --sha "$SHA"', None), ("without
         check.check_release_sha(Path(d), rel_errors)
     if (want is None) != (not rel_errors) or (want and not any(want in e for e in rel_errors)):
         bad.append(f"release.yml {name}: wanted {want or 'nothing'}, said {rel_errors}")
-# D54: server.yml's Release gate fails the server job: its run is the gate command alone, and
-# neither it nor the step writing results.txt has continue-on-error. Mutants of the real file.
+# D54: server.yml's Release gate fails the server job: its run is the gate command alone under
+# if: always(), and no key that lets a failing step leave the job green (continue-on-error,
+# shell, defaults, working-directory, ...) is on the workflow, the server job or its steps.
+# Mutants of the real file.
 SERVER = (Path(__file__).resolve().parents[2] / ".github" / "workflows" / "server.yml").read_text()
 GATE_STEP = "        run: " + check.GATE_RUN + "\n"
+GATE_IF = "        if: always()\n" + GATE_STEP
 AGREE = "      - name: Both runs agree per assertion\n"
+JOB = "  server:\n    needs: acceptance\n    if: always()\n"
+TEE = "| tee results.txt; exit"
 for name, text, want in (
         ("as it stands", SERVER, None),
         ("with || true", SERVER.replace(GATE_STEP, GATE_STEP[:-1] + " || true\n"), "alone"),
@@ -129,6 +134,28 @@ for name, text, want in (
         ("gate with continue-on-error", SERVER.replace(GATE_STEP, GATE_STEP + "        continue-on-error: true\n"), "continue-on-error"),
         ("agree step with continue-on-error", SERVER.replace(AGREE, AGREE + "        continue-on-error: true\n"), "continue-on-error"),
         ("gate step deleted", re.sub(r"      - name: Release gate.*\n(?:        .*\n)*", "", SERVER), "alone"),
+        ("gate with if: false", SERVER.replace(GATE_IF, GATE_IF.replace("always()", "false")), "alone"),
+        ("gate with if: failure()", SERVER.replace(GATE_IF, GATE_IF.replace("always()", "failure()")), "alone"),
+        ("gate with a second if", SERVER.replace(GATE_IF, GATE_IF + "        if: false\n"), "alone"),
+        ("gate run continued on the next line", SERVER.replace(GATE_STEP, GATE_STEP + "          || true\n"), "alone"),
+        ("gate's if behind a U+2028 on its run line", SERVER.replace(GATE_IF, GATE_STEP[:-1] + "\u2028        if: always()\n"), "alone"),
+        ("gate as a flow mapping", SERVER.replace(GATE_IF, "        if: always()\n      - {run: " + check.GATE_RUN + ", continue-on-error: true}\n"), "alone"),
+        ("gate moved to the plan job", re.sub(r"      - name: Release gate.*\n(?:        .*\n)*", "", SERVER).replace(
+            "      - run: python3 -I tests/acceptance/test_first_red.py\n", "      - run: python3 -I tests/acceptance/test_first_red.py\n      - run: " + check.GATE_RUN + "\n"), "alone"),
+        ("a decoy gate in a job-level block, the gate || true", SERVER.replace(JOB, JOB + "    concurrency: |\n      - if: always()\n        run: " + check.GATE_RUN + "\n").replace(
+            GATE_STEP, GATE_STEP[:-1] + " || true\n"), "alone"),
+        ("a decoy gate in a job-level block after the steps, the gate || true", SERVER.replace(GATE_STEP, GATE_STEP[:-1] + " || true\n") + (
+            "    outputs: |\n      - if: always()\n        run: " + check.GATE_RUN + "\n"), "alone"),
+        ("agree step with a quoted continue-on-error", SERVER.replace(AGREE, AGREE + '        "continue-on-error": true\n'), "continue-on-error"),
+        ("agree step with continue-on-error, results.txt unspelled", SERVER.replace(AGREE, AGREE + "        continue-on-error: true\n").replace(TEE, "| tee $f.txt; exit"), "continue-on-error"),
+        ("job with continue-on-error", SERVER.replace(JOB, JOB + "    continue-on-error: ${{ matrix.arch == 'arm64' }}\n"), "continue-on-error"),
+        ("job with if: false", SERVER.replace(JOB, JOB.replace("always()", "false")), "always()"),
+        ("job without if", SERVER.replace(JOB, JOB.replace("    if: always()\n", "")), "always()"),
+        ("gate with shell", SERVER.replace(GATE_IF, "        shell: sh -c 'exit 0' {0}\n" + GATE_IF), "shell"),
+        ("job with defaults", SERVER.replace(JOB, JOB + "    defaults:\n      run:\n        shell: sh -c 'exit 0' {0}\n"), "defaults"),
+        ("workflow with defaults", SERVER.replace("\njobs:\n", "\ndefaults:\n  run:\n    shell: sh -c 'exit 0' {0}\n\njobs:\n"), "defaults"),
+        ("gate with working-directory", SERVER.replace(GATE_IF, "        working-directory: /tmp\n" + GATE_IF), "working-directory"),
+        ("gate with timeout-minutes", SERVER.replace(GATE_IF, "        timeout-minutes: 0\n" + GATE_IF), "timeout-minutes"),
         ("not there", None, "server.yml cannot be read")):
     if text is not None and text == SERVER and name != "as it stands":
         bad.append(f"server.yml {name}: the mutant changed nothing")
@@ -140,6 +167,16 @@ for name, text, want in (
         check.check_release_gate(Path(d), gate_errors)
     if (want is None) != (not gate_errors) or (want and not any(want in e for e in gate_errors)):
         bad.append(f"server.yml {name}: wanted {want or 'nothing'}, said {gate_errors}")
+# D54: check.py's main runs check_release_gate on this repository, or its red reaches no one.
+import contextlib
+import io
+said, out = [], io.StringIO()
+real, check.check_release_gate = check.check_release_gate, lambda repo, errors: (said.append(repo), errors.append("gate checked"))
+with contextlib.redirect_stdout(out):
+    check.main(["check.py", str(Path(__file__).resolve().parents[1])])
+check.check_release_gate = real
+if said != [Path(__file__).resolve().parents[2]] or "FAIL  gate checked" not in out.getvalue():
+    bad.append(f"check.py's main: wanted check_release_gate run on this repository, said {said}")
 if bad:
     sys.exit("test_check.py: " + "\n".join(bad))
 print("ok")

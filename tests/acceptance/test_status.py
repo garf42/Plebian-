@@ -106,6 +106,13 @@ for sep in ("\r", " "):
     expect(f"a state line after a lone {sep!r}", status.disagreements(RUN, BOTH, readme(TRUE), notes("A01–A14, A16–A18, A20", "A19", fail="A15")
                                                                        + f"## Fixes{sep}- Pass: A15 (fixed).\n"),
            "A15: in the notes outside a state line")
+# A state line holds one state: a second state word, or a break str.splitlines splits on (a
+# lone CR, U+2028, NEL, form feed, VT) inside it, makes it no state line, so every id on it is
+# refused rather than read under the first state (D49). A CR ending the line (CRLF) is read.
+for sep in (", Fail: ", "\r", "\u2028", "\x85", "\x0c", "\x0b"):
+    expect(f"a state line holding {sep!r}", status.disagreements(RUN, BOTH, readme(TRUE), notes("A01–A14, A16–A18, A20", "A19").replace(
+        "A20.\n", f"A20{sep}A15\n")), "A15: in the notes outside a state line", "A01: in the notes outside a state line")
+expect("notes with CRLF", status.disagreements(RUN, BOTH, readme(TRUE), notes("A01–A14, A16–A18, A20", "A19", fail="A15").replace("\n", "\r\n")))
 expect("ranges written with a hyphen", status.disagreements(RUN, BOTH, readme(TRUE), notes("A01-A14, A16-A18, A20", "A19", fail="A15")))
 expect("a hyphen range over a red scenario", status.disagreements(RUN, BOTH, readme(TRUE), notes("A01-A18, A20", "A19")),
        "A15: 'pass' in the notes")
@@ -194,6 +201,15 @@ for name, got, want in [
 ]:
     if got[0] != want:
         fails.append(f"{name}: wanted exit {want}, got {got[0]}: {got[1]}")
+# The CLI reads the notes as the string is read: a lone CR splits no line, a UTF-8 BOM
+# (Notepad's) is no part of the first line, CRLF is read.
+for name, text, want in (("a lone CR before a state line", notes("A01–A14, A16–A18, A20", "A19", fail="A15") + "## Fixes\r- Pass: A15 (fixed).\n",
+                          "A15: in the notes outside a state line"),
+                         ("a BOM and CRLF", "\ufeff" + notes("A01–A14, A16–A18, A20", "A19", fail="A15").split("\n", 2)[2].replace("\n", "\r\n")
+                          + f"From server run {RUN}.\r\n", None)):
+    got = main(readme(TRUE), "--sha", SHA, notes=text)
+    if (got[0], want and want in got[1]) != ((1, True) if want else (0, None)):
+        fails.append(f"main: notes with {name}: wanted {want or 'exit 0'}, got {got[0]}: {got[1]}")
 got = main(readme(TRUE), "--sha", SHA, notes=notes("A01–A18, A20", "A19"))
 if got[0] != 1 or "DISAGREE A15: 'pass' in the notes" not in got[1]:
     fails.append(f"main: v0.0.5's notes with a README that agrees, --notes and --sha: wanted exit 1 naming A15, got {got[0]}: {got[1]}")

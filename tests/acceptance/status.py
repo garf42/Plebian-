@@ -14,7 +14,9 @@ release's notes give each scenario that state (n.proof D49).
       - the Status paragraph cites a server run ("run N (server)", "server run N") other
         than RUN_ID, or none; without --run, RUN_ID is the one it cites;
       - with --notes holding "- Pass:", "- Blocked:" or "- Fail:" lines (at the start of a
-        line, a line ending at "\n" alone, the state word in any case; ids and ranges,
+        line, a line ending at "\n" alone, read from the file as written (no newline
+        translation, a UTF-8 BOM dropped), holding one state word and no other break, the
+        state word in any case; ids and ranges,
         "A01–A18, A20", the dash en or hyphen): the same for
         those lines (a scenario on two of them, or twice on one, is a disagreement), and the
         notes must cite RUN_ID too; with --notes, a scenario id (A01…) on any other line is
@@ -37,7 +39,10 @@ import sys
 ARCHES = ("amd64", "arm64")
 STATES = ("pass", "fail", "blocked")
 SERVER_RUN = re.compile(r"\brun (\d+) \(server\)|\bserver run (\d+)")
-NOTE_LINE = re.compile(r"- (Pass|Blocked|Fail): (.*)", re.I)
+# One state per line: no second state word on it, and no break str.splitlines splits on but a
+# CR that ends it (CRLF), so "- Pass: A01, Fail: A15" or "- Pass: A01<U+2028>- Fail: A15" is no
+# state line and its ids are refused, never read under the first state (D49).
+NOTE_LINE = re.compile(r"- (Pass|Blocked|Fail): ((?:(?!(?:pass|blocked|fail):)[^\r\x0b\x0c\x1c-\x1e\x85\u2028\u2029])*)\r?", re.I)
 SCENARIO = re.compile(r"\bA\d\d\b")
 ID_RANGE = re.compile(r"\bA(\d\d)(?:\s*[–-]\s*A(\d\d))?")
 
@@ -185,7 +190,7 @@ def main(argv):
         if set(opts) - {"--run", "--notes", "--sha"}:
             sys.exit(__doc__)
         readme = open(argv[1], encoding="utf-8").read()
-        notes = open(opts["--notes"], encoding="utf-8").read() if "--notes" in opts else None
+        notes = open(opts["--notes"], encoding="utf-8-sig", newline="").read() if "--notes" in opts else None
         run_id = opts.get("--run")
         if run_id is None:
             c = cited(table(readme)[0])
