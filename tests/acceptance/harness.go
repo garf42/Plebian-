@@ -454,10 +454,11 @@ func (h *H) Replay() map[string]any {
 	return r
 }
 
-// VersionIsCommit checks the server reports the commit under test.
+// VersionIsCommit checks the server reports the commit under test; a server that does not
+// answer is this check's red (Try, not Do), not the harness's.
 func (h *H) VersionIsCommit(c *C) {
 	var v struct{ Commit string }
-	h.Do("GET", "/v1/version", nil, &v, false)
+	h.Try("GET", "/v1/version", nil, &v, false)
 	want := os.Getenv("PLEBIAN_COMMIT")
 	c.Check("version_is_commit", want != "" && v.Commit == want, "server reports %q, commit under test is %q", v.Commit, want)
 }
