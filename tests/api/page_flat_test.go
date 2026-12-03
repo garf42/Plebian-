@@ -91,7 +91,7 @@ INSERT INTO heard(id, source, at, end_at, spelling, sha, landed_at, covers) SELE
 			wantIDs = append(wantIDs, w.id)
 		}
 		if !slices.Equal(ids, wantIDs) {
-			t.Fatalf("at %d rows the page of 2026-12-02 shows heard rows %v, want %v (in time order, ties in id order, the talk row %s before the mail %s; the talk row %s is covered by its newer reading %s, the mail landed first)", held, ids, wantIDs, tie, mail, older, newer)
+			t.Fatalf("at %d rows the page of 2026-12-02 shows heard rows %v, want %v (in time order, ties in id order, the talk row %s before the mail %s; the talk row %s is covered by its newer reading %s)", held, ids, wantIDs, tie, mail, older, newer)
 		}
 	}
 	kit.Flat(t, "the day page", per[small], per[large], small, large, walked)
