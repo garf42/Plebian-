@@ -37,6 +37,7 @@ CASES = [
     ("D8", "TestGoneBare", "TestGoneBare"),
     ("D9", "tests/x/x_test.go TestRe* (a kill test is one test: no family)", "TestRe"),
     ("D10", "tests/x/x_test.go TestRea", "TestRea"),
+    ("D11", "tests/x/x_test.go Test_Gone", "Test_Gone"),
 ]
 ASSERTIONS = {("A17", "page_byte_identical"), ("A20", "deployed"), ("A20", "rolled_back"), ("*", "words_heard")}
 
@@ -64,7 +65,8 @@ for w, _, name in CASES:
 # test no file defines, a path not in the repository, a test (or a family by its trailing *)
 # that the path named before it does not hold is reported: a _test.go holds its own tests, a
 # directory (or a glob, or a path through ..) its package's, any other path none; a test with
-# no path before it is looked up in every _test.go. Known limit: only PROBE_PATH's form is a
+# no path before it is looked up in every _test.go; a path a .. leads out of the repository
+# is not in it, whatever stands there. Known limit: only PROBE_PATH's form is a
 # path, so in "app/test/a_test.dart, nothing.dart" nothing.dart is not read (n.app->n.proof
 # named seam_stamps.dart so) and a test after it is held to a_test.dart, which holds none.
 SEAMS = [
@@ -84,13 +86,17 @@ SEAMS = [
     ({"seam": "n.o->n.p", "driver": "tests/y/x_test.go TestReal"}, "TestReal"),
     ({"seam": "n.p->n.q", "driver": "tests/x/*_test.go TestWide; tests/y/../x/x_test.go TestReal; tests/x/s*b TestSub"}, None),
     ({"seam": "n.q->n.r", "driver": "tests/x/x.go TestReal"}, "TestReal"),
+    ({"seam": "n.r->n.s", "driver": "tests/x/x_test.go TestRealX*"}, "TestRealX*"),
+    ({"seam": "n.s->n.t", "driver": "tests/x/x_test.go Test_Gone*"}, "Test_Gone*"),
+    ({"seam": "n.t->n.u", "driver": "tests/../../out_test.go (a file beside the repository)"}, "tests/../../out_test.go"),
     ({"seam": "n.i->n.j", "status": "pending", "driver": "tests/y/y_test.go TestReal"}, "TestReal"),
 ]
 with tempfile.TemporaryDirectory() as d:
-    repo = Path(d)
+    repo = Path(d) / "repo"
     for name, text in FILES.items():
         (repo / name).parent.mkdir(parents=True, exist_ok=True)
         (repo / name).write_text(text)
+    (Path(d) / "out_test.go").write_text("package out\n")
     seam_errors = []
     check.check_seam_drivers([r for r, _ in SEAMS], repo, seam_errors)
 for r, name in SEAMS:
