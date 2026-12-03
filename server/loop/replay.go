@@ -67,46 +67,183 @@ func opens(sh core.Sheet, prev *core.Sheet) bool {
 // sheet (turns.bands) so the replay rebuilds that request as it was (AG-08): each strata
 // band's sha and how many tail sheets came before the turn. A fold, a cold re-rank and a
 // ceiling's fold each leave the record as it is at the next seal, so nothing is read back
-// from when bands were rebuilt.
+// from when bands were rebuilt. An exchange's opening turn also keeps what no row of the
+// store holds (G086's remedy): its spotlight's bytes, the readings it filled to the line
+// (TP-08) and the tool band it carried, each a blob named by its sha, and the sha of the
+// request as built for the model that answered, its reply's room left out (MaxTokens 0).
 type carried struct {
 	Deep   []byte `json:"deep"`
 	Recent []byte `json:"recent"`
 	Tail   int    `json:"tail"`
+	Spot   string `json:"spot,omitempty"`
+	Cuts   string `json:"cuts,omitempty"`
+	Tools  string `json:"tools,omitempty"`
+	Req    []byte `json:"req,omitempty"`
 }
 
 // carrying is the record of the request about to be sealed: the bands it read and the tail
 // as it stands, the turn being sealed left out.
-func (l *Loop) carrying(ctx context.Context) string {
+func (l *Loop) carrying(ctx context.Context) carried {
 	var deep, recent []byte
 	if l.A != nil {
 		deep, recent = l.A.Bands(ctx)
 	}
 	d, r := core.Hash(deep), core.Hash(recent)
-	b, _ := json.Marshal(carried{Deep: d[:], Recent: r[:], Tail: len(l.tail)})
+	return carried{Deep: d[:], Recent: r[:], Tail: len(l.tail)}
+}
+
+// record is carried as turns.bands keeps it.
+func (c carried) record() string {
+	b, _ := json.Marshal(c)
 	return string(b)
 }
 
+// carryingOpening is the record of an exchange's opening turn: carrying, and what its
+// request (built for rt, spot beside parts) held that no row keeps, put in the blob store,
+// with the request's sha. A blob that cannot be kept leaves its field empty, and that part
+// replays as in a turn sealed before the record was kept.
+func (l *Loop) carryingOpening(ctx context.Context, rt models.Route, start int, spot []byte, parts []core.Part) string {
+	c := l.carrying(ctx)
+	if l.S.Blobs == nil {
+		return c.record()
+	}
+	put := func(b []byte) string {
+		sha, err := l.S.Blobs.Put(ctx, b)
+		if err != nil {
+			l.Log.Printf("replay record: %v", err)
+			return ""
+		}
+		return sha
+	}
+	if len(spot) > 0 {
+		c.Spot = put(spot)
+	}
+	if len(l.cuts) > 0 {
+		b, _ := json.Marshal(l.cuts)
+		c.Cuts = put(b)
+	}
+	band, _ := json.Marshal(l.Tools.Band())
+	c.Tools = put(band)
+	req, _ := json.Marshal(l.build(ctx, rt, start, [][]byte{spot}, nil, parts))
+	h := core.Hash(req)
+	c.Req = h[:]
+	return c.record()
+}
+
 // Opening rebuilds the request that opened an exchange at sealed turn n, for model: the
-// strata bands and the tail its request carried (turns.bands), n's inbound, and the tool
-// band as it is now. A turn sealed before that record was kept (empty, or '[]') is read as before
-// it: the bands rows a fold at or before n wrote, and the tail since that fold (the newest
-// sheet never folds, so it starts one before the fold's turn).
-// shortcut: the spotlight, computed from the store as it stood and not kept per turn, is
-// left out; upgrade: keep each opening's spotlight bytes (a blob, its sha in turns.bands)
-// at seal, and this request is the one the owner lived.
+// strata bands and the tail its request carried (turns.bands), n's inbound, the spotlight
+// and the readings filled to the line it kept, and the tool band as it is now. A turn
+// sealed before that record was kept (empty, or '[]') is read as before it: the bands rows
+// a fold at or before n wrote, and the tail since that fold (the newest sheet never folds,
+// so it starts one before the fold's turn); an opening sealed before its own blobs were
+// kept goes without its spotlight, its readings whole.
 func (l *Loop) Opening(ctx context.Context, n int64, model string) (models.Request, error) {
+	req, _, err := l.opening(ctx, n, model, l.Tools.Band(), false)
+	return req, err
+}
+
+// Lived rebuilds the request that opened the exchange at sealed turn n as the owner lived
+// it: for the model that answered it, with the tool band it carried. kept is the sha of
+// that request as it was built, nil for a turn sealed before it was kept. The update
+// replay prints its sha from the running program and from the candidate (PL-06).
+func (l *Loop) Lived(ctx context.Context, n int64) (req models.Request, kept []byte, err error) {
+	var model string
+	l.S.DB.QueryRowContext(ctx, `SELECT model FROM turns WHERE id=?`, n).Scan(&model)
+	var band []models.Tool
+	if l.Tools != nil {
+		band = l.Tools.Band()
+	}
+	return l.opening(ctx, n, model, band, true)
+}
+
+// Requests is the update replay's half for requests (PL-06): "turn <n> <sha256>" for each
+// exchange opened at or after since, the sha of its opening request rebuilt as lived
+// (Lived, JSON). The running program and the candidate each print these from one snapshot
+// of the store; a line that differs is a request the candidate rebuilds otherwise.
+func (l *Loop) Requests(ctx context.Context, since time.Time) ([]string, error) {
+	rows, err := l.S.DB.QueryContext(ctx, `SELECT id FROM turns WHERE at >= ? ORDER BY id`, since.UTC().Format(time.RFC3339Nano))
+	if err != nil {
+		return nil, err
+	}
+	var ids []int64
+	for rows.Next() {
+		var n int64
+		rows.Scan(&n)
+		ids = append(ids, n)
+	}
+	rows.Close()
+	var out []string
+	for _, n := range ids {
+		sh, err := l.S.Turn(ctx, n)
+		if err != nil {
+			return out, err
+		}
+		var prev *core.Sheet
+		if p, err := l.S.Turn(ctx, n-1); err == nil {
+			prev = &p
+		}
+		if !opens(sh, prev) {
+			continue
+		}
+		req, _, err := l.Lived(ctx, n)
+		if err != nil {
+			return out, err
+		}
+		b, _ := json.Marshal(req)
+		h := core.Hash(b)
+		out = append(out, fmt.Sprintf("turn %d %x", n, h))
+	}
+	return out, nil
+}
+
+func (l *Loop) opening(ctx context.Context, n int64, model string, band []models.Tool, keptBand bool) (models.Request, []byte, error) {
 	sh, err := l.S.Turn(ctx, n)
 	if err != nil {
-		return models.Request{}, err
+		return models.Request{}, nil, err
 	}
-	in := assemble.Input{Model: model, Tools: l.Tools.Band()}
+	in := assemble.Input{Model: model, Tools: band}
 	var raw string
 	l.S.DB.QueryRowContext(ctx, `SELECT bands FROM turns WHERE id=?`, n).Scan(&raw)
 	var from int64
-	if c := (carried{}); json.Unmarshal([]byte(raw), &c) == nil {
+	var cuts map[int64][]core.Part
+	c := carried{}
+	if json.Unmarshal([]byte(raw), &c) == nil {
 		l.S.DB.QueryRowContext(ctx, `SELECT bytes FROM bands WHERE layer='deep' AND sha=? ORDER BY id DESC LIMIT 1`, c.Deep).Scan(&in.Deep)
 		l.S.DB.QueryRowContext(ctx, `SELECT bytes FROM bands WHERE layer='recent' AND sha=? ORDER BY id DESC LIMIT 1`, c.Recent).Scan(&in.Recent)
 		from = n - int64(c.Tail)
+		blob := func(what, sha string) ([]byte, error) {
+			if sha == "" || l.S.Blobs == nil {
+				return nil, nil
+			}
+			b, err := l.S.Blobs.Get(ctx, sha)
+			if err != nil {
+				return nil, fmt.Errorf("turn %d's %s: %w", n, what, err)
+			}
+			return b, nil
+		}
+		spot, err := blob("spotlight", c.Spot)
+		if err != nil {
+			return models.Request{}, nil, err
+		}
+		in.Spots = [][]byte{spot}
+		b, err := blob("readings filled to the line", c.Cuts)
+		if err != nil {
+			return models.Request{}, nil, err
+		}
+		if b != nil {
+			if err := json.Unmarshal(b, &cuts); err != nil {
+				return models.Request{}, nil, fmt.Errorf("turn %d's readings filled to the line: %w", n, err)
+			}
+		}
+		if b, err = blob("tool band", c.Tools); err != nil {
+			return models.Request{}, nil, err
+		}
+		if b != nil && keptBand {
+			in.Tools = nil
+			if err := json.Unmarshal(b, &in.Tools); err != nil {
+				return models.Request{}, nil, fmt.Errorf("turn %d's tool band: %w", n, err)
+			}
+		}
 	} else {
 		var fold int64
 		l.S.DB.QueryRowContext(ctx, `SELECT COALESCE(MAX(turn),0) FROM bands WHERE turn <= ?`, n).Scan(&fold)
@@ -127,17 +264,24 @@ func (l *Loop) Opening(ctx context.Context, n int64, model string) (models.Reque
 	for id := from; id < n; id++ {
 		t, err := l.S.Turn(ctx, id)
 		if err != nil {
-			return models.Request{}, err
+			return models.Request{}, nil, err
+		}
+		if cut, ok := cuts[id]; ok {
+			t.Parts = cut
 		}
 		in.Tail = append(in.Tail, t)
 	}
 	in.Exchange = len(in.Tail)
-	for _, p := range sh.Parts {
-		if !isOutput(p) {
-			in.Inbound = append(in.Inbound, p)
+	if cut, ok := cuts[n]; ok {
+		in.Inbound = cut
+	} else {
+		for _, p := range sh.Parts {
+			if !isOutput(p) {
+				in.Inbound = append(in.Inbound, p)
+			}
 		}
 	}
-	return assemble.Build(in, l.P), nil
+	return assemble.Build(in, l.P), c.Req, nil
 }
 
 // ReplayModel replays every exchange sealed since `since` on rt, the candidate: each

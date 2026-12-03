@@ -178,7 +178,11 @@ func (l *Loop) exchange(ctx context.Context, opener core.Opener, parts []core.Pa
 			shown = []int64{}
 		}
 		shownJSON, _ := json.Marshal(shown)
-		meta := store.TurnMeta{At: l.now(), Shown: string(shownJSON), HeardOpened: opener == core.ByLanding, OutsideInView: v.outside, Model: rt.Model.ID, RequestID: resp.RequestID, Bands: l.carrying(ctx)}
+		bands := l.carrying(ctx).record()
+		if round == 0 {
+			bands = l.carryingOpening(ctx, rt, start, spots[0], parts)
+		}
+		meta := store.TurnMeta{At: l.now(), Shown: string(shownJSON), HeardOpened: opener == core.ByLanding, OutsideInView: v.outside, Model: rt.Model.ID, RequestID: resp.RequestID, Bands: bands}
 		n, err := l.S.Seal(ctx, sh, meta)
 		if err != nil {
 			return err

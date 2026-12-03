@@ -6,6 +6,7 @@ import (
 	"math"
 	"sort"
 	"strings"
+	"time"
 
 	"plebian/server/core"
 	"plebian/server/grammar"
@@ -281,19 +282,27 @@ func (u *U) Land(ctx context.Context, ids ...int64) error {
 		id         int64
 		kind, text string
 	}
-	r, err := u.S.DB.QueryContext(ctx, `SELECT id, kind, text FROM loops WHERE closed_turn IS NULL ORDER BY id`)
+	loops := func(q string, args ...any) ([]loop, error) {
+		r, err := u.S.DB.QueryContext(ctx, q, args...)
+		if err != nil {
+			return nil, err
+		}
+		defer r.Close()
+		var ls []loop
+		for r.Next() {
+			var l loop
+			r.Scan(&l.id, &l.kind, &l.text)
+			ls = append(ls, l)
+		}
+		return ls, r.Err()
+	}
+	ls, err := loops(`SELECT id, kind, text FROM loops WHERE closed_turn IS NULL ORDER BY id`)
 	if err != nil {
 		return err
 	}
-	var ls []loop
-	for r.Next() {
-		var l loop
-		r.Scan(&l.id, &l.kind, &l.text)
-		ls = append(ls, l)
-	}
-	r.Close()
-	var lit []string
-	for _, l := range ls {
+	// A loop's score in this landing: what its lit lines carry, when they are WakeLines
+	// lines or more (fewer can never wake it), else 0.
+	score := func(l loop) float64 {
 		hs := u.light(ctx, []byte(l.text), rows, true)
 		lines := map[[2]int64]bool{}
 		var bits float64
@@ -301,8 +310,42 @@ func (u *U) Land(ctx context.Context, ids ...int64) error {
 			lines[[2]int64{h.row, int64(h.line)}] = true
 			bits += h.bits
 		}
-		if len(lines) >= u.P.WakeLines && bits >= u.wakeLine(ctx) {
+		if len(lines) < u.P.WakeLines {
+			return 0
+		}
+		return bits
+	}
+	line := u.wakeLine(ctx)
+	var lit []string
+	for _, l := range ls {
+		if score(l) >= line {
 			lit = append(lit, fmt.Sprintf("%s %d", l.kind, l.id))
+		}
+	}
+	// The decoys (TP-07, target–decoy): as many of the newest closed loops as open loops
+	// were scored, which nothing heard can answer any more, scored the same way; the best
+	// of them is recorded with when the landing landed, for the line of later landings.
+	if len(ls) > 0 {
+		ds, err := loops(`SELECT id, kind, text FROM loops WHERE closed_turn IS NOT NULL ORDER BY id DESC LIMIT ?`, len(ls))
+		if err != nil {
+			return err
+		}
+		if len(ds) > 0 {
+			best := 0.0
+			for _, d := range ds {
+				best = math.Max(best, score(d))
+			}
+			var at string
+			for _, id := range ids {
+				var a string
+				u.S.DB.QueryRowContext(ctx, `SELECT landed_at FROM heard WHERE id=?`, id).Scan(&a)
+				if a > at {
+					at = a
+				}
+			}
+			if _, err := u.S.DB.ExecContext(ctx, `INSERT INTO decoys(at, score) VALUES(?,?)`, at, best); err != nil {
+				return err
+			}
 		}
 	}
 	if len(lit) == 0 || u.Open == nil {
@@ -317,13 +360,37 @@ func (u *U) Land(ctx context.Context, ids ...int64) error {
 	return u.Open(ctx, b.String())
 }
 
-// wakeLine is the score a landing's lines must reach: the underlay lamp's line on each of
-// the wake's lines (LampBits × WakeLines), which any WakeLines lit lines reach, each lit
-// past LampBits: the wake as built is three lines each past the lamp's line.
-// shortcut: TP-07 sets the line where closed loops (decoys nothing can answer) would light
-// about once in WakeDecoyEvery; no landing records what the closed loops score, so the
-// store holds no decoy history to set it from and the lamp's line stands in (G001);
-// upgrade once each landing records its best decoy score.
+// wakeLine is the score a landing's lines must reach (TP-07): where closed loops, decoys
+// nothing can answer, light about once in WakeDecoyEvery. Over the span of the decoy
+// record, k = span / WakeDecoyEvery decoys may light; the line is the k-th best decoy
+// score, so the k best light and no more. Until the record holds ColdStart landings over at
+// least one WakeDecoyEvery, the underlay lamp's line on each of the wake's lines stands in
+// (LampBits × WakeLines), and the line is never below it. Reads stay flat as the record
+// grows: its ends by id, the k-th score off the score index.
 func (u *U) wakeLine(ctx context.Context) float64 {
-	return u.P.LampBits * float64(u.P.WakeLines)
+	lamp := u.P.LampBits * float64(u.P.WakeLines)
+	var first, last int64
+	// One aggregate a statement: SQLite reads a lone MIN or MAX off the index's end, both together off every row.
+	u.S.DB.QueryRowContext(ctx, `SELECT COALESCE(MIN(id),0) FROM decoys`).Scan(&first)
+	u.S.DB.QueryRowContext(ctx, `SELECT COALESCE(MAX(id),0) FROM decoys`).Scan(&last)
+	if first == 0 || last-first+1 < int64(u.P.ColdStart) {
+		return lamp
+	}
+	var a, b string
+	u.S.DB.QueryRowContext(ctx, `SELECT at FROM decoys WHERE id=?`, first).Scan(&a)
+	u.S.DB.QueryRowContext(ctx, `SELECT at FROM decoys WHERE id=?`, last).Scan(&b)
+	ta, err1 := time.Parse(time.RFC3339Nano, a)
+	tb, err2 := time.Parse(time.RFC3339Nano, b)
+	if err1 != nil || err2 != nil || u.P.WakeDecoyEvery <= 0 {
+		return lamp
+	}
+	k := int64(tb.Sub(ta) / u.P.WakeDecoyEvery)
+	if k < 1 {
+		return lamp
+	}
+	var s float64
+	if err := u.S.DB.QueryRowContext(ctx, `SELECT score FROM decoys ORDER BY score DESC LIMIT 1 OFFSET ?`, k-1).Scan(&s); err != nil {
+		return lamp
+	}
+	return math.Max(lamp, s)
 }

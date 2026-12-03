@@ -478,7 +478,7 @@ func (b *Brief) acceptDifference(ctx context.Context, id string) {
 	var lane, text, candidate, commit, differ, origin string
 	b.S.DB.QueryRowContext(ctx, `SELECT lane, text, candidate, commit_sha, differ, origin FROM brief WHERE id=?`, id).Scan(&lane, &text, &candidate, &commit, &differ, &origin)
 	b.set(ctx, id, "state", "approved")
-	t, r := "Deploy "+short(commit)+": "+firstLineOf(text), "pages differ, approved in "+id+": "+differ
+	t, r := "Deploy "+short(commit)+": "+firstLineOf(text), "the replay differs, approved in "+id+": "+differ
 	if _, m, ok := modelOf(candidate); ok {
 		t, r = "Switch main to "+m+": "+firstLineOf(text), "steps differ, approved in "+id+": "+differ
 	}
@@ -699,7 +699,7 @@ func (b *Brief) mechanic(ctx context.Context, r, id, text string) {
 }
 
 // ci follows a pushed branch: once the server workflow passes, its release artifact for
-// this box is the candidate, replayed against every page since the last deploy.
+// this box is the candidate, replayed against every page and request since the last deploy.
 func (b *Brief) ci(ctx context.Context, r, id, lane, text, branch string) {
 	var runs struct {
 		Runs []struct {
@@ -811,8 +811,9 @@ func (b *Brief) artifact(ctx context.Context, r, id string, run int64) (string, 
 	return "", fmt.Errorf("the run has no artifact %s", want)
 }
 
-// Replayer replays every page since the last deploy under a candidate: its directory,
-// its commit, how many pages matched and the days whose pages differ (Prepare).
+// Replayer replays every page and request since the last deploy under a candidate: its
+// directory, its commit, how many pages and requests matched and those that differ
+// (Prepare).
 type Replayer func(ctx context.Context, candidate string) (dir, commit string, same int, differ []string, err error)
 
 // Replay is the replay a candidate goes through (Prepare on this root, since the last
@@ -820,7 +821,7 @@ type Replayer func(ctx context.Context, candidate string) (dir, commit string, s
 var Replay Replayer
 
 // Candidate replays a candidate and puts it in the brief: ready to deploy when every
-// page matches, else waiting on the owner's approval with the difference shown.
+// page and request matches, else waiting on the owner's approval with the difference shown.
 func (b *Brief) Candidate(ctx context.Context, candidate, lane, what, origin string) (string, error) {
 	_, commit, same, differ, err := b.replay(ctx, candidate)
 	if err != nil {
@@ -839,7 +840,7 @@ func (b *Brief) record(ctx context.Context, candidate, commit string, same int, 
 		lane = "breakage"
 	}
 	if len(differ) == 0 {
-		text, replay := "Deploy "+short(commit)+": "+what, fmt.Sprintf("replayed %d pages identical", same)
+		text, replay := "Deploy "+short(commit)+": "+what, fmt.Sprintf("replayed %d pages and requests identical", same)
 		id, err := b.add(ctx, "u", "update", lane, text, replay, "ready", origin, 0, "")
 		if err == nil {
 			b.set(ctx, id, "candidate", candidate, "commit_sha", commit)
@@ -848,7 +849,7 @@ func (b *Brief) record(ctx context.Context, candidate, commit string, same int, 
 		return id, err
 	}
 	d := strings.Join(differ, " ")
-	text, replay := "Pages differ under "+short(commit)+": "+what, fmt.Sprintf("replayed %d pages identical; these differ: %s", same, d)
+	text, replay := "Replay differs under "+short(commit)+": "+what, fmt.Sprintf("replayed %d pages and requests identical; these differ: %s", same, d)
 	id, err := b.add(ctx, "d", "difference", lane, text, replay, "proposed", origin, 0, "")
 	if err == nil {
 		b.set(ctx, id, "candidate", candidate, "commit_sha", commit, "differ", d)
@@ -923,7 +924,7 @@ func (b *Brief) since(ctx context.Context) string {
 
 // Deploy is the signed deploy: of a ready item (u<n>), or of a candidate named directly.
 // The candidate is replayed again on the store as it is now; it is handed over only when
-// every page matches, or when the pages that differ are exactly the difference the owner
+// every page and request matches, or when those that differ are exactly the difference the owner
 // approved for it. Any other difference blocks it and waits in the brief for the
 // owner's approval. It returns once the deploy is handed over or blocked.
 func (b *Brief) Deploy(ctx context.Context, item, candidate string, deploy func(dir, commit string, same int) error) error {
@@ -961,7 +962,7 @@ func (b *Brief) Deploy(ctx context.Context, item, candidate string, deploy func(
 		return nil
 	}
 	if d := strings.Join(differ, " "); d != "" && d != approved {
-		WriteDeploy(b.Root, DeployState{State: "blocked", Version: commit, Detail: "pages differ under the candidate: " + d + "; the difference waits in the brief"})
+		WriteDeploy(b.Root, DeployState{State: "blocked", Version: commit, Detail: "the replay differs under the candidate: " + d + "; the difference waits in the brief"})
 		if what == "" {
 			what = "the candidate " + filepath.Base(candidate)
 		}

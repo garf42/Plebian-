@@ -342,12 +342,7 @@ func serve(args []string) error {
 	}
 	logger := log.New(os.Stderr, "", log.LstdFlags)
 	dirBlobs := store.DirBlobs{Dir: r.Blobs()}
-	blobs := store.NewSwitchBlobs(dirBlobs)
-	bucketSecrets := &config.Secrets{Path: r.Secrets()}
-	var bucket store.Bucket
-	if json.Unmarshal([]byte(bucketSecrets.Get("bucket")), &bucket) == nil && bucket.Bucket != "" {
-		blobs.Use(store.S3Blobs{B: bucket, HTTP: &http.Client{Timeout: 5 * time.Minute}})
-	}
+	blobs := rootBlobs(r)
 	s, err := store.Open(r.Store(), blobs)
 	if err != nil {
 		return err
@@ -767,6 +762,16 @@ func runner(args []string) error {
 	return (&tools.Runner{Workspace: r.Workspace(), Outside: r.Outside(), Bwrap: bw}).Serve(ctx, ln)
 }
 
+// rootBlobs is the root's blob store: its directory, or the owner's bucket once one is set.
+func rootBlobs(r ops.Root) *store.SwitchBlobs {
+	blobs := store.NewSwitchBlobs(store.DirBlobs{Dir: r.Blobs()})
+	var bucket store.Bucket
+	if json.Unmarshal([]byte((&config.Secrets{Path: r.Secrets()}).Get("bucket")), &bucket) == nil && bucket.Bucket != "" {
+		blobs.Use(store.S3Blobs{B: bucket, HTTP: &http.Client{Timeout: 5 * time.Minute}})
+	}
+	return blobs
+}
+
 // replay --verify rebuilds every sealed turn and heard row from its spelling and checks
 // each against the hash fixed at seal (TP-T14).
 func replay(args []string) error {
@@ -783,7 +788,7 @@ func replay(args []string) error {
 	if *path != "" {
 		p = *path
 	}
-	s, err := store.Open(p, store.DirBlobs{Dir: r.Blobs()})
+	s, err := store.Open(p, rootBlobs(r))
 	if err != nil {
 		return err
 	}
@@ -838,7 +843,8 @@ func newestPage(ctx context.Context, s *store.Store) (string, []byte, error) {
 }
 
 // replayPages prints "<date> <sha256 of the page as served>" for each page from since to
-// the newest event's page: the update replay runs this with both programs on one snapshot.
+// the newest event's page, then "turn <n> <sha256>" for each exchange's opening request
+// since then (Loop.Requests): the update replay runs this with both programs on one snapshot.
 func replayPages(s *store.Store, since string) error {
 	ctx := context.Background()
 	a := &api.Server{S: s, Clock: clock.System{}}
@@ -861,7 +867,16 @@ func replayPages(s *store.Store, since string) error {
 		fmt.Printf("%s %x\n", day, h)
 		d = d.AddDate(0, 0, 1)
 	}
-	return nil
+	// Then each request since the first page's start, as the owner lived it (PL-06).
+	from, _, err := api.DayRange(since, loc)
+	if err != nil {
+		return err
+	}
+	reqs, err := (&loop.Loop{S: s, P: core.Defaults}).Requests(ctx, from)
+	for _, r := range reqs {
+		fmt.Println(r)
+	}
+	return err
 }
 
 // subModel is the sub-agents' model, read through the loop once it exists (the tools are

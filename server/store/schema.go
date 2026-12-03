@@ -227,6 +227,13 @@ CREATE INDEX inbounds_open ON inbounds(id) WHERE done=0;`,
 CREATE INDEX owner_messages_received ON owner_messages(received_at);
 CREATE INDEX owner_messages_event ON owner_messages(event);
 CREATE INDEX drafts_waiting ON drafts(tool) WHERE state='waiting';`,
+	// 14: held for another branch's migration; the integrator puts it here.
+	`SELECT 1;`,
+	// 15: the heard wake's decoy record (TP-07, target–decoy): each landing that scored open
+	// loops records the best score of as many of the newest closed loops, when it landed;
+	// the wake's line is read off the scores by rank.
+	`CREATE TABLE decoys(id INTEGER PRIMARY KEY, at TEXT NOT NULL, score REAL NOT NULL);
+CREATE INDEX decoys_score ON decoys(score);`,
 }
 
 func (s *Store) migrate() error {

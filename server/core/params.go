@@ -40,7 +40,7 @@ type Params struct {
 	ClockDateWindow time.Duration // same date within a day and three hours
 
 	WakeLines      int           // heard wake: three lines
-	WakeDecoyEvery time.Duration // decoys light about once in four days (no code reads it: the lamp's line stands in, G001)
+	WakeDecoyEvery time.Duration // decoys light about once in four days: the wake line is the decoy record's k-th best score, k its span over this
 
 	SleepIdle  time.Duration // 10 minutes idle
 	SleepTurns int           // or every 500 turns

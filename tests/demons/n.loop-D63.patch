@@ -1,13 +1,13 @@
 diff --git a/server/loop/exchange.go b/server/loop/exchange.go
-index 56e726b..8ad0d9b 100644
+index 9df49c1..c30b4c0 100644
 --- a/server/loop/exchange.go
 +++ b/server/loop/exchange.go
-@@ -179,7 +179,7 @@ func (l *Loop) exchange(ctx context.Context, opener core.Opener, parts []core.Pa
- 			shown = []int64{}
+@@ -183,7 +183,7 @@ func (l *Loop) exchange(ctx context.Context, opener core.Opener, parts []core.Pa
+ 		if round == 0 {
+ 			bands = l.carryingOpening(ctx, rt, start, spots[0], parts)
  		}
- 		shownJSON, _ := json.Marshal(shown)
--		meta := store.TurnMeta{At: l.now(), Shown: string(shownJSON), HeardOpened: opener == core.ByLanding, OutsideInView: v.outside, Model: rt.Model.ID, RequestID: resp.RequestID, Bands: l.carrying(ctx)}
-+		meta := store.TurnMeta{At: l.now(), Shown: string(shownJSON), HeardOpened: opener == core.ByLanding, OutsideInView: v.outside, Model: "", RequestID: resp.RequestID, Bands: l.carrying(ctx)}
+-		meta := store.TurnMeta{At: l.now(), Shown: string(shownJSON), HeardOpened: opener == core.ByLanding, OutsideInView: v.outside, Model: rt.Model.ID, RequestID: resp.RequestID, Bands: bands}
++		meta := store.TurnMeta{At: l.now(), Shown: string(shownJSON), HeardOpened: opener == core.ByLanding, OutsideInView: v.outside, Model: "", RequestID: resp.RequestID, Bands: bands}
  		n, err := l.S.Seal(ctx, sh, meta)
  		if err != nil {
  			return err
