@@ -584,23 +584,61 @@ DEMON_ENV = {"DEMON": "${{ matrix.demon }}", "KILL_TEST": "${{ matrix.scenario }
 DEMON_ROW = re.compile(r"\{demon: ([a-z_]+\.[a-z_]+-D[0-9]+), scenario: (Test[A-Za-z0-9_]*(?:/[A-Za-z0-9_]+)?)"
                        r"(?:, dir: ([A-Za-z0-9_-]+(?:/[A-Za-z0-9_-]+)*))?\}")
 
+# The demon job's steps before its control, as demons.yml writes them: the checkout, Go, the host
+# packages, the speech models and restic. Held whole, so no step before the control installs a
+# demon or edits kill.sh, a test, GITHUB_ENV or GITHUB_PATH, and none runs a local or docker
+# action that could (n.proof D62, D80).
+DEMON_PREFIX = narrow_yaml(r"""steps:
+  - uses: actions/checkout@v7
+  - uses: actions/setup-go@v7
+    with:
+      go-version-file: go.mod
+      cache-dependency-path: |
+        go.sum
+        tests/fixtures/go.sum
+        tests/acceptance/go.sum
+  - name: Host packages
+    run: sudo apt-get update -qq && sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq libopus-dev espeak-ng bubblewrap pkg-config poppler-utils
+  - name: Speech models (pinned in server/ops/speech.go)
+    id: speech
+    uses: actions/cache@v6
+    with:
+      path: ${{ runner.temp }}/speech
+      key: speech-${{ hashFiles('server/ops/speech.go') }}
+  - name: Fetch speech models
+    if: steps.speech.outputs.cache-hit != 'true'
+    run: |
+      mkdir -p "$RUNNER_TEMP/speech" && cd "$RUNNER_TEMP/speech"
+      grep -o 'sherpaReleases + "[^"]*"' "$GITHUB_WORKSPACE/server/ops/speech.go" | sed 's/sherpaReleases + "//; s/"$//' | while read -r p; do
+        curl -sSfL --retry 5 --retry-all-errors -o "$(basename "$p")" "https://github.com/k2-fsa/sherpa-onnx/releases/download/$p"
+      done
+      for f in *.tar.bz2; do tar -xjf "$f"; done
+  - name: restic (pinned, checked against its release's SHA256SUMS)
+    run: |
+      cd "$RUNNER_TEMP" && rv=0.20.0 && ra=$(dpkg --print-architecture)
+      curl -sSfL --retry 5 --retry-all-errors -o "restic_${rv}_linux_${ra}.bz2" "https://github.com/restic/restic/releases/download/v${rv}/restic_${rv}_linux_${ra}.bz2"
+      curl -sSfL --retry 5 --retry-all-errors -o restic.SHA256SUMS "https://github.com/restic/restic/releases/download/v${rv}/SHA256SUMS"
+      grep " restic_${rv}_linux_${ra}.bz2\$" restic.SHA256SUMS | sha256sum -c -
+      bunzip2 -c "restic_${rv}_linux_${ra}.bz2" > restic && chmod 755 restic
+""")["steps"]
+
 
 def check_demons_control(repo, errors):
     """demons.yml's demon job runs its kill test green without the demon before the demon is
-    installed, so a red with it is the demon's (n.proof D62): its steps from the control on are
+    installed, so a red with it is the demon's (n.proof D62): its steps are DEMON_PREFIX, then
     exactly three, each a name and its run alone, the runs KILL_PASS, KILL_INSTALL and
-    KILL_FAIL, and no step before the control installs a demon (holds `git apply` or names a
-    patch); the workflow, the job, its strategy, matrix and steps hold no key outside
-    DEMON_KEYS, the job's env is DEMON_ENV, every matrix row is a DEMON_ROW whose patch and
-    directory exist (D66, D67, D75). Read by narrow_yaml, which refuses any form it does not
-    read (D74)."""
+    KILL_FAIL (D75, D80); the workflow holds no job but demon and firmware (D81); the workflow,
+    the job, its strategy, matrix and steps hold no key outside DEMON_KEYS, the job's env is
+    DEMON_ENV, every matrix row is a DEMON_ROW whose patch and directory exist (D66, D67, D75).
+    Read by narrow_yaml, which refuses any form it does not read (D74)."""
     why = "which can let a red control or kill test by (n.proof D62, D67)"
     wf = read_workflow(repo, "demons.yml", errors, "D62")
     if wf is None:
         return
     refuse_keys("demons.yml", "the workflow", wf, DEMON_KEYS[0], errors, why)
-    jobs = wf.get("jobs")
-    job = refuse_keys("demons.yml", "the demon job", jobs.get("demon") if isinstance(jobs, Narrow) else None, DEMON_KEYS[4], errors, why)
+    jobs = refuse_keys("demons.yml", "the jobs", wf.get("jobs"), {"demon", "firmware"}, errors,
+                       "a job whose demon no control stands beside (n.proof D81)")
+    job = refuse_keys("demons.yml", "the demon job", jobs.get("demon"), DEMON_KEYS[4], errors, why)
     env = refuse_keys("demons.yml", "the demon job's env", job.get("env"), DEMON_ENV, errors, why)
     for k, v in DEMON_ENV.items():
         if env.get(k) != v:
@@ -623,14 +661,20 @@ def check_demons_control(repo, errors):
     for n, step in enumerate(steps, 1):
         step = refuse_keys("demons.yml", f"the demon job's step {n}", step, DEMON_KEYS[8], errors, why)
         runs.append(step.get("run") if sorted(step) == ["name", "run"] else None)
-    control = runs.index(KILL_PASS) if KILL_PASS in runs else len(runs)
-    if any(re.search(r"git apply|\bpatch\b", repr(s)) for s in steps[:control]):  # no control: every step
-        errors.append(f"demons.yml's demon job has no step `run: {KILL_PASS}` alone before the demon's install: "
-                      "a red with the demon would prove nothing (n.proof D62)")
-    elif runs[control + 1:control + 2] != [KILL_INSTALL]:
+    if steps[:len(DEMON_PREFIX)] != DEMON_PREFIX:
+        errors.append("demons.yml's demon job's steps before the control are not check.py's DEMON_PREFIX as written "
+                      "(the checkout, Go, host packages, speech models, restic): a step there could install the demon "
+                      "or edit kill.sh, a test, GITHUB_ENV or GITHUB_PATH (n.proof D62, D80)")
+    tail = runs[len(DEMON_PREFIX):]
+    if tail[:1] != [KILL_PASS]:
+        errors.append(f"demons.yml's demon job's step after DEMON_PREFIX is not `run: {KILL_PASS}` alone, the control "
+                      "before the demon's install: a red with the demon would prove nothing (n.proof D62, D80)")
+        return
+    if tail[1:2] != [KILL_INSTALL]:
         errors.append(f"demons.yml's demon job's step after the control is not `run: {KILL_INSTALL}` alone (n.proof D75)")
-    if control < len(runs) and runs[control + 2:control + 3] != [KILL_FAIL]:
-        errors.append(f"demons.yml's demon job has no step `run: {KILL_FAIL}` alone right after the demon's install (n.proof D62, D75)")
+    if tail[2:] != [KILL_FAIL]:
+        errors.append(f"demons.yml's demon job has no step `run: {KILL_FAIL}` alone right after the demon's install, "
+                      "its last (n.proof D62, D75, D80)")
 
 
 def check_gaps(path, phase, declared, errors, warnings):

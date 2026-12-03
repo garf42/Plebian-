@@ -6,7 +6,8 @@ name: demons
 # demon, where the test must run and pass, then with the demon installed, where it must fail,
 # so a red is the demon's and not one the runner shows without it (n.proof D62); it prints
 # the assertions that went red (the line recorded in the node's negative_check, and a
-# first_red for tests/acceptance/first_red.py). The demons whose kill
+# first_red for tests/acceptance/first_red.py). build/scripts/check.py holds the job's steps
+# before the control to its DEMON_PREFIX as written, and the red as the last step (D80). The demons whose kill
 # test needs another workflow's tools are installed there: n.proof D26, D27, D33,
 # n.firmware D12 and n.app_device D9 by app.yml's app job (Flutter, the server under test,
 # the Omi simulator),

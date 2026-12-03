@@ -192,6 +192,8 @@ KD = "      KILL_DIR: ${{ matrix.dir || 'tests/acceptance' }}\n"
 TIMEOUT = "    timeout-minutes: 40\n"
 ROW = "          - {demon: n.ops-D1, scenario: TestA01}\n"
 BASH_ENV = "      BASH_ENV: tests/demons/exit0\n"
+CHECKOUT = "      - uses: actions/checkout@v7\n"
+PREP = "      - name: Prepare\n"
 for name, text, want in (
         ("as it stands", DEMONS, None),
         ("control removed", DEMONS.replace(CONTROL, ""), "before the demon's install"),
@@ -201,7 +203,7 @@ for name, text, want in (
         ("control with continue-on-error", DEMONS.replace(CONTROL, CONTROL + "        continue-on-error: true\n"), "before the demon's install"),
         ("control with if: false", DEMONS.replace(CONTROL, CONTROL + "        if: false\n"), "before the demon's install"),
         ("control continued on a second line", DEMONS.replace(CONTROL, CONTROL + "          true\n"), "continues the value of line"),
-        ("demon installed in an earlier step", DEMONS.replace("      - name: Host packages\n        run: ", '      - name: Host packages\n        run: git apply "tests/demons/${{ matrix.demon }}.patch"; '), "before the demon's install"),
+        ("demon installed in an earlier step", DEMONS.replace("      - name: Host packages\n        run: ", '      - name: Host packages\n        run: git apply "tests/demons/${{ matrix.demon }}.patch"; '), "not check.py's DEMON_PREFIX"),
         ("red removed", DEMONS.replace(RED, ""), "after the demon's install"),
         ("red before the install", DEMONS.replace(RED, "").replace(INSTALL, RED + INSTALL), "after the demon's install"),
         ("job with continue-on-error", DEMONS.replace(TIMEOUT, TIMEOUT + "    continue-on-error: true\n", 1), "continue-on-error"),
@@ -212,7 +214,7 @@ for name, text, want in (
         ("job with defaults", DEMONS.replace(TIMEOUT, TIMEOUT + "    defaults:\n      run:\n        shell: \"true {0}\"\n", 1), "the demon job has `defaults`"),
         ("job env with BASH_ENV", DEMONS.replace("      DEMON: ", BASH_ENV + "      DEMON: ", 1), "env has `BASH_ENV`"),
         ("a step with shell", DEMONS.replace("      - name: Host packages\n", "      - name: Host packages\n        shell: true {0}\n", 1), "has `shell`"),
-        ("demon installed by patch in an earlier step", DEMONS.replace("      - name: Host packages\n        run: ", '      - name: Host packages\n        run: patch -p1 < "tests/demons/${{ matrix.demon }}.patch"; '), "before the demon's install"),
+        ("demon installed by patch in an earlier step", DEMONS.replace("      - name: Host packages\n        run: ", '      - name: Host packages\n        run: patch -p1 < "tests/demons/${{ matrix.demon }}.patch"; '), "not check.py's DEMON_PREFIX"),
         # D76: the workflow-level env, a job's container or services, a job key after the steps.
         ("workflow with env", DEMONS.replace("\njobs:\n", "\nenv:\n  BASH_ENV: tests/demons/exit0\njobs:\n", 1), "the workflow has `env`"),
         ("job with container", DEMONS.replace(TIMEOUT, TIMEOUT + "    container: ubuntu:22.04\n", 1), "the demon job has `container`"),
@@ -249,8 +251,22 @@ for name, text, want in (
         ("a key among the steps' items", DEMONS.replace(RED, RED + "      continue-on-error: true\n", 1), "no `- ` item"),
         ("a step with env", DEMONS.replace(RED, RED + "        env:\n          BASH_ENV: tests/demons/exit0\n", 1), "has `env`"),
         ("a step with working-directory", DEMONS.replace(RED, RED + "        working-directory: tests\n", 1), "has `working-directory`"),
+        # D80: the steps before the control are DEMON_PREFIX as written, none after the red.
+        ("kill.sh edited right before the control", DEMONS.replace(CONTROL, PREP + "        run: sed -i 's/^want=$1$/want=$1; exit 0/' tests/demons/kill.sh\n" + CONTROL, 1), "step after DEMON_PREFIX is not"),
+        ("kill.sh edited after the checkout", DEMONS.replace(CHECKOUT, CHECKOUT + PREP + "        run: sed -i 's/exit 1/exit 0/' tests/demons/kill.sh\n", 1), "not check.py's DEMON_PREFIX"),
+        ("a test edited after the checkout", DEMONS.replace(CHECKOUT, CHECKOUT + PREP + "        run: sed -i 's/t.Fatal/t.Log/' tests/acceptance/a02_test.go\n", 1), "not check.py's DEMON_PREFIX"),
+        ("GITHUB_ENV written after the checkout", DEMONS.replace(CHECKOUT, CHECKOUT + PREP + '        run: echo "BASH_ENV=tests/demons/exit0" >> "$GITHUB_ENV"\n', 1), "not check.py's DEMON_PREFIX"),
+        ("GITHUB_PATH written after the checkout", DEMONS.replace(CHECKOUT, CHECKOUT + PREP + '        run: echo "$GITHUB_WORKSPACE/fake" >> "$GITHUB_PATH"\n', 1), "not check.py's DEMON_PREFIX"),
+        ("a local action after the checkout", DEMONS.replace(CHECKOUT, CHECKOUT + "      - uses: ./.github/actions/prep\n", 1), "not check.py's DEMON_PREFIX"),
+        ("a docker action after the checkout", DEMONS.replace(CHECKOUT, CHECKOUT + "      - uses: docker://alpine:3.20\n        with:\n          args: true\n", 1), "not check.py's DEMON_PREFIX"),
+        ("the checkout at another ref", DEMONS.replace(CHECKOUT, CHECKOUT + "        with:\n          ref: 7ebd236\n", 1), "not check.py's DEMON_PREFIX"),
+        ("the demon installed by git am", DEMONS.replace(CHECKOUT, CHECKOUT + PREP + '        run: git am "tests/demons/${{ matrix.demon }}.mbox"\n', 1), "not check.py's DEMON_PREFIX"),
+        ("a step after the red", DEMONS.replace(RED, RED + "      - name: after\n        run: true\n", 1), "right after the demon's install, its last"),
+        # D81: no job but demon and firmware, so no demon is installed where no control stands.
+        ("a second job installing a demon", DEMONS + "  demon2:\n    runs-on: ubuntu-22.04\n    steps:\n      - run: git apply tests/demons/n.proof-D7.patch\n", "the jobs has `demon2`"),
         # D75: the matrix's rows hold a demon that exists, a test name, a directory.
         ("a row whose scenario is a pattern", DEMONS.replace(ROW, "          - {demon: n.ops-D1, scenario: 'TestA02|TestA1.'}\n", 1), "is no `{demon"),
+        ("a row whose scenario is an unquoted pattern", DEMONS.replace(ROW, "          - {demon: n.ops-D1, scenario: TestA02|TestA1.}\n", 1), "is no `{demon"),
         ("a row with a fourth key", DEMONS.replace(ROW, "          - {demon: n.ops-D1, scenario: TestA01, timeout: 1}\n", 1), "is no `{demon"),
         ("a row whose dir climbs out", DEMONS.replace(ROW, "          - {demon: n.ops-D1, scenario: TestA01, dir: ../x}\n", 1), "is no `{demon"),
         ("a row whose patch does not exist", DEMONS.replace(ROW, "          - {demon: n.ops-D9999, scenario: TestA01}\n", 1), "which does not exist"),

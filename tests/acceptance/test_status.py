@@ -7,6 +7,7 @@ import contextlib
 import io
 import json
 import os
+import signal
 import subprocess
 import sys
 import tempfile
@@ -317,11 +318,15 @@ for name, gh_body, call, want_tries, want_err in (
             (Path(d) / "gh").write_text(f"#!/bin/sh\nD={d}\n" + COUNT + gh_body)
             os.chmod(Path(d) / "gh", 0o755)
         code = f"import sys, types; sys.path.insert(0, {HERE!r}); import status; status.time = types.SimpleNamespace(sleep=lambda s: None); {call}"
+        # its own session, so a timeout ends the stand-in gh with it and d holds still to be read
+        p = subprocess.Popen([sys.executable, "-I", "-c", code], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+                             cwd=d, env=dict(os.environ, PATH=d), start_new_session=True)
         try:
-            p = subprocess.run([sys.executable, "-I", "-c", code], capture_output=True, text=True, timeout=BOUND, cwd=d,
-                               env=dict(os.environ, PATH=d))
-            got = (p.returncode, p.stderr)
+            err = p.communicate(timeout=BOUND)[1]
+            got = (p.returncode, err)
         except subprocess.TimeoutExpired:
+            os.killpg(p.pid, signal.SIGKILL)
+            p.communicate()
             got = ("no end", f"after {BOUND} s")
         tries = int((Path(d) / "n").read_text()) if (Path(d) / "n").exists() else 0
         calls = (Path(d) / "calls").read_text().splitlines() if (Path(d) / "calls").exists() else []
