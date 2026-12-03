@@ -33,20 +33,13 @@ type Exchange struct {
 
 // ExchangeOf is a lit line's latest exchange, before turn until: the exchange of its
 // newest copy (the line written again whole, by any writer), so an old copy the lamp lights
-// brings back the latest telling around it. A reading answers the call of its id laid in
-// an earlier turn of its exchange (a reading opens the turn after its call's); a job's
-// result answers the call that started the job, which the job's row names, in whatever
-// exchange that call was written.
+// brings back the latest telling around it. The action is the lit line's own: a report
+// answers its own call whatever writer copied its words since (the agent echoing a reading
+// is no report). A reading answers the call of its id laid in an earlier turn of its own
+// exchange (a reading opens the turn after its call's); a job's result answers the call
+// that started the job, which the job's row names, in whatever exchange that call was
+// written.
 func (r *R) ExchangeOf(ctx context.Context, l Lit, until int64) Exchange {
-	l = r.latestCopy(ctx, l, until)
-	var ex Exchange
-	if r.S.DB.QueryRowContext(ctx, `SELECT id FROM turns WHERE id <= ? AND opener != 'tool' ORDER BY id DESC LIMIT 1`, l.Turn).Scan(&ex.Turn) != nil {
-		return ex
-	}
-	end := r.exchangeEnd(ctx, ex.Turn, until)
-	// shortcut: every turn of the exchange is rebuilt for its owner's and agent's parts,
-	// however many tool turns it ran; read them off the fragments table by kind when
-	// exchanges run long.
 	sheets := map[int64]core.Sheet{}
 	sheet := func(t int64) (core.Sheet, bool) {
 		sh, ok := sheets[t]
@@ -59,6 +52,17 @@ func (r *R) ExchangeOf(ctx context.Context, l Lit, until int64) Exchange {
 		}
 		return sh, true
 	}
+	var ex Exchange
+	ex.Action = r.actionOf(ctx, sheet, l)
+	l = r.latestCopy(ctx, l, until)
+	var ok bool
+	if ex.Turn, ok = r.opener(ctx, l.Turn); !ok {
+		return ex
+	}
+	end := r.exchangeEnd(ctx, ex.Turn, until)
+	// shortcut: every turn of the exchange is rebuilt for its owner's and agent's parts,
+	// however many tool turns it ran; read them off the fragments table by kind when
+	// exchanges run long.
 	for t := ex.Turn; t < end; t++ {
 		sh, ok := sheet(t)
 		if !ok {
@@ -70,25 +74,46 @@ func (r *R) ExchangeOf(ctx context.Context, l Lit, until int64) Exchange {
 			}
 		}
 	}
+	return ex
+}
+
+// opener is the turn that opened the exchange holding turn t: the newest at or before it
+// that a tool's result did not open.
+func (r *R) opener(ctx context.Context, t int64) (int64, bool) {
+	var o int64
+	err := r.S.DB.QueryRowContext(ctx, `SELECT id FROM turns WHERE id <= ? AND opener != 'tool' ORDER BY id DESC LIMIT 1`, t).Scan(&o)
+	return o, err == nil
+}
+
+// actionOf is the call lit line l answers when it is a report, read off its own part: the
+// call of a reading's id in an earlier turn of its exchange, or the call that started a
+// job; nil for any other line.
+func (r *R) actionOf(ctx context.Context, sheet func(int64) (core.Sheet, bool), l Lit) *Said {
 	lit, ok := sheet(l.Turn)
 	if !ok || l.Part >= len(lit.Parts) {
-		return ex
+		return nil
 	}
 	p := lit.Parts[l.Part]
 	id, _, _ := strings.Cut(p.Meta, " ")
 	switch p.Kind {
 	case core.PartReading:
-		for t := l.Turn - 1; t >= ex.Turn && ex.Action == nil; t-- {
-			ex.Action = r.callIn(ctx, sheet, t, id)
+		from, ok := r.opener(ctx, l.Turn)
+		if !ok {
+			return nil
+		}
+		for t := l.Turn - 1; t >= from; t-- {
+			if c := r.callIn(ctx, sheet, t, id); c != nil {
+				return c
+			}
 		}
 	case core.PartJob:
 		var t int64
 		var call string
 		if r.S.DB.QueryRowContext(ctx, `SELECT turn, call_id FROM jobs WHERE id=?`, id).Scan(&t, &call) == nil {
-			ex.Action = r.callIn(ctx, sheet, t, call)
+			return r.callIn(ctx, sheet, t, call)
 		}
 	}
-	return ex
+	return nil
 }
 
 // callIn is the call of id in turn t, or nil.
