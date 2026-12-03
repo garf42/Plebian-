@@ -294,3 +294,4 @@ fixtures: the manifest itself; CI history of `first_red`
 - G243 — what the fixes for D47, D48 and D50 leave open
 - G245 — a unit test's negative windows are fixed sleeps
 - G247 — the comparator's printing: names raw in a RED line, a disagreement it cannot print
+- G248 — the release's read of a run is driven on a runner by a job check.py does not hold

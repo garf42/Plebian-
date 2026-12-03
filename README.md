@@ -11,7 +11,7 @@ An agent you own. One ongoing conversation with an AI that works for you, rememb
 
 ## Status
 
-From CI run 47127351429 (server) and app run 47127351726, both on commit 31a2b4f, released as v0.0.6, the same on amd64 and arm64, each scenario run twice; the install path also passes on Debian 12 and Debian 13 arm64; TP-T1…T17 pass on both architectures (memory run 47127351359 on 31a2b4f):
+From CI run 47145449806 (server) on commit fcd3751 and app run 47127351726 on commit 31a2b4f, whose app and server code fcd3751 carries unchanged, released as v0.0.6, the same on amd64 and arm64, each scenario run twice; the install path also passes on Debian 12 and Debian 13 arm64; TP-T1…T17 pass on both architectures (memory run 47127351359 on 31a2b4f):
 
 | Scenario | What it proves | State |
 |---|---|---|
