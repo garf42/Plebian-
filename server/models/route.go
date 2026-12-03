@@ -60,7 +60,7 @@ func SendWithin(ctx context.Context, p *Provider, r Request, window time.Duratio
 // raises the ratio. A span of text (a band, a reading, the spotlight's share) counts by
 // the same ratio.
 //
-// It also keeps what each model's reports and errors teach: its context limit, its output
+// It also keeps what each model's reports and errors teach: its context limit and output
 // cap where the listing gives none, and the room its replies take.
 type Counter struct {
 	mu    sync.Mutex
@@ -131,13 +131,15 @@ type Report struct{ Bytes, In int }
 // Observe records the usage report of a request of bodyBytes: the highest tokens per byte
 // so far, the longest reply, and a context limit when the runtime read no more input
 // tokens than it read of a shorter request earlier in the same exchange (prev, the
-// exchange's previous report for this model): the bytes added read as no tokens, so the
-// runtime cut this request, and what it read is its limit (a runtime that truncates keeps
+// exchange's previous report for this model) and its listing names no limit: the bytes
+// added read as no tokens, so the runtime cut this request, and what it read is its limit
+// (a runtime that truncates keeps
 // as much as its window holds, so the first cut request may read more than the one before
 // and the next one shows the cut). Counts are estimates, so a report below a count shows
 // no cut; only a report no higher than an earlier one for fewer bytes does. It returns
 // this report, the next one's prev.
-func (c *Counter) Observe(model string, bodyBytes int, prev Report, u Usage) Report {
+func (c *Counter) Observe(m ModelInfo, bodyBytes int, prev Report, u Usage) Report {
+	model := m.ID
 	in := u.In + u.CacheRead + u.CacheWrite
 	if bodyBytes <= 0 {
 		return prev
@@ -150,7 +152,7 @@ func (c *Counter) Observe(model string, bodyBytes int, prev Report, u Usage) Rep
 	if u.Out > c.Out[model] {
 		c.Out[model] = u.Out
 	}
-	if prev.In > 0 && in > 0 && bodyBytes > prev.Bytes && in <= prev.In {
+	if m.Context <= 0 && prev.In > 0 && in > 0 && bodyBytes > prev.Bytes && in <= prev.In {
 		if l, ok := c.Limit[model]; !ok || in < l {
 			c.Limit[model] = in
 		}
@@ -160,11 +162,13 @@ func (c *Counter) Observe(model string, bodyBytes int, prev Report, u Usage) Rep
 
 // Refused records what a provider's 400 named of a request it refused, counted n tokens
 // with bodyBytes sent: the model's own count of the request raises its tokens per byte as
-// a usage report does; a named context limit or output cap is learned as named. An
+// a usage report does; a named context limit or output cap is learned as named where the
+// model's listing names none (where it names one, the listing's stands, AG-02). An
 // overflow that names no limit teaches one below the request: below the model's own
 // count where it gives one, else below this count. It reports whether a retry would be
 // sent differently.
-func (c *Counter) Refused(model string, n, bodyBytes int, e *Error) bool {
+func (c *Counter) Refused(m ModelInfo, n, bodyBytes int, e *Error) bool {
+	model := m.ID
 	if e == nil || (e.Class != "overflow" && e.Cap == 0) {
 		return false
 	}
@@ -183,10 +187,10 @@ func (c *Counter) Refused(model string, n, bodyBytes int, e *Error) bool {
 			c.Ratio[model], learned = r, true
 		}
 	}
-	if e.Cap > 0 && lower(c.Cap, e.Cap) {
+	if e.Cap > 0 && m.MaxOut <= 0 && lower(c.Cap, e.Cap) {
 		learned = true
 	}
-	if e.Class == "overflow" {
+	if e.Class == "overflow" && m.Context <= 0 {
 		lim := e.Limit
 		switch {
 		case lim > 0:
@@ -210,20 +214,28 @@ func least(a, b int) int {
 	return a
 }
 
-// ContextLimit is the model's context limit: its listing's, lowered by what its provider's
-// errors or a truncating runtime showed; 0 while neither is known.
+// listed is the listing's value where it gives one, else the learned one (0: unknown).
+func listed(listing, learned int) int {
+	if listing > 0 {
+		return listing
+	}
+	return learned
+}
+
+// ContextLimit is the model's context limit (AG-02): its listing's, else what its
+// provider's errors or a truncating runtime showed; 0 while neither is known.
 func (c *Counter) ContextLimit(m ModelInfo) int {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	return least(m.Context, c.Limit[m.ID])
+	return listed(m.Context, c.Limit[m.ID])
 }
 
-// OutCap is the most one reply of the model may take: its listing's, lowered by a cap its
+// OutCap is the most one reply of the model may take: its listing's, else the cap its
 // provider's 400 named; 0 while neither is known.
 func (c *Counter) OutCap(m ModelInfo) int {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	return least(m.MaxOut, c.Cap[m.ID])
+	return listed(m.MaxOut, c.Cap[m.ID])
 }
 
 // Room is the room a reply needs: the most output tokens one of the model's replies has

@@ -347,7 +347,7 @@ func (l *Loop) call(ctx context.Context, routes []models.Route, start int, spots
 			// A refusal that names the model's limit, its own count or its output cap is
 			// learned, and the same route is asked again under what it taught.
 			var me *models.Error
-			if errors.As(err, &me) && l.Counter.Refused(rt.Model.ID, n, len(body), me) {
+			if errors.As(err, &me) && l.Counter.Refused(rt.Model, n, len(body), me) {
 				l.S.SetSetting(ctx, "counter", string(l.Counter.MarshalState()))
 				if retried != i {
 					retried, i, counted = i, i-1, me.Counted
@@ -358,7 +358,7 @@ func (l *Loop) call(ctx context.Context, routes []models.Route, start int, spots
 		if l.reports == nil {
 			l.reports = map[string]models.Report{}
 		}
-		l.reports[rt.Model.ID] = l.Counter.Observe(rt.Model.ID, len(body), l.reports[rt.Model.ID], resp.Usage)
+		l.reports[rt.Model.ID] = l.Counter.Observe(rt.Model, len(body), l.reports[rt.Model.ID], resp.Usage)
 		l.S.SetSetting(ctx, "counter", string(l.Counter.MarshalState()))
 		return resp, rt, nil
 	}
