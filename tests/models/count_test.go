@@ -59,7 +59,10 @@ func TestCountsByHighestReport(t *testing.T) {
 	}
 	tokens := func(s string) int { // what the model reads of a request carrying s
 		body, _ := p.Body(req(s))
-		h := strings.Count(s, hex) * len(hex)
+		h := 0 // the dump's bytes: s ends in a run of the dump
+		for h < len(s) && h < len(hex) && strings.Contains(hex, s[len(s)-h-1:]) {
+			h++
+		}
 		return h + (len(body)-h+3)/4
 	}
 	c := models.NewCounter()
