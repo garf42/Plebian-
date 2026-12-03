@@ -55,12 +55,18 @@ Future<List<Json>> _talk(AppModel m) async {
 /// c.Check does (scenario, assertion, pass, stamp, why), stamped from seam_stamps.dart
 /// (tests/acceptance/first_red.py dart writes it), so first_red.py records the first run that
 /// saw it red and build/scripts/check.py fails while one has none. A red is kept, not thrown,
-/// so one run shows every red; [verify] fails the test on any.
+/// so one run shows every red; [verify] fails the test on any. A check with no stamp in
+/// seam_stamps.dart (one first_red.py cannot see, or one added without `first_red.py dart`)
+/// fails too, so no check runs unrecorded (n.proof D33).
 class SeamChecks {
   final failed = <String>[];
 
   bool call(String scenario, String id, bool ok, String why) {
-    final line = <String, Object>{'scenario': scenario, 'assertion': id, 'pass': ok, 'stamp': seamStamps['$scenario $id'] ?? ''};
+    final stamp = seamStamps['$scenario $id'];
+    final line = <String, Object>{'scenario': scenario, 'assertion': id, 'pass': ok, 'stamp': stamp ?? ''};
+    if (stamp == null) {
+      failed.add('$scenario $id: no stamp in seam_stamps.dart (python3 -I tests/acceptance/first_red.py dart writes it)');
+    }
     if (!ok) {
       line['why'] = why;
       failed.add('$scenario $id: $why');
@@ -92,13 +98,21 @@ Future<void> a05DoubleTap(AppModel m, OmiControl omi, SeamChecks check) async {
       'no 100 ms haptic written to the Omi');
 }
 
+/// Each A06 prohibition holds only with the positive it presupposes (n.proof D35): the app
+/// held the Omi in range (A05 left it linked) and then saw it go; the Omi stored a file that
+/// was then read.
 Future<void> a06OutOfRange(AppModel m, OmiControl omi, SeamChecks check) async {
   final taps = (await _taps(m)).length;
   final haptics = (await omi.writes()).where(_haptic).length;
+  final linked = m.link.omiConnected;
   await omi.range(false);
-  check('A06', 'app_unlinked_out_of_range', await _poll(() async => !m.link.omiConnected), 'the app still holds the Omi out of range');
+  final unlinked = await _poll(() async => !m.link.omiConnected);
+  check('A06', 'app_unlinked_out_of_range', linked && unlinked,
+      linked ? 'the app still holds the Omi out of range' : 'the app never held the Omi in range');
+  final gone = linked && unlinked;
   final tap = await omi.doubleTap() as Map;
-  check('A06', 'app_tap_unheard_out_of_range', tap['heard'] == false, 'out of range, the Omi simulator answered the double-tap with $tap');
+  check('A06', 'app_tap_unheard_out_of_range', gone && tap['heard'] == false,
+      'out of range (the app held the Omi and lost it: $gone), the Omi simulator answered the double-tap with $tap');
   // Out of range the Omi's clock runs 37 minutes ahead of the phone's (A06's server half takes the same skew).
   await omi.clock(DateTime.now().add(const Duration(minutes: 37)).millisecondsSinceEpoch);
   final heard = DateTime.now();
@@ -107,7 +121,8 @@ Future<void> a06OutOfRange(AppModel m, OmiControl omi, SeamChecks check) async {
   ]) as Map;
   await Future<void>.delayed(Duration(milliseconds: (talk['duration_ms'] as num).toInt() + 500));
   final stored = await omi.storage();
-  check('A06', 'app_omi_records_to_storage', (stored['write_seq'] as num) > (stored['read_seq'] as num), 'out of range, the Omi stored nothing: $stored');
+  final kept = (stored['write_seq'] as num) > (stored['read_seq'] as num);
+  check('A06', 'app_omi_records_to_storage', gone && kept, 'out of range (the app held the Omi and lost it: $gone), the Omi stored: $stored');
   await omi.range(true);
   // The file's wall time is its device time plus the offset its clock had, two whole-second
   // readings (within 2 s of `heard`), and its speech starts within its first two seconds
@@ -119,14 +134,16 @@ Future<void> a06OutOfRange(AppModel m, OmiControl omi, SeamChecks check) async {
 
   check('A06', 'app_stored_audio_lands', await _poll(() async => (await _talk(m)).any(near), within: const Duration(seconds: 90)),
       'back in range, the stored audio did not land as a heard row at the wall time it was heard');
-  check('A06', 'app_stored_file_deleted', await _poll(() async {
+  check('A06', 'app_stored_file_deleted', kept && await _poll(() async {
     final s = await omi.storage();
-    return s['read_seq'] == s['write_seq'];
-  }), 'the Omi kept the stored file after the server answered its hash');
+    return (s['read_seq'] as num) >= (stored['write_seq'] as num) && s['read_seq'] == s['write_seq'];
+  }), kept ? 'the Omi kept the stored file after the server answered its hash' : 'the Omi stored no file to delete: $stored');
   final after = (await _taps(m)).length;
-  check('A06', 'app_no_tap_out_of_range', after == taps, '${after - taps} taps written for a double-tap out of range');
+  check('A06', 'app_no_tap_out_of_range', gone && after == taps,
+      '${after - taps} taps written for a double-tap out of range (the app held the Omi and lost it: $gone)');
   final buzzed = (await omi.writes()).where(_haptic).length;
-  check('A06', 'app_no_buzz_out_of_range', buzzed == haptics, '${buzzed - haptics} haptics written for a double-tap out of range');
+  check('A06', 'app_no_buzz_out_of_range', gone && buzzed == haptics,
+      '${buzzed - haptics} haptics written for a double-tap out of range (the app held the Omi and lost it: $gone)');
 }
 
 /// n.firmware at the device seam: the server under test carries the release's package built
