@@ -167,7 +167,7 @@ func heardLine(t *testing.T, s *store.Store, g *grammar.G, n int) (row, frag int
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := u.Index(ctx, row); err != nil {
+	if err := u.Land(ctx, row); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.DB.QueryRow(`SELECT id FROM fragments WHERE heard=?`, row).Scan(&frag); err != nil {
