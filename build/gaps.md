@@ -659,6 +659,7 @@ Decisions taken by default. Reviewed in batch at phase boundaries, never mid-bui
   The reply's room. The specs set aside output room only for a sub-agent (AG-01: a part is at most half of what B leaves; the other half is room for its own words). For the main loop, B caps what is sent: an opening request never passes B, a request within an exchange may pass B up to the ceiling (TP-02 step 6, TP-05, TP-T4), and the reply joins its exchange's next request. TP-04's 'headroom 7.4K' is what B left at one drawn turn, not a reserve. So the reply's room is what the ceiling leaves after the request (min(BudgetCeiling, context limit) − n), within the model's listed output cap. This reading loses no owner words: nothing folds or is cut to make room for a reply, and B never cuts one short. As built, max_tokens = B − n while n is within B (marked 'shortcut:' in server/loop/exchange.go call()), so a request ending just under B leaves the reply a few tokens.
   Assumed: Replies fit in what B leaves. Reversible: yes.
   Blocks: Building the reading needs three things. (1) A15 budget_per_model (tests/acceptance/budget_test.go sentUnder) and tests/assemble/budget_test.go bOf must stop reading B as the fixture's count plus max_tokens. (2) n.models must know the output cap of a model whose listing gives none (OpenAI's /v1/models), because ceiling − n past it is refused with a 400. (3) Gap F, the overflow misread.
+  Closed (2026-12-03): built. B and the ceiling cap what is sent, never the reply. max_tokens is the context limit (the listing's, else learned; the budget ceiling while neither is known) less n, within the output cap (the listing's, else the one a 400 names). Replay and stand-ins use the same rule; a sub-agent gets min(B-n, that). A request reaches at most the ceiling less the room the model's replies take (the most output tokens one reply took, at least 1), never past the context limit less that room; B is capped at the context limit less the room. A15 and tests/assemble read B from the budget rows. Kill tests: tests/loop/room_test.go TestReplyRoomWithinCap (n.loop D58), tests/assemble TestExchangeAtCeilingFolds (D59), tests/models/room_test.go TestReplyRoom (n.models D7, D8).
 
 - G125 — node: n.app — volatility: medium — last_reviewed: phase-5
   KeystoreSigner.publicKey() calls createKeys on every call, so a second call replaces the device key; pair() calls it once, so pairing holds, but a re-pair or any other caller rotates the key the server holds.
@@ -793,6 +794,7 @@ Decisions taken by default. Reviewed in batch at phase boundaries, never mid-bui
   An overflow error caused by the completion's room is read as the input passing the window. When a provider answers 'maximum context length is X ... (N in the messages, M in the completion)', classify() marks it 'overflow' and n.loop call() runs Counter.Overflowed(model, n), which learns n − 1 as the context limit although input plus max_tokens caused the error. The ceiling − n branch (n > B) reaches this on any model with no listed context under 200K.
   Assumed: Models list their context (Anthropic's listing gives max_input_tokens and max_tokens). Reversible: Yes.
   Blocks: Correct context limits on OpenAI-compatible providers without a listed context; building G124's reading.
+  Closed (2026-12-03): a 400 or 413 is read for the numbers it names (limit, the model's own count, output cap) in Anthropic, OpenAI and vLLM wordings. The count raises tokens per byte for any model. The limit and the cap are learned only where the model's listing gives none: the named limit, else one below the model's own count, else one below ours. The same route is retried once, counted at no less than the model's count. Kill tests: tests/models TestRefusalTeachesWhatItNames (n.models D5), TestListingStands (D9); tests/loop TestOverflowTeachesNamedLimit (n.loop D62), TestUnlistedCapLearned (D61), TestListedLimitStands (n.models D9).
 
 - G151 — node: n.loop — volatility: medium — last_reviewed: phase-5
   TP-05's idle re-rank is not made: after an idle gap past the cache lifetime (1 h, Cache lifetimes row), both strata should be re-ranked (TP-04, TP-05). server/assemble offers Assembler.Rebuild(ctx, model, B, up, fixed, now), which re-ranks both strata from their pools at the turn clock and folds and promotes nothing, but the loop never calls it.
@@ -937,6 +939,7 @@ Decisions taken by default. Reviewed in batch at phase boundaries, never mid-bui
   Assumed: The owner writes tens of messages a day, about 10-20K a year. The cost grows with every message ever answered, on every pass, idle passes included. Reversible: yes.
   Blocks: Flat per-pass work (TP-08) over years of owner messages. TP-T16's deep past writes no owner messages, so it cannot see this.
   Closed (2026-12-02): built. An idle pass and a standing step's stop window read the same few pages however many owner messages the loop has answered. The owner's usual gap is the settings row usual_gap: the count and median of gaps between consecutive owner messages gathered into one turn, refit by the loop's own part of the sleep pass (Loop.SleepPass, which runs before the other nodes' Sleep). A fit with fewer than ColdStart gaps reads as the cold start's minute. The pass reads three things off migration 13's indexes: the messages not yet taken off owner_messages_untaken (turn IS NULL); whether the owner answered a clock turn's run off owner_messages_received; and whether the owner wrote in a stop window off owner_messages_event, with an EXISTS. Measured: TestIdlePassFlat 23 pages at 1K and 24 at 1M (32a2d0f: 3,151,426 at 1M); TestStopWindowFlat 82 and 83 (30,362 at 1M with COUNT(*) and no index). Assumed: TP-08's sleep pass refits the usual gap, so the fit lags the owner by up to one pass (10 minutes idle or 500 turns). A store upgraded from migration 12 reads the cold start's minute until its first sleep pass. The usual gap still stands in for the owner's usual time to answer the agent.
+  Amended (2026-12-03): the keep tool was the last read of every owner message on the reply path (instr over owner_messages: 32,520 pages at a million messages). A keep's words now count as the owner's when an owner message in the loop's tail or an open kept order holds them (tests/loop/keep_test.go TestKeepFlat: 2,228 pages at 1K, 2,237 at 1M; n.loop D64, D65). What that gives up is G213.
 
 - G178 — node: n.proof — volatility: medium — last_reviewed: phase-5
   TP-T16's deep past writes only the grammar and use tables (G036). Per-turn scans over owner_messages, loops, inbounds, drafts, taps and heard are therefore invisible to it. Every scan this job found passed TP-T16 at fb14739: D9, D10's recall half, D11 and the owner-messages read. tests/store/flat_test.go now covers heard, fragments, loops, inbounds and taps by page count, and each test checks that it can see a walk of its growing rows. owner_messages and drafts are not covered.
@@ -1051,6 +1054,7 @@ Decisions taken by default. Reviewed in batch at phase boundaries, never mid-bui
   GET /v1/open's read of waiting drafts goes INDEXED BY drafts_waiting (migration 13), checked by EXPLAIN only: no page-count kill test holds it, and n.api owes the demon (round 6 loop report).
   Assumed: INDEXED BY fails to prepare if the index is missing, so a silent full scan cannot come back. Reversible: yes.
   Blocks: nothing.
+  Amended (2026-12-03): INDEXED BY fails to prepare when drafts_waiting is missing, and GET /v1/open answers any failed projection query with 500, never an empty list (tests/api TestOpenFailsLoudly, n.api D12; before, the failed read came back as an empty list), so neither a silent full scan nor a silently empty list of waiting drafts can come back. No page-count kill test holds the drafts' read yet.
 
 - G199 — node: n.feeds — volatility: medium — last_reviewed: phase-5
   Residual of G172 (the review confirmed it against chatsync.go syncMissedEvents; keep open). After a failed read-back, the texts it missed wait for the next BROWSER_ACTIVE. libgm sends one after a long-poll gap, during ping-timeout recovery, or at its 2 h 55 min data-receive check. Before G172 the feed reconnected at retry(Usual) = Usual/2. Option: the link asks for a BROWSER_ACTIVE itself (libgm SetActiveSession / GET_UPDATES) at the feed's retry after a failed read-back; the bridge does not do this. Also, each read-back the phone never answers holds a goroutine for up to libgm's 60 s.
@@ -1091,3 +1095,38 @@ Decisions taken by default. Reviewed in batch at phase boundaries, never mid-bui
   Sites follows the helpers an Assert hands its *C to by name only. A helper called through a function value is not followed, so Undriven does not require its sites. The box-free TestSitesReachEveryAssertion still fails on such a site, since no Assert reaches it: the build fails, with an error that names the wrong cause.
   Assumed: Helpers are called by name (assertA04, assertA05). Reversible: yes.
   Blocks: nothing.
+
+- G207 — node: n.models — volatility: medium — last_reviewed: phase-5
+  A runtime can list a model's full context yet serve a smaller window (Ollama's num_ctx below context_length). AG-02 says the limit is the listing's, else learned, so the listing's stands. Such a runtime refuses or truncates every request past its real window: a refusal ends the turn after one retry on the same route, and a truncating runtime cuts silently (tests/loop TestListedLimitStands: listed at 8000, served at 6000, three requests, then the refusal). Better approach in one sentence: let a limit the runtime itself showed (named in an overflow, or read from a truncation) lower the listing's, since what the runtime serves is the window that binds.
+  Assumed: Listings give the window the runtime serves. Reversible: yes (Counter.ContextLimit and OutCap take the least of the two, and Refused and Observe learn for listed models).
+  Blocks: A listed model whose runtime serves less than its listing: its turns past the real window fail or are cut.
+
+- G208 — node: n.models — volatility: medium — last_reviewed: phase-5
+  AG-02's Counting bullet says 'so a count never falls short'. Counting by the highest report cannot keep that for a request denser than every report so far (a hex dump after English): such a request is counted short once, and then its own report, or the model's count in a 400, raises the ratio. For an unlisted model the result is a learned overflow and a retry; for a listed model, a retry at the model's count, then a fold if that passes the ceiling. Better approach in one sentence: count by the larger of one token per byte and the highest report, or use a runtime's tokenize endpoint where one exists.
+  Assumed: The spec's mechanism as built. Reversible: yes.
+  Blocks: nothing.
+
+- G209 — node: n.models — volatility: medium — last_reviewed: phase-5
+  The reply's room has a cold start of 1 token. Before the model's first usage report a request may reach the ceiling less 1, or the context limit less 1, leaving its first reply 1 token where the limit binds. The room is the store's own fitted history (the most output tokens one reply took); no spec number gives a first value.
+  Assumed: First requests sit far below the limit. Reversible: yes.
+  Blocks: nothing.
+
+- G210 — node: n.proof — volatility: medium — last_reviewed: phase-5
+  A15's budget_per_model reads the store file (data/store.db, read-only, busy_timeout) with modernc sqlite from the acceptance harness. B is held nowhere the API shows, and reading it from the fixture's request sizes stopped working once max_tokens stopped being B less n.
+  Assumed: The harness runs on the box that holds the store. Reversible: yes (an API field for B would replace it).
+  Blocks: nothing.
+
+- G211 — node: n.models — volatility: medium — last_reviewed: phase-5
+  Unverified: a runtime that reports only uncached prompt tokens (Ollama's prompt_eval_count after a prompt-cache hit) looks like a cut: a longer request with fewer input tokens than the exchange's previous report, which teaches a false low limit. This applies only to models whose listing gives no limit. No probe has measured it.
+  Assumed: usage.prompt_tokens counts the whole prompt. Reversible: yes.
+  Blocks: nothing.
+
+- G212 — node: n.loop — volatility: medium — last_reviewed: phase-5
+  A short reply's retrace is read after its own sheet is sealed and indexed (TP-07). Indexing the reply can move the smallest label around the question's words. Measured: 'culvert pipe size: twelve' retraced 'Which culvert pipe size?' at 0.65 before the reply's sheet was indexed and at 0 after, so the reply closed the newest question instead. The same words with the shared phrase not leading ('twelve, culvert pipe size') retrace and close the older one. Replies of under five words rarely reach a third of a longer question's information (0.14 to 0.29 for 'Which host runs the web server now?'). Better approach in one sentence: read the retrace against the labels as they stood before the reply was indexed.
+  Assumed: As built (G188's reading). Reversible: yes.
+  Blocks: A short reply whose shared phrase leads it may close the newest loop instead of the one it answers.
+
+- G213 — node: n.loop — volatility: medium — last_reviewed: phase-5
+  A keep's words count as the owner's when an owner message in the loop's tail (the open exchange included) or an open kept order holds them. Words from a message that has folded out of the tail, and that no kept order holds, can no longer be kept or name a voice: the agent sees them only through the spotlight. Kept orders still release by their words wherever their message is. Better approach in one sentence: check the words through the thread's word index (a word's first and last use, TP-08), which reaches every owner message flat.
+  Assumed: A keep answers the order or naming in the exchange that gave it (TP-07: the agent answers it with a keep call). Reversible: yes.
+  Blocks: Keeping an order the owner gave before the last fold, when it was not kept then.
