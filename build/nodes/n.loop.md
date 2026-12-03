@@ -290,7 +290,7 @@ fixtures: scripted fixture provider (`tests/fixtures/model`) and the acceptance 
   status: killed
 - D63: a turn is sealed with no model, so no outcome is charged to the model that wrote its calls and no model's B moves (tests/demons/n.loop-D63.patch)
   kill_test: tests/acceptance A15 budget_per_model
-  negative_check: seen red (2026-12-03, local plebian-sysd:22.04 box, TestA15, release artifact built in plebian-setup-build:22.04 on 912854c with the patch) — budget_per_model: the failing model held B [32000] through its first exchange, then [32000]; the other model [32000] (stamp fa15451a1ea2; the only assertion false)
+  negative_check: seen red (2026-12-03, local plebian-sysd:22.04 box, TestA15, release artifact built in plebian-setup-build:22.04 on 912854c with the patch) — budget_per_model: the failing model held B [32000] through its first exchange, then [32000]; the other model [32000] (stamp fa15451a1ea2; the only assertion false); on a GitHub runner beside its control (demons run 47154770424 on baa2d34, job 144425658769): tests/demons/kill.sh pass printed "green without the demon, as it must be", then with the patch RESULT budget_per_model pass:false, "the failing model held B [32000] through its first exchange, then [32000]; the other model [32000]" (stamp fa15451a1ea2), and "red, as it must be (exit 1)"
   status: killed
 - D64: the keep tool checks its words are the owner's by searching every message the owner ever wrote (instr over owner_messages, as since the walking skeleton), so a turn whose keep answers an order reads every message (TP-08: none scans the history)
   kill_test: tests/loop/keep_test.go TestKeepFlat

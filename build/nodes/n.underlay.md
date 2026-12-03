@@ -183,3 +183,4 @@ fixtures: `tests/underlay/` scripted moments (two spoken answers, an overheard g
 - G238 — a landing is not one transaction; a row cut part-way is not landed again
 - G244 — kept times differ in width; compared as text they misorder within a second
 - G249 — a one-sided lookup of a source walks past its bound; a fractional to's next second untested
+- G254 — lookup's words fold as ToLower and its speaker as EqualFold; a one-sided lookup of a source walks heard_at; the probe before the source filter

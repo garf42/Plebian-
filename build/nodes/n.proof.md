@@ -362,10 +362,10 @@ fixtures: the manifest itself; CI history of `first_red`
 - G002 — Remembers on a real year-long thread
 - G220 — 65 of 128 sites hold undriven reds alone
 - G228 — A20 reads the box through iproute2, coreutils and getconf
-- G241 — demons.yml's kill step passes on any red (the control before the install holds it, D62, D63; n.loop D63's own red on a runner is read from the first demons run with the control)
 - G242 — the Status check runs only on release/next and reads logs kept 90 days
 - G243 — what the fixes for D47, D48 and D50 leave open
 - G245 — a unit test's negative windows are fixed sleeps
 - G248 — the release's read of a run is driven on a runner by a job check.py does not hold
 - G251 — what round 9's fixes leave open: a timeout's red, the firmware job's keys, a name stdout cannot encode
 - G252 — GitHub's rule for the tag a release run may create is read from seven release runs, not its documentation
+- G253 — what the check of baa2d34 found in the proof: check.py's read of the demon job's env, refusals no test holds, kill.sh's control at exit 1, app.yml's D27 line

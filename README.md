@@ -11,7 +11,7 @@ An agent you own. One ongoing conversation with an AI that works for you, rememb
 
 ## Status
 
-From CI run 47145449806 (server) on commit fcd3751 and app run 47127351726 on commit 31a2b4f, whose app and server code fcd3751 carries unchanged, not yet released (the newest release is v0.0.5), the same on amd64 and arm64, each scenario run twice; the install path also passes on Debian 12 and Debian 13 arm64; TP-T1…T17 pass on both architectures (memory run 47127351359 on 31a2b4f):
+From CI run 47159668085 (server) on commit 064de0a and app run 47154770541 on commit baa2d34, whose app and server code 064de0a carries unchanged, released as v0.0.6, the same on amd64 and arm64, each scenario run twice; the install path also passes on Debian 12 and Debian 13 arm64; TP-T1…T17 pass on both architectures (memory run 47127351359 on 31a2b4f):
 
 | Scenario | What it proves | State |
 |---|---|---|
@@ -42,7 +42,7 @@ With Claude Code on the box: over SSH, install git (`sudo apt install -y git`) a
 
 1. **Server**: on a Raspberry Pi 5 (or any Debian/Ubuntu machine with systemd):
    ```
-   v=v0.0.5                            # the newest tag on the Releases page
+   v=v0.0.6                            # the newest tag on the Releases page
    arch=$(dpkg --print-architecture)   # arm64 on a Pi 5, amd64 on a PC or VM
    curl -LO https://github.com/garf42/Plebian-/releases/download/$v/plebian-linux-$arch.tar.gz
    curl -LO https://github.com/garf42/Plebian-/releases/download/$v/plebian-linux-$arch.tar.gz.sha256
