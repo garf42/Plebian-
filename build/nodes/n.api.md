@@ -97,3 +97,4 @@ fixtures: `tests/api/`; scenarios A02, A03, A14
 ## open gaps
 - G010 — license choice
 - G244 — kept times differ in width; compared as text they misorder within a second
+- G250 — the day page's covered-rows filter reads every newer reading on each page
