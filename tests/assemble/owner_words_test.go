@@ -15,7 +15,7 @@ import (
 	"plebian/tests/kit"
 )
 
-// D36 (n.assemble), TP-08, TP-T4, G106: an opening whose owner's words alone pass B goes
+// D36, D43 (n.assemble), TP-08, TP-T4, G106: an opening whose owner's words alone pass B goes
 // out with them whole, past B and within the ceiling, and its readings filled to the line:
 // TP-08 cuts only readings, never the owner's or the agent's words, so this is the one
 // opening B does not hold. A reading in the tail beside them goes as the fill leaves it,
@@ -90,6 +90,13 @@ func TestOwnerWordsPastBGoWhole(t *testing.T) {
 	for _, piece := range strings.Split(result, "\n") {
 		if piece != "" && !strings.HasPrefix(piece, `<harness kind="gap"`) && !strings.Contains(big.String(), piece) {
 			t.Fatalf("%q in the filled reading is not a span of it", piece)
+		}
+	}
+	// D43: the owner's words count against the readings' room, and past B they leave none:
+	// the reading is its gap marker alone.
+	for _, piece := range strings.Split(result, "\n") {
+		if piece != "" && !strings.HasPrefix(piece, `<harness kind="gap"`) {
+			t.Fatalf("beside the owner's words past B, which leave the readings no room, the tail's reading took %q", piece)
 		}
 	}
 }

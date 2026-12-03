@@ -149,15 +149,35 @@ func (s *Store) AddHeard(ctx context.Context, r HeardRow) (int64, error) {
 	return res.LastInsertId()
 }
 
-// List returns every blob's sha256 in the directory.
+// Kept is where the store keeps what only this box reads back (the update replay's record
+// of each opening: its spotlight, its readings filled to the line, its tool band): a blob
+// directory of its own, kept/ in the originals' directory, never a bucket. Moving the
+// originals to a bucket leaves it (List takes <dir>/<ab>/<sha> alone), and a backup or
+// restore of the originals' directory carries it. nil for a store with no blob directory.
+func (s *Store) Kept() Blobs {
+	switch b := s.Blobs.(type) {
+	case DirBlobs:
+		return DirBlobs{Dir: filepath.Join(b.Dir, "kept")}
+	case *SwitchBlobs:
+		return DirBlobs{Dir: filepath.Join(b.Dir.Dir, "kept")}
+	}
+	return nil
+}
+
+// List returns every blob's sha256 in the directory: the files at <dir>/<ab>/<sha>, so
+// not what kept/ holds.
 func (d DirBlobs) List() ([]string, error) {
 	var out []string
-	err := filepath.WalkDir(d.Dir, func(p string, e os.DirEntry, err error) error {
+	root := filepath.Clean(d.Dir)
+	err := filepath.WalkDir(root, func(p string, e os.DirEntry, err error) error {
 		if err != nil {
 			if os.IsNotExist(err) {
 				return filepath.SkipDir
 			}
 			return err
+		}
+		if e.IsDir() && p != root && filepath.Dir(p) != root {
+			return filepath.SkipDir
 		}
 		if !e.IsDir() && validSha(e.Name()) == nil {
 			out = append(out, e.Name())

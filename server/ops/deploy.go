@@ -206,11 +206,17 @@ func Prepare(ctx context.Context, r Root, s *store.Store, candidate, since strin
 	if err != nil {
 		return "", "", 0, nil, err
 	}
-	// Each line names a page ("<date> <sha>") or a request ("turn <n> <sha>"); a line
-	// either program prints that the other does not print the same differs.
+	// Each line names a page ("<date> <sha>") or a request ("turn <n> <sha>", then
+	// " lived <sha>" when its rebuild is not the request the owner lived); a line either
+	// program prints that the other does not print the same differs, and so does a request
+	// the running program marks as not lived, whatever the candidate prints.
 	label := func(l string) string {
-		if i := strings.LastIndexByte(l, ' '); i > 0 {
-			return l[:i]
+		f := strings.Fields(l)
+		if len(f) > 1 && f[0] == "turn" {
+			return f[0] + " " + f[1]
+		}
+		if len(f) > 0 {
+			return f[0]
 		}
 		return l
 	}
@@ -231,7 +237,7 @@ func Prepare(ctx context.Context, r Root, s *store.Store, candidate, since strin
 	var differ []string
 	same := 0
 	for _, k := range order {
-		if a[k] == b[k] {
+		if a[k] == b[k] && !strings.Contains(a[k], " lived ") {
 			same++
 		} else {
 			differ = append(differ, k)

@@ -14,6 +14,7 @@ spec: TP-02; TP-07 (drafts, standing, open loops, kept orders, held call); TP-08
 ## guarantee
 [BINDING] origin: specified
 - out: sealed sheets in turn order; tool runs; drafts shown byte-exact; owner-facing messages and questions; jobs; clock turns
+- out (to n.ops, AG-08, PL-06): Loop.Lived, an exchange's opening request rebuilt from the store as the owner lived it (its model, its kept spotlight, readings filled to the line and tool band) with the sha kept at seal; Loop.Requests, "turn <n> <sha>" for each exchange opened since a time, " lived <kept sha>" after it when the rebuild is not the request kept; Loop.Opening and Loop.ReplayModel, the same openings for a candidate model with the tool band as it is now
 - the sheet is sealed before its call runs; a change-making call interrupted mid-run is reported to the agent as interrupted and is never re-run on its own
 - a local change is drafted when a heard row or outside reading is in view; an outside change is drafted unless its step has standing and nothing heard or outside is in view; a step whose class can't be shown is an outside change
 - a draft runs only when, in the exchange an owner message opened after it was shown, the agent repeats the drafted call word for word; then exactly the stored bytes run, whatever is in view (a browse draft: its held requests go out and the task resumes); any other call becomes a new draft

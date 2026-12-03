@@ -7,7 +7,7 @@ spec: TP-01 (underlay lamp), TP-02 step 8 (lookup), TP-03 (`heard`), TP-07 (hear
 - in: n.grammar — the round trip per source, on each source's own edit costs
 - in: n.audio — stretches: lines per speaker (named or an unknown-voice id), wall times, a pointer to the audio original; newer readings of the same audio; taps (wall time, made on the Omi or in the app, the owner's note); questions it raises (an unnamed voice heard twice, the Omi gone silent)
 - in: n.feeds — messages and calendar entries as received, with sender, wall time and a pointer to the original; questions from its silence watch
-- in: n.store — heard rows and heard_symbols: a heard line's words indexed apart from the thread's fragment_symbols, each index refusing the other's lines (migration 12); loops open and closed; the decoy record (migration 15: each landing's best decoy score and when it landed, indexed by score)
+- in: n.store — heard rows and heard_symbols: a heard line's words indexed apart from the thread's fragment_symbols, each index refusing the other's lines (migration 12); loops open and closed; the decoy record (migration 14: each landing's best decoy score and when it landed, indexed by score)
 
 ## guarantee
 [BINDING] origin: specified
@@ -63,24 +63,40 @@ fixtures: `tests/underlay/` scripted moments (two spoken answers, an overheard g
   status: killed
 - D8: the wake's line never rises above the lamp's, whatever the closed loops score
   kill_test: tests/underlay/decoy_test.go TestDecoyLineFromClosedLoops
-  negative_check: seen red (2026-12-03, local amd64 go test on wf/r7c-contracts, wakeLine returning the lamp's line) — decoy_test.go:62: the decoy line never rose: a landing scoring 99.2, under the second best decoy of eight days (198.3), opened 1 turns
+  negative_check: seen red (2026-12-03, local amd64 go test on wf/r7c-contracts, wakeLine returning the lamp's line) — the decoy line never rose: a landing scoring 99.2, under the second best decoy of eight days (198.3), opened 1 turns (recorded there at decoy_test.go:62; the line was :94); re-run on wf/r7d-contracts with the test's new cases — decoy_test.go:121: the same message
   status: killed
 - D9: the line is the best decoy score ever recorded, so one decoy that scored high shuts the wake
   kill_test: tests/underlay/decoy_test.go TestDecoyLineFromClosedLoops
-  negative_check: seen red (2026-12-03, local amd64 go test on wf/r7c-contracts, the k-th score read at rank 1) — decoy_test.go:67: the decoy line shut the wake: with the second best decoy of eight days at 42, a landing scoring 99.2 on three lines opened 0 turns, want 1
+  negative_check: seen red (2026-12-03, local amd64 go test on wf/r7c-contracts, the k-th score read at rank 1) — the decoy line shut the wake: with the second best decoy of eight days at 42, a landing scoring 99.2 on three lines opened 0 turns, want 1 (recorded there at decoy_test.go:67; the line was :99); re-run on wf/r7d-contracts — decoy_test.go:126: the same message
   status: killed
 - D10: a landing records its decoys unscored, so the record holds nothing the line can rise on
   kill_test: tests/underlay/decoy_test.go TestDecoyLineFromClosedLoops
-  negative_check: seen red (2026-12-03, local amd64 go test on wf/r7c-contracts, each decoy's score 0) — decoy_test.go:58: the landing recorded 1 decoy scores, the last 0.0: a closed loop worded as the lit open loop scores as it does (past 42)
+  negative_check: seen red (2026-12-03, local amd64 go test on wf/r7c-contracts, each decoy's score 0) — the landing recorded 1 decoy scores, the last 0.0: a closed loop worded as the lit open loop scores as it does (past 42) (recorded there at decoy_test.go:58; the line was :90); re-run on wf/r7d-contracts — decoy_test.go:114: the same message
   status: killed
 
 - D11: the wake's line reads the decoy record's two ends in one statement (MIN and MAX together), which SQLite answers by walking every row, so each landing walks every landing ever recorded
   kill_test: tests/underlay/decoy_test.go TestDecoyLineFlat
   negative_check: seen red (2026-12-03, local amd64 go test on wf/r7c-contracts, its first form) — decoy_test.go:39: a landing's decoy line read 5280.0 pages at 1000000, past 1258.0 (629.0 at 1000, times ln 1000000 / ln 1000)
   status: killed
+- D12: the decoy line is read off a record of fewer than ColdStart landings, the cold start's gate dropped
+  kill_test: tests/underlay/decoy_test.go TestDecoyLineFromClosedLoops
+  negative_check: seen red (2026-12-03, local amd64 go test on wf/r7d-contracts, the verifier's m2e: `if first == 0 {`) — decoy_test.go:131: a record of 19 landings over eight days, short of the cold start's 20, set the line: the landing opened 0 turns, want 1
+  status: killed
+- D13: a landing records its decoy score at the time it is scored, not when its rows landed, so a late or out-of-order landing stretches or shrinks the record's span
+  kill_test: tests/underlay/decoy_test.go TestDecoyLineFromClosedLoops
+  negative_check: seen red (2026-12-03, local amd64 go test on wf/r7d-contracts, the verifier's m2d: the record's at the wall clock's now) — decoy_test.go:117: the landing recorded its decoy score at 2026-12-03T02:49:32.753227523Z; its row landed at 2026-11-27T14:01:00Z
+  status: killed
+- D14: the decoys are the oldest closed loops, not the newest
+  kill_test: tests/underlay/decoy_test.go TestDecoyLineFromClosedLoops
+  negative_check: seen red (2026-12-03, local amd64 go test on wf/r7d-contracts, the verifier's m2g: `ORDER BY id ASC LIMIT ?`) — decoy_test.go:136: with one loop open, the landing scored a closed loop older than the newest: it recorded 99.2, want 0 (the newest, "invoice the gravel yard for the Wednesday load", lights nothing)
+  status: killed
+- D15: a landing scores one closed loop however many open loops it scored
+  kill_test: tests/underlay/decoy_test.go TestDecoyLineFromClosedLoops
+  negative_check: seen red (2026-12-03, local amd64 go test on wf/r7d-contracts, the verifier's `LIMIT ?` given 1) — decoy_test.go:140: with two loops open, the landing recorded 0.0, want 99.2: as many of the newest closed loops as open loops, the older worded as the lit loop
+  status: killed
 ## clauses
 - [BINDING] origin: specified — TP-07 heard wake: a landing lights an open loop or kept order when three of its lines (WakeLines) are each lit by the loop's words past the lamp's line (LampBits with one word past LampWordBits, stand-ins at half weight); WakeLines-1 lit lines wake nothing whatever they carry (kill_test: tests/underlay/standin_test.go TestStandInsReachTheWake)
-- [BINDING] origin: specified — TP-07 decoy line (target–decoy, Elias & Gygi 2007): each landing that scores open loops scores as many of the newest closed loops the same way (a loop's score: what its lit lines carry when they are WakeLines or more, else 0) and records the best with the time the landing landed; the line is the k-th best recorded score, k the record's span over WakeDecoyEvery, so about one decoy lights per WakeDecoyEvery; until the record holds ColdStart landings and k ≥ 1 the lamp's line on WakeLines lines (LampBits × WakeLines) stands in, and the line is never below it; the line's reads stay flat (the record's ends by id, each its own statement, the k-th score off its index) (kill_test: tests/underlay/decoy_test.go TestDecoyLineFromClosedLoops, TestDecoyLineFlat)
+- [BINDING] origin: specified — TP-07 decoy line (target–decoy, Elias & Gygi 2007): each landing that scores open loops scores as many of the newest closed loops the same way (a loop's score: what its lit lines carry when they are WakeLines or more, else 0) and records the best with the time the landing's rows landed; the line is the k-th best recorded score, k the record's span over WakeDecoyEvery, so about one decoy lights per WakeDecoyEvery; until the record holds ColdStart landings and k ≥ 1 the lamp's line on WakeLines lines (LampBits × WakeLines) stands in; a decoy line below that adds nothing to the wake's three lines, each of which carries LampBits, so nothing holds the line at the lamp's (TP-07 asks for none); the line's reads stay flat (the record's ends by id, each its own statement, the k-th score off its index) (kill_test: tests/underlay/decoy_test.go TestDecoyLineFromClosedLoops, TestDecoyLineFlat)
 
 ## open gaps
 - G001 — default parameters are conventions awaiting refit (the lamp's line on three lines stands in for the decoy line until the decoy record holds a cold start's worth)

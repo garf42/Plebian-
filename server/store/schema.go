@@ -4,7 +4,9 @@ import "fmt"
 
 // migrations are forward-only and versioned; a migration never rewrites sealed bytes.
 // A node adds its own tables by appending a migration to this one list (never in init
-// functions: their order follows file names).
+// functions: their order follows file names). A store records each migration it ran by
+// its place in the list, so every migration changes the schema and none holds a place for
+// one to come: a migration later put in a place a store already ran never runs there.
 var migrations = []string{
 	// 1: TP-03 tables and the server's own records.
 	`
@@ -227,9 +229,7 @@ CREATE INDEX inbounds_open ON inbounds(id) WHERE done=0;`,
 CREATE INDEX owner_messages_received ON owner_messages(received_at);
 CREATE INDEX owner_messages_event ON owner_messages(event);
 CREATE INDEX drafts_waiting ON drafts(tool) WHERE state='waiting';`,
-	// 14: held for another branch's migration; the integrator puts it here.
-	`SELECT 1;`,
-	// 15: the heard wake's decoy record (TP-07, target–decoy): each landing that scored open
+	// 14: the heard wake's decoy record (TP-07, target–decoy): each landing that scored open
 	// loops records the best score of as many of the newest closed loops, when it landed;
 	// the wake's line is read off the scores by rank.
 	`CREATE TABLE decoys(id INTEGER PRIMARY KEY, at TEXT NOT NULL, score REAL NOT NULL);

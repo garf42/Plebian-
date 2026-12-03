@@ -74,7 +74,7 @@ func TestMigration12Moves(t *testing.T) {
 	var latest int
 	s.DB.QueryRow(`SELECT MAX(v) FROM schema_version`).Scan(&latest)
 	for _, q := range []string{
-		// Migration 15's table and 13's indexes, so the store is the one version 11 left.
+		// Migration 14's table and 13's indexes, so the store is the one version 11 left.
 		`DROP TABLE decoys`,
 		`DROP INDEX owner_messages_untaken`, `DROP INDEX owner_messages_received`, `DROP INDEX owner_messages_event`, `DROP INDEX drafts_waiting`,
 		`DROP TRIGGER fragment_symbols_thread`,
