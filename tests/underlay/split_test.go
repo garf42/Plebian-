@@ -102,7 +102,7 @@ func (e *env) lastDecoy() float64 {
 	return s
 }
 
-// MR-2 (n.underlay D16 to D18), TP-07 heard wake: a landing split into two parts, landed
+// MR-2 (n.underlay D16 to D18, D21), TP-07 heard wake: a landing split into two parts, landed
 // in turn, leaves the same heard rows, pages and uses; the first part, scored on the body
 // the whole was scored on, lights the loops whose lit lines it holds (A, scored to the bit
 // as the whole scored it) and nothing the whole did not; the second lights the loop whose
@@ -143,22 +143,27 @@ func TestSplitLanding(t *testing.T) {
 	}
 }
 
-// MR-1 (n.underlay D17, D19), TP-07: a day's landings landed in another arrival order leave the
-// same heard rows (bytes, wall times), pages and uses of each word once the day has landed.
-// Each landing is scored on the body the landings before it left, so what it lights is the
-// same only where its lines clear the line by more than that body moves them, as these do.
+// MR-1 (n.underlay D16, D17, D19, D21), TP-07: a day's landings landed in another arrival order
+// leave the same heard rows (bytes, wall times), pages and uses of each word once the day has
+// landed. Each landing is scored on the body the landings before it left, so what it lights is
+// the same only where its lines clear the line by more than that body moves them, as these do:
+// the first lights A and B in one turn, and C, whose lit lines the second and the fourth part
+// two and one, lights in neither order. Each landing here is one row, so a split's rows (D18)
+// are TestSplitLanding's.
 func TestPermuteDay(t *testing.T) {
 	day := time.Date(2026, 11, 28, 8, 0, 0, 0, time.UTC)
 	stretches := [][]string{
-		{linesA[0], "okay great", linesA[1], linesA[2]},
-		{"the coupler and the gearbox both", "Marisol called about the excavator"},
-		{linesB[0], linesB[1], "yeah", linesB[2]},
-		{"the zinc flashing", "the game was good"},
+		{linesA[0], linesB[0], "okay great", linesA[1], linesB[1], linesA[2], linesB[2]},
+		{linesC[0], "Marisol called about the excavator", linesC[1]},
+		{"the coupler and the gearbox both", "yeah"},
+		{linesC[2], "the game was good"},
 	}
-	land := func(order []int) (string, []string) {
+	// land lands the day in order and returns what it left and, per stretch, the turns its
+	// landing opened (each turn's lit loops).
+	land := func(order []int) (string, [][]string) {
 		e := loops(t)
 		ids := make([]int64, len(stretches))
-		lit := make([]string, len(stretches))
+		lit := make([][]string, len(stretches))
 		for _, i := range order {
 			ids[i] = e.row(t, day.Add(time.Duration(i)*time.Hour), stretches[i]...)
 			e.opened = nil
@@ -166,7 +171,7 @@ func TestPermuteDay(t *testing.T) {
 				t.Fatal(err)
 			}
 			for _, o := range e.opened {
-				lit[i] = o[strings.Index(o, "lit:"):]
+				lit[i] = append(lit[i], o[strings.Index(o, "lit:"):])
 			}
 		}
 		return e.heard(t, ids), lit
@@ -176,7 +181,8 @@ func TestPermuteDay(t *testing.T) {
 	if h1 != h2 {
 		t.Fatalf("the day landed in another order left other heard rows, pages or uses:\nin order:\n%s\nreversed:\n%s", h1, h2)
 	}
-	if fmt.Sprint(l1) != fmt.Sprint(l2) || l1[0] != "lit: order 1" || l1[2] != "lit: order 2" {
-		t.Fatalf("the day's landings lit %q in order, %q reversed; want A by the first, B by the third, in both", l1, l2)
+	want := fmt.Sprintf("%q", [][]string{{"lit: order 1, order 2"}, nil, nil, nil})
+	if a, b := fmt.Sprintf("%q", l1), fmt.Sprintf("%q", l2); a != want || b != want {
+		t.Fatalf("the day's landings opened %s in order, %s reversed; want %s in both: one turn for A and B by the first, none by the others (C's lit lines parted two and one, the second and the fourth)", a, b, want)
 	}
 }
