@@ -390,6 +390,36 @@ def check_release_sha(repo, errors):
         errors.append('release.yml runs no `python3 -I tests/acceptance/status.py check README.md … --sha "$SHA"` (n.proof D53)')
 
 
+GATE_RUN = "python3 -I tests/acceptance/compare_runs.py gate results.txt"
+
+
+def check_release_gate(repo, errors):
+    """server.yml's server job runs the Release gate so that its red fails the job: a step whose
+    run is exactly GATE_RUN (one line, nothing after it), and neither it nor a step whose run
+    writes results.txt has continue-on-error; '|| true', continue-on-error or no gate step left
+    the job green on a red gate, and status.py --sha reads the job's success (n.proof D54).
+    Read line by line, as check_workflows reads: jobs at two spaces, steps as '- ' at six."""
+    try:
+        text = (Path(repo) / ".github" / "workflows" / "server.yml").read_text()
+    except OSError as e:
+        errors.append(f"server.yml cannot be read: {e} (n.proof D54)")
+        return
+    job = re.search(r"^  server:\n((?:(?: {4}.*|[ \t]*)\n)*)", text, re.M)
+    gate = False
+    for step in re.split(r"^      - ", job.group(1) if job else "", flags=re.M)[1:]:
+        m = re.search(r"^(?: {8})?run:[ \t]*(.*)\n((?:(?: {10}.*|[ \t]*)\n)*)", step, re.M)
+        if not m:
+            continue
+        lines = [ln.strip() for ln in m.group(2).splitlines() if ln.strip()] if m.group(1).strip() in "|>" else [m.group(1).strip()]
+        if "results.txt" not in " ".join(lines):
+            continue
+        if re.search(r"^(?: {8})?continue-on-error:", step, re.M):
+            errors.append(f"server.yml's server job: the step running `{lines[0]}` has continue-on-error (n.proof D54)")
+        gate |= lines == [GATE_RUN]
+    if not gate:
+        errors.append(f"server.yml's server job has no step whose run is `{GATE_RUN}` alone (n.proof D54)")
+
+
 def check_gaps(path, phase, declared, errors, warnings):
     if not path.exists():
         warnings.append("gaps.md missing — agents have nowhere to escalate")
@@ -679,6 +709,7 @@ def main(argv):
     check_workflows(root.resolve().parent, errors)
     check_acceptance_runs(root.resolve().parent, errors)
     check_release_sha(root.resolve().parent, errors)
+    check_release_gate(root.resolve().parent, errors)
     check_gaps(root / "gaps.md", phase, declared, errors, warnings)
     check_ledger(load_jsonl(root / "ledger.jsonl", errors), clause_ids, errors, warnings)
     check_first_red(root, errors)

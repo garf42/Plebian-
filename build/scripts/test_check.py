@@ -5,6 +5,7 @@ file than the one named before it, a path not in the repository, an assertion id
 scenario, a single-word id no scenario has, a quoted name no file under app/ holds; and a
 line naming only what exists passes. Run: python3 -I build/scripts/test_check.py"""
 import importlib.util
+import re
 import sys
 import tempfile
 from pathlib import Path
@@ -116,6 +117,29 @@ for name, text, want in (("with --sha", STEP % ' --sha "$SHA"', None), ("without
         check.check_release_sha(Path(d), rel_errors)
     if (want is None) != (not rel_errors) or (want and not any(want in e for e in rel_errors)):
         bad.append(f"release.yml {name}: wanted {want or 'nothing'}, said {rel_errors}")
+# D54: server.yml's Release gate fails the server job: its run is the gate command alone, and
+# neither it nor the step writing results.txt has continue-on-error. Mutants of the real file.
+SERVER = (Path(__file__).resolve().parents[2] / ".github" / "workflows" / "server.yml").read_text()
+GATE_STEP = "        run: " + check.GATE_RUN + "\n"
+AGREE = "      - name: Both runs agree per assertion\n"
+for name, text, want in (
+        ("as it stands", SERVER, None),
+        ("with || true", SERVER.replace(GATE_STEP, GATE_STEP[:-1] + " || true\n"), "alone"),
+        ("with the gate on a second line", SERVER.replace(GATE_STEP, "        run: |\n          " + check.GATE_RUN + "\n          true\n"), "alone"),
+        ("gate with continue-on-error", SERVER.replace(GATE_STEP, GATE_STEP + "        continue-on-error: true\n"), "continue-on-error"),
+        ("agree step with continue-on-error", SERVER.replace(AGREE, AGREE + "        continue-on-error: true\n"), "continue-on-error"),
+        ("gate step deleted", re.sub(r"      - name: Release gate.*\n(?:        .*\n)*", "", SERVER), "alone"),
+        ("not there", None, "server.yml cannot be read")):
+    if text is not None and text == SERVER and name != "as it stands":
+        bad.append(f"server.yml {name}: the mutant changed nothing")
+    with tempfile.TemporaryDirectory() as d:
+        (Path(d) / ".github" / "workflows").mkdir(parents=True)
+        if text is not None:
+            (Path(d) / ".github" / "workflows" / "server.yml").write_text(text)
+        gate_errors = []
+        check.check_release_gate(Path(d), gate_errors)
+    if (want is None) != (not gate_errors) or (want and not any(want in e for e in gate_errors)):
+        bad.append(f"server.yml {name}: wanted {want or 'nothing'}, said {gate_errors}")
 if bad:
     sys.exit("test_check.py: " + "\n".join(bad))
 print("ok")

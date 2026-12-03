@@ -14,7 +14,8 @@ release's notes give each scenario that state (n.proof D49).
       - the Status paragraph cites a server run ("run N (server)", "server run N") other
         than RUN_ID, or none; without --run, RUN_ID is the one it cites;
       - with --notes holding "- Pass:", "- Blocked:" or "- Fail:" lines (at the start of a
-        line, the state word in any case; ids and ranges, "A01–A18, A20"): the same for
+        line, a line ending at "\n" alone, the state word in any case; ids and ranges,
+        "A01–A18, A20", the dash en or hyphen): the same for
         those lines (a scenario on two of them, or twice on one, is a disagreement), and the
         notes must cite RUN_ID too; with --notes, a scenario id (A01…) on any other line is
         refused, one DISAGREE each, so a state written anywhere else ("A15 passes now") is
@@ -36,7 +37,7 @@ import sys
 ARCHES = ("amd64", "arm64")
 STATES = ("pass", "fail", "blocked")
 SERVER_RUN = re.compile(r"\brun (\d+) \(server\)|\bserver run (\d+)")
-NOTE_LINE = re.compile(r"^- (Pass|Blocked|Fail): (.*)$", re.M | re.I)
+NOTE_LINE = re.compile(r"- (Pass|Blocked|Fail): (.*)", re.I)
 SCENARIO = re.compile(r"\bA\d\d\b")
 ID_RANGE = re.compile(r"\bA(\d\d)(?:\s*[–-]\s*A(\d\d))?")
 
@@ -93,9 +94,20 @@ def table(readme):
     return sec, rows
 
 
+def lines(notes):
+    """The notes' lines, split on "\n" alone (not on a lone CR, U+2028 or the others
+    str.splitlines splits on), read by state_lines and outside alike, so a line is a state
+    line for both or for neither (D49)."""
+    return notes.split("\n")
+
+
+def state_lines(notes):
+    return [m.groups() for m in map(NOTE_LINE.fullmatch, lines(notes)) if m]
+
+
 def notes_rows(notes):
     rows = {}
-    for state, ids in NOTE_LINE.findall(notes):
+    for state, ids in state_lines(notes):
         for a, b in ID_RANGE.findall(ids):
             for n in range(int(a), int(b or a) + 1):
                 rows.setdefault(f"A{n:02d}", []).append(state.lower())
@@ -105,7 +117,7 @@ def notes_rows(notes):
 def outside(notes):
     """A scenario id on a line of the notes that is no state line, one disagreement each (D49)."""
     return [f"{a}: in the notes outside a state line (\"- Pass: \", \"- Blocked: \" or \"- Fail: \"), in {line.strip()!r}"
-            for line in notes.splitlines() if not NOTE_LINE.match(line) for a in SCENARIO.findall(line)]
+            for line in lines(notes) if not NOTE_LINE.fullmatch(line) for a in SCENARIO.findall(line)]
 
 
 def cited(text):
@@ -143,7 +155,7 @@ def disagreements(run_id, summaries, readme, notes=None, run=None, sha=None):
     out += compare("README.md", rows, run_id, summaries)
     if notes is not None:
         out += outside(notes)
-    if notes is not None and NOTE_LINE.search(notes):
+    if notes is not None and state_lines(notes):
         c = cited(notes)
         if c != {run_id}:
             out.append(f"the notes cite server run {', '.join(sorted(c)) or 'none'}, not {run_id}")

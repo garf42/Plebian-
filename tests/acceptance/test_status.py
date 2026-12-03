@@ -100,6 +100,15 @@ expect("a scenario's state outside the state lines", status.disagreements(RUN, B
        "A15: in the notes outside a state line", "A05: in the notes outside a state line", "A06: in the notes outside a state line")
 expect("a scenario id in the notes' first line", status.disagreements(RUN, BOTH, readme(TRUE), "Plebian, A03 fixed.\n" + notes("A01–A14, A16–A18, A20", "A19", fail="A15")),
        "A03: in the notes outside a state line")
+# A line ends at "\n" alone, for the state lines and the refusal alike: a lone CR or U+2028
+# before "- Pass:" makes no state line, so its id is refused, not read nor passed over.
+for sep in ("\r", " "):
+    expect(f"a state line after a lone {sep!r}", status.disagreements(RUN, BOTH, readme(TRUE), notes("A01–A14, A16–A18, A20", "A19", fail="A15")
+                                                                       + f"## Fixes{sep}- Pass: A15 (fixed).\n"),
+           "A15: in the notes outside a state line")
+expect("ranges written with a hyphen", status.disagreements(RUN, BOTH, readme(TRUE), notes("A01-A14, A16-A18, A20", "A19", fail="A15")))
+expect("a hyphen range over a red scenario", status.disagreements(RUN, BOTH, readme(TRUE), notes("A01-A18, A20", "A19")),
+       "A15: 'pass' in the notes")
 expect("state lines in any case, read whole", status.disagreements(RUN, BOTH, readme(TRUE), notes("A01–A14, A16–A18, A20", "A19", fail="A15")
                                                                    .replace("- Pass:", "- PASS:").replace("- Fail:", "- fail:")))
 # D53: the cited run's Release gate red (a test of the proof, or A01 failing and the table
