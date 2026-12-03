@@ -127,6 +127,13 @@ GATE_IF = "        if: always()\n" + GATE_STEP
 AGREE = "      - name: Both runs agree per assertion\n"
 JOB = "  server:\n    needs: acceptance\n    if: always()\n"
 TEE = "| tee results.txt; exit"
+
+
+def after_server_job(text, lines):
+    """text with lines after the server job's last line, wherever the job stands among the jobs."""
+    return re.sub(r"^(  server:\n(?:(?: {4}.*)?\n)*)", lambda m: m.group(1) + lines, text, count=1, flags=re.M)
+
+
 for name, text, want in (
         ("as it stands", SERVER, None),
         ("with || true", SERVER.replace(GATE_STEP, GATE_STEP[:-1] + " || true\n"), "alone"),
@@ -136,15 +143,15 @@ for name, text, want in (
         ("gate step deleted", re.sub(r"      - name: Release gate.*\n(?:        .*\n)*", "", SERVER), "alone"),
         ("gate with if: false", SERVER.replace(GATE_IF, GATE_IF.replace("always()", "false")), "alone"),
         ("gate with if: failure()", SERVER.replace(GATE_IF, GATE_IF.replace("always()", "failure()")), "alone"),
-        ("gate with a second if", SERVER.replace(GATE_IF, GATE_IF + "        if: false\n"), "alone"),
-        ("gate run continued on the next line", SERVER.replace(GATE_STEP, GATE_STEP + "          || true\n"), "alone"),
-        ("gate's if behind a U+2028 on its run line", SERVER.replace(GATE_IF, GATE_STEP[:-1] + "\u2028        if: always()\n"), "alone"),
+        ("gate with a second if", SERVER.replace(GATE_IF, GATE_IF + "        if: false\n"), "repeats the key `if`"),
+        ("gate run continued on the next line", SERVER.replace(GATE_STEP, GATE_STEP + "          || true\n"), "continues the value of line"),
+        ("gate's if behind a U+2028 on its run line", SERVER.replace(GATE_IF, GATE_STEP[:-1] + "\u2028        if: always()\n"), "holds '\\u2028'"),
         ("gate as a flow mapping", SERVER.replace(GATE_IF, "        if: always()\n      - {run: " + check.GATE_RUN + ", continue-on-error: true}\n"), "alone"),
         ("gate moved to the plan job", re.sub(r"      - name: Release gate.*\n(?:        .*\n)*", "", SERVER).replace(
             "      - run: python3 -I tests/acceptance/test_first_red.py\n", "      - run: python3 -I tests/acceptance/test_first_red.py\n      - run: " + check.GATE_RUN + "\n"), "alone"),
         ("a decoy gate in a job-level block, the gate || true", SERVER.replace(JOB, JOB + "    concurrency: |\n      - if: always()\n        run: " + check.GATE_RUN + "\n").replace(
             GATE_STEP, GATE_STEP[:-1] + " || true\n"), "alone"),
-        ("a decoy gate in a job-level block after the steps, the gate || true", SERVER.replace(GATE_STEP, GATE_STEP[:-1] + " || true\n") + (
+        ("a decoy gate in a job-level block after the steps, the gate || true", after_server_job(SERVER.replace(GATE_STEP, GATE_STEP[:-1] + " || true\n"),
             "    outputs: |\n      - if: always()\n        run: " + check.GATE_RUN + "\n"), "alone"),
         ("agree step with a quoted continue-on-error", SERVER.replace(AGREE, AGREE + '        "continue-on-error": true\n'), "continue-on-error"),
         ("agree step with continue-on-error, results.txt unspelled", SERVER.replace(AGREE, AGREE + "        continue-on-error: true\n").replace(TEE, "| tee $f.txt; exit"), "continue-on-error"),
@@ -161,7 +168,7 @@ for name, text, want in (
         ("job with env", SERVER.replace(JOB, JOB + "    env:\n      BASH_ENV: /tmp/exit0\n"), "has `env`"),
         ("job with timeout-minutes", SERVER.replace(JOB, JOB + "    timeout-minutes: 0\n"), "timeout-minutes"),
         ("job with container", SERVER.replace(JOB, JOB + "    container: busybox\n"), "has `container`"),
-        ("job with continue-on-error after its steps", SERVER + "    continue-on-error: true\n", "has `continue-on-error`"),
+        ("job with continue-on-error after its steps", after_server_job(SERVER, "    continue-on-error: true\n"), "has `continue-on-error`"),
         ("not there", None, "server.yml cannot be read")):
     if text is not None and text == SERVER and name != "as it stands":
         bad.append(f"server.yml {name}: the mutant changed nothing")
@@ -175,10 +182,19 @@ for name, text, want in (
         bad.append(f"server.yml {name}: wanted {want or 'nothing'}, said {gate_errors}")
 # D62: demons.yml's demon job runs the kill test green without the demon before installing it,
 # so a red with the demon is the demon's. Mutants of the real file.
-DEMONS = (Path(__file__).resolve().parents[2] / ".github" / "workflows" / "demons.yml").read_text()
+ROOT = Path(__file__).resolve().parents[2]
+DEMONS = (ROOT / ".github" / "workflows" / "demons.yml").read_text()
 CONTROL = "      - name: The kill test without the demon (must pass, or a red with it proves nothing)\n        run: " + check.KILL_PASS + "\n"
-INSTALL = '      - name: Install the demon\n        run: git apply "tests/demons/${{ matrix.demon }}.patch" && git diff --stat\n'
+INSTALL = '      - name: Install the demon\n        run: ' + check.KILL_INSTALL + '\n'
 RED = "      - name: The kill test with the demon (must fail)\n        run: " + check.KILL_FAIL + "\n"
+ENV = "    env:\n      DEMON: ${{ matrix.demon }}\n"
+KD = "      KILL_DIR: ${{ matrix.dir || 'tests/acceptance' }}\n"
+TIMEOUT = "    timeout-minutes: 40\n"
+ROW = "          - {demon: n.ops-D1, scenario: TestA01}\n"
+BASH_ENV = "      BASH_ENV: tests/demons/exit0\n"
+CHECKOUT = "      - uses: actions/checkout@v7\n"
+PREP = "      - name: Prepare\n"
+KILL_SH_EDIT = "          sed -i 's/^want=$1$/want=$1; exit 0/' \"$GITHUB_WORKSPACE/tests/demons/kill.sh\"\n"
 for name, text, want in (
         ("as it stands", DEMONS, None),
         ("control removed", DEMONS.replace(CONTROL, ""), "before the demon's install"),
@@ -187,26 +203,97 @@ for name, text, want in (
         ("control || true", DEMONS.replace(CONTROL, CONTROL[:-1] + " || true\n"), "before the demon's install"),
         ("control with continue-on-error", DEMONS.replace(CONTROL, CONTROL + "        continue-on-error: true\n"), "before the demon's install"),
         ("control with if: false", DEMONS.replace(CONTROL, CONTROL + "        if: false\n"), "before the demon's install"),
-        ("control continued on a second line", DEMONS.replace(CONTROL, CONTROL + "          true\n"), "before the demon's install"),
-        ("demon installed in an earlier step", DEMONS.replace("      - name: Host packages\n        run: ", '      - name: Host packages\n        run: git apply "tests/demons/${{ matrix.demon }}.patch"; '), "before the demon's install"),
+        ("control continued on a second line", DEMONS.replace(CONTROL, CONTROL + "          true\n"), "continues the value of line"),
+        ("demon installed in an earlier step", DEMONS.replace("      - name: Host packages\n        run: ", '      - name: Host packages\n        run: git apply "tests/demons/${{ matrix.demon }}.patch"; '), "not check.py's DEMON_PREFIX"),
         ("red removed", DEMONS.replace(RED, ""), "after the demon's install"),
         ("red before the install", DEMONS.replace(RED, "").replace(INSTALL, RED + INSTALL), "after the demon's install"),
-        ("job with continue-on-error", DEMONS.replace("    timeout-minutes: 40\n", "    timeout-minutes: 40\n    continue-on-error: true\n", 1), "continue-on-error"),
+        ("job with continue-on-error", DEMONS.replace(TIMEOUT, TIMEOUT + "    continue-on-error: true\n", 1), "continue-on-error"),
         # D66, D67: a job `if:` skips every row; defaults or a shell that runs nothing, BASH_ENV,
         # or the demon installed by `patch` before the control: each could pass the job unread.
-        ("job with if: false", DEMONS.replace("    timeout-minutes: 40\n", "    timeout-minutes: 40\n    if: false\n", 1), "the demon job has `if`"),
+        ("job with if: false", DEMONS.replace(TIMEOUT, TIMEOUT + "    if: false\n", 1), "the demon job has `if`"),
         ("workflow with defaults", DEMONS.replace("\njobs:\n", "\ndefaults:\n  run:\n    shell: true {0}\njobs:\n", 1), "the workflow has `defaults`"),
-        ("job with defaults", DEMONS.replace("    timeout-minutes: 40\n", "    timeout-minutes: 40\n    defaults:\n      run:\n        shell: \"true {0}\"\n", 1), "the demon job has `defaults`"),
-        ("job env with BASH_ENV", DEMONS.replace("      DEMON: ", "      BASH_ENV: tests/demons/exit0\n      DEMON: ", 1), "env has `BASH_ENV`"),
+        ("job with defaults", DEMONS.replace(TIMEOUT, TIMEOUT + "    defaults:\n      run:\n        shell: \"true {0}\"\n", 1), "the demon job has `defaults`"),
+        ("job env with BASH_ENV", DEMONS.replace("      DEMON: ", BASH_ENV + "      DEMON: ", 1), "env has `BASH_ENV`"),
         ("a step with shell", DEMONS.replace("      - name: Host packages\n", "      - name: Host packages\n        shell: true {0}\n", 1), "has `shell`"),
-        ("demon installed by patch in an earlier step", DEMONS.replace("      - name: Host packages\n        run: ", '      - name: Host packages\n        run: patch -p1 < "tests/demons/${{ matrix.demon }}.patch"; '), "before the demon's install"),
+        ("demon installed by patch in an earlier step", DEMONS.replace("      - name: Host packages\n        run: ", '      - name: Host packages\n        run: patch -p1 < "tests/demons/${{ matrix.demon }}.patch"; '), "not check.py's DEMON_PREFIX"),
+        # D76: the workflow-level env, a job's container or services, a job key after the steps.
+        ("workflow with env", DEMONS.replace("\njobs:\n", "\nenv:\n  BASH_ENV: tests/demons/exit0\njobs:\n", 1), "the workflow has `env`"),
+        ("job with container", DEMONS.replace(TIMEOUT, TIMEOUT + "    container: ubuntu:22.04\n", 1), "the demon job has `container`"),
+        ("job with services", DEMONS.replace(TIMEOUT, TIMEOUT + "    services:\n      db:\n        image: busybox\n", 1), "the demon job has `services`"),
+        ("job key after a step after the red", DEMONS.replace(RED, RED + "      - name: Summary\n        run: true\n    continue-on-error: true\n", 1), "the demon job has `continue-on-error`"),
+        # D74: the env read however it is written, or refused.
+        ("env: with a comment, then BASH_ENV", DEMONS.replace(ENV, "    env: # the matrix row\n      DEMON: ${{ matrix.demon }}\n" + BASH_ENV, 1), "env has `BASH_ENV`"),
+        ("env as a flow mapping", DEMONS.replace(ENV, "    env: {DEMON: '${{ matrix.demon }}', BASH_ENV: tests/demons/exit0}\n", 1).replace(
+            "      KILL_TEST: ${{ matrix.scenario }}\n" + KD, ""), "the demon job's env is no block"),
+        ("env as a block scalar", DEMONS.replace(ENV, "    env: |\n      DEMON: ${{ matrix.demon }}\n", 1), "the demon job's env is no block"),
+        ("env with a quoted key", DEMONS.replace(KD, KD + '      "BASH_ENV": tests/demons/exit0\n', 1), "no unquoted `key: value` line"),
+        ("env with a merge key", DEMONS.replace(KD, KD + "      <<: {BASH_ENV: tests/demons/exit0}\n", 1), "no unquoted `key: value` line"),
+        ("env from an anchor", DEMONS.replace("\njobs:\n", "\nx: &e\n  BASH_ENV: tests/demons/exit0\njobs:\n", 1).replace(ENV, "    env: *e\n", 1).replace(
+            "      DEMON: ${{ matrix.demon }}\n      KILL_TEST: ${{ matrix.scenario }}\n" + KD, ""), "begins with a YAML indicator"),
+        ("env with a tag", DEMONS.replace(ENV, "    env: !!map\n      DEMON: ${{ matrix.demon }}\n", 1), "begins with a YAML indicator"),
+        ("env with a tab", DEMONS.replace(KD, KD + "      BASH_ENV:\ttests/demons/exit0\n", 1), "holds '\\t'"),
+        ("CRLF line ends", DEMONS.replace("\n", "\r\n"), "holds '\\r'"),
+        ("a BOM", "\ufeff" + DEMONS, "holds '\\ufeff'"),
+        ("a NEL", DEMONS.replace(KD, KD[:-1] + "\x85" + BASH_ENV, 1), "holds '\\x85'"),
+        ("a U+2029", DEMONS.replace(KD, KD[:-1] + "\u2029" + BASH_ENV, 1), "holds '\\u2029'"),
+        ("a form feed", DEMONS.replace(KD, KD[:-1] + "\x0c" + BASH_ENV, 1), "holds '\\x0c'"),
+        ("bytes that are no UTF-8", DEMONS.encode().replace(b"name: demons", b"name: demons\xff"), "can't decode"),
+        ("a second document", DEMONS + "---\njobs:\n  demon:\n    env:\n" + BASH_ENV, "`---` is no unquoted"),
+        ("env twice, the second with BASH_ENV", DEMONS.replace(TIMEOUT, TIMEOUT + "    env:\n" + BASH_ENV, 1), "repeats the key `env`"),
+        ("env sets KILL_TEST to a pattern", DEMONS.replace("KILL_TEST: ${{ matrix.scenario }}", "KILL_TEST: ${{ matrix.scenario }}|TestA15", 1), "sets KILL_TEST"),
+        ("env key deeper than its block", DEMONS.replace(KD, KD + "       BASH_ENV: tests/demons/exit0\n", 1), "continues the value of line"),
+        ("env key shallower than its block", DEMONS.replace(KD, KD + "     BASH_ENV: tests/demons/exit0\n", 1), "deeper than its block, under no key"),
+        # D75: the steps from the control on are the three, each read however it is written.
+        ("a step between the control and the install", DEMONS.replace(INSTALL, "      - name: Edit\n        run: sed -i s/x/y/ tests/acceptance/a02_test.go\n" + INSTALL, 1), "step after the control is not"),
+        ("a step between the install and the red", DEMONS.replace(RED, '      - name: Env\n        run: echo X=1 >> "$GITHUB_ENV"\n' + RED, 1), "right after the demon's install"),
+        ("install with a second command", DEMONS.replace(INSTALL, INSTALL[:-1] + " && sed -i s/x/y/ tests/acceptance/a02_test.go\n", 1), "step after the control is not"),
+        ("a step as a flow mapping", DEMONS.replace(CONTROL, "      - {name: c, run: " + check.KILL_PASS + "}\n", 1), "step 7 is no block"),
+        ("control item with its keys on deeper lines", DEMONS.replace(CONTROL, "      -\n          name: c\n          run: " + check.KILL_PASS + "\n          continue-on-error: true\n", 1), "has `continue-on-error`"),
+        ("a key among the steps' items", DEMONS.replace(RED, RED + "      continue-on-error: true\n", 1), "no `- ` item"),
+        ("a step with env", DEMONS.replace(RED, RED + "        env:\n          BASH_ENV: tests/demons/exit0\n", 1), "has `env`"),
+        ("a step with working-directory", DEMONS.replace(RED, RED + "        working-directory: tests\n", 1), "has `working-directory`"),
+        # D80: the steps before the control are DEMON_PREFIX as written, none after the red.
+        ("kill.sh edited right before the control", DEMONS.replace(CONTROL, PREP + "        run: sed -i 's/^want=$1$/want=$1; exit 0/' tests/demons/kill.sh\n" + CONTROL, 1), "step after DEMON_PREFIX is not"),
+        ("kill.sh edited after the checkout", DEMONS.replace(CHECKOUT, CHECKOUT + PREP + "        run: sed -i 's/exit 1/exit 0/' tests/demons/kill.sh\n", 1), "not check.py's DEMON_PREFIX"),
+        ("a test edited after the checkout", DEMONS.replace(CHECKOUT, CHECKOUT + PREP + "        run: sed -i 's/t.Fatal/t.Log/' tests/acceptance/a02_test.go\n", 1), "not check.py's DEMON_PREFIX"),
+        ("GITHUB_ENV written after the checkout", DEMONS.replace(CHECKOUT, CHECKOUT + PREP + '        run: echo "BASH_ENV=tests/demons/exit0" >> "$GITHUB_ENV"\n', 1), "not check.py's DEMON_PREFIX"),
+        ("GITHUB_PATH written after the checkout", DEMONS.replace(CHECKOUT, CHECKOUT + PREP + '        run: echo "$GITHUB_WORKSPACE/fake" >> "$GITHUB_PATH"\n', 1), "not check.py's DEMON_PREFIX"),
+        ("a local action after the checkout", DEMONS.replace(CHECKOUT, CHECKOUT + "      - uses: ./.github/actions/prep\n", 1), "not check.py's DEMON_PREFIX"),
+        ("a docker action after the checkout", DEMONS.replace(CHECKOUT, CHECKOUT + "      - uses: docker://alpine:3.20\n        with:\n          args: true\n", 1), "not check.py's DEMON_PREFIX"),
+        ("the checkout at another ref", DEMONS.replace(CHECKOUT, CHECKOUT + "        with:\n          ref: 7ebd236\n", 1), "not check.py's DEMON_PREFIX"),
+        ("the demon installed by git am", DEMONS.replace(CHECKOUT, CHECKOUT + PREP + '        run: git am "tests/demons/${{ matrix.demon }}.mbox"\n', 1), "not check.py's DEMON_PREFIX"),
+        ("a step after the red", DEMONS.replace(RED, RED + "      - name: after\n        run: true\n", 1), "right after the demon's install, its last"),
+        # D82: each DEMON_PREFIX step edited in place (indices 0 and 2 above: the checkout's ref, the host packages' run).
+        ("setup-go's with changed", DEMONS.replace("          go-version-file: go.mod\n", "          go-version: stable\n", 1), "not check.py's DEMON_PREFIX"),
+        ("the speech cache restored over tests/demons", DEMONS.replace("          path: ${{ runner.temp }}/speech\n", "          path: ${{ github.workspace }}/tests/demons\n", 1), "not check.py's DEMON_PREFIX"),
+        ("kill.sh edited in the speech fetch's run", DEMONS.replace('          for f in *.tar.bz2; do tar -xjf "$f"; done\n', '          for f in *.tar.bz2; do tar -xjf "$f"; done\n' + KILL_SH_EDIT, 1), "not check.py's DEMON_PREFIX"),
+        ("kill.sh edited in restic's run", DEMONS.replace("chmod 755 restic\n", "chmod 755 restic\n" + KILL_SH_EDIT, 1), "not check.py's DEMON_PREFIX"),
+        # D81: no job but demon and firmware, so no demon is installed where no control stands.
+        ("a second job installing a demon", DEMONS + "  demon2:\n    runs-on: ubuntu-22.04\n    steps:\n      - run: git apply tests/demons/n.proof-D7.patch\n", "the jobs has `demon2`"),
+        # D75: the matrix's rows hold a demon that exists, a test name, a directory.
+        ("a row whose scenario is a pattern", DEMONS.replace(ROW, "          - {demon: n.ops-D1, scenario: 'TestA02|TestA1.'}\n", 1), "is no `{demon"),
+        ("a row whose scenario is an unquoted pattern", DEMONS.replace(ROW, "          - {demon: n.ops-D1, scenario: TestA02|TestA1.}\n", 1), "is no `{demon"),
+        # D83: each character of Go's regexp syntax, in the test and in the subtest; [ ] { } are refused by narrow_yaml first.
+        *((f"a row whose scenario holds {sc}", DEMONS.replace(ROW, "          - {demon: n.ops-D1, scenario: %s}\n" % sc, 1), "is no `{demon")
+          for c in "|.*?+()^$\\" for sc in (f"TestA0{c}1", f"TestNonVacuity/A1{c}")),
+        ("a row whose scenario holds a class", DEMONS.replace(ROW, "          - {demon: n.ops-D1, scenario: TestA[0]1}\n", 1), "no quoted scalar or flow collection closed"),
+        ("a row with a fourth key", DEMONS.replace(ROW, "          - {demon: n.ops-D1, scenario: TestA01, timeout: 1}\n", 1), "is no `{demon"),
+        ("a row whose dir climbs out", DEMONS.replace(ROW, "          - {demon: n.ops-D1, scenario: TestA01, dir: ../x}\n", 1), "is no `{demon"),
+        ("a row whose patch does not exist", DEMONS.replace(ROW, "          - {demon: n.ops-D9999, scenario: TestA01}\n", 1), "which does not exist"),
+        ("a row whose dir does not exist", DEMONS.replace(ROW, "          - {demon: n.ops-D1, scenario: TestA01, dir: tests/nowhere}\n", 1), "the directory tests/nowhere"),
+        ("a row with an alias", DEMONS.replace(ROW, "          - {demon: *d, scenario: TestA01}\n", 1), "no quoted scalar or flow collection closed"),
+        ("a matrix with another key", DEMONS.replace("        include:\n", "        scenario: [TestA15]\n        include:\n", 1), "matrix has `scenario`"),
+        ("a strategy with another key", DEMONS.replace("      fail-fast: false\n      matrix:\n        include:\n", "      fail-fast: false\n      max-parallel: 1\n      matrix:\n        include:\n", 1), "strategy has `max-parallel`"),
+        ("a matrix with no rows", re.sub(r"(        include:\n)(?:          - .*\n)+", r"\1", DEMONS, count=1), "no list of rows"),
+        ("no demon job", DEMONS.replace("  demon:\n", "  demon0:\n", 1), "the demon job is no block"),
         ("not there", None, "demons.yml cannot be read")):
     if text is not None and text == DEMONS and name != "as it stands":
         bad.append(f"demons.yml {name}: the mutant changed nothing")
     with tempfile.TemporaryDirectory() as d:
         (Path(d) / ".github" / "workflows").mkdir(parents=True)
+        (Path(d) / "tests").symlink_to(ROOT / "tests")  # the patches and directories the rows name
         if text is not None:
-            (Path(d) / ".github" / "workflows" / "demons.yml").write_text(text)
+            (Path(d) / ".github" / "workflows" / "demons.yml").write_bytes(text if isinstance(text, bytes) else text.encode())
         ctl_errors = []
         check.check_demons_control(Path(d), ctl_errors)
     if (want is None) != (not ctl_errors) or (want and not any(want in e for e in ctl_errors)):

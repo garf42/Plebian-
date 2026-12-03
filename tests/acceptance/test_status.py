@@ -7,6 +7,7 @@ import contextlib
 import io
 import json
 import os
+import signal
 import subprocess
 import sys
 import tempfile
@@ -167,7 +168,7 @@ def canned(failing=(), jobs_latest=JOBS):
 
     def gh(path):
         if path not in bodies or any(path.endswith(f"/jobs/{i}/logs") for i in failing):
-            raise subprocess.CalledProcessError(1, ["gh", "api", path], stderr=b"gh: Not Found\n(HTTP 404)\n")
+            raise status.GhFailed(path, "gh: Not Found (HTTP 404)")
         return bodies[path].encode()
     return gh
 
@@ -206,6 +207,27 @@ if got[0].get("gate") != dict(GATE, **{"server (arm64)": None}):
 expect("fetch: a gate job not yet concluded", status.disagreements(RUN, got[1], readme(dict(TRUE, A03="fail")), None, got[0], SHA),
        "gate job server (arm64) concluded None, not success")
 status.gh = real_gh
+# first_red.py fetch, through the same gh: a job's log it cannot fetch is passed over with
+# gh's reason on stderr, the other jobs read.
+import first_red  # noqa: E402
+
+
+def red_gh(path):
+    if path.endswith("/jobs/22/logs"):
+        raise status.GhFailed(path, "gh: Not Found (HTTP 404)")
+    if path.endswith("/logs"):
+        return b"RESULT {}\n"
+    if "/jobs?" in path:
+        return json.dumps({"total_count": 2, "jobs": [{"id": 21, "name": "acceptance (a)"}, {"id": 22, "name": "app"}]}).encode()
+    return json.dumps({"name": "server", "head_sha": SHA, "created_at": "2026-12-03T00:00:00Z"}).encode()
+
+
+first_red.gh = red_gh
+with contextlib.redirect_stderr(io.StringIO()) as err:
+    got = first_red.fetch({}, RUN)
+if (got, err.getvalue()) != ([], f"{RUN} app: no log (gh: Not Found (HTTP 404))\n"):
+    fails.append(f"first_red.fetch, a log gh could not fetch: wanted ([], gh's reason on stderr), got {(got, err.getvalue())}")
+first_red.gh = real_gh
 
 # gh tries a failed GET again, RETRIES more times (release.yml's curl --retry 5), waiting 1 s
 # and doubling; after the last failure its error stands as before. A stand-in gh on PATH fails
@@ -216,14 +238,14 @@ with tempfile.TemporaryDirectory() as d:
     os.chmod(Path(d) / "gh", 0o755)
     path = os.environ["PATH"]
     os.environ["PATH"] = d + os.pathsep + path
-    for fails_first, want in ((2, (b"x/y\n", 3, [1, 2])), (status.RETRIES + 1, ("CalledProcessError", status.RETRIES + 1, [1, 2, 4, 8, 16]))):
+    for fails_first, want in ((2, (b"x/y\n", 3, [1, 2])), (status.RETRIES + 1, ("GhFailed: flake", status.RETRIES + 1, [1, 2, 4, 8, 16]))):
         (Path(d) / "fails").write_text(str(fails_first))
         (Path(d) / "n").unlink(missing_ok=True)
         waits = []
         try:
             got = status.gh("x/y", sleep=waits.append)
-        except subprocess.CalledProcessError as e:
-            got = type(e).__name__ if e.cmd == ["gh", "api", "x/y"] else e
+        except status.GhFailed as e:
+            got = f"{type(e).__name__}: {e.reason}" if e.path == "x/y" else e
         tries = int((Path(d) / "n").read_text())
         if (got, tries, waits) != want:
             fails.append(f"gh: a GET failing {fails_first} times: wanted {want} (result, tries, waits), got {(got, tries, waits)}")
@@ -235,12 +257,12 @@ with tempfile.TemporaryDirectory() as d:
     status.time = types.SimpleNamespace(sleep=waits.append)
     try:
         got = status.gh("x/y")
-    except subprocess.CalledProcessError as e:
+    except status.GhFailed as e:
         got = type(e).__name__
     finally:
         status.time = real_time
-    if (got, waits) != ("CalledProcessError", [1, 2, 4, 8, 16]):
-        fails.append(f"gh: a GET failing {status.RETRIES + 1} times, no sleep given: wanted ('CalledProcessError', [1, 2, 4, 8, 16]) "
+    if (got, waits) != ("GhFailed", [1, 2, 4, 8, 16]):
+        fails.append(f"gh: a GET failing {status.RETRIES + 1} times, no sleep given: wanted ('GhFailed', [1, 2, 4, 8, 16]) "
                      f"(result, waits through time.sleep), got {(got, waits)}")
     os.environ["PATH"] = path
 
@@ -259,12 +281,59 @@ for name, body, want in (("a guarding gh", GUARD, (b"a\x1b[36;1mb\n", 2, [])), (
         waits = []
         try:
             got = status.gh("x/y", sleep=waits.append)
-        except subprocess.CalledProcessError as e:
-            got = f"{type(e).__name__}: {e.stderr}"
+        except status.GhFailed as e:
+            got = f"{type(e).__name__}: {e.reason}"
         os.environ["PATH"] = path
         tries = int((Path(d) / "n").read_text())
         if (got, tries, waits) != want:
             fails.append(f"gh, {name}: wanted {want} (result, tries, waits), got {(got, tries, waits)}")
+
+# A GET that fails for good, a gh that is not on PATH, or a gh that names the flag in every
+# refusal (it is given the flag once, then tried as any other): the command ends with exit 1
+# and gh's reason on one line, no traceback (D79), for status.py and for first_red.py, which
+# imports gh. Each runs in its own python, time.sleep stood in for, bounded by the waits a
+# real gh() spends (1 + 2 + 4 + 8 + 16 s) so a loop without end is a red, not a hang.
+HERE = os.path.dirname(os.path.abspath(__file__))
+BOUND = sum(2 ** i for i in range(status.RETRIES))
+RUNS = "repos/{owner}/{repo}/actions/runs/1"
+# counted with shell builtins alone: PATH holds the stand-in's directory only
+COUNT = "n=0; [ -f \"$D/n\" ] && read n < \"$D/n\"; echo $((n + 1)) > \"$D/n\"; echo \"$*\" >> \"$D/calls\"\n"
+NAMES = "echo 'the response contains terminal escape sequences; pass --allow-escape-sequences to output it anyway' >&2; exit 1\n"
+for name, gh_body, call, want_tries, want_err in (
+    ("status.py show, the run not found", "echo 'gh: Not Found' >&2; echo '(HTTP 404)' >&2; exit 1\n", "import status; sys.exit(status.main(['show', '1']))",
+     status.RETRIES + 1, f"gh api {RUNS} failed: gh: Not Found (HTTP 404)\n"),
+    ("status.py check, the jobs page refused", "case \"$2\" in */jobs*) echo 'HTTP 403: Resource not accessible by integration' >&2; exit 1 ;; esac\n"
+     "echo '{\"head_sha\": \"0\", \"path\": \"x\", \"event\": \"push\"}'\n",
+     "import status; sys.exit(status.main(['check', '/dev/null', '--run', '1']))", status.RETRIES + 2,
+     f"gh api {RUNS}/jobs?filter=latest&per_page=100&page=1 failed: HTTP 403: Resource not accessible by integration\n"),
+    ("first_red.py fetch, the run not found", "echo 'gh: Not Found (HTTP 404)' >&2; exit 1\n", "import first_red; sys.exit(first_red.main(['fetch', '1']))",
+     status.RETRIES + 1, f"gh api {RUNS} failed: gh: Not Found (HTTP 404)\n"),
+    ("status.py show, no gh on PATH", None, "import status; sys.exit(status.main(['show', '1']))", 0,
+     f"gh api {RUNS} failed: No such file or directory: gh\n"),
+    ("gh() and a gh naming the flag in every refusal", NAMES, "import status; status.gh('x/y')", status.RETRIES + 2,
+     "gh api x/y failed: the response contains terminal escape sequences; pass --allow-escape-sequences to output it anyway\n"),
+):
+    with tempfile.TemporaryDirectory() as d:
+        if gh_body is not None:
+            (Path(d) / "gh").write_text(f"#!/bin/sh\nD={d}\n" + COUNT + gh_body)
+            os.chmod(Path(d) / "gh", 0o755)
+        code = f"import sys, types; sys.path.insert(0, {HERE!r}); import status; status.time = types.SimpleNamespace(sleep=lambda s: None); {call}"
+        # its own session, so a timeout ends the stand-in gh with it and d holds still to be read
+        p = subprocess.Popen([sys.executable, "-I", "-c", code], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+                             cwd=d, env=dict(os.environ, PATH=d), start_new_session=True)
+        try:
+            err = p.communicate(timeout=BOUND)[1]
+            got = (p.returncode, err)
+        except subprocess.TimeoutExpired:
+            os.killpg(p.pid, signal.SIGKILL)
+            p.communicate()
+            got = ("no end", f"after {BOUND} s")
+        tries = int((Path(d) / "n").read_text()) if (Path(d) / "n").exists() else 0
+        calls = (Path(d) / "calls").read_text().splitlines() if (Path(d) / "calls").exists() else []
+        flags = max([c.split().count(status.ESCAPES) for c in calls] or [0])
+        if got != (1, want_err) or tries != want_tries or flags > 1:
+            fails.append(f"{name}: wanted exit 1 saying {want_err!r} after {want_tries} gh calls, the flag given at most once; "
+                         f"got {got} after {tries} calls, the flag given {flags} times on one")
 
 status.fetch = lambda run_id: (PUSH, BOTH) if run_id == RUN else (_ for _ in ()).throw(AssertionError(run_id))
 for name, got, want in [
