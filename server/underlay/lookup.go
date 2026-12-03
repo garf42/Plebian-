@@ -49,10 +49,11 @@ func Within(c string, from, to time.Time, closed bool) (string, []any) {
 // Find returns heard row ids matching all given filters, in time order (rtrim(at,'Z'), as
 // Within), ties in id order. shortcut: scans rows and matches words by substring; the
 // underlay lamp (TP-01) replaces the words match with surprise scoring. Words, a line's text
-// and who match under simple case folding (fold; strings.EqualFold for who), letter for
-// letter: "ΟΔΟΣ" matches "οδος" and "ſtop" "stop", "ß" never "ss"; İ and ı, alone in their
-// orbits, match only themselves (never i or I); an invalid byte folds as U+FFFD, matching an
-// invalid byte or U+FFFD alone. Bounded on both sides,
+// and who match through one fold, letter for letter: two letters match when Unicode's simple
+// upper-case, lower-case or case-fold mapping relates them, directly or through other
+// letters ("ΟΔΟΣ" matches "οδος", "ſtop" "stop"; I, i, İ and ı are one class, so "ilik"
+// matches "ılık" and "istanbul" "İSTANBUL"); "ß" never matches "ss"; an invalid byte folds
+// as U+FFFD, matching an invalid byte or U+FFFD alone. Bounded on both sides,
 // its rows come off heard_at as a range whatever the source (the planner would take
 // heard_source_tick for a source and walk all its rows), and its reads stay flat in heard's
 // size; unbounded with a source, off heard_source_tick (heard_at would walk every source's
@@ -88,7 +89,7 @@ func Find(ctx context.Context, s *store.Store, words, who, source string, from, 
 		all = append(all, id)
 	}
 	rows.Close()
-	ws := strings.Fields(fold(words))
+	ws, fw := strings.Fields(fold(words)), fold(who)
 	var out []int64
 	for _, id := range all {
 		b, err := s.HeardBytes(ctx, id)
@@ -104,7 +105,7 @@ func Find(ctx context.Context, s *store.Store, words, who, source string, from, 
 		var text strings.Builder
 		spoke := who == ""
 		for _, l := range r.Lines {
-			if who != "" && !strings.EqualFold(l.Speaker, who) {
+			if who != "" && fold(l.Speaker) != fw {
 				continue
 			}
 			spoke = true
@@ -123,11 +124,16 @@ func Find(ctx context.Context, s *store.Store, words, who, source string, from, 
 	return out, nil
 }
 
-// fold maps each rune of s to the least rune of its unicode.SimpleFold orbit, so two
-// strings of one rune count fold alike exactly when strings.EqualFold matches them; an
-// invalid byte reaches it as U+FFFD, kept, as EqualFold decodes it.
+// fold maps each rune of s to one rune of its class, the runes Unicode's simple upper-case,
+// lower-case and case-fold mappings (unicode.ToUpper, ToLower, ToTitle, SimpleFold) relate,
+// directly or through other runes: the least rune of the SimpleFold orbit of the rune's
+// upper case lowered. Every rune's mappings stay in its SimpleFold orbit but İ's lower case
+// (i) and ı's upper case (I), which ToUpper then ToLower carry into the orbit of I and i, so
+// I, i, İ and ı fold alike and the other classes are the orbits (TestFoldIsTheClosure holds
+// it over every rune). An invalid byte reaches it as U+FFFD, kept.
 func fold(s string) string {
 	return strings.Map(func(r rune) rune {
+		r = unicode.ToLower(unicode.ToUpper(r))
 		least := r
 		for f := unicode.SimpleFold(r); f != r; f = unicode.SimpleFold(f) {
 			least = min(least, f)
