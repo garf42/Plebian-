@@ -1028,6 +1028,7 @@ Decisions taken by default. Reviewed in batch at phase boundaries, never mid-bui
   Blocks: The thread's status for a released draft.
   Closed (2026-12-02): Closed for released, end to end. A draft that closed without running or being turned down (released, or superseded) is a closed clear square read Dropped. Clear is the conventions' colour for neutral records; Dropped is the cart's word for an order that is not going. A state the app does not name is a closed clear square with no word. DraftState names exactly the states server/ writes to drafts or sends on draft events. test_draft_states_test.dart checks this against the server's source and fails on any write or event it cannot read. Superseded is named but is not visible until n.loop emits it (see the n.loop gap). The conventions do not settle this case (conventions.md line 31 asks for it to be flagged to the owner), and Dropped now appears on red (declined: 'Red: rejected — denied proposals, dropped order', line 92) and on clear (released, superseded). Assumed: Clear plus Dropped. The other option is red plus Dropped, which reads as the owner's turn-down; the step's record does not count a released draft as turned down.
   Amended (2026-12-02): the owner confirmed it: a released or superseded draft keeps the clear square, not red.
+  Amended (2026-12-03): the superseded half is visible end to end, since n.loop emits superseded (G202 closed). Nothing of G192 is left.
 
 - G193 — node: n.loop — volatility: medium — last_reviewed: phase-5
   Under TP-07's redo rule, suppose the owner leaves a draft waiting and then asks again in a way that leads the agent to call the same step with other arguments. The draft is settled as changed: a failure on the step's wording, which can drop the step's standing below the line a grant drew after the draft. A14's script now has its owner turn the pre-grant draft down ('not yet') before granting. Better approach in one sentence: none; this is what TP-07 specifies.
@@ -1081,6 +1082,7 @@ Decisions taken by default. Reviewed in batch at phase boundaries, never mid-bui
   A superseded draft emits no event: makeDraft (server/loop/exchange.go) runs UPDATE drafts SET state='superseded' without an emit. The app's thread therefore keeps the earlier draft as waiting (yellow, Pending), even though the app now maps superseded to a closed status. Better approach in one sentence: emit {draft_id, state: superseded} for each draft makeDraft supersedes, as the question line does for released.
   Assumed: The open-items projection (WHERE state='waiting') already drops it from Tasks; only the thread shows it open. Reversible: yes.
   Blocks: The thread's status for a superseded draft (the superseded half of G192).
+  Closed (2026-12-03): makeDraft (server/loop/exchange.go) supersedes the tool's waiting drafts whose call is canonically the new call, read by waitingDrafts, the reading matchingDraft uses for a repeat. The UPDATE is per id and guarded on state='waiting', and {draft_id, state: superseded} is emitted for each draft it closes, as the held-loop release emits released. A waiting draft of another call of the same tool stays waiting. A superseded draft gets no outcome, no tally and no settled_turn. The app merges the event into the draft by draft_id and draws it as a closed clear Dropped square. Held by tests/loop/supersede_test.go TestRedraftSupersedes (n.loop D70–D74) and by the superseded case of test_draft_states_test.dart (n.app D20).
 
 - G203 — node: n.proof — volatility: medium — last_reviewed: phase-5
   MinIO's version for the S3 probe (tests/probes/s3) is the newest the Go module proxy served on 2026-12-02, v0.0.0-20260212201848-7aac2a2c5b7c. MinIO's Docker Hub repository answers 'object not found' and the build session's proxy refuses quay.io and dl.min.io, so MinIO is built with go install from proxy.golang.org, locally and in probes.yml.
@@ -1096,6 +1098,7 @@ Decisions taken by default. Reviewed in batch at phase boundaries, never mid-bui
   first_red.py counts a record only when it carries exactly the six fields merge writes (n.proof D28), which is a check of shape: a hand record with those six fields counts. Better approach in one sentence: tie each record to its source with a digest of the RESULT line that add and fetch write, which check.py recomputes where the log is kept.
   Assumed: Records are written only by first_red.py add and fetch. Reversible: yes.
   Blocks: nothing.
+  Amended (2026-12-03): the assumed line did not hold for every record. Commit 444d524 renamed A15/spend_per_model@2bb968ca59c0 by hand from budget_per_model and annotated its why, and 14b7a56 re-stamped all 126 records then present without add or fetch. The A15 record is now an add from server run 47018488870 job 143957712940; the re-stamped records stand as re-stamped. Records are keyed by (assertion, stamp, undriven) since n.proof D39.
 
 - G206 — node: n.proof — volatility: medium — last_reviewed: phase-5
   Sites follows the helpers an Assert hands its *C to by name only. A helper called through a function value is not followed, so Undriven does not require its sites. The box-free TestSitesReachEveryAssertion still fails on such a site, since no Assert reaches it: the build fails, with an error that names the wrong cause.
@@ -1167,3 +1170,18 @@ Decisions taken by default. Reviewed in batch at phase boundaries, never mid-bui
   The update replay's day start is found by reading every turn's at: Loop.since (server/loop/replay.go) parses each turn's time and takes every turn by id from the first one at or after the start, once per update replay, since turns.at is RFC 3339 text of varying width that does not sort as time ('…:00Z' after '…:00.5Z') and has no index. The read grows with the thread; it runs once per update, off the turn path, so TP-08's flat per-turn work is not what it breaks. Better approach in one sentence: keep at in a fixed-width form and index it, so the first turn of the day is one seek.
   Assumed: One pass over turns.at per update is affordable at any thread length an owner reaches. Reversible: yes.
   Blocks: nothing a test names.
+
+- G220 — node: n.proof — volatility: medium — last_reviewed: phase-5
+  first_red shows a prohibition red only through its positive conjunct for 65 of the 128 sites: they hold undriven reds alone (first_red.py undriven-only lists them). Their driven reds, where a demon exists, live only in the demons' negative_check lines (A10/declined_sends_nothing in n.proof D2), and some sites have no driven red anywhere (A02/grant_needs_signature, A10/google_password_nowhere, A13/none_opened_before, A16/not_rerun, A14/no_tool_raises_standing among them). Better approach in one sentence: have check.py require, for each prohibition site, a driven first_red or a demon whose kill_test names it and whose negative_check is seen red.
+  Assumed: An undriven red plus the per-check positive (n.proof D25) is enough to show a prohibition can fail. Reversible: yes.
+  Blocks: nothing.
+
+- G221 — node: n.proof — volatility: medium — last_reviewed: phase-5
+  The CI reds of the workflow rows added on 2026-12-03 are unseen until those workflows run on a push: demons.yml's n.loop-D19, n.ops-D60, n.proof-D41 (TestA17 and TestA20) and n.proof-D42, app.yml's n.firmware-D12, probes.yml's s3demon step (n.proof D31). Each went red on the build host, except D12, whose host red is of 2026-12-02 (the build session has no Flutter).
+  Assumed: The host reds hold on the runners. Reversible: yes.
+  Blocks: nothing.
+
+- G222 — node: n.recall — volatility: medium — last_reviewed: phase-5
+  Two guards of the lit exchange have no demon. latestCopy's until bound (fr.turn < until, server/recall/exchange.go): Spotlight is ExchangeOf's only caller and its now is the turn being built, so no fragment at or after it exists, and Loop.Lived replays the kept spotlight without calling ExchangeOf; only a direct call with an until behind the newest sealed turn would tell the bound from its absence. The lit loop's continue at a fragment already seen (server/assemble/spotlight.go): a break there differs only when beam 1 lights more than eight out-of-view lines and beam 2 ranks a seen line before an unseen later one, which needs distractor turns built to steer the lamp's rank.
+  Assumed: Neither mutant is reachable on a production path with a different result. Reversible: yes.
+  Blocks: nothing.

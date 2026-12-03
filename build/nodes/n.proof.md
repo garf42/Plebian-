@@ -176,7 +176,7 @@ fixtures: the manifest itself; CI history of `first_red`
   status: killed
 - D37: A01 allows nothing deb-systemd-helper records for a unit a lacking package's script enables, so on a box where install's apt step puts back a package with a unit of its own (Debian 13: poppler-utils brings gnupg's packages, whose postinsts enable their user sockets) A01 goes red with nothing of Plebian's written outside its root (CI run 47011796363, pi (trixie): six .dsh-also files under /var/lib/systemd/deb-systemd-user-helper-enabled, on both prohibitions); or allows the helper's record of any unit once a script calls it, or a record under its directories when no script calls the helper, so a unit install itself enabled through it goes unseen
   kill_test: tests/acceptance TestAddedUnitRecords
-  negative_check: seen red (2026-12-03, go test ./tests/acceptance locally on the host, dirmngr's postinst lines standing in) — the rule absent: added_test.go:79: a script of an added package hands dirmngr.socket to deb-systemd-helper, yet its record /var/lib/systemd/deb-systemd-user-helper-enabled/dirmngr.socket.dsh-also is not allowed; the unit not asked for: added_test.go:85: /var/lib/systemd/deb-systemd-user-helper-enabled/plebian.service.dsh-also is allowed, which is no record of a unit a script of an added package hands the helper; the helper not asked for: added_test.go:89: no script of an added package calls deb-systemd-helper, yet a record under its state directory is allowed
+  negative_check: seen red (2026-12-03, go test ./tests/acceptance locally on the host, dirmngr's postinst lines standing in) — the rule absent: added_test.go:79: a script of an added package hands dirmngr.socket to deb-systemd-helper, yet its record /var/lib/systemd/deb-systemd-user-helper-enabled/dirmngr.socket.dsh-also is not allowed; the unit not asked for: added_test.go:85: /var/lib/systemd/deb-systemd-user-helper-enabled/plebian.service.dsh-also is allowed, which is no record of a unit a script of an added package hands the helper; the helper not asked for: added_test.go:89: no script of an added package calls deb-systemd-helper, yet a record under its state directory is allowed; with the rule, pi (trixie) passes A01 in server runs 47018488870 (2f31dde) and 47025606004 (433a850)
   status: killed
 - D38: a kill_test names a test or path that does not exist (the TP nodes' tests/store/test_rebuild_hash and 28 others like it named pseudo-paths that only mapped by convention to Go funcs, so a renamed or deleted test went unseen and check.py stayed clean)
   kill_test: build/scripts/check.py check_kill_test_names (python3 build/scripts/check.py build/); build/scripts/test_check.py
@@ -226,3 +226,5 @@ fixtures: the manifest itself; CI history of `first_red`
 
 ## open gaps
 - G002 — Remembers on a real year-long thread
+- G220 — 65 of 128 sites hold undriven reds alone
+- G221 — CI reds of the workflow rows added 2026-12-03
