@@ -1012,19 +1012,29 @@ func canonical(b []byte) []byte {
 	return c
 }
 
-func (l *Loop) matchingDraft(ctx context.Context, name string, input []byte) (draftRow, bool) {
+// waitingDrafts are the waiting drafts of the same call, newest first: the tool's waiting drafts
+// whose call is canonically the input.
+func (l *Loop) waitingDrafts(ctx context.Context, name string, input []byte) []draftRow {
 	rows, err := l.S.DB.QueryContext(ctx, `SELECT id, COALESCE(event,0), payload, call FROM drafts WHERE tool=? AND state='waiting' ORDER BY id DESC`, name)
 	if err != nil {
-		return draftRow{}, false
+		return nil
 	}
 	defer rows.Close()
 	want := canonical(input)
+	var out []draftRow
 	for rows.Next() {
 		var d draftRow
 		var call []byte
 		if rows.Scan(&d.id, &d.event, &d.payload, &call) == nil && bytes.Equal(canonical(call), want) {
-			return d, true
+			out = append(out, d)
 		}
+	}
+	return out
+}
+
+func (l *Loop) matchingDraft(ctx context.Context, name string, input []byte) (draftRow, bool) {
+	if ds := l.waitingDrafts(ctx, name, input); len(ds) > 0 {
+		return ds[0], true
 	}
 	return draftRow{}, false
 }
@@ -1041,8 +1051,14 @@ func (l *Loop) makeDraft(ctx context.Context, turn int64, id, name string, class
 			payload, shown = p, sh
 		}
 	}
-	// The repeat that is drafted again supersedes the earlier waiting draft of the same call.
-	l.S.DB.ExecContext(ctx, `UPDATE drafts SET state='superseded' WHERE tool=? AND call=? AND state='waiting'`, name, input)
+	// The repeat that is drafted again supersedes the earlier waiting draft of the same call:
+	// closed unsettled, and its new state sent, as the release sends released (G202).
+	// The same call is read as matchingDraft reads it: canonically, however the model spaced it.
+	for _, d := range l.waitingDrafts(ctx, name, input) {
+		if closedOne(l.S.DB.ExecContext(ctx, `UPDATE drafts SET state='superseded' WHERE id=? AND state='waiting'`, d.id)) {
+			l.emit(ctx, "draft", map[string]any{"draft_id": d.id, "state": "superseded"}, turn)
+		}
+	}
 	res, err := l.S.DB.ExecContext(ctx, `INSERT INTO drafts(turn, call_id, step, tool, call, payload, shown, state, shown_at) VALUES(?,?,?,?,?,?,?, 'waiting', ?)`,
 		turn, id, step(name, input), name, input, payload, shown, at)
 	if err != nil {
