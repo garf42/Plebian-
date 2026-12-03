@@ -319,6 +319,13 @@ INSERT INTO fragments(turn, part, start, stop, tokens, writer, kind) SELECT f.tu
 			t.Fatal(err)
 		}
 		per[n] = float64(pagesRead(t, s) - before)
+		// The measured lay covered: the line's parent is the newest of the lines before it.
+		var parent, newest int64
+		s.DB.QueryRow(`SELECT COALESCE(parent, 0) FROM fragments WHERE turn=? ORDER BY id LIMIT 1`, said+int64(core.Defaults.SleepTurns)+1).Scan(&parent)
+		s.DB.QueryRow(`SELECT MAX(id) FROM fragments WHERE turn=?`, said).Scan(&newest)
+		if parent == 0 || parent != newest {
+			t.Errorf("at %d lines the line said again covers fragment %d, want the newest line before it, %d", n, parent, newest)
+		}
 		s.Close()
 	}
 	flat(t, "laying a line", per[small], per[big], small, big, walked)

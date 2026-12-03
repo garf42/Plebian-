@@ -207,8 +207,9 @@ func (l *Loop) Step(ctx context.Context) error {
 
 // step opens one exchange if an inbound is ready; it returns when to look again.
 func (l *Loop) step(ctx context.Context) (time.Time, error) {
-	// A reading answering the newest sheet's calls goes first: the provider needs each
-	// call's result in the very next request.
+	// Waiting readings go first, the oldest first: the provider needs each call's result
+	// in the very next request. After a restart a job's result that was already waiting
+	// opens its turn ahead of an interrupted sheet's readings.
 	if in, err := l.pendingInbound(ctx, "kind='readings'"); err != nil || in != nil {
 		if err != nil {
 			return time.Time{}, err

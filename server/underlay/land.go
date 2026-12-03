@@ -21,7 +21,7 @@ type U struct {
 	P core.Params
 	// Info is a word's information in the thread (n.recall).
 	Info func(ctx context.Context, sym int64) float64
-	// Open receives a landing that lit something: its rows and what they lit.
+	// Open receives a landing that lit something: its row and what it lit.
 	Open func(ctx context.Context, body string) error
 }
 

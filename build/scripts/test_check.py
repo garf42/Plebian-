@@ -51,6 +51,27 @@ for w, _, name in CASES:
         bad.append(f"{w} names only what exists, yet: {mine}")
     if name is not None and not any(name in e for e in mine):
         bad.append(f"{w}'s kill_test names {name}, which does not exist, and nothing said so (said: {mine})")
+
+# D46 (n.proof): a seam's driver naming a Go test no file defines is reported; one naming
+# what exists, a family by its trailing * among them, is not.
+SEAMS = [
+    ({"seam": "n.a->n.b", "driver": "tests/x (TestGone and kill tests); tests/x/x_test.go TestReal"}, "TestGone"),
+    ({"seam": "n.b->n.c", "driver": "tests/x/x_test.go TestReal; tests/y TestOth*; acceptance A05"}, None),
+    ({"seam": "n.c->n.d", "driver": "tests/y TestNone*"}, "TestNone*"),
+]
+with tempfile.TemporaryDirectory() as d:
+    repo = Path(d)
+    for name, text in FILES.items():
+        (repo / name).parent.mkdir(parents=True, exist_ok=True)
+        (repo / name).write_text(text)
+    seam_errors = []
+    check.check_seam_drivers([r for r, _ in SEAMS], repo, seam_errors)
+for r, name in SEAMS:
+    mine = [e for e in seam_errors if e.startswith(f"seam {r['seam']}:")]
+    if name is None and mine:
+        bad.append(f"{r['seam']}'s driver names only what exists, yet: {mine}")
+    if name is not None and not any(f"names {name}," in e for e in mine):
+        bad.append(f"{r['seam']}'s driver names {name}, which does not exist, and nothing said so (said: {mine})")
 if bad:
     sys.exit("test_check.py: " + "\n".join(bad))
 print("ok")
