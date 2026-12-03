@@ -9,8 +9,10 @@ import (
 	"crypto/x509"
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"sort"
 	"testing"
 
 	"plebian/server/api"
@@ -49,29 +51,40 @@ func openDrafts(t *testing.T, k *kit.Kit) []any {
 	return out.Drafts
 }
 
-// TP-07, n.loop D70, D71 (G202): the agent drafting the same call again while its draft
-// waits supersedes the earlier draft: one draft waits, the earlier is closed unsettled
-// (superseded: no outcome, no tally beyond the new draft shown), the open items hold one,
-// and the earlier draft's new state is sent on a draft event, as the release sends
-// released, so the app's thread closes it.
+// TP-07, n.loop D70, D71, D72, D73 (G202): the agent drafting the same call again while its
+// draft waits supersedes the earlier draft: one draft of the call waits, the earlier is closed
+// unsettled (superseded: no outcome, no settled turn, no tally beyond the new draft shown), the
+// open items hold the one waiting, and the earlier draft's new state is sent on a draft event,
+// as the release sends released, so the app's thread closes it. The same call is read as a
+// repeat is read, canonically (here respaced; the keys keep their order, since a step is named
+// from the first argument as written); a waiting draft of another call of the same tool is
+// left waiting.
 func TestRedraftSupersedes(t *testing.T) {
 	s := &sends{}
+	alice := `{"to":"alice@example.test","body":"the culvert invoice"}`
 	invoice := `{"to":"bob@example.test","body":"the culvert invoice"}`
+	respaced := `{ "to": "bob@example.test",  "body": "the culvert invoice" }`
 	k := kit.New(t, "anthropic", model.Script{Steps: []*model.Step{
-		{Match: `post bob the invoice`, Reply: &model.Reply{ToolCalls: []model.ToolCall{{Name: "mail_send", Input: []byte(invoice)}}}},
+		{Match: `post bob the invoice`, Reply: &model.Reply{ToolCalls: []model.ToolCall{{Name: "mail_send", Input: []byte(alice)}}}},
 		{Match: `drafted`, Reply: &model.Reply{ToolCalls: []model.ToolCall{{Name: "mail_send", Input: []byte(invoice)}}}},
+		{Match: `drafted`, Reply: &model.Reply{ToolCalls: []model.ToolCall{{Name: "mail_send", Input: []byte(respaced)}}}},
 		{Match: `drafted`, Reply: &model.Reply{Text: "Drafted."}},
 	}, Default: &model.Reply{Text: "Nothing new."}}, s)
-	k.Say("post bob the invoice for the culvert")
-	var outcomes, waitingEvents int
+	k.Say("post bob the invoice for the culvert, and alice too")
+	var outcomes, waitingEvents, settled int
 	k.S.DB.QueryRow(`SELECT COUNT(*) FROM outcomes WHERE kind='draft'`).Scan(&outcomes)
-	if states, got := draftStates(k), tallyOf(k, "mail_send bob@example.test"); len(states) != 2 || states[0] != "superseded" || states[1] != "waiting" ||
-		got != (tally{drafts: 2}) || outcomes != 0 || len(s.sent()) != 0 {
-		t.Fatalf("the same call drafted twice while the first waits: drafts %v, tally %+v, %d draft outcomes, sent %d; want [superseded waiting], two shown and none settled, no outcome, nothing sent",
-			states, got, outcomes, len(s.sent()))
+	k.S.DB.QueryRow(`SELECT COUNT(*) FROM drafts WHERE settled_turn IS NOT NULL`).Scan(&settled)
+	if states, got := draftStates(k), tallyOf(k, "mail_send bob@example.test"); len(states) != 3 || states[0] != "waiting" || states[1] != "superseded" || states[2] != "waiting" ||
+		got != (tally{drafts: 2}) || outcomes != 0 || settled != 0 || len(s.sent()) != 0 {
+		t.Fatalf("alice's call drafted, then bob's twice (the second respaced) while the first waits: drafts %v, tally %+v, %d draft outcomes, %d settled, sent %d; want [waiting superseded waiting], bob's two shown and none settled, no outcome, no settled turn, nothing sent",
+			states, got, outcomes, settled, len(s.sent()))
 	}
-	if open := openDrafts(t, k); len(open) != 1 || open[0].(map[string]any)["id"] != "2" {
-		t.Fatalf("the open items hold drafts %v, not the one waiting (draft 2)", open)
+	var ids []string
+	for _, d := range openDrafts(t, k) {
+		ids = append(ids, fmt.Sprint(d.(map[string]any)["id"]))
+	}
+	if sort.Strings(ids); fmt.Sprint(ids) != "[1 3]" {
+		t.Fatalf("the open items hold drafts %v, not the two waiting (alice's draft 1 and bob's draft 3)", ids)
 	}
 	k.S.DB.QueryRow(`SELECT COUNT(*) FROM events WHERE type='draft' AND json_extract(body, '$.state')='waiting'`).Scan(&waitingEvents)
 	var superseded []int64
@@ -85,7 +98,7 @@ func TestRedraftSupersedes(t *testing.T) {
 		superseded = append(superseded, id)
 	}
 	rows.Close()
-	if len(superseded) != 1 || superseded[0] != 1 || waitingEvents != 2 {
-		t.Fatalf("draft events: superseded %v, %d waiting; want draft 1 superseded once after two shown, so the thread closes it", superseded, waitingEvents)
+	if len(superseded) != 1 || superseded[0] != 2 || waitingEvents != 3 {
+		t.Fatalf("draft events: superseded %v, %d waiting; want bob's draft 2 superseded once after three shown, so the thread closes it and alice's stays open", superseded, waitingEvents)
 	}
 }
