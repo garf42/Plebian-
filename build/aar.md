@@ -1,28 +1,30 @@
 # After-action review
 
-Written from the records: `build/ledger.jsonl` (L-ids), `build/gaps.md` (G-ids), `build/seams.jsonl`, `build/nodes/*.md`, `build/prefabs.jsonl`, and CI runs on `ccr-cd23abe1-3j2vc0`. Counts come from `build/scripts/aar_counts.py` at the v0.0.5 release commit.
+Written from the records: `build/ledger.jsonl` (L-ids), `build/gaps.md` (G-ids), `build/seams.jsonl`, `build/nodes/*.md`, `build/prefabs.jsonl`, and CI runs on `ccr-cd23abe1-3j2vc0`. Counts come from `build/scripts/aar_counts.py` at the v0.0.6 release commit.
 
 ## Counts
 
-- At v0.0.5, from `build/scripts/aar_counts.py` (gap closures from the `Closed (` lines of `build/gaps.md`):
+- At v0.0.6, from `build/scripts/aar_counts.py` (gap closures from the `Closed (` lines of `build/gaps.md`):
   - **Nodes:** 17.
-  - **Ledger:** 317 entries (L0001–L0317); 76 since v0.0.4 (L0242–L0317): n.proof 20, n.loop 15, n.recall 8, n.ops 6, n.feeds 5, n.assemble 5, n.store 4, n.app 4, n.models 3, n.underlay 3, n.api 2, n.browser 1.
-  - **Gaps:** 222 opened (G001–G222), 27 since v0.0.4 (G196–G222). 49 closed: G027, G030, G033, G035, G036, G045, G046, G047, G052, G072, G073, G075, G076, G080, G086, G092, G093, G107, G108, G109, G110, G113, G114, G115, G116, G118, G120, G121, G122, G123, G124, G125, G142, G150, G151, G154, G155, G160, G162, G163, G164, G167, G172, G177, G179, G183, G190, G192, G202.
-    - Closed since v0.0.4 (14): G086, G124, G142, G150, G155, G162, G164, G172, G177, G179, G183, G190, G192, G202. G092, counted closed at v0.0.4 for its cover half, closed its lamp half with G183.
-    - In part: G148 and G180 (`Closed in part`). Narrowed: G195.
-  - **Seams:** 42 driven, 0 pending; none new since v0.0.4. 15 rows' drivers changed since c763c21 (diff of `build/seams.jsonl`).
-  - **Demons:** 411 killed, 0 pending (302 at v0.0.4); check.py's NO_DEMON_YET is still empty. 37 demon patches in `tests/demons`, each named by a workflow's install row (TestEveryDemonInstalled, L0307, L0310).
-  - **Prefabs:** 38 rows, 30 probed. New since v0.0.4: libgm against the fake Google Messages and S3Blobs against MinIO, each a probed row split from its first-run row (L0263, L0265, G203). The 8 unprobed are first-run rows: the model provider APIs, texts on the owner's account, Omi over BLE, universal_ble, the phone's plugins, Claude Code on the box, GitHub's forms and the owner's bucket.
-  - **Tests:** 327 Go test functions under `tests/` (270 at v0.0.4), from the script; 31 Flutter test files under `app/test` (28 at c763c21) and 4 emulator integration tests in `app/integration_test`, by file count; the 20 acceptance scenarios each run twice per architecture.
+  - **Ledger:** 367 entries (L0001–L0367); 50 since v0.0.5 (L0318–L0367): n.proof 16, n.loop 14, n.underlay 9, n.audio 3, n.ops 2, n.store 2, n.api 1, n.app_device 1, n.feeds 1, n.recall 1.
+  - **Gaps:** 247 opened (G001–G247), 25 since v0.0.5 (G223–G247). 52 closed: G027, G030, G033, G035, G036, G045, G046, G047, G052, G072, G073, G075, G076, G080, G086, G092, G093, G107, G108, G109, G110, G113, G114, G115, G116, G118, G120, G121, G122, G123, G124, G125, G142, G150, G151, G154, G155, G160, G162, G163, G164, G167, G172, G177, G179, G183, G190, G192, G202, G221, G233, G235.
+    - Closed since v0.0.5 (3): G221 (the install rows' runner reds), G233 (n.ops D61's runner red), G235 (a held repeat's redo, opened and closed in the same round, L0334, L0341).
+    - Extended since v0.0.5: G229 (a landing is one heard row). In part: G148 and G180 (`Closed in part`), unchanged, and G243 (the gate's expected tests, L0353). Narrowed: G195.
+  - **Seams:** 42 driven, 0 pending; none new since v0.0.5. 7 rows' drivers changed since 2d2325d (diff of `build/seams.jsonl`): n.loop->n.recall, n.store->n.loop, n.store->n.grammar (L0345), and four into n.underlay (from n.grammar, n.audio, n.feeds, n.store).
+  - **Demons:** 466 killed, 0 pending (411 at v0.0.5); 55 new: n.loop 28 (D75–D102), n.proof 11 (D46–D56), n.underlay 10 (D16–D25), n.ops 3 (D61–D63), n.api 1 (D13), n.audio 1 (D7), n.feeds 1 (D30). 42 demon patches in `tests/demons` (37 at v0.0.5); new: n.app_device-D9, n.ops-D61, D62, D63, n.underlay-D20.
+  - **Prefabs:** 38 rows, 30 probed; none new since v0.0.5. The phone plugins' row now cites its checklist items phone.pair, phone.notify and phone.play (audit of 6b0a7e0; G223). The 8 unprobed are first-run rows: the model provider APIs, texts on the owner's account, Omi over BLE, universal_ble, the phone's plugins, Claude Code on the box, GitHub's forms and the owner's bucket.
+  - **Tests:** 357 Go test functions under `tests/` (327 at v0.0.5), from the script; 31 Flutter test files under `app/test` (31 at v0.0.5) and 4 emulator integration tests in `app/integration_test`, by file count; the 20 acceptance scenarios each run twice per architecture.
   - **Plan:** `check.py build/` clean, 8 warnings, all BLOCKED first-run prefabs.
-- **Scenarios:** server run 47031998770 on 4f018ff and app run 47028965058 on 6b0a7e0 (the same app and server code), released as v0.0.5; identical on amd64 and arm64, both runs agreeing.
-  - Pass: A01–A14, A16–A18, A20, Manifest, NonVacuity, VersionIsCommitUnderTest.
-  - Fail: A15, on both architectures: its check opened the store from the test process, which CI's user cannot (L0348). This review first listed it as passing (L0350).
+- **Scenarios:** server run 47127351429 (push) and app run 47127351726, both on 31a2b4f, released as v0.0.6 from 31a2b4f; each scenario's state read from the gate jobs' SUMMARY on both architectures by `tests/acceptance/status.py`.
+  - Pass: A01–A18, A20, each in two runs on amd64 and arm64; the 17 tests of the proof in those runs (the gate holds them too, L0351); the install path on Debian 12 and Debian 13 arm64 (pi jobs).
   - Blocked: A19 (no live key in CI).
-  - The install path passes on Debian 12 and Debian 13 arm64 (pi jobs), red on both at 6b0a7e0 (server run 47028965015, L0317).
-- **TP tests:** TP-T1…T17 pass (memory run 47028965050 on 6b0a7e0, both architectures; the memory code is unchanged to 4f018ff).
-  - TP-T17: over a synthetic year, 0 re-tells and 0 repeats of a struck step in 185 calls, against 68 and 70 in 255 calls under a plain recent window of the same B (2 and 0 at v0.0.4).
-  - TP-T16: flat in all four stages. Medians on the million-turn store against the thousand-turn store's, arm64: assemble 9.8 against 11.0 ms, index 16.4 against 15.6 (the young store's largest 68.8), cover 27.6 against 46.4, event 356 against 520; amd64: 12.9 against 15.7, 29.6 against 34.5, 45.7 against 85.8, 685 against 1,192.
+  - Demons run 47067048566 on 4820be5: every row red (n.ops D61 among them, closing G233); n.loop D63's red there is not the demon's (G241).
+  - At v0.0.5: server run 47031998770 on 4f018ff, app run 47028965058 on 6b0a7e0. A15 failed on both architectures and was listed as passing (L0348, L0350); the rest as here.
+  - At v0.0.3: server run 46782758851 on 3d7b51e shows A14 failing on both architectures; it was listed as passing (L0350).
+- **TP tests:** TP-T1…T17 pass; TP-T16 and TP-T17 in memory run 47127351359 on 31a2b4f, both architectures.
+  - TP-T17: 0 re-tells and 0 repeats of a struck step in 185 calls over 20,169 turns, against 68 and 70 in 255 calls over 20,307 turns under a plain recent window of the same B, the same on amd64 and arm64.
+  - TP-T16: flat in all four stages on both architectures. Medians at 1K against 1M turns, arm64: assemble 10.7 against 9.5 ms, index 15.4 against 16.0 ms, cover 40.2 against 25.8 ms, event 500 against 346 ms; amd64: 6.7 against 6.2, 9.5 against 9.1, 28.7 against 14.5, 288 against 207.
+  - At v0.0.5 (memory run 47028965050 on 6b0a7e0): TP-T17 at 0 re-tells and 0 repeats of a struck step in 185 calls, against 68 and 70 in 255 calls under a plain recent window of the same B; TP-T16 flat in all four stages (G183's Closed line, L0295).
 
 ## Rediscovery rate
 
@@ -65,6 +67,22 @@ Written from the records: `build/ledger.jsonl` (L-ids), `build/gaps.md` (G-ids),
   - Migration numbers across branches, the class of L0122: a `SELECT 1` placeholder held for a branch that never came (L0297); a rollback test that assumed its migration was the newest (L0250).
   - A01 red on a writer no rule allowed, the class of L0238–L0241: deb-systemd-helper's unit records, written when install's apt step put back gnupg's packages that A01's own Setup had taken off (L0288).
   - 1 wrong diagnosis: L0249 compared an as-run TP-T17 against an older CI run and inferred a cause for counts the base already held, the pattern of L0131.
+- Since v0.0.5 (L0318–L0347): 7 rediscoveries in 30 entries, counted where an earlier entry had already resolved the same cause: L0323, L0327, L0328, L0337, L0342, L0344, L0346.
+  - A check that holds without the positive it presupposes, a fifth time: A20's deployed and rolled_back_on_failed_start, given their positives in L0308, still held with no swap and no restart, because both read the updates card the helper writes (L0323). The first fix then held with the broken candidate never started (L0324).
+  - A wake line of 0 leaving every underlay test green, seen twice before it was read as a defect: L0281 and n.underlay D7's note of 2026-12-02 both record it; L0328 found that a line of 0 lit every open loop.
+  - A flat test that could not see a walk, the class of L0219 and L0253: TestSettleFlat divided pages by 133,000 words, so a walk once a turn passed (L0337). The same shape from the other side: TestHoldersFlat measured a lay it asserted nothing about, so a cover that returned at once read flat and passed (L0346).
+  - Full scans on a per-turn path, TP-08's class (L0218, L0246): jobs read with no index by call, 13,643 pages against 4,046 for a settle turn (L0342); a job's number from a count of the jobs, 8,521 pages at 1,000,000 jobs against 3,173 at 1,000 (L0344).
+  - Two branches taking one name at a merge, the class of L0122: A01's and A20's `proc` types in tests/acceptance (L0327).
+  - A fix to the redo path missing a neighbouring case, five checks in a row, the pattern of L0242–L0245: the agent's own redo (L0321), readings never counted (L0333), a held repeat (L0334), an interrupted call (L0336), a held repeat of a job's call out of the window (L0341), one call charged two redos (L0343), and G240 after the last fix.
+  - A kill test a mutant survives, again the largest class (5 entries): L0322 (four mutants of the signals rule), L0324 (the verifier's M4 passed all 6 A20 sites), L0330 (TestPermuteDay as first written), L0335 (three of fifteen signal mutants), L0338 (k taken as 1 in the cold start's span gate). G237 records one more left open.
+  - A demon red claimed but not seen at a runner, the class the audit of 2f31dde found in n.ops D29 and n.proof D8: n.app_device D9 seen once by hand (L0326) and n.store D4 read off a stopped run (L0331).
+  - 1 misread signal: D7's note that a line of 0 left every underlay test green was read as a weak test (L0328).
+  - L0348–L0352 (after the first count above; 10 rediscoveries in L0318–L0352): L0348 and L0349 are the class of L0317 a second and third time, a scenario green in a box as root and red or blind on the runner for what the box has and the runner lacks (there procps, here the right to read); L0351 is the class of L0308 and L0323, a check that holds without the positive it presupposes, in the gate itself. L0350 and L0352 are new.
+  - L0353–L0367 (15 more; 50 entries since v0.0.5), 8 rediscoveries:
+    - L0353–L0355, L0362, L0363 and L0365: the proof's own checks failing open, the class of L0351, each found by an independent check of the fix before it.
+    - L0359: an assertion holding with nothing found, the class of L0308 and L0323.
+    - L0366: a unit test's pass resting on a fixed sleep, the class of L0090 and L0109 a third time, at six tests.
+    - New: L0356–L0358, a kept time compared as text, one cause at three sites; L0360 and L0361, the fix for it taking a column off its index; L0364; L0367.
 
 ## Predictions named before implementation
 
@@ -77,6 +95,14 @@ Written from the records: `build/ledger.jsonl` (L-ids), `build/gaps.md` (G-ids),
   - **A01 red on a host writer (G195), ranked sixth.** Still open. A01 went red again on the Debian 13 pi box, on deb-systemd-helper's records after install put back what A01's Setup took off (L0288, server run 47011796363); n.ops D39 could not show on a runner until Setup took off what only hostPackage kept (L0266).
   - Nothing has been built or measured since on the real Omi and phone, texts on a real account, or the tailnet's control plane: their prefab rows are still unprobed first-run rows (check.py's 8 BLOCKED warnings; owner checklist `box.tailnet`).
 - Gaps' one-sentence better approaches built since: G086's kept request record (L0280, L0298) and G202's superseded event (L0313, L0314).
+- From the v0.0.5 ranking: none of its ten items was built or measured since. The 30 entries L0318–L0347 cite only G224, G229, G230, G231 and G234–G238, all opened in this round.
+- Named before v0.0.5 and shipped anyway: a wake line of 0 left every underlay test green (L0281; n.underlay D7's negative_check of 2026-12-02). v0.0.5 lit a loop on `score >= line` alone (n.underlay D20's negative_check: "as 6b0a7e0 did"), so once most decoys lit nothing, any landing lit every open loop (L0328). Fixed for v0.0.6: a loop lights only on a score above 0 (L0328, n.underlay D20, a demons.yml row).
+- From the audit of 6b0a7e0, built since:
+  - **TP-07's learned failure signals.** Built (L0318–L0320, G225); five independent checks then found 11 more cases (L0321, L0322, L0333–L0337, L0341–L0344) and G240.
+  - **A20 seen from the box.** Built (L0323–L0325, n.ops D61–D63); G227 and G228 record what A20 still does not read.
+  - **n.underlay's MR-1 and MR-2.** Restated to what holds and driven (L0329, L0330, L0339; G229, G230); the work found the wake line of 0 (L0328) and a row landing twice (L0340).
+  - Reach's walk past other-kind holders: left as built, 6.0M pages at 1M holders against 3K at 1K (L0332, G231).
+- Gaps' one-sentence better approaches built since: G235's (follow a held repeat by the hold's own record), the next commit (L0341).
 
 ## Non-events recovered
 
@@ -136,7 +162,7 @@ Written from the records: `build/ledger.jsonl` (L-ids), `build/gaps.md` (G-ids),
     - n.store D4's red was read off a goroutine dump; n.app_device D9's names no runner.
     - TP-02's step order (sheet written and indexed before the model reads) differs from the code's (sealed once after the call, then indexed) with no gap; reach's walk past other-kind holders has none either.
     - Two wordings: n.firmware's "nothing else depends on this node" beside the Omi skill it holds; the phone plugins' prefab row not citing its checklist items.
-    - These are being fixed on three branches (wf/r8-signals, wf/r8-deploy, wf/r8-underlay) and are not in v0.0.5.
+    - None of the nine is fixed in v0.0.5; all nine are closed for v0.0.6 (below).
   - **Caught by a new structural check:**
     - check.py's kill-test names check (n.proof D38): 29 pseudo-path lines (L0305), then n.app D20's quoted Dart names the same day (L0316); its own looseness was caught by test_check.py (L0309).
     - TestEveryDemonInstalled: n.loop D19, n.firmware D12 and n.proof D31 installed by no workflow (L0307); then its own match anywhere (L0310).
@@ -144,6 +170,52 @@ Written from the records: `build/ledger.jsonl` (L-ids), `build/gaps.md` (G-ids),
     - check_workflows: two steps sharing the id `models`, which would have kept every probe in probes.yml from running (L0264).
     - check_prefab_probes: rows 7 and 33 named probes that did not exist, and the S3 probe exited 0 whatever MinIO answered (L0263).
     - TestNoCallUnderOpenRows, a source scan, found the latestCopy site and no other (L0267); TestEveryMigrationChangesTheSchema refuses another placeholder (L0297).
+- Since v0.0.5:
+  - **Closing the audit of 6b0a7e0's nine findings:**
+    - MR-2's violation: L0329, L0339 (G229, G230).
+    - TP-07's signals: L0318–L0322 (G224, G225).
+    - A20 read the helper's status: L0323–L0325 (n.ops D61–D63).
+    - n.store D4: TestHoldersFlat, red in 19 s with the demon installed (L0331).
+    - n.app_device D9: a patch app.yml installs on every app run, red on the runner in app run 47042973062 on 10c8a4e (L0326, its negative_check).
+    - TP-02's step order: G226. Reach's walk: G231 (L0332).
+    - The firmware guarantee's wording and the phone plugins' checklist items: records commit cb6fb87 (G223).
+  - **Caught by an independent check of a fix, not by its author, CI or a test** (each fix track checked by a verifier or skeptic that had not written it):
+    - Signals (n.loop), five checks, each finding a further real case:
+      - On 3f8f406: the agent's own next call counted as a redo taught exploring greps' successes as failures (L0321, G224); four mutants survived the builder's tests (L0322).
+      - On 10c8a4e: k credited for readings n never counted (L0333, G234); then, fixed before 4820be5: a held repeat hiding the failed call (L0334), three of fifteen mutants passing tests/loop (L0335), an interrupted call never credited (L0336), a flat test blind to a walk once a turn (L0337).
+      - On 4820be5: a held repeat of a job's call sent before the owner's last message (L0341, G235 closed); jobs with no index by call (L0342).
+      - On efefe77: one call charged two redos (L0343); a job's number from a count (L0344).
+      - On 778f4c8: a failed once-record write leaves the call uncharged while its reading is credited (G240, left open).
+      - The ledger names the checker and commit in L0321, L0333, L0341 and L0343; the place of L0334, L0336, L0337, L0342 and L0344 comes from the commit order (2baf56a–e0c3d35, efefe77, 778f4c8).
+    - Deploy (n.ops, n.proof): the verifier's M4 passed every A20 site with the broken candidate never started (L0324, D62); its M3 went red only as a harness fatal after about 320 s, with no RESULT line (L0325, D63).
+    - Underlay (n.underlay): the verifier's scratch test found the wake line of 0 lighting every open loop, shipped in v0.0.5 (L0328, D20); TestPermuteDay as first written kept one turn per landing (L0330, D21). The second round (47b749a, f98ea0e) found the cold start's span gate untested (L0338, D22), the split that happens untested (L0339) and a row landing twice (L0340, D23, G238).
+  - **Caught only in CI:**
+    - G233: a runner's apt-get hung and the job was cancelled at its 40-minute limit before n.ops D61 was installed (demons run 47042973061 on 10c8a4e); D62 and D63 went red in that run. D61's runner red came in demons run 47067048566 on 4820be5 (G233 closed).
+  - **Caught by merging:**
+    - L0327: A01's and A20's `proc` types in tests/acceptance; each branch built alone and the merge did not.
+  - **Caught by reading the code:** G239 (a redo re-reads the reading and works its signals out anew; "read from the code, not reproduced in a run") and part of G240 (calls before migration 17 stand unrecorded).
+  - **Caught by the audit of b8e0289** (run before the tag; 24 findings: 17 clean, 1 violation, 6 suspect; a skeptic kept 6 and refuted 1; `check.py` clean, 450 demons none pending, 42 of 42 seams driven at that commit). Nothing in what the server does:
+    - Violation: seam n.store->n.grammar named TestSealVerify as its driver, a test no commit held; the edge is driven by TestRebuildHash. check.py now fails on a driver naming a Go test no file defines (L0345, n.proof D46).
+    - TestHoldersFlat, n.store D4's kill test, asserted nothing about its measured lay: a cover that returned at once read 123 and 148 pages and passed (L0346).
+    - n.underlay D18 named a kill test that cannot show it since a landing is one row, D19 cited a red from the code before that, and three comments named a landing's rows and a newest-first order of waiting readings (L0347).
+    - Refuted: demon patches whose target file changed since the last demons run; the constitution asks for one red with the demon installed, and both patches still apply (tests/acceptance TestEveryDemonApplies).
+    - These fixes are in v0.0.6: a test's assertion, three comments, check.py and records.
+  - **Caught by no test, gate or audit: two releases published with a red scenario listed as passing.**
+    - v0.0.5 listed A15 as passing and v0.0.3 listed A14; their server runs show each failing on both architectures (L0350). The run's conclusion is the gate on A01–A03, and the Status table, the notes and this review were written from the conclusion.
+    - A15 was red on the runners in every server run from 433a850 on (L0348): its check opened the server account's store from the test process, and every green was in a box as root. The audit of b8e0289 returned no finding on it.
+    - Recovered when the gate jobs' SUMMARY of server run 47076226106 was read line by line before the v0.0.6 tag; v0.0.6 was held.
+    - What the same reading then found: A01's snapshot blind inside root-only directories on the runners (L0349); tests of the proof that could not fail the server job, and a subtest's line read as its parent's (L0351); TestSitesKeyedBySite run by no workflow but demons.yml (L0352).
+    - Made structural: root-only reads cross sudo (n.proof D47, D48); the gate holds the tests of the proof (D50); check.py holds every acceptance test to a server.yml pattern (D51); release.yml refuses a release whose table or notes differ from the cited push run on the released commit (D49). `release/v0.0.3.md` and `release/v0.0.5.md` are corrected in the repository; the published release pages are not (Caveats).
+    - Three rounds of independent checks on these fixes found, among others: the first structural test passed with the read moved behind a variable; a pull_request run, which tests the merge ref, was accepted as the released commit's; decodes that read no output as a result. Each is in D47–D51's negative checks.
+  - **Caught by the two-run rule: a day page losing its first second.**
+    - A09 was red in one of two arm64 runs of 9a0662a (server run 47093546755). The scenario's row fell in the first second after the day's 4 am cut, and the page's bound, compared as text with kept times of another width, put it on the day before (L0356).
+    - The first diagnosis, a lost wake in landing, was wrong; the cause was found by reproducing the red at the run's own clock time.
+    - The same comparison stood where a stretch takes its taps and minutes and where lookup takes its bounds (L0357, L0358). A09's who-and-when check had held with no heard line found (L0359).
+    - Made structural: the page's cuts are written with nine digits (n.api D13); underlay.Within is the one writer of a kept-time range (n.audio D7, n.underlay D24, D25). What still compares kept times as text is listed in G244.
+  - **Caught by CI's unit step and an independent recheck, not before the push: the fix for it.**
+    - The first stretch fix wrapped the column in a function, so a talk landing read every tap: n.store D11's flat test was red on both architectures of ce72592 (server run 47107654526, L0360). Four packages had been run before the push, not the unit step.
+    - The recheck and its skeptics then found: a bounded lookup with a source walking every row of that source (L0361); the two runs' disagreement failing the job through one step's exit alone (L0362); five mutants of check.py's allow-list no test held (L0363); a summary line a test's own words could forge (L0365); the silence watch never checked silent before the longest quiet (L0367).
+    - One unit test went red once on the arm64 runner for two 30 ms sleeps (L0366); five more tests had the same shape.
 
 ## What held
 
@@ -166,22 +238,50 @@ Written from the records: `build/ledger.jsonl` (L-ids), `build/gaps.md` (G-ids),
   - **Memory under the long tests:** TP-T16 flat in all four stages and TP-T17 at 0 re-tells and 0 repeats on both arches, with the lamp's reach rebuilt (L0291, L0295, G183).
   - **Settled stays settled:** AG-02's counting and listing rules were put back as the spec says, with the better approach left in gaps (L0274, G207, G208); TP-06's per-model rows were read over the 32K restart sentence and recorded (L0287, G214).
   - **Flatness, where a page-count test holds it:** idle pass 23 and 24 pages at 1K and 1M (G177), stop window 82 and 83 (L0246), drafting 2,928 and 2,932 (G180), mail landing 20 to 32 pages (G162), feed reads 15 to 21 (G179).
+- Since v0.0.5:
+  - **The plan's books.** 466 demons killed and 0 pending, 42 of 42 seams driven, check.py clean with 8 warnings, all BLOCKED first-run prefabs.
+  - **Independent checks.** Every one of the round's checks of a fix found a real case its author's tests passed (Non-events, above): 11 ledger entries and G240 on the signals track alone.
+  - **Demons on the runners.** Demons run 47067048566 on 4820be5: every row red, n.ops D61 and n.underlay D20 among them; n.app_device D9 red in app run 47042973062 (its negative_check).
+  - **Classes turned into structure:**
+    - A reading's teaching is a record on its call, moved 0 to 1 to 2 once each (calls.taught, migration 16; L0333, G234); a call's redo charge is a record too (calls.redone, migration 17; L0343).
+    - A held repeat carries the call it was held against (calls.held_turn, held_id, migration 17; L0341).
+    - Land takes one row id and returns when the row has a page (L0339, L0340).
+    - A20 reads the box: the pid serving the port, its start, /proc/<pid>/exe and the root's bin/ (L0323, L0324); its fetches after a rollback use Try, so a server that is not back reads red by name (L0325).
+  - **Settled stays settled:** TP-02's step order (G226), the redo TP-07 names (G224) and the three lines of one landing (G229) were built as specified or restated, with the better approach left in a gap.
 
 ## What to change, ranked by damage still possible
 
 1. **The real Omi, the real phone and the owner's tailnet.**
    - Pairing, the button, live and stored audio, and the firmware update are proven against the simulator and the emulator only; the APK has not run on a phone (G044). First-run checklist items 1–13 (`tests/probes/omi/first_run_checklist.md`) are the only check on hardware.
    - What Omi's app does differently is unverified on hardware: the update on the app's one link (G096), the address type on Android 14+ (G060), the wake lock during sync (G061), a muted Omi (G137), recovery mode (G138).
+   - The phone's three plugins meet no test on a device; checklist items phone.pair, phone.notify and phone.play are the only check (G223).
    - The tailnet is driven in CI against tailscale.com's test control server on loopback (TestTailnetPath, L0075); the owner's control plane is first-run only (owner checklist `box.tailnet`, Omi checklist `omi.away`).
 2. **Texts on a real Google account.** libgm is driven against a fake at its HTTP boundary; the live account is first-run checklist only (`tests/probes/texts/first_run_checklist.md`). What the fake assumes about redelivery and token retirement is unverified (G174, G176), and missed texts wait up to 2 h 55 min after a failed read-back (G199) or while another browser holds the session (G175).
-3. **The clock's pass is not flat (G196).** It runs before every reply and every idle pass: 1.59 s after a year of 20 daily habits, 14.0 s after three (L0248). TP-T16 and TP-T17 build no long step history, so no test sees it.
-4. **The box itself.** Running under the Pi 5's 16K pages (G074) and the tools sandbox on the owner's OS (G007, G071) are first-run only. The grammar holds every symbol in memory, 43 MB at a year of mail (G161), and ink state is about 2.1 KB a label (G095).
-5. **Parts of TP-07 and TP-01 unbuilt.** The owner's next message approves nothing (G149); an open redline's reading is covered like any other line (G184); lineage is not built (G185); the owner cannot dismiss a loop (G148).
-6. **Reading the owner's replies.** A short reply whose shared phrase leads it can close the newest loop instead of the one it answers (G212); the usual gap's fit can only fall, so a slower owner is never followed (G197); an order from before the last fold can no longer be kept (G213).
-7. **A local model behind a listing.** A runtime that serves less than its listing fails or cuts every turn past its real window (G207); a cache-hit usage report may teach a false low limit (G211); stand-ins wait until the owner picks a model (G090).
-8. **The lit exchange's walk and count.** Finding a lit line's newest whole copy walks its same-length holders, bounded by the median word, not the span (G217); 8 lit lines per beam is a number no source gives (G218); two of its guards have no demon (G222).
-9. **The first update to v0.0.5 waits for the owner.** A program from v0.0.4 or earlier prints no request lines, so Prepare counts them as differing and the update waits for approval (G216); a store from v0.0.1–v0.0.4 whose mail server rebuilds INBOX and moves dates lands that older mail again (G200).
-10. **A01 can still go red on a host writer** outside what dpkg and the helper records cover (G195, L0288).
+3. **What the proof itself can miss.** Two releases went out with a red scenario read as green, and the fixes are a day old; every independent check of a fix so far has found another hole.
+   - A demons run's red proves nothing while its scenario is red with no demon: n.loop D63's runner red was the unreadable store (G241).
+   - The Status check runs only on release/next and reads logs GitHub keeps 90 days (G242).
+   - A test of the proof dropped from both runs' SUMMARY is not missed; the structural check does not follow a closure's parameters (G243).
+   - 65 of 128 assertion sites hold undriven reds alone (G220).
+   - A unit test's negative windows are fixed sleeps, weaker under load; one arm64 red was reproduced only from an injected delay (G245).
+   - The comparator trusts the run's log: a result line printed by anything but the harness is read as the harness's (G242, G247).
+   - No lookup test holds the covers filter, the source filter or the speaker's match (G246).
+4. **The clock's pass is not flat (G196).** It runs before every reply and every idle pass: 1.59 s after a year of 20 daily habits, 14.0 s after three (L0248). TP-T16 and TP-T17 build no long step history, so no test sees it.
+5. **Learned failure signals on a long-lived store.** Every tool result now settles by what its step has learned.
+   - The agent's own corrected failures are never redone in TP-07's sense, so an exit can stop failing for every step without readings of its own (G224).
+   - A word learned from other steps' failures fails a new step's success at exit 0 (G232).
+   - A redo works the reading's signals out anew (G239); the once-record and the charge are separate writes, and calls before migration 17 stand unrecorded (G240).
+   - A reading at the output cap costs 6 to 7 s off the reply path's settle (G236).
+   - The signals track took five checks, each finding a case the last fix missed (L0321, L0333, L0341, L0343, G240); nothing shows the sixth would find none.
+6. **The box itself.** Running under the Pi 5's 16K pages (G074) and the tools sandbox on the owner's OS (G007, G071) are first-run only. The grammar holds every symbol in memory, 43 MB at a year of mail (G161), and ink state is about 2.1 KB a label (G095).
+7. **Reach is not flat past other-kind holders (G231).** One reach walk read 200,390 pages at 100,000 other-kind holders; Followed, which walks the reach of each of the cue's words, 601,099. TP-T16's year does not build that shape (L0332).
+8. **Parts of TP-07 and TP-01 unbuilt.** The owner's next message approves nothing (G149); an open redline's reading is covered like any other line (G184); lineage is not built (G185); the owner cannot dismiss a loop (G148).
+9. **The heard wake.** A stretch cut into two rows can part a loop's lit lines and wake nothing (G229); which loops a landing lights near the line depends on arrival order (G230); a landing cut part-way leaves its row unscored and its words uncounted, and no caller lands it again (G238).
+10. **Reading the owner's replies.** A short reply whose shared phrase leads it can close the newest loop instead of the one it answers (G212); the usual gap's fit can only fall, so a slower owner is never followed (G197); an order from before the last fold can no longer be kept (G213).
+11. **A local model behind a listing.** A runtime that serves less than its listing fails or cuts every turn past its real window (G207); a cache-hit usage report may teach a false low limit (G211); stand-ins wait until the owner picks a model (G090).
+12. **The lit exchange's walk and count.** Finding a lit line's newest whole copy walks its same-length holders, bounded by the median word, not the span (G217); 8 lit lines per beam is a number no source gives (G218); two of its guards have no demon (G222).
+13. **Updates.** A rollback leaves files only the failed candidate carried, on the loader path for a library under a new name (G227); the first update from v0.0.4 or earlier waits for the owner (G216); a store from v0.0.1–v0.0.4 whose mail server rebuilds INBOX and moves dates lands that older mail again (G200).
+14. **Kept times differ in width (G244).** One function writes a range over them now; elsewhere text order is wrong for two times inside one second (recall's last heard, the clock's answered runs, the brief's since, the ORDER BYs). One fixed width written by one store function, with a migration, ends the class.
+15. **A01 can still go red on a host writer** outside what dpkg and the helper records cover (G195, L0288).
 
 ## Caveats
 
@@ -189,6 +289,14 @@ Written from the records: `build/ledger.jsonl` (L-ids), `build/gaps.md` (G-ids),
 - The app's emulator tests and the Android build run only in CI. The APK has not run on a phone (G044).
 - The stand-in model has no default (G090). Until the owner picks one for the Stand-in role, stand-ins wait unwritten.
 - The firmware package was built from 5c3ee52, and the release rebuilds it at da2fe01. If the release's rebuild fails, v0.0.2 ships without the package and the app shows no firmware card.
-- The install rows added on 2026-12-03 went red in CI on 6b0a7e0 as they must (demons run 47028965034: n.loop D19, n.ops D60, n.proof D41 twice, D42; app run 47028965058: n.firmware D12; probes run 47028965025: s3demon); G221 stays open until those reds are in the records.
+- The install rows added on 2026-12-03 went red in CI on 6b0a7e0 as they must (demons run 47028965034: n.loop D19, n.ops D60, n.proof D41 twice, D42; app run 47028965058: n.firmware D12; probes run 47028965025: s3demon); G221 closed on those runs.
+- v0.0.6 is built from 31a2b4f; its server, app and memory runs are on that commit.
+- The published release pages of v0.0.3 and v0.0.5 still list A14 and A15 as passing: GitHub refuses release edits from the build's session. `release/v0.0.3.md`, `release/v0.0.5.md` and v0.0.6's notes carry the correction.
+- n.loop D63's red on a runner for its own reason is unseen (G241); its red in a box as root stands (its negative_check).
+- The final check of 31a2b4f found two things v0.0.6 carries unfixed: a bounded lookup's filter of covered rows reads heard_covers whole, so it is flat only in a store with no newer readings, and the bounded-lookup clause says so (G246); the comparator prints a name raw and can lose a disagreement it cannot encode (G247). Neither changes a result a scenario or an owner sees.
+- TestOmiQuietFromStreams' red on the arm64 runner was not reproduced from load on the build's box; the waits that replace its sleeps were shown under an injected delay (L0366, G245).
+- n.ops D61's runner red is from 4820be5 (demons run 47067048566), not the commit v0.0.6 is cut from; its first runner job was cancelled by a hung apt-get (G233).
+- A20 reads the box through ss, readlink, getconf, sha256sum and cat; on a box without them it goes red, never green (G228). The pi jobs run A01–A03 only.
+- Migrations 16 and 17 add calls.taught, calls.redone, calls.held_turn and held_id, and the index jobs_call (L0333, L0341–L0343); calls written before 17 carry no redo record (G240).
 - TP-T16 and TP-T17 run in CI's memory workflow only. Their deep past writes only the grammar and use tables (G178), and the year replays with no sleep pass (G094) against a synthetic year (G002).
 - Unverified on real hardware: the Pi's 16K pages (G074), the sandbox on the owner's OS (G007, G071), and every Omi behaviour the first-run checklists hold (G096, G060, G061, G137, G138).
