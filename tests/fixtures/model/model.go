@@ -63,6 +63,12 @@ type Model struct {
 	ID        string `json:"id"`
 	Context   int    `json:"context"`
 	MaxOutput int    `json:"max_output"`
+	// Unlisted: the listing names neither limit (as OpenAI's /v1/models).
+	Unlisted bool `json:"unlisted,omitempty"`
+	// Over is what the runtime does with a request past its limits: "" takes it; "refuse"
+	// answers a 400 naming the numbers in its format's wording; "truncate" reads only the
+	// newest Context tokens of the prompt and reports those.
+	Over string `json:"over,omitempty"`
 }
 
 // Script is the body of POST /control/script.
@@ -163,6 +169,33 @@ func (p *Provider) model(id string) (Model, bool) {
 }
 
 func tokens(n int) int { return (n + 3) / 4 }
+
+// window applies the model's limits to a request of in prompt tokens asking for maxOut
+// as its runtime would: the prompt tokens it reads, or the 400 it answers (oai: in the
+// OpenAI wording, else Anthropic's).
+func (p *Provider) window(id string, in, maxOut int, oai bool) (int, string) {
+	m, _ := p.model(id)
+	switch m.Over {
+	case "refuse":
+		if m.MaxOutput > 0 && maxOut > m.MaxOutput {
+			if oai {
+				return in, fmt.Sprintf("max_tokens is too large: %d. This model supports at most %d completion tokens, whereas you provided %d.", maxOut, m.MaxOutput, maxOut)
+			}
+			return in, fmt.Sprintf("max_tokens: %d > %d, which is the maximum allowed number of output tokens for %s", maxOut, m.MaxOutput, m.ID)
+		}
+		if m.Context > 0 && in+maxOut > m.Context {
+			if oai {
+				return in, fmt.Sprintf("This model's maximum context length is %d tokens. However, you requested %d tokens (%d in the messages, %d in the completion). Please reduce the length of the messages or completion.", m.Context, in+maxOut, in, maxOut)
+			}
+			return in, fmt.Sprintf("input length and `max_tokens` exceed context limit: %d + %d > %d, decrease input length or `max_tokens` and try again", in, maxOut, m.Context)
+		}
+	case "truncate":
+		if m.Context > 0 && in > m.Context {
+			return m.Context, ""
+		}
+	}
+	return in, ""
+}
 
 func outTokens(r *Reply) int {
 	n := len(r.Thinking) + len(r.Text)
@@ -271,8 +304,11 @@ func (p *Provider) antAuth(w http.ResponseWriter, r *http.Request) bool {
 }
 
 func (p *Provider) antModelJSON(m Model) map[string]any {
-	return map[string]any{"type": "model", "id": m.ID, "display_name": m.ID,
-		"created_at": "2026-01-01T00:00:00Z", "max_input_tokens": m.Context, "max_tokens": m.MaxOutput}
+	j := map[string]any{"type": "model", "id": m.ID, "display_name": m.ID, "created_at": "2026-01-01T00:00:00Z"}
+	if !m.Unlisted {
+		j["max_input_tokens"], j["max_tokens"] = m.Context, m.MaxOutput
+	}
+	return j
 }
 
 func (p *Provider) antModels(w http.ResponseWriter, r *http.Request) {
@@ -410,6 +446,11 @@ func (p *Provider) antMessages(w http.ResponseWriter, r *http.Request) {
 	id := p.next("msg_fixture_")
 	w.Header().Set("Request-Id", p.next("req_fixture_"))
 	in, out := antInputTokens(req), outTokens(reply)
+	in, refused := p.window(req.Model, in, req.MaxTokens, false)
+	if refused != "" {
+		p.antError(w, 400, refused, 0)
+		return
+	}
 	stop := "end_turn"
 	if len(reply.ToolCalls) > 0 {
 		stop = "tool_use"
@@ -546,14 +587,18 @@ func (p *Provider) oaiModels(w http.ResponseWriter, r *http.Request) {
 	p.mu.Unlock()
 	data := []map[string]any{}
 	for _, m := range ms {
-		data = append(data, map[string]any{"id": m.ID, "object": "model", "created": int64(1767225600), "owned_by": "fixture",
-			"context_length": m.Context})
+		j := map[string]any{"id": m.ID, "object": "model", "created": int64(1767225600), "owned_by": "fixture"}
+		if !m.Unlisted {
+			j["context_length"] = m.Context
+		}
+		data = append(data, j)
 	}
 	fixtures.WriteJSON(w, 200, map[string]any{"object": "list", "data": data})
 }
 
 type oaiRequest struct {
 	Model         string          `json:"model"`
+	MaxTokens     int             `json:"max_tokens"`
 	Stream        bool            `json:"stream"`
 	Messages      json.RawMessage `json:"messages"`
 	Tools         json.RawMessage `json:"tools"`
@@ -631,6 +676,11 @@ func (p *Provider) oaiChat(w http.ResponseWriter, r *http.Request) {
 	id := p.next("chatcmpl-fixture-")
 	w.Header().Set("X-Request-Id", p.next("req_fixture_"))
 	in, out := tokens(len(req.Messages)+len(req.Tools)), outTokens(reply)
+	in, refused := p.window(req.Model, in, req.MaxTokens, true)
+	if refused != "" {
+		p.oaiError(w, 400, "invalid_request_error", refused, 0)
+		return
+	}
 	usage := map[string]int{"prompt_tokens": in, "completion_tokens": out, "total_tokens": in + out}
 	created := time.Now().Unix()
 	finish := "stop"

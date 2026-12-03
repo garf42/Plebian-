@@ -88,10 +88,9 @@ func (l *Loop) SubCall(ctx context.Context, r models.Request) (models.Response, 
 			last = fmt.Errorf("the sub-agent's request reached its B (%d tokens)", B)
 			continue
 		}
-		r.MaxTokens = B - n
-		if rt.Model.MaxOut > 0 && r.MaxTokens > rt.Model.MaxOut {
-			r.MaxTokens = rt.Model.MaxOut
-		}
+		// A sub-agent's words stay within its B (AG-01), and so within what the context
+		// limit leaves, never past its output cap.
+		r.MaxTokens = min(B-n, l.Counter.MaxTokens(rt.Model, n, l.P.BudgetCeiling))
 		resp, err := models.SendWithin(ctx, &rt.Provider, r, l.window(ctx), l.Clock, nil)
 		if err != nil {
 			last = err

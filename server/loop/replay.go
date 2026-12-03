@@ -182,17 +182,8 @@ func (l *Loop) ReplayModel(ctx context.Context, since time.Time, rt models.Route
 		if err != nil {
 			return same, differ, err
 		}
-		ceiling := l.P.BudgetCeiling
-		if lim := l.Counter.ContextLimit(rt.Model); lim > 0 && lim < ceiling {
-			ceiling = lim
-		}
-		req.MaxTokens = l.budget(ctx, rt) - n
-		if req.MaxTokens <= 0 {
-			req.MaxTokens = ceiling - n
-		}
-		if rt.Model.MaxOut > 0 && req.MaxTokens > rt.Model.MaxOut {
-			req.MaxTokens = rt.Model.MaxOut
-		}
+		// The reply's room as the main loop gives it (G124).
+		req.MaxTokens = l.Counter.MaxTokens(rt.Model, n, l.P.BudgetCeiling)
 		lived := stepOf(sh.Parts)
 		resp, err := models.SendWithin(ctx, &rt.Provider, req, l.window(ctx), l.Clock, nil)
 		if err != nil {

@@ -60,6 +60,7 @@ type Loop struct {
 	lastN        int                   // the newest request's count, in its model's tokens
 	exchangeFrom int64                 // the first turn of the newest exchange
 	cuts         map[int64][]core.Part // this exchange's readings filled to the line, by turn (TP-08)
+	reports      map[string]models.Report // this exchange's newest usage report, by model (AG-02)
 
 	wake     chan struct{}
 	mu       sync.Mutex
@@ -420,7 +421,9 @@ func (l *Loop) budget(ctx context.Context, rt models.Route) int {
 	if err := l.S.DB.QueryRowContext(ctx, `SELECT b FROM budget WHERE model=?`, rt.Model.ID).Scan(&v); err == nil && v > 0 {
 		b = v
 	}
-	if lim := l.Counter.ContextLimit(rt.Model); lim > 0 && b > lim {
+	// B never passes the context limit (AG-02), less the room the model's replies take, so
+	// a request filled to B still leaves its reply that room.
+	if lim := l.Counter.Usable(rt.Model); lim > 0 && b > lim {
 		b = lim
 	}
 	return b

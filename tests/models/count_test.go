@@ -25,8 +25,8 @@ func TestCountsNeverShort(t *testing.T) {
 		t.Fatalf("before any report a %d-byte request counted %d tokens: a token covers at least one byte", len(body), n)
 	}
 	// Two models with different tokenizers report on the same bytes.
-	c.Observe("dense", len(body), 0, models.Usage{In: len(body) / 2})
-	c.Observe("sparse", len(body), 0, models.Usage{In: len(body) / 5})
+	c.Observe("dense", len(body), models.Report{}, models.Usage{In: len(body) / 2})
+	c.Observe("sparse", len(body), models.Report{}, models.Usage{In: len(body) / 5})
 	if n, _ := c.Count(ctx, p, req("dense")); n < len(body)/2 {
 		t.Fatalf("the dense model reported %d tokens for these bytes; counted %d", len(body)/2, n)
 	}
@@ -34,19 +34,21 @@ func TestCountsNeverShort(t *testing.T) {
 		t.Fatalf("the sparse model reported %d tokens for these bytes; counted %d", len(body)/5, n)
 	}
 	// A later, lower report for the dense model does not lower its count.
-	c.Observe("dense", len(body), 0, models.Usage{In: len(body) / 4})
+	c.Observe("dense", len(body), models.Report{}, models.Usage{In: len(body) / 4})
 	if n, _ := c.Count(ctx, p, req("dense")); n < len(body)/2 {
 		t.Fatalf("after a lower report the dense model counted %d, below its highest %d", n, len(body)/2)
 	}
 }
 
-// D4 (n.models): a count never falls short after usage reports arrive. The model here
-// tokenizes as byte-level BPE does at its two ends: English at a token per four bytes, a
-// hex dump at a token per byte. After a run of English requests and their reports, a
-// request carrying a hex dump (more tokens per byte than every report before it) is
-// counted before it is sent at no fewer tokens than its own report then gives; so is the
-// dump alone as a span.
-func TestCountsNeverShortAfterReports(t *testing.T) {
+// D4 (n.models): AG-02 counts a model without a counter of its own by its highest tokens
+// per byte in its usage reports. Both halves of what that holds: (1) a request no denser
+// than the densest reported counts at or above what the model reads, whatever reports
+// came between (sparser ones included); (2) a request denser than every report is counted
+// short once, and its own report raises the ratio, so the same request, and the same
+// bytes as a span, then count at or above what the model reads. The model tokenizes as
+// byte-level BPE does at its two ends: English at a token per four bytes, a hex dump at a
+// token per byte.
+func TestCountsByHighestReport(t *testing.T) {
 	ctx := context.Background()
 	p := &models.Provider{ID: "local", Format: "openai"} // no counter of its own
 	const model = "local-model"
@@ -55,33 +57,39 @@ func TestCountsNeverShortAfterReports(t *testing.T) {
 	req := func(s string) models.Request {
 		return models.Request{Model: model, MaxTokens: 1, Messages: []models.Message{{Role: "user", Content: []models.Block{{Type: "text", Text: s}}}}}
 	}
-	tokens := func(s string) int { // what the model reports for a request carrying s
+	tokens := func(s string) int { // what the model reads of a request carrying s
 		body, _ := p.Body(req(s))
 		h := strings.Count(s, hex) * len(hex)
 		return h + (len(body)-h+3)/4
 	}
 	c := models.NewCounter()
-	highest := 0.0
-	for i := 0; i < 20; i++ {
-		s := strings.Repeat(text(i), 40)
+	report := func(s string) {
 		body, _ := p.Body(req(s))
-		c.Observe(model, len(body), 0, models.Usage{In: tokens(s)})
-		highest = max(highest, float64(tokens(s))/float64(len(body)))
+		c.Observe(model, len(body), models.Report{}, models.Usage{In: tokens(s)})
 	}
-	s := text(20) + hex
+	// (1) A half-dump request is reported, then sparser English ones; a request as dense
+	// as the half-dump one counts in full.
+	half := strings.Repeat(text(0), 20) + hex[:len(hex)/2]
+	report(half)
+	for i := 1; i < 20; i++ {
+		report(strings.Repeat(text(i), 40))
+	}
+	again := strings.Repeat(text(30), 20) + hex[len(hex)/2:]
+	if n, _ := c.Count(ctx, p, req(again)); n < tokens(again) {
+		t.Fatalf("a request as dense as the densest reported, which the model reads as %d tokens, counted %d after sparser reports", tokens(again), n)
+	}
+	// (2) The whole dump is denser than every report: counted short once, then raised by
+	// its own report.
+	s := text(40) + hex
 	body, _ := p.Body(req(s))
-	want := tokens(s)
-	if r := float64(want) / float64(len(body)); r <= highest {
-		t.Fatalf("the dump's request is %.3f tokens per byte, not past every report (%.3f)", r, highest)
+	if n, _ := c.Count(ctx, p, req(s)); n >= tokens(s) {
+		t.Fatalf("the dump's request (%d bytes, %d tokens) is not denser than every report: counted %d", len(body), tokens(s), n)
 	}
-	n, err := c.Count(ctx, p, req(s))
-	if err != nil {
-		t.Fatal(err)
+	report(s)
+	if n, _ := c.Count(ctx, p, req(s)); n < tokens(s) {
+		t.Fatalf("after its own report the %d-byte request the model reads as %d tokens counted %d", len(body), tokens(s), n)
 	}
-	if n < want {
-		t.Fatalf("after %d reports of at most %.3f tokens per byte, a %d-byte request the model reads as %d tokens counted %d", 20, highest, len(body), want, n)
-	}
-	if n := c.CountText(model, []byte(hex)); n < len(hex) {
-		t.Fatalf("the %d-byte dump the model reads as %d tokens counted %d as a span", len(hex), len(hex), n)
+	if n := c.CountText(model, body); n < tokens(s) {
+		t.Fatalf("after its own report the same %d bytes the model reads as %d tokens counted %d as a span", len(body), tokens(s), n)
 	}
 }

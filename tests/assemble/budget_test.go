@@ -47,16 +47,6 @@ func stepCall(n int, fail bool) *model.Step {
 	return &model.Step{Reply: &model.Reply{ToolCalls: []model.ToolCall{{Name: "step", Input: json.RawMessage(in)}}}}
 }
 
-// bOf reads the B a request was sent under from outside the server: the fixture's own
-// count of its prompt plus the output room it was given (B − n while n is within B).
-func bOf(t *testing.T, k *kit.Kit, body []byte) int {
-	var m struct {
-		MaxTokens int `json:"max_tokens"`
-	}
-	json.Unmarshal(body, &m)
-	return count(t, k, body) + m.MaxTokens
-}
-
 // TP-06: failures past their rate at the start feed the CUSUM; when it crosses, B shrinks
 // by a quarter, as the next exchange opens. Twenty settled steps give the start rate its
 // cold-start samples; then steps fail.
@@ -70,17 +60,15 @@ func TestBudgetShrinksOnCUSUM(t *testing.T) {
 	}
 	steps = append(steps, &model.Step{Reply: &model.Reply{Text: "done"}})
 	k := kit.New(t, "anthropic", model.Script{Steps: steps, Default: &model.Reply{Text: "noted"}}, stepTool)
+	// B is read where it is held, the model's budget row; it moves only as an exchange
+	// opens, so the row after an exchange is the B that exchange was sent under.
 	k.Say("run the steps")
-	first := len(k.Requests())
-	k.Say("how did it go")
-	reqs := k.Requests()
-	for i, r := range reqs[:first] {
-		if b := bOf(t, k, r); b != core.Defaults.BudgetStart {
-			t.Fatalf("request %d of the first exchange was sent under B %d, not the start %d", i, b, core.Defaults.BudgetStart)
-		}
+	if b := bFor(k.S, k.Route.Model.ID); b != core.Defaults.BudgetStart {
+		t.Fatalf("the first exchange was sent under B %d, not the start %d", b, core.Defaults.BudgetStart)
 	}
+	k.Say("how did it go")
 	want := int(float64(core.Defaults.BudgetStart) * core.Defaults.BudgetShrink)
-	if b := bOf(t, k, reqs[first]); b != want {
+	if b := bFor(k.S, k.Route.Model.ID); b != want {
 		t.Fatalf("after 20 successes and 8 failures the next exchange opened under B %d, want %d", b, want)
 	}
 }
@@ -358,11 +346,7 @@ func TestRetellOneStepUpGrows(t *testing.T) {
 	k.Say(fact)
 	k.Say("thanks")
 	if b := bFor(k.S, k.Route.Model.ID); b != 16000+core.Defaults.BudgetStep {
-		t.Fatalf("a re-tell one step up left B at %d", b)
-	}
-	reqs := k.Requests()
-	if b := bOf(t, k, reqs[len(reqs)-1]); b != 16000+core.Defaults.BudgetStep {
-		t.Fatalf("the next exchange opened under B %d", b)
+		t.Fatalf("a re-tell one step up left B at %d; the next exchange opened under it", b)
 	}
 }
 
@@ -546,9 +530,19 @@ func TestExchangeAtCeilingFolds(t *testing.T) {
 	if len(reqs) != 13 {
 		t.Fatalf("the exchange sent %d requests, want 13: it stopped at the ceiling", len(reqs))
 	}
+	// Every request leaves its reply room within what the model takes (G124): never 0, and
+	// with the request never past the context limit nor past the output cap.
 	for i, r := range reqs {
-		if n := count(t, k, r); n > 15000 {
+		var m struct {
+			MaxTokens int `json:"max_tokens"`
+		}
+		json.Unmarshal(r, &m)
+		n := count(t, k, r)
+		if n > 15000 {
 			t.Fatalf("request %d of the exchange counted %d tokens, the ceiling is 15000", i, n)
+		}
+		if m.MaxTokens < 1 || n+m.MaxTokens > 15000 || m.MaxTokens > rt.Model.MaxOut {
+			t.Fatalf("request %d of %d tokens left its reply %d tokens, within a context of 15000 and an output cap of %d", i, n, m.MaxTokens, rt.Model.MaxOut)
 		}
 	}
 }
