@@ -2,18 +2,21 @@
 """first_red per assertion: the first run in which each acceptance assertion was seen red.
 
 The record, first_red.jsonl beside this file, holds one line per (scenario, assertion,
-stamp) a RESULT line has shown with pass:false, kept at its earliest sighting. The stamp is
+stamp, undriven) a RESULT line has shown with pass:false, kept at its earliest sighting, so
+a red the drive produced (a demon, the run that broke it) is kept beside the undriven one. The stamp is
 the hash of the c.Check call's predicate as the run was built from it (stamp.go prints it in
 every RESULT line; sites() computes it from the sources here), so a predicate changed under
 the same id needs a red of its own; a line with no stamp counts for nothing. A scenario's
 undriven run (TestNonVacuity, an empty store) prints "<id>/undriven"; that red counts for
-the scenario's assertion and is marked undriven. A record carries exactly the fields merge
+the scenario's assertion and is marked undriven; a prohibition's undriven red is its
+positive conjunct's, so only a driven red shows the prohibition itself red. A record carries exactly the fields merge
 writes; one with other fields (entered by hand, not read from a run's log) counts for
 nothing and check.py names it.
 
   first_red.py fetch RUN_ID...           every job log of these CI runs (gh api, REST)
   first_red.py add LOG... --where TEXT   a local run's go test -v or flutter test output
   first_red.py missing                   assertions with no first_red; exit 1 if any
+  first_red.py undriven-only             assertions whose only reds are undriven (exit 0)
   first_red.py stamps                    every Go site's id and stamp (TestCheckStamps reads it)
   first_red.py sites                     every Go site's scenario ('*' for a helper's), id, stamp, place
   first_red.py dart                      writes app/test/support/seam_stamps.dart
@@ -54,8 +57,8 @@ def rows(path=RECORD):
 
 
 def load(path=RECORD):
-    """The record's reds, by (scenario/assertion, stamp): those merge wrote alone."""
-    return {(r["assertion"], r["stamp"]): r for r in rows(path) if set(r) == FIELDS}
+    """The record's reds, by (scenario/assertion, stamp, undriven): those merge wrote alone."""
+    return {(r["assertion"], r["stamp"], r["undriven"]): r for r in rows(path) if set(r) == FIELDS}
 
 
 def foreign(path=RECORD):
@@ -66,7 +69,7 @@ def foreign(path=RECORD):
 
 def save(rec, path=RECORD):
     tmp = path.with_suffix(".tmp")
-    keys = sorted(rec, key=lambda k: (k[0], rec[k]["at"], k[1]))
+    keys = sorted(rec, key=lambda k: (k[0], rec[k]["at"], k[1], k[2]))
     tmp.write_text("".join(json.dumps(rec[k], sort_keys=True) + "\n" for k in keys))
     os.replace(tmp, path)
 
@@ -86,7 +89,7 @@ def merge(rec, text, where, at=None):
             continue
         sc = r["scenario"]
         undriven = sc.endswith("/undriven")
-        key = (sc.removesuffix("/undriven") + "/" + r["assertion"], r["stamp"])
+        key = (sc.removesuffix("/undriven") + "/" + r["assertion"], r["stamp"], undriven)
         when = (m.group(1) or at)[:19] + "Z"
         old = rec.get(key)
         if old and old["at"] <= when:
@@ -207,11 +210,14 @@ def dart_stamps(text=None):
             "const seamStamps = <String, String>{\n" + rows + "};\n")
 
 
-def missing(rec=None):
+def missing(rec=None, driven=False):
+    """Sites with no red for their predicate as written; with driven, no red the drive
+    produced (an undriven red does not count)."""
     rec = load() if rec is None else rec
-    ids = {(k[0].split("/", 1)[1], k[1]) for k in rec}
+    seen = {k[:2] for k in rec if not driven or not k[2]}
+    ids = {(k[0].split("/", 1)[1], k[1]) for k in seen}
     return sorted(f"{sc}/{a}@{st}" for sc, a, st in sites() | dart_sites()
-                  if not (((a, st) in ids) if sc == "*" else ((f"{sc}/{a}", st) in rec)))
+                  if not (((a, st) in ids) if sc == "*" else ((f"{sc}/{a}", st) in seen)))
 
 
 def main(argv):
@@ -224,6 +230,13 @@ def main(argv):
         for k in gone:
             print(f"no first_red: {k}")
         return 1 if gone else 0
+    if cmd == "undriven-only":
+        gone = set(missing())
+        only = [k for k in missing(driven=True) if k not in gone]
+        for k in only:
+            print(f"undriven only: {k}")
+        print(f"{len(only)} of {len(sites() | dart_sites())} sites have no driven red", file=sys.stderr)
+        return 0
     if cmd == "stamps":
         for line in sorted({f"{a} {st}" for _, a, st in sites()}):
             print(line)

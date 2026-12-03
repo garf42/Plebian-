@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""D11, D13, D28 (n.proof): the first_red record keeps each assertion's earliest red, an
-undriven red counts for its scenario, an assertion site with no red is reported (check.py
+"""D11, D13, D28, D39 (n.proof): the first_red record keeps each assertion's earliest red, an
+undriven red counts for its scenario, a driven red is kept beside an earlier undriven one, an assertion site with no red is reported (check.py
 fails on it), a red counts only for the predicate it was seen with (its stamp), the app's
 A05/A06 halves are sites stamped alike, and a record entered by hand counts for nothing. Run:
 python3 -I tests/acceptance/test_first_red.py"""
@@ -24,9 +24,17 @@ rec = {}
 first_red.merge(rec, LATE, "run 2")
 first_red.merge(rec, EARLY + GREEN + UNSTAMPED, "run 1")
 first_red.merge(rec, LATE, "run 3")
-r = rec.get(("A05/words_heard", ST))
-if not r or r["where"] != "run 1" or not r["undriven"] or len(rec) != 1:
+r = rec.get(("A05/words_heard", ST, True))
+if not r or r["where"] != "run 1" or not r["undriven"] or len({k[:2] for k in rec}) != 1:
     sys.exit(f"test_first_red.py: the earliest stamped red is not the one kept (or a green or an unstamped line was kept): {rec}")
+# D39: the drive's red is kept beside an earlier undriven red of the same predicate, at its
+# own earliest sighting, and missing(driven=True) counts it alone.
+d = rec.get(("A05/words_heard", ST, False))
+if not d or d["where"] != "run 2" or d["undriven"] or len(rec) != 2:
+    sys.exit(f"test_first_red.py: a driven red is not kept beside the undriven one: {sorted(rec)}")
+if any(k.startswith("*/words_heard@") for k in first_red.missing(rec, driven=True)) or \
+        not any(k.startswith("*/words_heard@") for k in first_red.missing({k: v for k, v in rec.items() if k[2]}, driven=True)):
+    sys.exit("test_first_red.py: missing(driven=True) counts an undriven red as the drive's, or not the drive's own")
 gone = first_red.missing(rec)
 if any(k.startswith("*/words_heard@") for k in gone) or not any(k.startswith("A09/who_and_when_in_view@") for k in gone):
     sys.exit(f"test_first_red.py: missing() reports {gone[:5]}… for a record holding only A05/words_heard")
@@ -34,7 +42,7 @@ if not any(k.startswith("*/heard_row_landed@") for k in gone):
     sys.exit("test_first_red.py: a helper's site (assertA05's heard_row_landed) with no red is not reported")
 
 # D13: a red seen with another predicate under the same id is no red for this one.
-old = {("A05/words_heard", "0" * 12): dict(r, stamp="0" * 12)}
+old = {("A05/words_heard", "0" * 12, True): dict(r, stamp="0" * 12)}
 if f"*/words_heard@{ST}" not in first_red.missing(old):
     sys.exit("test_first_red.py: a red stamped for another predicate stands for words_heard's")
 
@@ -68,7 +76,7 @@ with tempfile.TemporaryDirectory() as d:
     p = Path(d) / "first_red.jsonl"
     p.write_text(json.dumps(hand) + "\n" + json.dumps(written) + "\n")
     got, odd = first_red.load(p), first_red.foreign(p)
-if ("A05/words_heard", ST) in got or ("A09/who_and_when_in_view", ST) not in got or [r["assertion"] for r in odd] != ["A05/words_heard"]:
+if ("A05/words_heard", ST, False) in got or ("A09/who_and_when_in_view", ST, False) not in got or [r["assertion"] for r in odd] != ["A05/words_heard"]:
     sys.exit(f"test_first_red.py: a record entered by hand counts: loaded {sorted(got)}, named {odd}")
-print("ok: the earliest stamped red is kept, an undriven red counts, a site with none is reported, a red counts only "
+print("ok: the earliest stamped red is kept, an undriven red counts, a driven red is kept beside it, a site with none is reported, a red counts only "
       "for its own predicate, app-half sites are stamped alike, a record entered by hand counts for nothing")
