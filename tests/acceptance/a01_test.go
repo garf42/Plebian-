@@ -395,11 +395,21 @@ var records = []struct {
 	path string
 }{{regexp.MustCompile(`\bldconfig\b`), "/etc/ld.so.cache"}, {regexp.MustCompile(`\bucfr?\b`), "/var/lib/ucf"}}
 
+// unitState is deb-systemd-helper(1p)'s record of a unit, under the four state directories
+// its source names (SYSTEM_ and USER_INSTANCE_ENABLED_ and MASKED_STATE_DIR): the links it
+// made for the unit in <unit>.dsh-also, a marker <target>.wants/<unit>, the masked <unit>.
+// A script that hands the helper a unit has that unit's record rewritten: Debian 13's
+// poppler-utils brings gnupg's packages, whose postinsts enable their user sockets through
+// it (CI run 47011796363, pi (trixie): six .dsh-also files).
+var unitState = regexp.MustCompile(`^/var/lib/systemd/deb-systemd-(?:user-)?helper-(?:enabled|masked)/(?:[^/]+\.wants/)?([^/]+?)(?:\.dsh-also)?$`)
+var unitHelper = regexp.MustCompile(`\bdeb-systemd-helper\b`)
+
 // has reports a path of an added package: a file dpkg lists for it; a link the package
 // manager made for it (update-rc.d, update-alternatives, systemctl enable) that resolves to
-// one; a record of a tool its scripts call; or a path its scripts name. shortcut: a script
-// naming the path or the tool anywhere counts, its own words not parsed; upgrade when a
-// script's mention admits a path the package never makes.
+// one; a record of a tool its scripts call; deb-systemd-helper's record of a unit a script
+// hands it; or a path its scripts name. shortcut: a script naming the path, the tool or the
+// unit anywhere counts, its own words not parsed; upgrade when a script's mention admits a
+// path the package never makes.
 func (a addedPkgs) has(p string) bool {
 	if a.files[p] {
 		return true
@@ -407,8 +417,12 @@ func (a addedPkgs) has(p string) bool {
 	if t, err := filepath.EvalSymlinks(p); err == nil && a.files[t] {
 		return true
 	}
+	unit := unitState.FindStringSubmatch(p)
 	for _, s := range a.scripts {
 		if strings.Contains(s, p) {
+			return true
+		}
+		if unit != nil && unitHelper.MatchString(s) && strings.Contains(s, unit[1]) {
 			return true
 		}
 		for _, r := range records {

@@ -64,6 +64,32 @@ func TestAddedRunsWithAptsHooks(t *testing.T) {
 	}
 }
 
+// TestAddedUnitRecords (n.proof D37): a lacking package whose script hands a unit to
+// deb-systemd-helper has that unit's record rewritten under the helper's state directories
+// (Debian 13: gnupg's user sockets, CI run 47011796363), and A01 allows that record alone:
+// not the record of a unit no script of an added package names, nor any when the script
+// that names the unit never calls the helper. dirmngr's postinst lines stand in.
+func TestAddedUnitRecords(t *testing.T) {
+	const enabled = "/var/lib/systemd/deb-systemd-user-helper-enabled/"
+	a := addedPkgs{files: map[string]bool{}, scripts: []string{"deb-systemd-helper --user unmask 'dirmngr.socket' >/dev/null || true\n" +
+		"if deb-systemd-helper --quiet --user was-enabled 'dirmngr.socket' ; then\n\tdeb-systemd-helper --user enable 'dirmngr.socket' >/dev/null || true\nfi\n"}}
+	for _, p := range []string{enabled + "dirmngr.socket.dsh-also", enabled + "sockets.target.wants/dirmngr.socket",
+		"/var/lib/systemd/deb-systemd-user-helper-masked/dirmngr.socket", "/var/lib/systemd/deb-systemd-helper-enabled/dirmngr.socket.dsh-also"} {
+		if !a.has(p) {
+			t.Fatalf("a script of an added package hands dirmngr.socket to deb-systemd-helper, yet its record %s is not allowed", p)
+		}
+	}
+	for _, p := range []string{enabled + "plebian.service.dsh-also", "/var/lib/systemd/deb-systemd-helper-enabled/multi-user.target.wants/plebian.service",
+		"/var/lib/systemd/linger/dirmngr.socket", "/var/lib/systemd/deb-systemd-user-helper-enabled"} {
+		if a.has(p) {
+			t.Fatalf("%s is allowed, which is no record of a unit a script of an added package hands the helper", p)
+		}
+	}
+	if n := (addedPkgs{files: map[string]bool{}, scripts: []string{"systemctl --global enable 'dirmngr.socket'\n"}}); n.has(enabled + "dirmngr.socket.dsh-also") {
+		t.Fatalf("no script of an added package calls deb-systemd-helper, yet a record under its state directory is allowed")
+	}
+}
+
 // TestPackageStateIsNotInstalls (n.proof D24): A01 leaves out the state directories of the
 // packages already on the box, which their own daemons write (snapd's state.json: CI run
 // 46871309925), and nothing else: a directory no package owns is compared, and so is
