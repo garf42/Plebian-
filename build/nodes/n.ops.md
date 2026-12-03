@@ -281,3 +281,4 @@ fixtures: scenarios A01, A17, A18, A20; probe `tests/probes/backup`; TestOwnerPa
 - G008 — release signing key custody
 - G009 — Android developer verification registration
 - G219 — the update replay finds the day's first turn by reading every turn's time
+- G227 — a rollback leaves files only the failed candidate carried

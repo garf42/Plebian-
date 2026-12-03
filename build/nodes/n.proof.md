@@ -232,4 +232,4 @@ fixtures: the manifest itself; CI history of `first_red`
 ## open gaps
 - G002 — Remembers on a real year-long thread
 - G220 — 65 of 128 sites hold undriven reds alone
-- G221 — CI reds of the workflow rows added 2026-12-03
+- G228 — A20 reads the box through iproute2, coreutils and getconf

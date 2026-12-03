@@ -43,7 +43,7 @@ func TestProcsReadProc(t *testing.T) {
 	if _, err := exec.LookPath("pgrep"); err == nil {
 		t.Fatal("pgrep is still on PATH")
 	}
-	seen := func(pid int) *proc {
+	seen := func(pid int) *process {
 		for _, p := range procs() {
 			if p.pid == pid {
 				return &p

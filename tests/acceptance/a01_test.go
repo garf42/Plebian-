@@ -643,9 +643,9 @@ func reinstall(h *H, st *a01) {
 	}
 }
 
-// proc is a running process as /proc shows it: its real uid and name (status), and its
+// process is a running process as /proc shows it: its real uid and name (status), and its
 // command line (cmdline, its NULs as spaces).
-type proc struct {
+type process struct {
 	pid        int
 	ruid, name string
 	args       string
@@ -654,8 +654,8 @@ type proc struct {
 // procs reads /proc itself, as uninstall does (server/ops killUID): a box need not carry
 // procps, and a bare Debian carries no pgrep, pkill or ps (CI run 47028965015, both pi jobs:
 // the holder was never seen running).
-func procs() []proc {
-	var ps []proc
+func procs() []process {
+	var ps []process
 	ents, _ := os.ReadDir("/proc")
 	for _, e := range ents {
 		pid, err := strconv.Atoi(e.Name())
@@ -666,7 +666,7 @@ func procs() []proc {
 		if err != nil {
 			continue // ended since the listing
 		}
-		p := proc{pid: pid}
+		p := process{pid: pid}
 		for _, ln := range strings.Split(string(b), "\n") {
 			switch f := strings.Fields(ln); {
 			case len(f) >= 2 && f[0] == "Name:":

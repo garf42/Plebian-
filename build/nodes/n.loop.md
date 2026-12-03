@@ -419,3 +419,6 @@ fixtures: scripted fixture provider (`tests/fixtures/model`) and the acceptance 
 ## open gaps
 - G012 — sub-agent model default
 - G018 — a page read in an owner-opened turn steering a later outbound read
+- G224 — the redo a tool result's signals are counted against is the owner-led one alone
+- G225 — a non-zero exit is failure until a signal has the cold start's readings
+- G226 — the model reads before the inbound is written (TP-02 step order)
