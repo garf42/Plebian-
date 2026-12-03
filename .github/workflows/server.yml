@@ -27,6 +27,7 @@ jobs:
       - run: python3 -I tests/acceptance/test_compare_runs.py
       - run: python3 -I tests/acceptance/test_status.py
       - run: python3 -I tests/acceptance/test_first_red.py
+      - run: python3 -I tests/acceptance/test_release_ask.py
 
   build:
     strategy:

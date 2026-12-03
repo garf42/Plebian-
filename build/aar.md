@@ -296,6 +296,7 @@ Written from the records: `build/ledger.jsonl` (L-ids), `build/gaps.md` (G-ids),
 - The stand-in model has no default (G090). Until the owner picks one for the Stand-in role, stand-ins wait unwritten.
 - The firmware package was built from 5c3ee52, and the release rebuilds it at da2fe01. If the release's rebuild fails, v0.0.2 ships without the package and the app shows no firmware card.
 - The install rows added on 2026-12-03 went red in CI on 6b0a7e0 as they must (demons run 47028965034: n.loop D19, n.ops D60, n.proof D41 twice, D42; app run 47028965058: n.firmware D12; probes run 47028965025: s3demon); G221 closed on those runs.
+- v0.0.6 is not published: its second ask built everything and GitHub refused the release's creation, the asking commit having changed a workflow file (release run 47151970813; L0379, G252, n.proof D73). What this file says of v0.0.6 is of the commit it was asked from.
 - v0.0.6 is built from fcd3751: its server run is on that commit, its app and memory runs on 31a2b4f, whose app, server and firmware trees fcd3751 carries unchanged (G248).
 - The published release pages of v0.0.3 and v0.0.5 still list A14 and A15 as passing: GitHub refuses release edits from the build's session. `release/v0.0.3.md`, `release/v0.0.5.md` and v0.0.6's notes carry the correction.
 - n.loop D63's red on a runner for its own reason is unseen (G241); its red in a box as root stands (its negative_check).

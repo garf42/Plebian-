@@ -325,6 +325,10 @@ fixtures: the manifest itself; CI history of `first_red`
   kill_test: tests/acceptance/test_status.py
   negative_check: seen red (2026-12-03, local python3, copies of status.py under scratch) — show returning 0: "test_status.py: show, logs failing (13,): wanted exit 1, got 0: amd64: A01=pass … arm64: no SUMMARY"; show failing only when both are missing (any for all): the same line; green unmutated
   status: killed
+- D73: release.yml builds a release whose asking commit changes a file under .github/workflows against the commit to release, and GitHub refuses the run's token the tag at publish (HTTP 403 "Resource not accessible by integration", with Contents: write granted), after every build: nothing is published while the asking commit's README says it was (release runs 46608388139, the first ask for v0.0.2, and 47151970813, the second for v0.0.6)
+  kill_test: tests/acceptance/test_release_ask.py
+  negative_check: seen red (2026-12-03, local python3, a copy of release.yml under scratch without the first step's `git diff --quiet "$sha" "$GITHUB_SHA" -- .github/workflows` line) — "test_release_ask.py: an ask whose commit changes a workflow file: wanted exit 1 saying it changes .github/workflows and no tag written, got exit 0: '', wrote 'tag=v9.9.9\nsha=5af6d224fdea030ac23e3cd16af8edbb4fd6a892\n'", and the same line for a file added and for a file removed; green unmutated; the refusal itself on a runner: release run 47151970813's publish job 144438964444, "HTTP 403: Resource not accessible by integration (https://api.github.com/repos/garf42/Plebian-/releases)"
+  status: killed
 
 ## clauses
 - [BINDING] origin: derived — synthetic speech fixtures are generated with espeak-ng at test time (two distinct voices); the sherpa-onnx 2.0.3 pip wheel's Piper voices failed with no espeak frontend (ledger: L0005) (kill_test: tests/fixtures/speech/speech_test.go TestSpeechFixtureDeterministic)
@@ -352,6 +356,8 @@ fixtures: the manifest itself; CI history of `first_red`
 
 - [BINDING] origin: derived — the release's read of a run holds on GitHub's runners as on the build's box: status.py's gh() gives a gh that refuses to print a body holding terminal escape sequences the flag that gh names in its refusal, at once and with no try spent, and gives it to no gh that did not ask; a log that cannot be fetched says gh's reason on stderr, on one line; `status.py show` exits 1 when an architecture has no SUMMARY, and server.yml's status job runs it on the run it is in, after the gate jobs, with the runner's token and gh, on every push and pull request (D70, D71, D72) (kill_test: tests/acceptance/test_status.py)
 
+- [BINDING] origin: derived — a release asked through release/next is refused in release.yml's first step, before anything is built, when the asking commit's files under .github/workflows differ from those of the commit to release (one changed, added or removed): GitHub refuses that run's token the tag at publish, so the ask would build everything and publish nothing; a pushed tag, whose run is at the commit released, passes it; server.yml's plan job runs the step's own run: body in a repository made for the test (D73) (kill_test: tests/acceptance/test_release_ask.py)
+
 ## open gaps
 - G002 — Remembers on a real year-long thread
 - G220 — 65 of 128 sites hold undriven reds alone
@@ -362,3 +368,4 @@ fixtures: the manifest itself; CI history of `first_red`
 - G245 — a unit test's negative windows are fixed sleeps
 - G248 — the release's read of a run is driven on a runner by a job check.py does not hold
 - G251 — what round 9's fixes leave open: a timeout's red, the firmware job's keys, a name stdout cannot encode
+- G252 — GitHub's rule for the tag a release run may create is read from seven release runs, not its documentation

@@ -49,6 +49,11 @@ jobs:
           sha=$(git rev-parse --verify "$sha^{commit}")
           git cat-file -e "$sha:server/browser/bundle/build.sh" 2>/dev/null || { echo "$sha has no server/browser/bundle/build.sh; release a later commit"; exit 1; }
           if t=$(git rev-parse -q --verify "refs/tags/$tag^{commit}"); then [ "$t" = "$sha" ] || { echo "tag $tag is at $t, not $sha"; exit 1; }; fi
+          # GitHub refuses this run's token the tag of a commit whose workflow files are not
+          # those of the run's own commit (publish: HTTP 403 "Resource not accessible by
+          # integration", after every build; release runs 46608388139 and 47151970813), so
+          # such an ask is refused here, before anything is built (n.proof D73).
+          git diff --quiet "$sha" "$GITHUB_SHA" -- .github/workflows || { echo "the asking commit $GITHUB_SHA changes .github/workflows against $sha: GitHub refuses the tag at publish; release a commit that carries these workflow files"; exit 1; }
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
       # On a release asked through release/next, nothing is built while the asking commit's
