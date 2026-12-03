@@ -139,12 +139,11 @@ func (l *Loop) exchange(ctx context.Context, opener core.Opener, parts []core.Pa
 	// the drafts the agent's next move runs as drafted or changes, and that move's readings,
 	// which the next round's ledger settles. Redlines, which no reply closes, are released
 	// at round 0 whoever opened the exchange. A short reply's newest open loop is read after
-	// the release, leaving out what it released, so a loop past its line is no longer the
-	// newest one open (D48).
+	// the release, so a loop past its line is no longer open to be answered (D48).
 	releasing := func() {
-		released := l.release(ctx, true, answeredDrafts)
+		l.release(ctx, true, answeredDrafts)
 		if short != nil {
-			answeredDrafts = append(answeredDrafts, l.newestOpen(ctx, answeredAt, short, released)...)
+			answeredDrafts = append(answeredDrafts, l.newestOpen(ctx, answeredAt, short)...)
 			short = nil
 		}
 	}
