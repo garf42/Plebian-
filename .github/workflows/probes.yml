@@ -180,8 +180,12 @@ jobs:
         id: s3demon
         continue-on-error: true
         run: |
-          git apply tests/demons/n.proof-D31.patch && go build -o "$RUNNER_TEMP/s3-probe-d31" ./tests/probes/s3; built=$?
-          git apply -R tests/demons/n.proof-D31.patch
+          # bash -e: each failure is caught here, so the tree is put back and the reason written
+          built=1
+          if git apply tests/demons/n.proof-D31.patch; then
+            if go build -o "$RUNNER_TEMP/s3-probe-d31" ./tests/probes/s3; then built=0; fi
+            git apply -R tests/demons/n.proof-D31.patch
+          fi
           [ $built = 0 ] || { echo "the demon did not apply or build" | tee "$RUNNER_TEMP/out-s3demon.txt"; exit 1; }
           if "$RUNNER_TEMP/s3-probe-d31" -minio "$RUNNER_TEMP/minio-bin/minio" > "$RUNNER_TEMP/out-s3demon.txt" 2>&1; then
             echo "the probe passed with n.proof D31 installed" | tee -a "$RUNNER_TEMP/out-s3demon.txt"; exit 1
