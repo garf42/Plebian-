@@ -156,3 +156,29 @@ func TestHeldLineFitsItsStep(t *testing.T) {
 		t.Fatalf("redlines open %v: want the restart released past its step's longest (about an hour) and the deploy held a day", o[20:])
 	}
 }
+
+// TP-07 circuit breaker and tool results, n.loop D89: a held repeat ran nothing, so the
+// owner's word leading the agent to run its step with other arguments redoes the call it
+// held. make fails, the agent repeats it word for word (held), and on the owner's next
+// word runs make with other arguments: the redo settles the failed call, and its exit 2
+// came before its step being redone (n=1, k=1).
+func TestHeldRepeatRedoesTheCallItHeld(t *testing.T) {
+	k := kit.New(t, "anthropic", model.Script{Steps: []*model.Step{
+		call("run", cmd("make build")), call("run", cmd("make build")), say("It failed."),
+		call("run", cmd("make -B build")), say("Built."),
+	}, Default: &model.Reply{Text: "Nothing new."}},
+		shell{"make build": {Reading: []byte("make: *** [build] Error 2"), Exit: 2}, "make -B build": {Reading: []byte("built")}})
+	k.L.OwnClock = map[string]bool{"run": true}
+	k.Say("build it")
+	var failed, held string
+	k.S.DB.QueryRow(`SELECT call_id FROM calls WHERE state='failed'`).Scan(&failed)
+	k.S.DB.QueryRow(`SELECT call_id FROM calls WHERE state='held'`).Scan(&held)
+	if failed == "" || held == "" {
+		t.Fatalf("make's failure %q and its repeat held %q: want both", failed, held)
+	}
+	k.Say("try again")
+	n, r := counts(k, "run make", "exit 2")
+	if c, ids := redos(k); c != 1 || ids[0] != failed || n != 1 || r != 1 {
+		t.Fatalf("redos settled %v; exit 2 counts n=%d k=%d: want the failed call %s redone (not the held %s), n=1, k=1", ids, n, r, failed, held)
+	}
+}
