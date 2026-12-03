@@ -18,7 +18,8 @@ import (
 // D14-D17 (n.api): a day page shows what was heard in it, each row by its newest
 // reading alone, in time order: a row a newer reading covers is not on the page and the
 // newer reading is, a mail that landed first but was sent later follows them, and rows of
-// one second kept at every width (kit.Widths) come in time order, ties in id order. And the
+// one second kept at every width (kit.Widths) come in time order, ties in id order (a talk row
+// and the mail after it at one time, the talk row ending and landing later). And the
 // whole page's read grows no faster than the log of the rows heard before and after it
 // (kit.Flat: half of them a year away, half in the second before its cut and in its end's
 // own second, a thousand on one store, a million on the other), every second row a newer
@@ -49,10 +50,10 @@ func TestPageHeardFlat(t *testing.T) {
 INSERT INTO heard(id, source, at, end_at, spelling, sha, landed_at, covers) SELECT x, 'talk', printf('%s.%09dZ', CASE x%4 WHEN 0 THEN '2025-12-01T00:00:00' WHEN 1 THEN '2027-12-01T00:00:00' WHEN 2 THEN '2026-12-02T03:59:59' ELSE '2026-12-03T04:00:00' END, x), '', x'', x'', '', CASE x%2 WHEN 0 THEN x-1 END FROM i`, held); err != nil {
 			t.Fatal(err)
 		}
-		add := func(source string, when time.Time, covers int64) string {
-			at := when.Format(time.RFC3339Nano)
+		add := func(source string, when time.Time, covers int64, after time.Duration) string {
+			at, end := when.Format(time.RFC3339Nano), when.Add(after).Format(time.RFC3339Nano)
 			r := underlay.Row{Source: source, Lines: []underlay.Line{{Speaker: "voice 1", At: at, Text: "the gravel comes Wednesday"}}}
-			id, err := s.AddHeard(ctx, store.HeardRow{Source: source, At: at, End: at, Bytes: r.Bytes(), Covers: covers, Landed: at})
+			id, err := s.AddHeard(ctx, store.HeardRow{Source: source, At: at, End: end, Bytes: r.Bytes(), Covers: covers, Landed: end})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -62,13 +63,14 @@ INSERT INTO heard(id, source, at, end_at, spelling, sha, landed_at, covers) SELE
 			at time.Time
 			id string
 		}
-		mail := add("mail", later, 0)
-		older := add("talk", at, 0)
+		tie := add("talk", later, 0, time.Second)
+		mail := add("mail", later, 0, 0)
+		older := add("talk", at, 0, 0)
 		o, _ := strconv.ParseInt(older, 10, 64)
-		newer := add("talk", at, o)
-		want := []shown{{later, mail}, {at, newer}}
+		newer := add("talk", at, o, 0)
+		want := []shown{{later, tie}, {later, mail}, {at, newer}}
 		for _, w := range kit.Widths(sec) {
-			want = append(want, shown{w, add("talk", w, 0)})
+			want = append(want, shown{w, add("talk", w, 0, 0)})
 		}
 		slices.SortStableFunc(want, func(x, y shown) int { return x.at.Compare(y.at) })
 		if held == large {
@@ -89,7 +91,7 @@ INSERT INTO heard(id, source, at, end_at, spelling, sha, landed_at, covers) SELE
 			wantIDs = append(wantIDs, w.id)
 		}
 		if !slices.Equal(ids, wantIDs) {
-			t.Fatalf("at %d rows the page of 2026-12-02 shows heard rows %v, want %v (in time order, ties in id order; the talk row %s is covered by its newer reading %s, the mail %s landed first)", held, ids, wantIDs, older, newer, mail)
+			t.Fatalf("at %d rows the page of 2026-12-02 shows heard rows %v, want %v (in time order, ties in id order, the talk row %s before the mail %s; the talk row %s is covered by its newer reading %s, the mail landed first)", held, ids, wantIDs, tie, mail, older, newer)
 		}
 	}
 	kit.Flat(t, "the day page", per[small], per[large], small, large, walked)

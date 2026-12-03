@@ -164,7 +164,7 @@ type HeardOut struct {
 // time without its Z, which sorts as time (underlay.Within says why). A page's few rows come
 // off heard's at index as a range, each probes the newer readings once (heard_covers) and
 // the page's own rows are sorted, so a page's read grows no faster than the log of the rows
-// the store holds (n.api D14-D17).
+// the store holds (n.api D14-D18).
 func (a *Server) heardIn(ctx context.Context, start, end time.Time) ([]HeardOut, error) {
 	return a.heardWhere(ctx, `at >= ? AND at < ? AND NOT EXISTS (SELECT 1 FROM heard c WHERE c.covers=heard.id) ORDER BY rtrim(at,'Z'), id`, bound(start), bound(end))
 }
