@@ -365,8 +365,9 @@ func (u *U) Land(ctx context.Context, ids ...int64) error {
 // record, k = span / WakeDecoyEvery decoys may light; the line is the k-th best decoy
 // score, so the k best light and no more. Until the record holds ColdStart landings over at
 // least one WakeDecoyEvery, the underlay lamp's line on each of the wake's lines stands in
-// (LampBits × WakeLines), and the line is never below it. Reads stay flat as the record
-// grows: its ends by id, the k-th score off the score index.
+// (LampBits × WakeLines). A line below that adds nothing to the wake's three lines, each of
+// which carries LampBits. Reads stay flat as the record grows: its ends by id, the k-th
+// score off the score index.
 func (u *U) wakeLine(ctx context.Context) float64 {
 	lamp := u.P.LampBits * float64(u.P.WakeLines)
 	var first, last int64
@@ -392,5 +393,5 @@ func (u *U) wakeLine(ctx context.Context) float64 {
 	if err := u.S.DB.QueryRowContext(ctx, `SELECT score FROM decoys ORDER BY score DESC LIMIT 1 OFFSET ?`, k-1).Scan(&s); err != nil {
 		return lamp
 	}
-	return math.Max(lamp, s)
+	return s
 }
