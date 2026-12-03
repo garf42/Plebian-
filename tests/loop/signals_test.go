@@ -4,9 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"math/rand"
+	"strings"
 	"testing"
 
 	"plebian/server/core"
+	"plebian/server/grammar"
 	"plebian/server/models"
 	"plebian/server/store"
 	"plebian/server/tools"
@@ -131,7 +134,9 @@ func several(inputs ...string) *model.Step {
 // own (cargo) reads exit 2 at its rate across all steps and fails too. And a reading at
 // exit 0 whose words came before its step being redone (tar printing "quota exceeded",
 // then, on the owner's word, tar again with other arguments) is learned as failure: past
-// the cold start the same words at exit 0 open a redline.
+// the cold start the same words at exit 0 open a redline. A reading fails when any of its
+// signals does (n.loop D92): the last one's first word, "saved", is one the step learned
+// fails nothing (tar's successes printed it, never redone).
 func TestRedoneSignalsFail(t *testing.T) {
 	var steps []*model.Step
 	for i := 0; i < core.Defaults.ColdStart; i++ {
@@ -141,12 +146,13 @@ func TestRedoneSignalsFail(t *testing.T) {
 	}
 	steps = append(steps, call("run", cmd("make build")), say("It failed."),
 		call("run", cmd("cargo build")), say("That failed too."),
-		call("run", cmd("tar czf /backup/a.tgz notes")), say("Out of room."))
+		call("run", cmd("tar czf /backup/b.tgz notes")), say("Out of room."))
 	quota := tools.Result{Reading: []byte("tar: /backup/a.tgz: Wrote only 4096 of 10240 bytes: disk quota exceeded")}
 	k := kit.New(t, "anthropic", model.Script{Steps: steps, Default: &model.Reply{Text: "Nothing new."}},
 		shell{"make build": {Reading: []byte("make: *** [build] Error 2"), Exit: 2}, "make -B build": {Reading: []byte("built")},
 			"cargo build":                 {Reading: []byte("error: could not compile"), Exit: 2},
-			"tar czf /backup/a.tgz notes": quota, "tar czf /tmp/a.tgz notes": {Reading: []byte("saved")}})
+			"tar czf /backup/a.tgz notes": quota, "tar czf /tmp/a.tgz notes": {Reading: []byte("saved")},
+			"tar czf /backup/b.tgz notes": {Reading: []byte("saved 4096 of 10240 bytes to /backup/b.tgz: disk quota exceeded")}})
 	k.L.OwnClock = map[string]bool{"run": true}
 	round := func(i int) {
 		k.Say(fmt.Sprintf("build it and save the notes, round %d", i))
@@ -210,6 +216,40 @@ func TestExploringRedoesNothing(t *testing.T) {
 	k.Say("and the order?")
 	if o := exitOutcomes(k)[5*rounds:]; len(o) != 2 || !o[0] || !o[1] || len(openLoops(k, "redline")) != reds {
 		t.Fatalf("after %d rounds of exploring, a grep finding nothing and one finding the note settled %v (redlines %d, were %d): want both successes", rounds, o, len(openLoops(k, "redline")), reds)
+	}
+}
+
+// TP-07 tool results, n.loop D91: once a step has the cold start's readings of its own
+// carrying a signal, its own counts decide, not the signal's across all steps. Each
+// round make, cargo and grep exit 2 in one move, and the owner's word leads the agent to
+// run make and cargo again with other arguments, never grep: past the cold start exit 2
+// came before a redo 40 times in 60 across all steps (it fails there), never for grep, so
+// grep's next exit 2 is no failure.
+func TestStepOwnCountsDecide(t *testing.T) {
+	var steps []*model.Step
+	for i := 0; i < core.Defaults.ColdStart; i++ {
+		steps = append(steps, several(cmd("make build"), cmd("cargo build"), cmd("grep -r culvert notes")), say("All three failed."),
+			several(cmd("make -B build"), cmd("cargo build --release")), say("Built both."), say("Glad to."))
+	}
+	steps = append(steps, call("run", cmd("grep -r culvert notes")), say("Nothing about the culvert."))
+	k := kit.New(t, "anthropic", model.Script{Steps: steps, Default: &model.Reply{Text: "Nothing new."}},
+		shell{"make build": {Reading: []byte("make: *** [build] Error 2"), Exit: 2}, "make -B build": {Reading: []byte("built")},
+			"cargo build": {Reading: []byte("error: could not compile"), Exit: 2}, "cargo build --release": {Reading: []byte("compiled")},
+			"grep -r culvert notes": {Exit: 2}})
+	k.L.OwnClock = map[string]bool{"run": true}
+	for i := 0; i < core.Defaults.ColdStart; i++ {
+		k.Say(fmt.Sprintf("build both and look for the culvert, round %d", i))
+		k.Say(fmt.Sprintf("try the builds again, round %d", i))
+		k.Say(fmt.Sprintf("thanks, round %d", i))
+	}
+	n, r := counts(k, "", "exit 2")
+	gn, gr := counts(k, "run grep", "exit 2")
+	if n != 3*core.Defaults.ColdStart || r != 2*core.Defaults.ColdStart || gn != core.Defaults.ColdStart || gr != 0 {
+		t.Fatalf("exit 2 counts n=%d k=%d across all steps, n=%d k=%d for run grep: want %d and %d, %d and 0", n, r, gn, gr, 3*core.Defaults.ColdStart, 2*core.Defaults.ColdStart, core.Defaults.ColdStart)
+	}
+	k.Say("look for the culvert once more")
+	if o := exitOutcomes(k); !o[len(o)-1] {
+		t.Fatalf("grep's exit 2, never redone in its own %d readings, settled as a failure: want its own counts to decide, not the rate across all steps", core.Defaults.ColdStart)
 	}
 }
 
@@ -310,6 +350,52 @@ INSERT INTO signals(step, signal, n, k) SELECT printf('run step%d', x % 997), pr
 		}
 	}
 	kit.Flat(t, "a turn that settles a reading", per[small], per[big], small, big, walked)
+
+	// A sub-agent's reading's signals are the words of the raw output it read, up to
+	// tools.MaxOutput a stream (n.loop D93): its settle (fails, learn) and its later redo on
+	// the owner's word (redoneLater) read and write two rows per distinct word, by key, so
+	// per word they read the same few pages whatever the store has learned; a settle that
+	// scanned the signals for each word would add a walk of them per word.
+	raw := variedText(tools.MaxOutput)
+	words := float64(len(grammar.Words(raw)))
+	clear(per)
+	for _, n := range []int{small, big} {
+		k := kit.New(t, "anthropic", model.Script{Steps: []*model.Step{
+			call("run", cmd("journalctl --since today")), say("Read it."),
+			call("run", cmd("journalctl --since yesterday")), say("Read that too."),
+		}, Default: &model.Reply{Text: "Nothing new."}}, shell{"journalctl --since today": {Reading: raw}, "journalctl --since yesterday": {Reading: []byte("quiet")}})
+		k.Sub.SetScript(model.Script{Default: &model.Reply{Text: "Notes: the journal is long."}})
+		if _, err := k.S.DB.Exec(`WITH RECURSIVE i(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM i WHERE x < ?)
+INSERT INTO signals(step, signal, n, k) SELECT printf('run step%d', x % 997), printf('word%d', x), 30, x % 31 FROM i`, n); err != nil {
+			t.Fatal(err)
+		}
+		before := kit.Pages(t, k.S)
+		k.Say("read today's journal")
+		k.Say("try another day")
+		per[n] = float64(kit.Pages(t, k.S)-before) / words
+		if c, r := counts(k, "run journalctl", grammar.Words(raw)[0]); c != 1 || r != 1 {
+			t.Fatalf("the journal's first word counts n=%d k=%d: want it counted and redone once", c, r)
+		}
+		if n == big {
+			walked = kit.Walk(t, k.S, "signals")
+		}
+	}
+	t.Logf("a sub-agent's reading of %d bytes: %.0f distinct words", len(raw), words)
+	kit.Flat(t, "a settle and a redo of a sub-agent's reading, per word", per[small], per[big], small, big, walked)
+}
+
+// variedText is size bytes of words of three to ten random letters, nearly every one
+// distinct, from a fixed seed.
+func variedText(size int) []byte {
+	r := rand.New(rand.NewSource(1))
+	var b strings.Builder
+	for b.Len() < size {
+		for i := 3 + r.Intn(8); i > 0; i-- {
+			b.WriteByte(byte('a' + r.Intn(26)))
+		}
+		b.WriteByte(' ')
+	}
+	return []byte(b.String()[:size])
 }
 
 // TP-T7, n.loop D81: a move made with heard rows in view teaches no signal. In a turn a
