@@ -77,11 +77,13 @@ func (l *Loop) learned(ctx context.Context, st, g string) bool {
 	return strings.HasPrefix(g, "exit ")
 }
 
-// learn counts each settled reading's signals once the agent's next move, the calls the
-// model wrote having read it, is known: n for every signal, k when that move redoes the
-// step (a call of the same step with other arguments, as an owner-side redo is read), for
-// the step and across all steps (the empty step).
-func (l *Loop) learn(ctx context.Context, read []settled, calls []core.Part) {
+// learn counts each settled reading's signals (n), for the step and across all steps (the
+// empty step), once the agent's move that read it is known, so a move made with heard rows
+// in view (its caller's check) counts nothing. What it counts as having come before its
+// step being redone (k) is TP-07's redo alone, the one the owner's message leads the agent
+// to (redos, then redoneLater): the agent's own next calls of the step, a grep of other
+// words after a grep, are the agent working, not the step being redone.
+func (l *Loop) learn(ctx context.Context, read []settled) {
 	if len(read) == 0 {
 		return
 	}
@@ -91,17 +93,10 @@ func (l *Loop) learn(ctx context.Context, read []settled, calls []core.Part) {
 	}
 	defer tx.Rollback()
 	for _, r := range read {
-		k := 0
-		for _, c := range calls {
-			if _, name, _ := strings.Cut(c.Meta, " "); step(name, c.Text) == r.step && otherArgs(r.input, c.Text) {
-				k = 1
-				break
-			}
-		}
 		for _, g := range r.sigs {
 			for _, s := range []string{r.step, ""} {
-				if _, err := tx.ExecContext(ctx, `INSERT INTO signals(step, signal, n, k) VALUES(?, ?, 1, ?)
-					ON CONFLICT(step, signal) DO UPDATE SET n=n+1, k=k+excluded.k`, s, g, k); err != nil {
+				if _, err := tx.ExecContext(ctx, `INSERT INTO signals(step, signal, n, k) VALUES(?, ?, 1, 0)
+					ON CONFLICT(step, signal) DO UPDATE SET n=n+1`, s, g); err != nil {
 					l.Log.Printf("signals: %v", err)
 					return
 				}
@@ -113,10 +108,10 @@ func (l *Loop) learn(ctx context.Context, read []settled, calls []core.Part) {
 	}
 }
 
-// redoneLater is the owner-side redo read for signals: the newest call of a step the
-// agent sent since the owner's last message, redone in the agent's next move after the
-// owner's, had its reading come before its step being redone, so its signals' k counts it
-// (learn counted their n when the agent's move after the reading made no redo). The
+// redoneLater is TP-07's redo read for signals: the newest call of a step the agent sent
+// since the owner's last message, redone in the agent's next move after the owner's, had
+// its reading come before its step being redone, so its signals' k counts it (learn
+// counted their n as the agent's move after the reading was known). The
 // reading is the job's result for a call that became a job, else the next sheet's. k never
 // passes n: a reading learn did not count (a move made with heard rows in view) adds none.
 func (l *Loop) redoneLater(ctx context.Context, callTurn int64, id, st string) {

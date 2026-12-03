@@ -8,7 +8,9 @@ import (
 
 	"plebian/server/core"
 	"plebian/server/models"
+	"plebian/server/store"
 	"plebian/server/tools"
+	"plebian/server/underlay"
 	"plebian/tests/fixtures/model"
 	"plebian/tests/kit"
 )
@@ -56,7 +58,7 @@ func count(bs []bool, v bool) int {
 	return n
 }
 
-// TP-07 tool results, n.loop D75–D77: grep finding nothing exits 1. Until anything is
+// TP-07 tool results, n.loop D75–D77, D87: grep finding nothing exits 1. Until anything is
 // learned, an exit status other than 0 is failure (POSIX), so the first twenty open
 // redlines; the agent never redoes the step after it, so once the step has the cold
 // start's twenty readings of its own, exit 1 fails nothing for it: no redline, no charge
@@ -92,6 +94,11 @@ func TestUnredoneExitStopsFailing(t *testing.T) {
 	if held != 0 || len(openLoops(k, "redline")) != reds {
 		t.Fatalf("a learned non-failure was held %d times or opened %d redlines", held, len(openLoops(k, "redline"))-reds)
 	}
+	// The repeat word for word, in the agent's move and on the owner's next word, is no
+	// redo (D87).
+	if n, r := counts(k, "run grep", "exit 1"); n != core.Defaults.ColdStart+2 || r != 0 {
+		t.Fatalf("exit 1 for run grep counts n=%d k=%d after word-for-word repeats: want n=%d, k=0", n, r, core.Defaults.ColdStart+2)
+	}
 	// The call's state is the verdict, which what followed reads as worked (n.recall).
 	if done != 2 {
 		t.Fatalf("%d calls stand done: want the two whose exit 1 the step learned is no failure", done)
@@ -102,17 +109,35 @@ func TestUnredoneExitStopsFailing(t *testing.T) {
 	}
 }
 
-// TP-07 tool results, n.loop D76, D78: exit 2 from make is followed by make run again
-// with other arguments every time, so past the cold start it still fails its step; a
-// step with no readings of its own (cargo) reads exit 2 at its rate across all steps and
-// fails too. And a reading at exit 0 whose words came before its step being redone
-// (tar printing "quota exceeded", then tar again with other arguments) is learned as
-// failure: past the cold start the same words at exit 0 open a redline.
+// counts reads a signal's counts for a step ("" across all steps): how many readings
+// carried it (n) and how many of those came before the step being redone (k).
+func counts(k *kit.Kit, step, signal string) (n, r int) {
+	k.S.DB.QueryRow(`SELECT n, k FROM signals WHERE step=? AND signal=?`, step, signal).Scan(&n, &r)
+	return n, r
+}
+
+// several is one scripted move holding a run call for each input.
+func several(inputs ...string) *model.Step {
+	var cs []model.ToolCall
+	for _, in := range inputs {
+		cs = append(cs, model.ToolCall{Name: "run", Input: []byte(in)})
+	}
+	return &model.Step{Reply: &model.Reply{ToolCalls: cs}}
+}
+
+// TP-07 tool results, n.loop D76, D78: make's exit 2 is reported, and each time the
+// owner's next message leads the agent to run make again with other arguments (TP-07's
+// redo), so past the cold start it still fails its step; a step with no readings of its
+// own (cargo) reads exit 2 at its rate across all steps and fails too. And a reading at
+// exit 0 whose words came before its step being redone (tar printing "quota exceeded",
+// then, on the owner's word, tar again with other arguments) is learned as failure: past
+// the cold start the same words at exit 0 open a redline.
 func TestRedoneSignalsFail(t *testing.T) {
 	var steps []*model.Step
 	for i := 0; i < core.Defaults.ColdStart; i++ {
-		steps = append(steps, call("run", cmd("make build")), call("run", cmd("make -B build")),
-			call("run", cmd("tar czf /backup/a.tgz notes")), call("run", cmd("tar czf /tmp/a.tgz notes")), say("Built and saved."))
+		steps = append(steps, several(cmd("make build"), cmd("tar czf /backup/a.tgz notes")), say("Neither went through."),
+			several(cmd("make -B build"), cmd("tar czf /tmp/a.tgz notes")), say("Built and saved."),
+			say("Glad to."))
 	}
 	steps = append(steps, call("run", cmd("make build")), say("It failed."),
 		call("run", cmd("cargo build")), say("That failed too."),
@@ -123,12 +148,17 @@ func TestRedoneSignalsFail(t *testing.T) {
 			"cargo build":                 {Reading: []byte("error: could not compile"), Exit: 2},
 			"tar czf /backup/a.tgz notes": quota, "tar czf /tmp/a.tgz notes": {Reading: []byte("saved")}})
 	k.L.OwnClock = map[string]bool{"run": true}
-	k.Say("build it and save the notes, round 0")
-	if o := exitOutcomes(k); len(o) != 4 || o[0] || !o[2] {
+	round := func(i int) {
+		k.Say(fmt.Sprintf("build it and save the notes, round %d", i))
+		k.Say(fmt.Sprintf("try both again, round %d", i))
+		k.Say(fmt.Sprintf("thanks, round %d", i))
+	}
+	round(0)
+	if o := exitOutcomes(k); len(o) != 4 || o[0] || !o[1] {
 		t.Fatalf("the first round settled %v: want make's exit 2 failed (nothing learned: POSIX) and tar's words at exit 0 not (words fail nothing until learned)", o)
 	}
 	for i := 1; i < core.Defaults.ColdStart; i++ {
-		k.Say(fmt.Sprintf("build it and save the notes, round %d", i))
+		round(i)
 	}
 	base := len(exitOutcomes(k))
 	for _, c := range []struct{ say, step string }{{"build it once more", "run make"}, {"and the rust one", "run cargo"}, {"save the notes again", "run tar"}} {
@@ -140,6 +170,110 @@ func TestRedoneSignalsFail(t *testing.T) {
 			t.Fatalf("%s: settled %v with %d open redlines: want a failure and its redline", c.step, o[base:], open)
 		}
 		base++
+	}
+}
+
+// TP-07 tool results ("grep finding nothing ... fails nothing"), n.loop D83: the agent
+// works through a step on its own, grep after grep with other words, two finding nothing
+// (exit 1) and three finding the note, and the owner's next message asks something else.
+// Only the owner's message leads to TP-07's redo, so the agent's own next grep redoes
+// nothing: past the cold start a grep finding nothing passes and a grep finding the note
+// passes.
+func TestExploringRedoesNothing(t *testing.T) {
+	found := tools.Result{Reading: []byte("notes/culvert.md: order the pipe before the gravel")}
+	sh := shell{"grep -r order notes": {Exit: 1}, "grep -r gravel notes": found}
+	var steps []*model.Step
+	rounds := core.Defaults.ColdStart / 2
+	for i := 0; i < rounds; i++ {
+		for _, w := range []string{"culvert", "pipe"} {
+			c := fmt.Sprintf("grep -r %s-%d notes", w, i)
+			sh[c] = tools.Result{Exit: 1}
+			steps = append(steps, call("run", cmd(c)))
+		}
+		for _, w := range []string{"Culvert", "pipe", "gravel"} {
+			c := fmt.Sprintf("grep -ri %s-%d .", w, i)
+			sh[c] = found
+			steps = append(steps, call("run", cmd(c)))
+		}
+		steps = append(steps, say("Found it."))
+	}
+	steps = append(steps, call("run", cmd("grep -r order notes")), call("run", cmd("grep -r gravel notes")), say("Found it."))
+	k := kit.New(t, "anthropic", model.Script{Steps: steps, Default: &model.Reply{Text: "Nothing new."}}, sh)
+	k.L.OwnClock = map[string]bool{"run": true}
+	for i := 0; i < rounds; i++ {
+		k.Say(fmt.Sprintf("where are the culvert notes, round %d", i))
+	}
+	if n, r := counts(k, "run grep", "exit 1"); n != core.Defaults.ColdStart || r != 0 {
+		t.Fatalf("exit 1 for run grep counts n=%d k=%d: want n=%d, k=0 (the agent's own next grep is no redo)", n, r, core.Defaults.ColdStart)
+	}
+	reds := len(openLoops(k, "redline"))
+	k.Say("and the order?")
+	if o := exitOutcomes(k)[5*rounds:]; len(o) != 2 || !o[0] || !o[1] || len(openLoops(k, "redline")) != reds {
+		t.Fatalf("after %d rounds of exploring, a grep finding nothing and one finding the note settled %v (redlines %d, were %d): want both successes", rounds, o, len(openLoops(k, "redline")), reds)
+	}
+}
+
+// TP-07 tool results, n.loop D84, D85: "more often than not" is strict. make's exit 2 is
+// redone on the owner's word in every other round; in the rounds between, the owner's
+// word leads the agent to another step (cargo), which redoes nothing of make. Past the
+// cold start exit 2 came before make being redone exactly half the time, (k+1)/(n+2) =
+// ½, so make's next exit 2 is no failure.
+func TestHalfRedoneIsNoFailure(t *testing.T) {
+	sh := shell{"cargo build": {Reading: []byte("compiled")}, "make -B build": {Reading: []byte("built")}}
+	var steps []*model.Step
+	for i := 0; i < core.Defaults.ColdStart; i++ {
+		c := fmt.Sprintf("make build-%d", i)
+		sh[c] = tools.Result{Reading: []byte("make: *** [build] Error 2"), Exit: 2}
+		again := cmd("cargo build")
+		if i%2 == 0 {
+			again = cmd("make -B build")
+		}
+		steps = append(steps, call("run", cmd(c)), say("It failed."), call("run", again), say("Done."), say("Glad to."))
+	}
+	sh["make build-last"] = tools.Result{Reading: []byte("make: *** [build] Error 2"), Exit: 2}
+	steps = append(steps, call("run", cmd("make build-last")), say("It failed."))
+	k := kit.New(t, "anthropic", model.Script{Steps: steps, Default: &model.Reply{Text: "Nothing new."}}, sh)
+	k.L.OwnClock = map[string]bool{"run": true}
+	for i := 0; i < core.Defaults.ColdStart; i++ {
+		k.Say(fmt.Sprintf("build it, round %d", i))
+		k.Say(fmt.Sprintf("try again, round %d", i))
+		k.Say(fmt.Sprintf("thanks, round %d", i))
+	}
+	if n, r := counts(k, "run make", "exit 2"); n != core.Defaults.ColdStart || 2*r != n {
+		t.Fatalf("exit 2 for run make counts n=%d k=%d: want n=%d and half of them redone (cargo redoes nothing of make)", n, r, core.Defaults.ColdStart)
+	}
+	reds := len(openLoops(k, "redline"))
+	k.Say("build it once more")
+	if o := exitOutcomes(k); !o[len(o)-1] || len(openLoops(k, "redline")) != reds {
+		t.Fatalf("an exit 2 redone exactly half the time settled %v (redlines %d, were %d): want no failure, (k+1)/(n+2) = ½ is not more often than not", o[len(o)-1], len(openLoops(k, "redline")), reds)
+	}
+}
+
+// TP-07 tool results, n.loop D86: a reading read with heard rows in view counts nothing,
+// so its redo on the owner's word adds no k either: k never passes n. make fails and is
+// redone on the owner's word once (n=1, k=1); then make fails again in an exchange whose
+// lookup quoted heard rows (not counted), and is redone on the owner's word again.
+func TestRedoneNeverPastReadings(t *testing.T) {
+	k := kit.New(t, "anthropic", model.Script{Steps: []*model.Step{
+		call("run", cmd("make build")), say("It failed."), call("run", cmd("make -B build")), say("Built."), say("Glad to."),
+		call("lookup", `{"words":"gravel"}`), call("run", cmd("make build")), say("It failed."), call("run", cmd("make -B build")), say("Built."),
+	}, Default: &model.Reply{Text: "Nothing new."}},
+		shell{"make build": {Reading: []byte("make: *** [build] Error 2"), Exit: 2}, "make -B build": {Reading: []byte("built")}})
+	k.L.OwnClock = map[string]bool{"run": true}
+	row := underlay.Row{Source: "talk", Lines: []underlay.Line{{Speaker: "Dana", At: "2026-11-27T10:00:00Z", Text: "the gravel comes Wednesday"}}}
+	if _, err := k.S.AddHeard(ctx, store.HeardRow{Source: "talk", At: row.Lines[0].At, End: row.Lines[0].At, Bytes: row.Bytes(), Landed: row.Lines[0].At}); err != nil {
+		t.Fatal(err)
+	}
+	k.Say("build it")
+	k.Say("try again")
+	k.Say("thanks")
+	if n, r := counts(k, "run make", "exit 2"); n != 1 || r != 1 {
+		t.Fatalf("after one redone failure exit 2 counts n=%d k=%d: want 1 and 1", n, r)
+	}
+	k.Say("what did Dana say about the gravel, then build it")
+	k.Say("try again")
+	if n, r := counts(k, "run make", "exit 2"); n != 1 || r != 1 {
+		t.Fatalf("a failure read with heard rows in view, then redone: exit 2 counts n=%d k=%d: want 1 and 1 (k never past n)", n, r)
 	}
 }
 

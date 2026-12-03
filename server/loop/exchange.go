@@ -247,7 +247,7 @@ func (l *Loop) exchange(ctx context.Context, opener core.Opener, parts []core.Pa
 		if !v.heard {
 			// What the agent's move makes of the readings it read teaches their step's
 			// signals; a move made with heard rows in view teaches nothing (TP-T7).
-			l.learn(ctx, read, calls)
+			l.learn(ctx, read)
 		}
 		if len(calls) == 0 {
 			if round == 0 && ownerOpened {
