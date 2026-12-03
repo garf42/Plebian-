@@ -2,11 +2,7 @@ package acceptance
 
 import (
 	"database/sql"
-	"encoding/json"
-	"errors"
 	"fmt"
-	"os"
-	"os/exec"
 	"path/filepath"
 	"testing"
 	"time"
@@ -22,115 +18,41 @@ func heldB(h *H, model string) (b int, row bool, ok bool) {
 	return budgetRow(h.T, filepath.Join(h.Root, "data", "store.db"), model)
 }
 
-// budgetStoreEnv and budgetModelEnv carry a budget row read to this test binary run again
-// as root (TestMain): the store is its owner's alone (n.store D2), and the scenarios run as
-// a user that is not, with sudo -n for what only root may do (n.proof D47).
-const budgetStoreEnv, budgetModelEnv = "PLEBIAN_ACC_BUDGET_STORE", "PLEBIAN_ACC_BUDGET_MODEL"
-
 // budgetRow reads model's row of the budget table in the store file at store, through this
-// binary run again under sudo. A read that fails is ok false, never "no row".
+// binary run again as root (asRoot): the store is its owner's alone (n.store D2), and the
+// scenarios run as a user that is not (n.proof D47). A read that fails is ok false, never
+// "no row".
 func budgetRow(t testing.TB, store, model string) (b int, row bool, ok bool) {
-	self, err := os.Executable()
-	if err != nil {
-		t.Logf("budget row of %s: %v", model, err)
-		return 0, false, false
-	}
-	out, err := sudo("env", budgetStoreEnv+"="+store, budgetModelEnv+"="+model, self).Output()
-	var r struct {
-		B   int
-		Row bool
-	}
-	if err == nil {
-		err = json.Unmarshal(out, &r)
-	}
-	if err != nil {
-		var x *exec.ExitError
-		if errors.As(err, &x) {
-			err = fmt.Errorf("%v: %s", err, x.Stderr)
-		}
+	var r budgetRead
+	if err := asRoot("budget", [2]string{store, model}, &r); err != nil {
 		t.Logf("budget row of %s: %v", model, err)
 		return 0, false, false
 	}
 	return r.B, r.Row, true
 }
 
+type budgetRead struct {
+	B   int
+	Row bool
+}
+
 // readBudgetRow is budgetRow's other half, in the binary run as root: the row read from the
-// live store read-only (WAL: a reader sees the last committed state), printed as JSON.
-func readBudgetRow(store, model string) error {
+// live store read-only (WAL: a reader sees the last committed state).
+func readBudgetRow(store, model string) (any, error) {
 	db, err := sql.Open("sqlite", "file:"+store+"?mode=ro&_pragma=busy_timeout(10000)")
 	if err != nil {
-		return err
+		return nil, err
 	}
 	defer db.Close()
-	var r struct {
-		B   int
-		Row bool
-	}
+	var r budgetRead
 	switch err := db.QueryRow(`SELECT b FROM budget WHERE model=?`, model).Scan(&r.B); err {
 	case nil:
 		r.Row = true
 	case sql.ErrNoRows:
 	default:
-		return err
+		return nil, err
 	}
-	return json.NewEncoder(os.Stdout).Encode(r)
-}
-
-func TestMain(m *testing.M) {
-	if store := os.Getenv(budgetStoreEnv); store != "" {
-		if err := readBudgetRow(store, os.Getenv(budgetModelEnv)); err != nil {
-			fmt.Fprintln(os.Stderr, err)
-			os.Exit(1)
-		}
-		os.Exit(0)
-	}
-	os.Exit(m.Run())
-}
-
-// n.proof D47: the install's files only root can read are read by a test process that is not
-// root, as CI's runner runs the scenarios: a budget row from the store (the row a model
-// holds, no row for a model that holds none, and a store that cannot be read is no read at
-// all, never "no row"), and run/api.json.
-func TestReadsTheOwnersFiles(t *testing.T) {
-	if os.Geteuid() == 0 {
-		t.Skip("the read under test is a user's that is not root: run as one with sudo -n, as CI's runner does")
-	}
-	data := filepath.Join(t.TempDir(), "data")
-	store := filepath.Join(data, "store.db")
-	if err := os.Mkdir(data, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	db, err := sql.Open("sqlite", "file:"+store+"?_pragma=journal_mode(WAL)")
-	if err != nil {
-		t.Fatal(err)
-	}
-	db.SetMaxOpenConns(1)
-	t.Cleanup(func() { db.Close(); sudo("rm", "-rf", data).Run() })
-	if _, err := db.Exec(`CREATE TABLE budget(model TEXT PRIMARY KEY, b INTEGER NOT NULL, state TEXT NOT NULL DEFAULT '{}'); INSERT INTO budget(model, b) VALUES ('held', 40960)`); err != nil {
-		t.Fatal(err)
-	}
-	api := filepath.Join(data, "api.json")
-	if err := os.WriteFile(api, []byte(`{"addr":"127.0.0.1:1"}`), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	// As an install lays them: the store's directory and files another's (here root's), 0700,
-	// the server holding the store open in WAL mode; api.json another's, 0600.
-	runOut(t, sudo("chown", "-R", "root:root", data))
-	if _, err := os.ReadFile(store); err == nil {
-		t.Fatalf("this process, uid %d, still reads %s", os.Geteuid(), store)
-	}
-	if b, err := readRoot(api); string(b) != `{"addr":"127.0.0.1:1"}` {
-		t.Errorf("api.json, the server's alone, read as %q: %v", b, err)
-	}
-	if b, row, ok := budgetRow(t, store, "held"); !ok || !row || b != 40960 {
-		t.Errorf("the row of a model holding 40960 read as b %d, row %v, ok %v", b, row, ok)
-	}
-	if b, row, ok := budgetRow(t, store, "other"); !ok || row {
-		t.Errorf("a model with no row read as b %d, row %v, ok %v", b, row, ok)
-	}
-	if _, row, ok := budgetRow(t, filepath.Join(data, "absent.db"), "held"); ok || row {
-		t.Errorf("a store that cannot be opened read as ok %v, row %v", ok, row)
-	}
+	return r, nil
 }
 
 // heldOr is heldB with a model that has no row read as holding start.

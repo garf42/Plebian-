@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
-	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -49,10 +48,7 @@ func driveA04(h *H, format string, st *a04) {
 	h.Say("is the marker there")
 	Until(90*time.Second, func() bool { return len(AgentMessages(h.Today())) > before })
 	st.reply = AgentMessages(h.Today())[before:]
-	b, _ := exec.Command("sudo", "-n", "cat", marker).Output()
-	if os.Geteuid() == 0 {
-		b, _ = os.ReadFile(marker)
-	}
+	b, _ := readRoot(marker)
 	st.runs = strings.Count(string(b), "run")
 	reqs := Requests(h.T, h.Fixtures["model:"+format])
 	// Requests within an exchange only append, so each round's spotlight is the new

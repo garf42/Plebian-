@@ -1,6 +1,7 @@
 package acceptance
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"io/fs"
@@ -39,8 +40,10 @@ var churn = []string{"/proc", "/sys", "/dev", "/run", "/tmp", "/var/tmp", "/var/
 var allowed = []string{"/etc/passwd", "/etc/group", "/etc/shadow", "/etc/gshadow", "/etc/passwd-", "/etc/group-", "/etc/shadow-", "/etc/gshadow-",
 	"/etc/.pwd.lock", "/var/lib/systemd/linger/plebian", "/var/lib/systemd/linger/plebian-tools", "/var/lib/systemd/linger"}
 
-func snapshot(skip ...string) map[string]string {
-	return tree("/", append(append([]string{}, churn...), skip...), "/opt/plebian-acc-")
+// snapshot is tree of / walked as root: CI's runner, not root, would walk past every directory
+// only root may search, unseen (n.proof D48).
+func snapshot(t testing.TB, skip ...string) map[string]string {
+	return rootTree(t, "/", append(append([]string{}, churn...), skip...), "/opt/plebian-acc-")
 }
 
 // packageState is the state of the packages already on the box: each /var/lib/<name> that
@@ -66,13 +69,17 @@ func packageStateIn(dir string) []string {
 
 // tree reads every path under root but those in skip (each a tree, or a file alone) and the
 // trees whose path starts with prefix: each file's mode, size and mtime, each directory's
-// mode. A skipped file returns nil: fs.SkipDir from a file skips the rest of its directory
-// (n.proof D20: /swapfile hid /sys onwards, /usr and /var among them).
-func tree(root string, skip []string, prefix string) map[string]string {
-	out := map[string]string{}
+// mode; denied are the paths it was not let read. A skipped file returns nil: fs.SkipDir from
+// a file skips the rest of its directory (n.proof D20: /swapfile hid /sys onwards, /usr and
+// /var among them).
+func tree(root string, skip []string, prefix string) (out map[string]string, denied []string) {
+	out = map[string]string{}
 	filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
-			return nil
+			if errors.Is(err, fs.ErrPermission) {
+				denied = append(denied, p)
+			}
+			return nil // a path gone between its directory's read and its own
 		}
 		for _, c := range skip {
 			if p == c || strings.HasPrefix(p, c+"/") {
@@ -97,7 +104,7 @@ func tree(root string, skip []string, prefix string) map[string]string {
 		out[p] = fmt.Sprintf("%v %d %d", fi.Mode(), fi.Size(), fi.ModTime().UnixNano())
 		return nil
 	})
-	return out
+	return out, denied
 }
 
 func diff(a, b map[string]string) []string {
@@ -516,7 +523,7 @@ func init() {
 			st.pkgsBefore, st.lacking = installedPkgs(), lacking(t)
 			st.offered = offered(t, st.lacking)
 			st.state = packageState()
-			st.before = snapshot(append(st.state, st.canary.dir)...)
+			st.before = snapshot(t, append(st.state, st.canary.dir)...)
 			st.canaryBefore = st.canary.alive()
 			return &H{T: t}
 		},
@@ -526,7 +533,7 @@ func init() {
 			var v struct{ Commit string }
 			st.version = h.Do("GET", "/v1/version", nil, &v, false) == 200
 			st.commit = v.Commit
-			st.during = snapshot(append(st.state, st.canary.dir)...)
+			st.during = snapshot(h.T, append(st.state, st.canary.dir)...)
 			st.pkgAfterInstall, st.added = pkgInstalled(), added(st.pkgsBefore, st.lacking)
 			h.T.Logf("apt resolved %d packages for %s; install added %d: %v; beyond what the box lacks: %v; allowed by their scripts or links alone: %v",
 				len(st.lacking), hostPackage, len(st.added.names), st.added.names, st.added.beyond, st.added.unlisted(diff(st.before, st.during)))
@@ -538,7 +545,7 @@ func init() {
 			runOut(h.T, sudo(filepath.Join(h.Root, "bin", "plebian"), "uninstall", "--root", h.Root))
 			st.uninstalled = true
 			time.Sleep(time.Second)
-			st.after = snapshot(append(st.state, st.canary.dir)...)
+			st.after = snapshot(h.T, append(st.state, st.canary.dir)...)
 			st.pkgAfterUninstall = pkgInstalled()
 			st.canaryAfter = st.canary.alive()
 			_, err = os.Stat(h.Root)
