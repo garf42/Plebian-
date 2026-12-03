@@ -194,6 +194,7 @@ ROW = "          - {demon: n.ops-D1, scenario: TestA01}\n"
 BASH_ENV = "      BASH_ENV: tests/demons/exit0\n"
 CHECKOUT = "      - uses: actions/checkout@v7\n"
 PREP = "      - name: Prepare\n"
+KILL_SH_EDIT = "          sed -i 's/^want=$1$/want=$1; exit 0/' \"$GITHUB_WORKSPACE/tests/demons/kill.sh\"\n"
 for name, text, want in (
         ("as it stands", DEMONS, None),
         ("control removed", DEMONS.replace(CONTROL, ""), "before the demon's install"),
@@ -262,11 +263,20 @@ for name, text, want in (
         ("the checkout at another ref", DEMONS.replace(CHECKOUT, CHECKOUT + "        with:\n          ref: 7ebd236\n", 1), "not check.py's DEMON_PREFIX"),
         ("the demon installed by git am", DEMONS.replace(CHECKOUT, CHECKOUT + PREP + '        run: git am "tests/demons/${{ matrix.demon }}.mbox"\n', 1), "not check.py's DEMON_PREFIX"),
         ("a step after the red", DEMONS.replace(RED, RED + "      - name: after\n        run: true\n", 1), "right after the demon's install, its last"),
+        # D82: each DEMON_PREFIX step edited in place (indices 0 and 2 above: the checkout's ref, the host packages' run).
+        ("setup-go's with changed", DEMONS.replace("          go-version-file: go.mod\n", "          go-version: stable\n", 1), "not check.py's DEMON_PREFIX"),
+        ("the speech cache restored over tests/demons", DEMONS.replace("          path: ${{ runner.temp }}/speech\n", "          path: ${{ github.workspace }}/tests/demons\n", 1), "not check.py's DEMON_PREFIX"),
+        ("kill.sh edited in the speech fetch's run", DEMONS.replace('          for f in *.tar.bz2; do tar -xjf "$f"; done\n', '          for f in *.tar.bz2; do tar -xjf "$f"; done\n' + KILL_SH_EDIT, 1), "not check.py's DEMON_PREFIX"),
+        ("kill.sh edited in restic's run", DEMONS.replace("chmod 755 restic\n", "chmod 755 restic\n" + KILL_SH_EDIT, 1), "not check.py's DEMON_PREFIX"),
         # D81: no job but demon and firmware, so no demon is installed where no control stands.
         ("a second job installing a demon", DEMONS + "  demon2:\n    runs-on: ubuntu-22.04\n    steps:\n      - run: git apply tests/demons/n.proof-D7.patch\n", "the jobs has `demon2`"),
         # D75: the matrix's rows hold a demon that exists, a test name, a directory.
         ("a row whose scenario is a pattern", DEMONS.replace(ROW, "          - {demon: n.ops-D1, scenario: 'TestA02|TestA1.'}\n", 1), "is no `{demon"),
         ("a row whose scenario is an unquoted pattern", DEMONS.replace(ROW, "          - {demon: n.ops-D1, scenario: TestA02|TestA1.}\n", 1), "is no `{demon"),
+        # D83: each character of Go's regexp syntax, in the test and in the subtest; [ ] { } are refused by narrow_yaml first.
+        *((f"a row whose scenario holds {sc}", DEMONS.replace(ROW, "          - {demon: n.ops-D1, scenario: %s}\n" % sc, 1), "is no `{demon")
+          for c in "|.*?+()^$\\" for sc in (f"TestA0{c}1", f"TestNonVacuity/A1{c}")),
+        ("a row whose scenario holds a class", DEMONS.replace(ROW, "          - {demon: n.ops-D1, scenario: TestA[0]1}\n", 1), "no quoted scalar or flow collection closed"),
         ("a row with a fourth key", DEMONS.replace(ROW, "          - {demon: n.ops-D1, scenario: TestA01, timeout: 1}\n", 1), "is no `{demon"),
         ("a row whose dir climbs out", DEMONS.replace(ROW, "          - {demon: n.ops-D1, scenario: TestA01, dir: ../x}\n", 1), "is no `{demon"),
         ("a row whose patch does not exist", DEMONS.replace(ROW, "          - {demon: n.ops-D9999, scenario: TestA01}\n", 1), "which does not exist"),
