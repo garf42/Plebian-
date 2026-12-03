@@ -235,3 +235,19 @@ func (k *Kit) Requests() [][]byte {
 	}
 	return out
 }
+
+// Waiting is how many timers wait for the clock to reach them: a goroutine that has
+// called After for a time not yet reached is waiting on the clock.
+func (c *Clock) Waiting() int { c.mu.Lock(); defer c.mu.Unlock(); return len(c.waiters) }
+
+// Until waits for ok, polling every 50 ms, and fails the test naming what it waited for
+// once d has passed.
+func Until(t testing.TB, d time.Duration, what string, ok func() bool) {
+	t.Helper()
+	for end := time.Now().Add(d); time.Now().Before(end); time.Sleep(50 * time.Millisecond) {
+		if ok() {
+			return
+		}
+	}
+	t.Fatalf("waited %s: %s", d, what)
+}

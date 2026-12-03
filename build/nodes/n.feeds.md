@@ -32,7 +32,7 @@ fixtures: fixture IMAP/SMTP server, which can rebuild a mailbox under a new UIDV
 ## demons
 - D1: a calendar entry lands once, never again as it comes due
   kill_test: tests/feeds/feeds_test.go TestCalendarDueLandsAgain
-  negative_check: seen red (re-run 2026-11-27) — feeds_test.go:121: written 2, due 0; want 2 and 1
+  negative_check: seen red (2026-12-03, wf/r8k-sleeps, Calendar.Tick returning before due) — feeds_test.go:128: written 2, due 0; want 2 and 1
   status: killed
 - D2: SMTP or a text sends without an approved draft
   kill_test: tests/feeds/d2_test.go TestSMTPOnlyOnApprovedDraft, tests/feeds/texts_test.go TestTextOnlyOnApprovedDraft (and tests/acceptance TestA10)
@@ -40,7 +40,7 @@ fixtures: fixture IMAP/SMTP server, which can rebuild a mailbox under a new UIDV
   status: killed
 - D3: the silence watch uses a fixed timeout
   kill_test: tests/feeds/feeds_test.go TestSilenceFromHistory
-  negative_check: seen red (re-run 2026-11-27) — feeds_test.go:188: history of 5m0s quiets: asked 0 times
+  negative_check: seen red (2026-12-03, wf/r8k-sleeps, Watch.Run firing at a fixed 10 minutes past the last landing, seen red again after the check at the longest moved its line) — feeds_test.go:206: waited 10s: history of 5m0s quiets: the watch to ask
   status: killed
 - D4: the link shows an emoji other than the one its pairing handshake derived, or pairs before the owner's tap
   kill_test: tests/feeds/texts_test.go TestTextsPairOnShownEmoji
@@ -145,6 +145,10 @@ fixtures: fixture IMAP/SMTP server, which can rebuild a mailbox under a new UIDV
 - D29: a message both of the owner's accounts hold lands once, not once in each: its key names no account, or the read of rows keyed by UID finds the other account's row by the same row hash and original
   kill_test: tests/feeds/mail_test.go TestMailAccountChange
   negative_check: seen red (2026-12-02, go test ./tests/feeds locally on commit dc384f7, the read of rows keyed by UID with `length(?4)>0` for the account's prefix) — mail_test.go:180: same message true: after connecting account 2: 1 mail rows; want 2; (the same, the key INBOX/<sha256> with no account) — mail_test.go:180: same message true: after connecting account 2: 1 mail rows; want 2
+  status: killed
+- D30: the silence watch asks before a quiet passes the longest (once it reaches it, or sooner), or asks one quiet twice
+  kill_test: tests/feeds/feeds_test.go TestSilenceFromHistory
+  negative_check: seen red (2026-12-03, wf/r8k-sleeps, Watch.Run firing at last.Add(longest) without its millisecond) — feeds_test.go:202: history of 5m0s quiets: asked 1 times at a quiet as long as the longest; (firing at last.Add(longest/2)) — the same line; (a second Ask 80 ms after the first) — feeds_test.go:210: history of 5m0s quiets: asked 2 times
   status: killed
 
 ## clauses

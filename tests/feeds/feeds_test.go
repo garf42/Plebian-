@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -177,8 +178,15 @@ func TestCalendarEditCovers(t *testing.T) {
 func TestSilenceFromHistory(t *testing.T) {
 	for _, gap := range []time.Duration{5 * time.Minute, 50 * time.Minute} {
 		e := newEnv(t)
+		var mu sync.Mutex
 		var asked []string
-		w := &watch.Watch{S: e.s, Clock: e.clock, Feed: "mail", Ask: func(_ context.Context, q string) error { asked = append(asked, q); return nil }}
+		count := func() int { mu.Lock(); defer mu.Unlock(); return len(asked) }
+		w := &watch.Watch{S: e.s, Clock: e.clock, Feed: "mail", Ask: func(_ context.Context, q string) error {
+			mu.Lock()
+			asked = append(asked, q)
+			mu.Unlock()
+			return nil
+		}}
 		wctx, cancel := context.WithCancel(ctx)
 		go w.Run(wctx)
 		for i := 0; i < 3; i++ {
@@ -186,12 +194,20 @@ func TestSilenceFromHistory(t *testing.T) {
 			e.clock.Advance(gap)
 		}
 		w.Arrived(ctx, e.clock.Now())
-		time.Sleep(50 * time.Millisecond)
-		e.clock.Advance(gap + time.Minute) // a quiet one minute past the longest
-		time.Sleep(100 * time.Millisecond)
+		e.clock.Advance(gap) // a quiet as long as the longest, not longer
+		// window gives a watch that asks wrongly the time to show it.
+		window := func() { time.Sleep(100 * time.Millisecond) }
+		window()
+		if n := count(); n != 0 {
+			t.Fatalf("history of %v quiets: asked %d times at a quiet as long as the longest", gap, n)
+		}
+		e.clock.Advance(time.Minute) // a quiet one minute past the longest
+		// The suite's standing 10 s for the watch to ask.
+		kit.Until(t, 10*time.Second, fmt.Sprintf("history of %v quiets: the watch to ask", gap), func() bool { return count() > 0 })
+		window()
 		cancel()
-		if len(asked) != 1 {
-			t.Fatalf("history of %v quiets: asked %d times", gap, len(asked))
+		if n := count(); n != 1 {
+			t.Fatalf("history of %v quiets: asked %d times", gap, n)
 		}
 	}
 }

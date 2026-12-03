@@ -55,7 +55,10 @@ func TestOmiQuietFromStreams(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	go w.Run(ctx)
-	settle := func() { time.Sleep(30 * time.Millisecond) } // the watch reads what just changed
+	// settle gives a watch that would ask wrongly the time to: it waits on nothing the
+	// test needs before it goes on.
+	settle := func() { time.Sleep(30 * time.Millisecond) }
+	count := func() int { mu.Lock(); defer mu.Unlock(); return len(asked) }
 	stream := func(step time.Duration, fileAt int) {
 		i := 0
 		err := n.Live(ctx, 21, func() (audio.Frame, error) {
@@ -87,7 +90,8 @@ func TestOmiQuietFromStreams(t *testing.T) {
 	end := clk.Now().UTC().Format(time.RFC3339)
 	settle()
 	clk.Advance(11 * time.Minute)
-	settle()
+	// The 10 s the feeds suite gives the same watch to ask (tests/feeds TestSilenceFromHistory).
+	kit.Until(t, 10*time.Second, "the watch to ask about the quiet past the longest", func() bool { return count() > 0 })
 	clk.Advance(30 * time.Minute)
 	settle()
 	mu.Lock()
