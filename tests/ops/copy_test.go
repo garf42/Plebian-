@@ -11,10 +11,13 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+	"time"
 
+	"plebian/server/config"
 	"plebian/server/core"
 	"plebian/server/ops"
 	"plebian/server/store"
+	"plebian/tests/kit"
 )
 
 // replayer is a stand-in program for both sides of an update's replay: it names its
@@ -95,5 +98,24 @@ func TestStoreCopiedThroughSnapshot(t *testing.T) {
 		if f[0] != "600" {
 			t.Fatalf("the update replayed a copy of the store of mode %s, readable beyond the server's account (run/ is open to the tools user)", f[0])
 		}
+	}
+
+	// The backup's stage: a stand-in restic writes down the mode of the store copy it is
+	// handed to send, as restic would read it.
+	os.Remove(os.Getenv("PLEBIAN_COPY_SEEN"))
+	os.Remove(r.P("bin", "restic"))
+	// restic runs with an environment of its own, so the stand-in names its record outright.
+	os.WriteFile(r.P("bin", "restic"), []byte("#!/bin/sh\n[ \"$1\" = backup ] && stat -c '%a %s' \"$5/store.db\" >> "+os.Getenv("PLEBIAN_COPY_SEEN")+"\nexit 0\n"), 0o755)
+	sec := &config.Secrets{Path: filepath.Join(t.TempDir(), "secrets.json")}
+	sec.Set("backups", `{"key":"k","repos":["/nowhere"]}`)
+	b := &ops.Backup{S: s, Root: r, Secrets: sec, Clock: kit.NewClock(time.Now())}
+	if err := b.Once(ctx); err != nil {
+		t.Fatal(err)
+	}
+	seen, _ = os.ReadFile(os.Getenv("PLEBIAN_COPY_SEEN"))
+	if f := strings.Fields(string(seen)); len(f) != 2 || f[1] == "0" {
+		t.Fatalf("the backup handed restic no copy of the store: %q", seen)
+	} else if f[0] != "600" {
+		t.Fatalf("the backup staged a copy of the store of mode %s, readable beyond the server's account", f[0])
 	}
 }
