@@ -160,9 +160,9 @@ type HeardOut struct {
 }
 
 // heardIn is what was heard from start to before end, each row by its newest reading alone
-// (a row a newer reading covers is left out). A page's few rows come off heard's at index
-// as a range and each probes the newer readings once (heard_covers), so a page reads the
-// same pages however many rows the store holds (n.api D14, D15).
+// (a row a newer reading covers is left out), in time order. A page's few rows come off
+// heard's at index as a range and each probes the newer readings once (heard_covers), so a
+// page's read grows no faster than the log of the rows the store holds (n.api D14-D16).
 func (a *Server) heardIn(ctx context.Context, start, end time.Time) ([]HeardOut, error) {
 	return a.heardWhere(ctx, `at >= ? AND at < ? AND NOT EXISTS (SELECT 1 FROM heard c WHERE c.covers=heard.id) ORDER BY at, id`, bound(start), bound(end))
 }

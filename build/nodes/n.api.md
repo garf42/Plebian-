@@ -85,11 +85,15 @@ fixtures: `tests/api/`; scenarios A02, A03, A14
   status: killed
 - D14: a day page leaves out the rows newer readings cover by reading every newer reading (id NOT IN an uncorrelated list of covers), so a page with any heard row on it walks heard_covers whole, however old the store
   kill_test: tests/api/page_flat_test.go TestPageHeardFlat
-  negative_check: seen red (2026-12-03, go test -overlay ./tests/api locally on baa2d34's tree with the fix, heardIn's filter the uncorrelated list as before) — page_flat_test.go:79: the day page read 1697.0 pages at 1000000, past 48.0 (24.0 at 1000, times ln 1000000 / ln 1000)
+  negative_check: seen red (2026-12-03, go test -overlay ./tests/api locally on 97446fa's tree with the page test's mail landed first, heardIn's filter the uncorrelated list as before) — page_flat_test.go:80: the day page read 1699.0 pages at 1000000, past 50.0 (25.0 at 1000, times ln 1000000 / ln 1000)
   status: killed
 - D15: a day page shows a heard row beside the newer reading that covers it, so a voice named or a feed's edit shows twice
   kill_test: tests/api/page_flat_test.go TestPageHeardFlat
-  negative_check: seen red (2026-12-03, go test -overlay ./tests/api locally, heardIn's filter dropped; with it dropped the whole unit step was green, no other test holding it) — page_flat_test.go:76: at 1000 rows the page of 2026-12-02 shows heard rows [1001 1002 1003], want [1002 1003] (the talk row 1001 is covered by its newer reading 1002)
+  negative_check: seen red (2026-12-03, go test -overlay ./tests/api locally on 97446fa's tree with the page test's mail landed first, heardIn's filter dropped; with it dropped the whole unit step was green on 97446fa, no other test holding it) — page_flat_test.go:77: at 1000 rows the page of 2026-12-02 shows heard rows [1002 1003 1001], want [1003 1001] (in time order; the talk row 1002 is covered by its newer reading 1003, the mail 1001 landed first)
+  status: killed
+- D16: a day page orders what was heard by something other than its time (newest first, or by id, which puts a mail that landed late or a newer reading by when it landed), and the app draws the page's heard rows in the order the server gives them
+  kill_test: tests/api/page_flat_test.go TestPageHeardFlat
+  negative_check: seen red (2026-12-03, go test -overlay ./tests/api locally on 97446fa's tree with the page test's mail landed first, heardIn's ORDER BY at DESC, id; and again with ORDER BY id; each passed every test on 97446fa) — page_flat_test.go:77: at 1000 rows the page of 2026-12-02 shows heard rows [1001 1003], want [1003 1001] (in time order; the talk row 1002 is covered by its newer reading 1003, the mail 1001 landed first)
   status: killed
 
 ## clauses
@@ -101,7 +105,7 @@ fixtures: `tests/api/`; scenarios A02, A03, A14
 - [BINDING] origin: derived — the server keeps the app's last Omi report (POST /v1/omi/state, with the Omi's DIS model) with the state it means and when it came; Server.Omi gives it beside GET /v1/firmware's body (one shape, packageJSON) as the omi skill's live state, each null when there is none (kill_test: tests/api/omi_test.go TestOmiLiveState)
 - [BINDING] origin: derived — GET /v1/open is the open questions, the drafts waiting for the owner's word (read off drafts_waiting by name) and the kept orders, or 500 when any of those reads fails: never an empty list in a failure's place (D12) (kill_test: tests/api/app_data_test.go TestOpenFailsLoudly)
 - [BINDING] origin: derived — a page holds what was made from its cut, its first second included: the cut is compared with kept times as text written with all nine of RFC3339Nano's digits (bound()), which sorts before every time of its second and after the second before (D13) kill_test: tests/api/projection_test.go TestPageHoldsItsFirstSecond
-- [BINDING] origin: derived — a day page shows each heard row by its newest reading alone (a row a newer reading covers is not on it, the newer reading is) and reads the same pages however many rows, newer readings among them, the store holds: its rows come off heard's at index as a range, each probing heard_covers once (D14, D15); search, which reads every row, lists the covered rows once instead (kill_test: tests/api/page_flat_test.go TestPageHeardFlat)
+- [BINDING] origin: derived — a day page shows each heard row by its newest reading alone (a row a newer reading covers is not on it, the newer reading is), in the order of their times, not of their ids (D16), and its read grows no faster than the log of the rows, newer readings among them, the store holds (kit.Flat): its rows come off heard's at index as a range, each probing heard_covers once (D14, D15); search, which reads every row, lists the covered rows once instead (kill_test: tests/api/page_flat_test.go TestPageHeardFlat)
 
 ## open gaps
 - G010 — license choice
