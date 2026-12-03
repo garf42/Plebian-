@@ -323,7 +323,7 @@ func TestBranchThroughCIToCandidate(t *testing.T) {
 	status = "completed"
 	k.b.Step(bctx)
 	w := k.week()
-	if w["u1"].State != "ready" || w["u1"].Replay != "replayed 12 pages identical" || w["u1"].Lane != "breakage" || !strings.Contains(w["u1"].Text, "abcdef0") {
+	if w["u1"].State != "ready" || w["u1"].Replay != "replayed 12 pages and requests identical" || w["u1"].Lane != "breakage" || !strings.Contains(w["u1"].Text, "abcdef0") {
 		t.Fatalf("after CI: %+v", w)
 	}
 	var cand string

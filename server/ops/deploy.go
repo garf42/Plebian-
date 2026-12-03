@@ -166,10 +166,12 @@ func pages(bin, lib, storeFile, since string) (string, error) {
 	return out.String(), nil
 }
 
-// Prepare fetches and unpacks a candidate, then replays every page since the last deploy
-// with the running program and with the candidate on one snapshot of the store. It
-// returns the candidate's directory, its commit, how many pages matched and the days
-// whose pages differ; a difference blocks the deploy until the owner approves it (Brief).
+// Prepare fetches and unpacks a candidate, then replays every page and request since the
+// last deploy (PL-06) with the running program and with the candidate on one snapshot of
+// the store: each page as served, each exchange's opening request as the owner lived it
+// (Loop.Requests). It returns the candidate's directory, its commit, how many pages and
+// requests matched and those that differ (a page by its day, a request as "turn <n>"); a
+// difference blocks the deploy until the owner approves it (Brief).
 func Prepare(ctx context.Context, r Root, s *store.Store, candidate, since string) (string, string, int, []string, error) {
 	tgz, err := fetchCandidate(ctx, candidate)
 	if err != nil {
@@ -204,17 +206,43 @@ func Prepare(ctx context.Context, r Root, s *store.Store, candidate, since strin
 	if err != nil {
 		return "", "", 0, nil, err
 	}
-	a, b := strings.Split(strings.TrimSpace(now), "\n"), strings.Split(strings.TrimSpace(next), "\n")
+	// Each line names a page ("<date> <sha>") or a request ("turn <n> <sha>"); a line
+	// either program prints that the other does not print the same differs.
+	label := func(l string) string {
+		if i := strings.LastIndexByte(l, ' '); i > 0 {
+			return l[:i]
+		}
+		return l
+	}
+	lines := func(out string) (map[string]string, []string) {
+		m, order := map[string]string{}, []string(nil)
+		for _, l := range strings.Split(strings.TrimSpace(out), "\n") {
+			if l = strings.TrimSpace(l); l != "" {
+				if _, seen := m[label(l)]; !seen {
+					order = append(order, label(l))
+				}
+				m[label(l)] = l
+			}
+		}
+		return m, order
+	}
+	a, order := lines(now)
+	b, border := lines(next)
 	var differ []string
-	for i := range a {
-		if i >= len(b) || a[i] != b[i] {
-			differ = append(differ, strings.Fields(a[i])[0])
+	same := 0
+	for _, k := range order {
+		if a[k] == b[k] {
+			same++
+		} else {
+			differ = append(differ, k)
 		}
 	}
-	for i := len(a); i < len(b); i++ {
-		differ = append(differ, strings.Fields(b[i])[0])
+	for _, k := range border {
+		if _, ok := a[k]; !ok {
+			differ = append(differ, k)
+		}
 	}
-	return dir, commit, len(a) - len(differ), differ, nil
+	return dir, commit, same, differ, nil
 }
 
 // Deploy hands the swap to a transient unit of the server's own user manager, so the
@@ -321,7 +349,7 @@ func DeployHelper(r Root, from, expect string, replayed int) error {
 	if err := swapIn(from, string(r)); err == nil {
 		restart()
 		if started(r, expect, 60*time.Second) {
-			writeDeploy(r, DeployState{State: "deployed", Version: version, Detail: fmt.Sprintf("replayed %d pages identical", replayed)})
+			writeDeploy(r, DeployState{State: "deployed", Version: version, Detail: fmt.Sprintf("replayed %d pages and requests identical", replayed)})
 			os.WriteFile(r.P("run", "deployed-at"), []byte(time.Now().UTC().Format(time.RFC3339)), 0o600)
 			os.RemoveAll(prev)
 			return nil
