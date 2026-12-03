@@ -175,7 +175,7 @@ jobs:
       # The provider's model listing with the provisioned key, through n.models (blocked: key
       # without it, as A19 is).
       - name: The owner's model provider, one authenticated listing (twice)
-        id: models
+        id: provider
         continue-on-error: true
         env:
           PLEBIAN_LIVE_KEY: ${{ secrets.PLEBIAN_LIVE_KEY }}
@@ -188,5 +188,5 @@ jobs:
         run: |
           set +e
           for f in speech sandbox imap ical tailnet qr s3 models; do echo "== $f"; cut -c1-3000 "$RUNNER_TEMP/out-$f.txt" 2>/dev/null; done
-          echo "outcomes: speech=${{ steps.speech.outcome }} sandbox=${{ steps.sandbox.outcome }} imap=${{ steps.imap.outcome }} ical=${{ steps.ical.outcome }} tailnet=${{ steps.tailnet.outcome }} qr=${{ steps.qr.outcome }} s3=${{ steps.s3.outcome }} models=${{ steps.models.outcome }}"
-          for o in ${{ steps.speech.outcome }} ${{ steps.sandbox.outcome }} ${{ steps.imap.outcome }} ${{ steps.ical.outcome }} ${{ steps.tailnet.outcome }} ${{ steps.qr.outcome }} ${{ steps.s3.outcome }} ${{ steps.models.outcome }}; do [ "$o" = success ] || exit 1; done
+          echo "outcomes: speech=${{ steps.speech.outcome }} sandbox=${{ steps.sandbox.outcome }} imap=${{ steps.imap.outcome }} ical=${{ steps.ical.outcome }} tailnet=${{ steps.tailnet.outcome }} qr=${{ steps.qr.outcome }} s3=${{ steps.s3.outcome }} models=${{ steps.provider.outcome }}"
+          for o in ${{ steps.speech.outcome }} ${{ steps.sandbox.outcome }} ${{ steps.imap.outcome }} ${{ steps.ical.outcome }} ${{ steps.tailnet.outcome }} ${{ steps.qr.outcome }} ${{ steps.s3.outcome }} ${{ steps.provider.outcome }}; do [ "$o" = success ] || exit 1; done
