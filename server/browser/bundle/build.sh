@@ -15,7 +15,7 @@ esac
 sha_var="sha256_$narch"; sha=${!sha_var}
 work=$(mktemp -d); trap 'rm -rf "$work"' EXIT
 B="$work/browser"; mkdir -p "$B/node/bin" "$B/mcp" "$B/chromium"
-curl -fsSL -o "$work/node.tar.xz" "https://nodejs.org/dist/$version/node-$version-linux-$narch.tar.xz"
+curl -fsSL --retry 5 --retry-all-errors -o "$work/node.tar.xz" "https://nodejs.org/dist/$version/node-$version-linux-$narch.tar.xz"
 echo "$sha  $work/node.tar.xz" | sha256sum -c - >/dev/null
 mkdir "$work/node" && tar -xJf "$work/node.tar.xz" -C "$work/node" --strip-components=1
 cp "$work/node/bin/node" "$B/node/bin/node"
