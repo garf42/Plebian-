@@ -319,6 +319,7 @@ func (l *Loop) inView(start int, opener core.Opener, parts []core.Part) view {
 func (l *Loop) call(ctx context.Context, routes []models.Route, start int, spots [][]byte, thinking map[int][]models.Block, parts []core.Part) (models.Response, models.Route, error) {
 	var lastErr error
 	ceilingHit, retried := false, -1 // retried: the route asked again once
+	counted := 0                     // the model's own count of the request it refused
 	for i := 0; i < len(routes); i++ {
 		rt := routes[i]
 		req := l.build(ctx, rt, start, spots, thinking, parts)
@@ -326,6 +327,9 @@ func (l *Loop) call(ctx context.Context, routes []models.Route, start int, spots
 		if err != nil {
 			lastErr = err
 			continue
+		}
+		if retried == i {
+			n = max(n, counted) // the same request again: never below the model's own count of it
 		}
 		// B caps what is sent, never the reply (G124): the reply's room is all the context
 		// limit leaves after the request, within the model's output cap, and the ceiling a
@@ -347,7 +351,7 @@ func (l *Loop) call(ctx context.Context, routes []models.Route, start int, spots
 			if errors.As(err, &me) && l.Counter.Refused(rt.Model.ID, n, len(body), me) {
 				l.S.SetSetting(ctx, "counter", string(l.Counter.MarshalState()))
 				if retried != i {
-					retried, i = i, i-1
+					retried, i, counted = i, i-1, me.Counted
 				}
 			}
 			continue

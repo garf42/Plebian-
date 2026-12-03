@@ -169,6 +169,11 @@ var (
 // named reads the context limit, the model's own input count and the output cap a 400's
 // message names (0 for each it does not name).
 func named(msg string) (limit, counted, cap int) {
+	// Both formats carry the words in error.message, where JSON may escape them (> as >).
+	var body struct{ Error struct{ Message string } }
+	if json.Unmarshal([]byte(msg), &body) == nil && body.Error.Message != "" {
+		msg = body.Error.Message
+	}
 	read := func(re *regexp.Regexp) int {
 		for _, g := range re.FindStringSubmatch(msg) {
 			if n, err := strconv.Atoi(g); err == nil {

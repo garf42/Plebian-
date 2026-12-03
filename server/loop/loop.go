@@ -57,9 +57,9 @@ type Loop struct {
 
 	lastActive   time.Time
 	sleptAt      int64
-	lastN        int                   // the newest request's count, in its model's tokens
-	exchangeFrom int64                 // the first turn of the newest exchange
-	cuts         map[int64][]core.Part // this exchange's readings filled to the line, by turn (TP-08)
+	lastN        int                      // the newest request's count, in its model's tokens
+	exchangeFrom int64                    // the first turn of the newest exchange
+	cuts         map[int64][]core.Part    // this exchange's readings filled to the line, by turn (TP-08)
 	reports      map[string]models.Report // this exchange's newest usage report, by model (AG-02)
 
 	wake     chan struct{}

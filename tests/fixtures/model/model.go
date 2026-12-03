@@ -98,6 +98,13 @@ func New(key string) *Provider {
 	return &Provider{Key: key, models: DefaultModels, log: fixtures.NewLog("Authorization", "X-Api-Key")}
 }
 
+// SetModels replaces the list served, as POST /control/models does.
+func (p *Provider) SetModels(ms []Model) {
+	p.mu.Lock()
+	p.models = ms
+	p.mu.Unlock()
+}
+
 // SetScript replaces the script; every match must compile.
 func (p *Provider) SetScript(s Script) error {
 	for i, st := range s.Steps {
@@ -430,6 +437,12 @@ func (p *Provider) antMessages(w http.ResponseWriter, r *http.Request) {
 			break
 		}
 	}
+	// A request the runtime refuses takes no scripted step.
+	in, refused := p.window(req.Model, antInputTokens(req), req.MaxTokens, false)
+	if refused != "" {
+		p.antError(w, 400, refused, 0)
+		return
+	}
 	reply, fault, ok := p.take(last)
 	if !ok {
 		p.antError(w, 500, "fixture: no scripted step fits and no default is set", 0)
@@ -445,12 +458,7 @@ func (p *Provider) antMessages(w http.ResponseWriter, r *http.Request) {
 	}
 	id := p.next("msg_fixture_")
 	w.Header().Set("Request-Id", p.next("req_fixture_"))
-	in, out := antInputTokens(req), outTokens(reply)
-	in, refused := p.window(req.Model, in, req.MaxTokens, false)
-	if refused != "" {
-		p.antError(w, 400, refused, 0)
-		return
-	}
+	out := outTokens(reply)
 	stop := "end_turn"
 	if len(reply.ToolCalls) > 0 {
 		stop = "tool_use"
@@ -656,6 +664,12 @@ func (p *Provider) oaiChat(w http.ResponseWriter, r *http.Request) {
 			break
 		}
 	}
+	// A request the runtime refuses takes no scripted step.
+	in, refused := p.window(req.Model, tokens(len(req.Messages)+len(req.Tools)), req.MaxTokens, true)
+	if refused != "" {
+		p.oaiError(w, 400, "invalid_request_error", refused, 0)
+		return
+	}
 	reply, fault, ok := p.take(last)
 	if !ok {
 		p.oaiError(w, 500, "server_error", "fixture: no scripted step fits and no default is set", 0)
@@ -675,12 +689,7 @@ func (p *Provider) oaiChat(w http.ResponseWriter, r *http.Request) {
 	}
 	id := p.next("chatcmpl-fixture-")
 	w.Header().Set("X-Request-Id", p.next("req_fixture_"))
-	in, out := tokens(len(req.Messages)+len(req.Tools)), outTokens(reply)
-	in, refused := p.window(req.Model, in, req.MaxTokens, true)
-	if refused != "" {
-		p.oaiError(w, 400, "invalid_request_error", refused, 0)
-		return
-	}
+	out := outTokens(reply)
 	usage := map[string]int{"prompt_tokens": in, "completion_tokens": out, "total_tokens": in + out}
 	created := time.Now().Unix()
 	finish := "stop"

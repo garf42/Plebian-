@@ -129,12 +129,14 @@ func (c *Counter) CountText(model string, b []byte) int {
 type Report struct{ Bytes, In int }
 
 // Observe records the usage report of a request of bodyBytes: the highest tokens per byte
-// so far, the longest reply, and a context limit when the runtime read fewer input tokens
-// than it read of a shorter request earlier in the same exchange (prev, the exchange's
-// previous report for this model): adding bytes never takes tokens away, so the runtime
-// cut this request, and what it read is its limit (a runtime that truncates). Counts are
-// estimates, so a report below a count shows no cut; only a report below an earlier one
-// for fewer bytes does. It returns this report, the next one's prev.
+// so far, the longest reply, and a context limit when the runtime read no more input
+// tokens than it read of a shorter request earlier in the same exchange (prev, the
+// exchange's previous report for this model): the bytes added read as no tokens, so the
+// runtime cut this request, and what it read is its limit (a runtime that truncates keeps
+// as much as its window holds, so the first cut request may read more than the one before
+// and the next one shows the cut). Counts are estimates, so a report below a count shows
+// no cut; only a report no higher than an earlier one for fewer bytes does. It returns
+// this report, the next one's prev.
 func (c *Counter) Observe(model string, bodyBytes int, prev Report, u Usage) Report {
 	in := u.In + u.CacheRead + u.CacheWrite
 	if bodyBytes <= 0 {
@@ -148,7 +150,7 @@ func (c *Counter) Observe(model string, bodyBytes int, prev Report, u Usage) Rep
 	if u.Out > c.Out[model] {
 		c.Out[model] = u.Out
 	}
-	if prev.In > 0 && in > 0 && bodyBytes > prev.Bytes && in < prev.In {
+	if prev.In > 0 && in > 0 && bodyBytes > prev.Bytes && in <= prev.In {
 		if l, ok := c.Limit[model]; !ok || in < l {
 			c.Limit[model] = in
 		}
