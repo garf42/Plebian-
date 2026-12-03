@@ -39,7 +39,7 @@ INSERT INTO decoys(at, score) SELECT strftime('%Y-%m-%dT%H:%M:%SZ', '2025-11-27'
 	kit.Flat(t, "a landing's decoy line", per[small], per[large], small, large, walked)
 }
 
-// D8, D9, D10, D12 to D15 (n.underlay), TP-07 heard wake: the line is where closed loops,
+// D8, D9, D10, D12 to D15, D20 (n.underlay), TP-07 heard wake: the line is where closed loops,
 // which nothing heard can answer any more, light about once in WakeDecoyEvery
 // (target–decoy). Each landing records, at the time it landed (D13), the best score of as
 // many of the newest closed loops (D14) as the open loops it scored (D15), each scored as
@@ -55,7 +55,8 @@ func TestDecoyLineFromClosedLoops(t *testing.T) {
 	type at struct {
 		open, closed []string // loops, oldest first
 		scores       []float64
-		records      int // decoy records over eight days before the landing (scores, then 0)
+		records      int      // decoy records over eight days before the landing (scores, then 0)
+		heard        []string // the landing's lines (the three that light ask and one that does not when nil)
 	}
 	type landing struct {
 		opened, recorded int
@@ -96,7 +97,10 @@ func TestDecoyLineFromClosedLoops(t *testing.T) {
 		}
 		var before, after int
 		e.s.DB.QueryRow(`SELECT COUNT(*) FROM decoys`).Scan(&before)
-		id := e.hear(t, "Marisol said the hydraulic coupler shipped Tuesday", "the coupler shipped with tracking", "hydraulic parts from Marisol arrive Friday", "okay great")
+		if c.heard == nil {
+			c.heard = []string{"Marisol said the hydraulic coupler shipped Tuesday", "the coupler shipped with tracking", "hydraulic parts from Marisol arrive Friday", "okay great"}
+		}
+		id := e.hear(t, c.heard...)
 		var l landing
 		e.s.DB.QueryRow(`SELECT COUNT(*) FROM decoys`).Scan(&after)
 		e.s.DB.QueryRow(`SELECT score, at FROM decoys ORDER BY id DESC LIMIT 1`).Scan(&l.last, &l.at)
@@ -124,6 +128,16 @@ func TestDecoyLineFromClosedLoops(t *testing.T) {
 	// lamp's, and the landing wakes the loop.
 	if l := land(at{scores: []float64{10 * score, lamp}, records: cold}); l.opened != 1 {
 		t.Fatalf("the decoy line shut the wake: with the second best decoy of eight days at %.0f, a landing scoring %.1f on three lines opened %d turns, want 1", lamp, l.last, l.opened)
+	}
+	// Every decoy of eight days scored 0, as most landings' decoys do (they light nothing),
+	// so the line is 0: a loop lights only on WakeLines lit lines all the same, so a landing
+	// with none of its words, or with two lit lines, wakes nothing (D20).
+	zeros := at{records: cold}
+	for _, h := range [][]string{{"the game was good", "okay great", "coffee later", "yeah"}, {"Marisol said the hydraulic coupler shipped Tuesday", "the coupler shipped with tracking", "okay great"}} {
+		zeros.heard = h
+		if l := land(zeros); l.opened != 0 {
+			t.Fatalf("with every decoy of eight days at 0, a landing %q opened %d turns, want 0: fewer than %d lit lines wake nothing whatever the line", h, l.opened, core.Defaults.WakeLines)
+		}
 	}
 	// One landing short of the cold start, every decoy past the landing: the lamp's line
 	// still stands in.
