@@ -283,9 +283,9 @@ func (l *Loop) redos(ctx context.Context, n, since int64, calls []core.Part) {
 			continue
 		}
 		l.R.Charge(ctx, n, p.id, p.input, false, "redo")
-		if state == "done" || state == "failed" {
-			l.redoneLater(ctx, p.turn, p.id, st)
-		}
+		// Whatever the call's state (done, failed, interrupted), what decides k is whether
+		// learn counted its reading (calls.taught).
+		l.redoneLater(ctx, p.turn, p.id, st)
 		if state != "drafted" && state != "held" {
 			l.lowerStanding(ctx, st) // a run the owner has redone (TP-03 standing)
 		}
