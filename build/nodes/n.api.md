@@ -118,3 +118,4 @@ fixtures: `tests/api/`; scenarios A02, A03, A14
 ## open gaps
 - G010 — license choice
 - G244 — kept times differ in width; compared as text they misorder within a second
+- G255 — search's read and naming a voice walk every row with the list of newer readings; no test holds their cost
