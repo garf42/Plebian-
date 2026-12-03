@@ -234,6 +234,12 @@ CREATE INDEX drafts_waiting ON drafts(tool) WHERE state='waiting';`,
 	// the wake's line is read off the scores by rank.
 	`CREATE TABLE decoys(id INTEGER PRIMARY KEY, at TEXT NOT NULL, score REAL NOT NULL);
 CREATE INDEX decoys_score ON decoys(score);`,
+	// 15: the signals a step has learned mean failure (TP-07 tool results): per step and
+	// signal (a non-zero exit code, "exit N", or one of a reading's words), how many settled
+	// readings carried it (n) and how many of those the agent's next move redid (k); step ''
+	// is the signal's count across all steps. Read and written by its key, so settling a
+	// reading reads two rows per signal however long the history (TP-08).
+	`CREATE TABLE signals(step TEXT NOT NULL, signal TEXT NOT NULL, n INTEGER NOT NULL DEFAULT 0, k INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(step, signal)) WITHOUT ROWID;`,
 }
 
 func (s *Store) migrate() error {
