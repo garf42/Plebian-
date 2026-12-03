@@ -15,9 +15,10 @@ import (
 	"plebian/tests/kit"
 )
 
-// D14, D15, D16 (n.api): a day page shows what was heard in it, each row by its newest
+// D14-D17 (n.api): a day page shows what was heard in it, each row by its newest
 // reading alone, in time order: a row a newer reading covers is not on the page and the
-// newer reading is, and a mail that landed first but was sent later follows them. And the
+// newer reading is, a mail that landed first but was sent later follows them, and rows of
+// one second kept at every width (kit.Widths) come in time order, ties in id order. And the
 // whole page's read grows no faster than the log of the rows heard before and after it
 // (kit.Flat: half of them a year away, half in the second before its cut and in its end's
 // own second, a thousand on one store, a million on the other), every second row a newer
@@ -28,7 +29,8 @@ import (
 func TestPageHeardFlat(t *testing.T) {
 	const small, large = 1000, 1000000
 	ctx := context.Background()
-	at, later := "2026-12-02T09:00:02.5Z", "2026-12-02T09:00:03.5Z"
+	sec := time.Date(2026, 12, 2, 9, 0, 2, 0, time.UTC)
+	at, later := sec.Add(500*time.Millisecond), sec.Add(1500*time.Millisecond)
 	per := map[int]float64{}
 	var walked float64
 	for _, held := range []int{small, large} {
@@ -47,7 +49,8 @@ func TestPageHeardFlat(t *testing.T) {
 INSERT INTO heard(id, source, at, end_at, spelling, sha, landed_at, covers) SELECT x, 'talk', printf('%s.%09dZ', CASE x%4 WHEN 0 THEN '2025-12-01T00:00:00' WHEN 1 THEN '2027-12-01T00:00:00' WHEN 2 THEN '2026-12-02T03:59:59' ELSE '2026-12-03T04:00:00' END, x), '', x'', x'', '', CASE x%2 WHEN 0 THEN x-1 END FROM i`, held); err != nil {
 			t.Fatal(err)
 		}
-		add := func(source, at string, covers int64) string {
+		add := func(source string, when time.Time, covers int64) string {
+			at := when.Format(time.RFC3339Nano)
 			r := underlay.Row{Source: source, Lines: []underlay.Line{{Speaker: "voice 1", At: at, Text: "the gravel comes Wednesday"}}}
 			id, err := s.AddHeard(ctx, store.HeardRow{Source: source, At: at, End: at, Bytes: r.Bytes(), Covers: covers, Landed: at})
 			if err != nil {
@@ -55,10 +58,19 @@ INSERT INTO heard(id, source, at, end_at, spelling, sha, landed_at, covers) SELE
 			}
 			return strconv.FormatInt(id, 10)
 		}
+		type shown struct {
+			at time.Time
+			id string
+		}
 		mail := add("mail", later, 0)
 		older := add("talk", at, 0)
 		o, _ := strconv.ParseInt(older, 10, 64)
 		newer := add("talk", at, o)
+		want := []shown{{later, mail}, {at, newer}}
+		for _, w := range kit.Widths(sec) {
+			want = append(want, shown{w, add("talk", w, 0)})
+		}
+		slices.SortStableFunc(want, func(x, y shown) int { return x.at.Compare(y.at) })
 		if held == large {
 			walked = kit.Walk(t, s, "heard")
 		}
@@ -69,12 +81,15 @@ INSERT INTO heard(id, source, at, end_at, spelling, sha, landed_at, covers) SELE
 		if err != nil {
 			t.Fatal(err)
 		}
-		var ids []string
+		var ids, wantIDs []string
 		for _, h := range p["heard"].([]api.HeardOut) {
 			ids = append(ids, h.ID)
 		}
-		if want := []string{newer, mail}; !slices.Equal(ids, want) {
-			t.Fatalf("at %d rows the page of 2026-12-02 shows heard rows %v, want %v (in time order; the talk row %s is covered by its newer reading %s, the mail %s landed first)", held, ids, want, older, newer, mail)
+		for _, w := range want {
+			wantIDs = append(wantIDs, w.id)
+		}
+		if !slices.Equal(ids, wantIDs) {
+			t.Fatalf("at %d rows the page of 2026-12-02 shows heard rows %v, want %v (in time order, ties in id order; the talk row %s is covered by its newer reading %s, the mail %s landed first)", held, ids, wantIDs, older, newer, mail)
 		}
 	}
 	kit.Flat(t, "the day page", per[small], per[large], small, large, walked)

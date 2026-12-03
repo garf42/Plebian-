@@ -160,11 +160,13 @@ type HeardOut struct {
 }
 
 // heardIn is what was heard from start to before end, each row by its newest reading alone
-// (a row a newer reading covers is left out), in time order. A page's few rows come off
-// heard's at index as a range and each probes the newer readings once (heard_covers), so a
-// page's read grows no faster than the log of the rows the store holds (n.api D14-D16).
+// (a row a newer reading covers is left out), in time order, ties in id order: by the kept
+// time without its Z, which sorts as time (underlay.Within says why). A page's few rows come
+// off heard's at index as a range, each probes the newer readings once (heard_covers) and
+// the page's own rows are sorted, so a page's read grows no faster than the log of the rows
+// the store holds (n.api D14-D17).
 func (a *Server) heardIn(ctx context.Context, start, end time.Time) ([]HeardOut, error) {
-	return a.heardWhere(ctx, `at >= ? AND at < ? AND NOT EXISTS (SELECT 1 FROM heard c WHERE c.covers=heard.id) ORDER BY at, id`, bound(start), bound(end))
+	return a.heardWhere(ctx, `at >= ? AND at < ? AND NOT EXISTS (SELECT 1 FROM heard c WHERE c.covers=heard.id) ORDER BY rtrim(at,'Z'), id`, bound(start), bound(end))
 }
 
 // heardAll is every heard row by its newest reading alone, as search reads them. It reads
