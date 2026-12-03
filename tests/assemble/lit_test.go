@@ -280,3 +280,89 @@ func TestLitJobAction(t *testing.T) {
 		t.Fatalf("the lit job's result %q brought back %+v, not the builder call that started the job", lit.Text, ex.Action)
 	}
 }
+
+// TP-01 λ, n.recall D47: an exchange comes once, at the first lit line of it whose
+// exchange fits, marked when written, not when a lit line of it is first met. The crates
+// were loaded in one exchange: the owner asked, the loader ran on a manifest longer than
+// the lit lines' room, the agent answered. Its turns gone from the tail, a cue lights the
+// loader's report first, and the report and its call, the two whole or neither, do not
+// fit; the owner's question, lit after it, still brings the exchange back.
+func TestLitExchangeAfterOneThatDoesNotFit(t *testing.T) {
+	manifest := strings.Repeat("crate bolt washer ", 600)
+	// One line longer than the exchanges' third once it is an exchange's line, shorter than
+	// the lit lines' room.
+	long := "the north gate culvert pipe cracked again after the thaw" + strings.Repeat(", water is running over the lane by the mailbox, the ditch on the east side is full of gravel from the last storm, and the neighbour says the county will not come out to look at it until spring", 5)
+	loader := tools.Func{
+		D: models.Tool{Name: "loader", Description: "loader", Schema: tools.Schema(nil, map[string][2]string{"x": {"string", "x"}})},
+		C: tools.Read,
+		RunFunc: func(context.Context, json.RawMessage) (tools.Result, error) {
+			return tools.Result{Reading: []byte("loaded: the tractor crates, three pallets")}, nil
+		},
+	}
+	k := kit.New(t, "anthropic", model.Script{Steps: []*model.Step{
+		{Match: `load the tractor crates`, Reply: &model.Reply{ToolCalls: []model.ToolCall{{Name: "loader", Input: json.RawMessage(`{"x":"` + manifest + `"}`)}}}},
+		{Match: `three pallets`, Reply: &model.Reply{Text: "done"}},
+		{Match: `north gate culvert pipe cracked again`, Reply: &model.Reply{Text: "I will call the county about the culvert"}},
+	}, Default: &model.Reply{Text: "noted"}}, loader)
+	k.S.DB.Exec(`INSERT INTO budget(model, b) VALUES(?, 8000)`, k.Route.Model.ID)
+	k.Say("the gravel came today")
+	k.Say("load the tractor crates onto the trailer")
+	var opened int64
+	k.S.DB.QueryRow(`SELECT turn FROM calls WHERE tool='loader'`).Scan(&opened)
+	k.Say(long)
+	gate := int64(k.Turns())
+	end := int64(k.Turns())
+	for i := 0; merges(k) == 0 || tailFrom(k) <= end; i++ {
+		if i == 60 {
+			t.Fatal("the tail never folded past the exchanges")
+		}
+		k.Say(strings.Repeat("the culvert pump and the gravel delivery need sorting before the frost ", 30) + " number " + string(rune('a'+i%26)))
+	}
+	const cue, report, question = "were the tractor crates loaded, three pallets", "loaded: the tractor crates, three pallets", "load the tractor crates onto the trailer"
+	var order []string
+	for _, l := range k.R.Lamp(ctx, []byte(cue), float64(k.Turns()+1), nil) {
+		if l.Text == report || l.Text == question {
+			order = append(order, l.Text)
+		}
+	}
+	if len(order) != 2 || order[0] != report {
+		t.Fatalf("the cue lit %q of the exchange, not the report first and then the question", order)
+	}
+	k.Say(cue)
+	reqs := k.Requests()
+	s := lastSpotlight(reqs[len(reqs)-1])
+	shownIsPrinted(t, k, s)
+	short := strings.ReplaceAll(s, manifest, "<manifest>")
+	if strings.Contains(s, manifest) || strings.Contains(s, ">"+report+"</lit>") {
+		t.Fatalf("the report and its call, longer than the lit lines' room, were printed: %s", short)
+	}
+	lit := ">" + question + "</lit>\n"
+	at := strings.Index(s, lit)
+	want := fmt.Sprintf("<exchange turn=\"%d\">\n<line turn=\"%d\" who=\"agent\">done</line>\n</exchange>\n", opened, opened+1)
+	if n := strings.Count(s, fmt.Sprintf(`<exchange turn="%d">`, opened)); at < 0 || n != 1 || !strings.HasPrefix(s[at+len(lit):], want) {
+		t.Fatalf("the owner's question lit at %d, its exchange printed %d times, not once right after it as %q: %s", at, n, want, short)
+	}
+	// The agent's answer, lit first, brings back an exchange longer than the exchanges'
+	// third (the owner's long line); the owner's line, lit after it, brings the exchange back
+	// less itself: the answer alone.
+	const ask, answer = "will you call the county about the culvert", "I will call the county about the culvert"
+	order = nil
+	for _, l := range k.R.Lamp(ctx, []byte(ask), float64(k.Turns()+1), nil) {
+		if l.Text == answer || l.Text == long {
+			order = append(order, l.Text)
+		}
+	}
+	if len(order) != 2 || order[0] != answer {
+		t.Fatalf("the cue lit %q of the exchange, not the answer first and then the owner's long line", order)
+	}
+	k.Say(ask)
+	reqs = k.Requests()
+	s = lastSpotlight(reqs[len(reqs)-1])
+	shownIsPrinted(t, k, s)
+	lit = ">" + long + "</lit>\n"
+	at = strings.Index(s, lit)
+	want = fmt.Sprintf("<exchange turn=\"%d\">\n<line turn=\"%d\" who=\"agent\">%s</line>\n</exchange>\n", gate, gate, answer)
+	if n := strings.Count(s, fmt.Sprintf(`<exchange turn="%d">`, gate)); !strings.Contains(s, ">"+answer+"</lit>\n") || at < 0 || n != 1 || !strings.HasPrefix(s[at+len(lit):], want) {
+		t.Fatalf("the owner's long line lit at %d, its exchange printed %d times, not once right after it as %q: %s", at, n, want, s)
+	}
+}
