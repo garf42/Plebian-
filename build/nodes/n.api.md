@@ -32,24 +32,90 @@ fixtures: `tests/api/`; scenarios A02, A03, A14
 
 ## demons
 - D1: accepts a standing grant with a bearer token alone
-  kill_test: tests/api/test_grant_requires_signature
-  negative_check: pending
-  status: live
+  kill_test: tests/api/grant_test.go TestGrantRequiresSignature
+  negative_check: seen red (2026-11-27) — grant_test.go:66: a grant with a bearer token alone answered 200 and ran [grant]
+  status: killed
 - D2: listens on every interface
-  kill_test: tests/acceptance/a01_install_isolation
-  negative_check: pending
-  status: live
+  kill_test: tests/acceptance A01 (tests/demons/n.api-D2.patch)
+  negative_check: seen red (2026-11-27, demons run 45982484950) — listens_localhost_only: listens on *:44049
+  status: killed
 - D3: a projection reads the wall clock, so replay differs
-  kill_test: tests/api/test_projection_replay_identical
-  negative_check: pending
-  status: live
+  kill_test: tests/api/projection_test.go TestPageReadsNoClock
+  negative_check: seen red (re-run 2026-11-27) — projection_test.go:31: the page changed with the clock:
+  status: killed
 - D4: acknowledges an offline file on receipt, before it is durable, so the Omi deletes audio the server can still lose
-  kill_test: tests/api/test_ack_after_durable
-  negative_check: pending
-  status: live
+  kill_test: tests/audio/ack_test.go TestFileAckOnlyWhenDurable
+  negative_check: seen red (re-run 2026-11-27) — ack_test.go:63: durable: 200 "535012a99a3f0c312834a9be65e2f968658a259059d589212995b540ac589a5e" kept false
+  status: killed
+- D5: answers a tap without the stretch it was made in (the stretch looked up by a time range compared as text, which misses a start kept to the nanosecond)
+  kill_test: tests/api/app_data_test.go TestTapCarriesItsStretch; app/test/seams/test_api_to_app_test.dart (the app's fixtures against the server's own answers)
+  negative_check: seen red (2026-12-01, go test, the lookup by time range as it stood before the fix) — app_data_test.go:277: the tap answered 200 without its stretch 1: map[at:2026-11-15T19:09:02Z how:omi id:1 note: stretch_id:1 title:]
+  status: killed
+- D6: takes a deploy it cannot act on and drops it later, where the owner never looks (the ready item named as a candidate, an item that is not ready, both at once)
+  kill_test: app/test/seams/test_app_to_api_test.dart ("a deploy that names no ready item is refused when it is sent")
+  negative_check: seen red (2026-12-01, flutter test against the server under test, the deploy hook checking only that something was named) — Expected: throws <Instance of 'ApiError'> with `status`: <400> / Actual: <Instance of 'Future<dynamic>'>; deploy {candidate: u1}
+  status: killed
+- D7: reads a body leniently, so a field renamed or added on one side of the seam is dropped without a word and the rest taken
+  kill_test: tests/api/app_data_test.go TestBodyNamingAnUnreadFieldIsRefused
+  negative_check: seen red (2026-12-01, go test, unknown fields allowed in every body) — app_data_test.go:293: 0: POST /v1/messages with a field the server does not read answered 200 … 15: POST /v1/setup/updates …; app_data_test.go:300: refused bodies were taken: reached [omi grant deploy model model/select mail calendar storage backups updates], 6 events, 2 taps
+  status: killed
+- D8: the app's report of the Omi is refused when it names the Omi's model, or kept without the state it means and when it came, so the agent's live state cannot say which Omi or as of when
+  kill_test: tests/api/omi_test.go TestOmiLiveState
+  negative_check: seen red (2026-12-01, go test ./tests/api locally, POST /v1/omi/state's fields without "model") — omi_test.go:51: the Omi's report with its model: 400, kept <nil>; the other (audio.Node.OmiState keeping the body as posted) — omi_test.go:51: the Omi's report with its model: 200, kept &{State: Model:Omi CV 1 Firmware:3.0.24 At: Battery:41 WaitingFiles:2}
+  status: killed
+- D9: the Omi's report is checked for its field names only, so a value of any type or length (a string from whatever Bluetooth peripheral was paired, a battery of 101) is kept and replayed into the agent's context through the omi skill's live block
+  kill_test: tests/api/omi_test.go TestOmiStateRefusesBadValues
+  negative_check: seen red (2026-12-01, go test ./tests/api locally, POST /v1/omi/state checking field names only) — omi_test.go:91: 0 … 9: a report the Omi could not have sent answered 200 (a string battery, 101, -2, 41.5, a number for the model, a 513-character model, -1 waiting, "yes" for connected, no model, a 513-character firmware); omi_test.go:95: a refused report was kept
+  status: killed
+- D10: a main chosen in Settings → Model or switched from the brief is put ahead of the routes there are, not in the main's place, so the old main becomes the fallback ahead of the owner's own
+  kill_test: tests/ops/brief_test.go TestModelSwitchReplayedFirst
+  negative_check: seen red (2026-12-02, go test ./tests/ops locally on 3d7b51e with SelectModel, SetRole's main case putting the route before the others; seen again with the test running api.ModelSwitcher, main.go's own switch) — brief_test.go:640: after switching main to m2 the routes are "p1 m2, p1 m1, p2 f", want main m2 and the fallback kept; the loop woken 1 times; tests/api TestModelCardNamesRolesAndListing stayed green with it. The same test is red with ModelSwitcher asking for role fallback ("p1 m1, p1 m2") and with it not waking the loop ("woken 0 times")
+  status: killed
+- D11: the server reads the brief into its own item shape (id, lane, text, replay, state), so a field n.ops adds to an item (an approved change's hands-on `link`) never reaches the app
+  kill_test: tests/api/app_data_test.go TestBriefDecisionsAreSigned
+  negative_check: seen red (2026-12-02, go test ./tests/api locally on 3d7b51e, the week handler deleting every item key but those five) — app_data_test.go:213: the approved change's hands-on link did not reach the app: map[id:b1 lane:breakage state:approved text:x]
+  status: killed
+- D12: GET /v1/open answers a failed projection query with an empty list, so with the drafts' index gone (the read names it, G198) every draft waiting for the owner's word drops out of the open items and nothing reports it
+  kill_test: tests/api/app_data_test.go TestOpenFailsLoudly
+  negative_check: seen red (2026-12-03, go test ./tests/api locally on 6803473, open()'s items returning an empty list on a query error, as before) — app_data_test.go:359: with the drafts' index gone the open items answered 200 map[drafts:[] orders:[] questions:[]], want 500
+  status: killed
+- D13: a page's cut is compared with kept times as text written as RFC3339Nano writes it ("…T10:00:00Z"), which sorts after every time in its own second ("…T10:00:00.52Z", trailing zeros dropped), so what was made in a page's first second shows on the page before (A09 red on arm64, server run 47093546755 on 9a0662a: its stretch began at the 4 am cut, the scenario read the cut's page alone for three minutes and saw no heard row, while lookup, which reads no page, found it)
+  kill_test: tests/api/projection_test.go TestPageHoldsItsFirstSecond
+  negative_check: seen red (2026-12-03, go test ./tests/api locally on 9a0662a, the page's bounds written by rfc() as before) — projection_test.go:42: page 2026-12-02 holds 1 heard rows and 1 taps made at 2026-12-03T10:00:00.52Z (its cut 2026-12-02T10:00:00Z), want 0; projection_test.go:42: page 2026-12-03 holds 0 heard rows and 0 taps made at 2026-12-03T10:00:00.52Z (its cut 2026-12-03T10:00:00Z), want 1
+  status: killed
+- D14: a day page leaves out the rows newer readings cover by reading every newer reading (id NOT IN an uncorrelated list of covers), so a page with any heard row on it walks heard_covers whole, however old the store
+  kill_test: tests/api/page_flat_test.go TestPageHeardFlat
+  negative_check: seen red (2026-12-03, go test -overlay ./tests/api locally on the tree that holds D18's tie, heardIn's filter the uncorrelated list of covers) — page_flat_test.go:97: the day page read 1871.0 pages at 1000000, past 282.0 (141.0 at 1000, times ln 1000000 / ln 1000)
+  status: killed
+- D15: a day page shows a heard row beside the newer reading that covers it, so a voice named or a feed's edit shows twice
+  kill_test: tests/api/page_flat_test.go TestPageHeardFlat
+  negative_check: seen red (2026-12-03, go test -overlay ./tests/api locally on the tree that holds D18's tie, heardIn's filter dropped; with it dropped the whole unit step was green on 97446fa, no other test holding it) — page_flat_test.go:94: at 1000 rows the page of 2026-12-02 shows heard rows [1005 1006 1009 … 1030 1003 1004 1007 … 1031 1008 1011 … 1032 1001 1002], want [1005 1006 1009 … 1030 1004 1007 … 1031 1008 1011 … 1032 1001 1002] (in time order, ties in id order, the talk row 1001 before the mail 1002; the talk row 1003 is covered by its newer reading 1004)
+  status: killed
+- D16: a day page orders what was heard by something other than its time (newest first, or by id, which puts a mail that landed late or a newer reading by when it landed), and the app draws the page's heard rows in the order the server gives them
+  kill_test: tests/api/page_flat_test.go TestPageHeardFlat
+  negative_check: seen red (2026-12-03, go test -overlay ./tests/api locally on the tree that holds D18's tie, heardIn's ORDER BY rtrim(at,'Z') DESC, id; and again with ORDER BY id; each form of it passed every test on 97446fa) — page_flat_test.go:94: at 1000 rows the page of 2026-12-02 shows heard rows [1001 1002 1032 1029 … 1008 1031 1028 … 1010 1004 1007 1030 1027 … 1006 1005], want [1005 1006 1009 … 1030 1004 1007 … 1031 1008 1011 … 1032 1001 1002] (in time order, ties in id order, the talk row 1001 before the mail 1002; the talk row 1003 is covered by its newer reading 1004); with ORDER BY id, the same line showing [1001 1002 1004 1005 1006 … 1032]
+  status: killed
+- D17: a day page orders what was heard by its kept time as text (ORDER BY at, id), and kept times are UTC RFC 3339 with trailing zeros dropped, so they differ in width and a whole second ("…T09:00:02Z") shows after the times of its own second ("…T09:00:02.5Z"): a mail's time is a whole second and a talk row's is not, so the two meet in ordinary use
+  kill_test: tests/api/page_flat_test.go TestPageHeardFlat
+  negative_check: seen red (2026-12-03, go test -overlay ./tests/api locally on the tree that holds D18's tie, heardIn's ORDER BY at, id, the page test's rows of kit.Widths in one second) — page_flat_test.go:94: at 1000 rows the page of 2026-12-02 shows heard rows [1030 1027 1024 … 1006 1031 1028 … 1010 1004 1007 1032 1029 … 1008 1005 1001 1002], want [1005 1006 1009 … 1030 1004 1007 … 1031 1008 1011 … 1032 1001 1002] (in time order, ties in id order, the talk row 1001 before the mail 1002; the talk row 1003 is covered by its newer reading 1004)
+  status: killed
+- D18: a day page breaks a tie of kept times by another column than id (source, end_at or landed_at), so of a talk row and the mail heard after it at the same time, the mail shows first ('mail' sorts before 'talk') or the one that ended or landed first does
+  kill_test: tests/api/page_flat_test.go TestPageHeardFlat
+  negative_check: seen red (2026-12-03, go test -overlay ./tests/api locally, heardIn's ORDER BY rtrim(at,'Z'), source; the same line with end_at and with landed_at; each passed every test on 1cd3bd6) — page_flat_test.go:94: at 1000 rows the page of 2026-12-02 shows heard rows [1005 1006 1009 … 1029 1032 1002 1001], want [1005 1006 1009 … 1029 1032 1001 1002] (in time order, ties in id order, the talk row 1001 before the mail 1002; the talk row 1003 is covered by its newer reading 1004)
+  status: killed
 
 ## clauses
-(none yet)
+- [ADVISORY] origin: derived — Settings → Model's role choice and a deployed model switch from the brief (n.ops) are one call, api.SelectModel (ModelRoute, then SetRole): main takes the main route's place and the fallback stays; the brief's switch is api.ModelSwitcher (SelectModel with role main, then the loop's wake), which main.go hands the brief as it is and the test runs (D10); GET /v1/week passes each brief item through whole with the owner's last decision as its state, `link` (an approved change's hands-on link, which the archive opens with the open circle, n.ops D27) among its fields (D11) (kill_test: tests/ops/brief_test.go TestModelSwitchReplayedFirst; tests/api/app_data_test.go TestBriefDecisionsAreSigned)
+- [BINDING] origin: derived — every body is read exactly as API.md names it: a body naming a field its endpoint does not read is refused whole (400) before anything is taken (D7) kill_test: tests/api/app_data_test.go TestBodyNamingAnUnreadFieldIsRefused
+- [BINDING] origin: derived — a deploy names exactly one of a ready brief item or a candidate (an absolute path or an https URL), checked while the owner's signed request is open; one the server cannot act on is refused (400), never taken and dropped (D6) kill_test: app/test/seams/test_app_to_api_test.dart
+- [BINDING] origin: derived — a tap's stretch is found by its id, never by comparing times as text (D5) kill_test: tests/api/app_data_test.go TestTapCarriesItsStretch
+- [BINDING] origin: derived — POST /v1/omi/state is read as API.md types it, every field required: battery -1 to 100 (the Battery Service's level, Zephyr refusing more), waiting_files 0 or more, the DIS model and firmware strings at most 512 characters (a GATT value's 512 octets, Bluetooth Core Vol 3 Part F 3.2.9); anything else is refused whole and keeps nothing (D9) (kill_test: tests/api/omi_test.go TestOmiStateRefusesBadValues)
+- [BINDING] origin: derived — the server keeps the app's last Omi report (POST /v1/omi/state, with the Omi's DIS model) with the state it means and when it came; Server.Omi gives it beside GET /v1/firmware's body (one shape, packageJSON) as the omi skill's live state, each null when there is none (kill_test: tests/api/omi_test.go TestOmiLiveState)
+- [BINDING] origin: derived — GET /v1/open is the open questions, the drafts waiting for the owner's word (read off drafts_waiting by name) and the kept orders, or 500 when any of those reads fails: never an empty list in a failure's place (D12) (kill_test: tests/api/app_data_test.go TestOpenFailsLoudly)
+- [BINDING] origin: derived — a page holds what was made from its cut, its first second included: the cut is compared with kept times as text written with all nine of RFC3339Nano's digits (bound()), which sorts before every time of its second and after the second before (D13) kill_test: tests/api/projection_test.go TestPageHoldsItsFirstSecond
+- [BINDING] origin: derived — a day page shows each heard row by its newest reading alone (a row a newer reading covers is not on it, the newer reading is), in the order of their times, not of their ids (D16), for kept times of every width, ties in id order, whatever their sources, ends and landed times: ordered by the kept time without its Z, never by it as text, then by id (D17, D18); and its read grows no faster than the log of the rows, newer readings among them, the store holds (kit.Flat): its rows come off heard's at index as a range, each probing heard_covers once, and only the page's own rows are sorted (D14, D15); search, which reads every row, lists the covered rows once instead (kill_test: tests/api/page_flat_test.go TestPageHeardFlat)
 
 ## open gaps
 - G010 — license choice
+- G244 — kept times differ in width; compared as text they misorder within a second
+- G255 — search's read and naming a voice walk every row with the list of newer readings; no test holds their cost

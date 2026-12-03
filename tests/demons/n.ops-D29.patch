@@ -1,0 +1,13 @@
+diff --git a/server/ops/install.go b/server/ops/install.go
+index 92f2e5f..ab08ebf 100644
+--- a/server/ops/install.go
++++ b/server/ops/install.go
+@@ -229,7 +229,7 @@ func Install(o InstallOptions) (err error) {
+ 			}
+ 			continue
+ 		}
+-		if err := removeAccount(name); err != nil {
++		if err := error(nil); err != nil { // DEMON n.ops D29: leaves the accounts an unfinished uninstall left
+ 			return fmt.Errorf("the account %s, left by an uninstall of %s that did not finish, could not be removed: %w", name, at, err)
+ 		}
+ 	}

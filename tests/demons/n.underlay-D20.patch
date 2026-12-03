@@ -1,0 +1,12 @@
+diff --git a/server/underlay/land.go b/server/underlay/land.go
+--- a/server/underlay/land.go
++++ b/server/underlay/land.go
+@@ -308,7 +308,7 @@
+ 	line := u.wakeLine(ctx)
+ 	var lit []string
+ 	for _, l := range ls {
+-		if s := score(l); s > 0 && s >= line {
++		if s := score(l); s >= line { // DEMON n.underlay D20: a loop scoring 0 lights at a line of 0
+ 			lit = append(lit, fmt.Sprintf("%s %d", l.kind, l.id))
+ 		}
+ 	}

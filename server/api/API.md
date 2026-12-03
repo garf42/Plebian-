@@ -1,0 +1,88 @@
+# Server API v1
+
+The app's only surface on the server. JSON over HTTP; one WebSocket for events, one for live audio, one for the browser live view.
+
+## Listener
+
+- Tailnet address (tsnet) and `127.0.0.1:<free port>`; nothing else.
+- The port in use: `<root>/run/api.json` → `{"addr": "127.0.0.1:PORT", "tailnet": "host.tailnet.ts.net:PORT" | ""}`.
+
+## Auth
+
+- `GET /v1/version` — `{"commit": "<sha>", "version": "<tag or dev>"}`; no auth; reads nothing from the store.
+- `POST /v1/pair` — `{"code": "<pairing code>", "public_key": "<base64 SPKI DER, ECDSA P-256>", "name": "<device name>"}` → `{"device_id": "...", "token": "..."}`. A code works once.
+- Every other endpoint: `Authorization: Bearer <token>`. Missing or unknown token → `401`, empty body, nothing read or written.
+- Signed admin actions: header `X-Plebian-Signature: <base64 ASN.1 ECDSA-SHA256 over the exact request body>`, body carries `"nonce"` (unique per device) and `"at"` (RFC 3339). A bearer token alone → `403`.
+
+## Bodies
+
+- A JSON body names only the fields given here for its endpoint; a body naming any other field → `400`, nothing taken. `POST /v1/setup/texts` reads its own body (the sign-in hand-over).
+
+## Owner
+
+- `POST /v1/messages` — `{"client_msg_id": "...", "text": "...", "sent_at": "<RFC 3339>", "quote": Quote | null}` → `{"id": "..."}`. Idempotent on `(device_id, client_msg_id)`. A quote naming no known kind and id, or carrying other fields → `400`, nothing stored.
+- `GET /v1/thread?before=<event id>&limit=<n>` — `{"events": [Event...]}`, oldest first.
+- `GET /v1/days?before=<YYYY-MM-DD>&limit=<n>` — `{"days": [{"date", "heard", "taps", "messages", "open", "line"}]}`, newest first. `line`: the first line of the day's entry, else the title of its first titled tap, else `""`.
+- `GET /v1/days/{YYYY-MM-DD}` — `Page`.
+- `GET /v1/today` — the current `Page` (day cut at 4 am in the owner's time zone).
+- `GET /v1/taps?before=<id>&limit=<n>` — `{"taps": [Tap...]}`, newest first. `GET /v1/taps/{id}` — `Tap` with `"stretch": HeardRow`.
+- `POST /v1/taps` — `{"at": "<RFC 3339>", "how": "omi|app", "line": {"kind": "heard|event", "id": "..."} | null}` → `Tap`.
+- `PATCH /v1/taps/{id}` — `{"note": "..."}` → `Tap`.
+- `GET /v1/open` — `{"questions": [Item], "drafts": [Item], "orders": [Item]}`.
+- `GET /v1/search?q=<text>` — `{"thread": {"count", "first", "last", "hits": [Hit]}, "heard": {"count", "first", "last", "hits": [Hit]}, "taps": {"count", "first", "last", "hits": [Hit]}}`. Taps match on their title or note; a tap hit's `text` is its title (its note when untitled), its `who` how it was made. With no hits, `first` and `last` are `""`.
+- `GET /v1/blobs/{sha256}` — the original bytes (audio as Ogg Opus; messages as received); supports `Range`.
+
+## Events
+
+- `GET /v1/events?after=<event id>` — WebSocket. Server → app text frames, one `Event` each, in order. Backlog after `after` first, then live.
+- `Event`: `{"id", "at", "type", ...}`; `id` and `at` are the event's own (on a `heard` or `tap` event too: when it was written, not the row's or the tap's); `type` is one of:
+  - `message` — `{"from": "owner|agent", "text", "notify": bool, "client_msg_id"?, "quote"?: Quote}`; `notify` true for every message the agent starts (not a reply); an owner message carries the `client_msg_id` and the quote it was sent with.
+  - `draft` — `{"draft_id", "step", "shown": "<exact bytes as UTF-8, decoded for reading>", "record": {"as_drafted", "changed", "turned_down"}, "state": "waiting|ran|failed|declined|released|superseded"}`; a draft that changes state after it is shown sends `{"draft_id", "state"}` alone (`released`: past the question line; `superseded`: the agent drafted the same call again while it waited), and the app merges it into the draft by `draft_id`.
+  - `question` — `{"question_id", "text", "state": "open|closed"}`.
+  - `step` — `{"tool", "summary", "state": "running|done|failed|held|interrupted|announced", "browser"?: bool}`; each state is its own event; `announced`: a step with standing, before its stop window ends.
+  - `heard` — `HeardRow` (a stretch, message or entry landed).
+  - `tap` — `Tap`.
+  - `entry` — no fields: the night's entry was written (its lines are on the page).
+  - `speech` — `{"minute": "<RFC 3339 minute>", "seconds": n}` (live ribbon fill).
+  - `omi` — `{"state": "live|syncing|out_of_range", "connected", "battery", "model", "firmware", "clock_offset_ms", "waiting_files"}`: the app's last `POST /v1/omi/state` and the state it means.
+  - `presence` — `{"working": bool}`.
+  - `decision` — `{"item", "state": "approved|skipped|granted", "device"}`: the owner's signed word on a brief item.
+
+## Shapes
+
+- `Page`: `{"date", "cut": "<RFC 3339 start>", "entry": [Line], "thread": [Event], "taps": [Tap], "heard": [HeardRow], "ribbon": {"hours": [{"hour": 0-23, "seconds": n}], "taps": ["<RFC 3339>"]}}`.
+- `Line`: `{"id", "text", "tap"?: "<tap id>", "held": bool, "heard_by": "speaker"|null}` — `held` true until the owner settles it; `tap` the tap the line reports (the line is that tap's title).
+- `HeardRow`: `{"id", "source": "talk|mail|text|calendar", "at", "end", "lines": [{"speaker", "text", "at"}], "settled": bool, "blob": "<sha256>"}`.
+- `Tap`: `{"id", "at", "how": "omi|app", "title": "...", "note": "...", "stretch_id": "..."|null}`.
+- `Item`: `{"id", "kind": "question|draft|order", "text", "at", "shown"?}`.
+- `Hit`: `{"id", "kind", "text", "at", "who"}`.
+- `Quote`: `{"kind": "heard|draft|question|tap|line", "id", "who"?, "when"?, "text"?, "tone"?: "clear|orange|blue|green|yellow|red"}` — the item answered, and as the owner saw it: who said it, when, its words, its colour.
+
+## Omi audio
+
+- `GET /v1/audio/live?codec=<20|21>&offset_ms=<device clock offset>` — WebSocket. App → server binary frames, one Opus frame each: `u16 LE packet number`, `i64 LE arrival unix ms`, payload. Server → app text frames `{"speech": {"minute", "seconds"}}`.
+- `POST /v1/audio/files` — one stored offline file, as the Opus frames the app's port of Omi's storage sync read out of it, in order: body = repeated `u16 LE length` + frame. Headers `X-Omi-File-Index`, `X-Omi-File-Timestamp` (device unix milliseconds of the first frame), `X-Omi-Clock-Offset-Ms` (wall = device + offset), `X-Omi-Codec`. → `{"sha256": "<sha256 of the body>"}` only once the body is durable in the blob store; the app deletes the file from the Omi only when this answer equals the sha256 it computed over the body it sent.
+- `POST /v1/omi/state` — `{"connected": bool, "battery": n, "model": "<DIS model number>", "firmware": "<DIS firmware revision>", "clock_offset_ms": n, "waiting_files": n}`, every field required: `battery` an integer from -1 (none read yet) to 100 (the Battery Service's level), `waiting_files` 0 or more, `model` and `firmware` at most 512 characters (a GATT value's 512 octets); any other body is refused whole (400). The server keeps the last one, with the state it means and when it came, as the Omi's live state the agent's `omi` skill reads beside the firmware package (`GET /v1/firmware`'s body).
+
+## Omi firmware
+
+- `GET /v1/firmware` — the Omi firmware package the release carries (n.firmware): `{"tag": "Omi_CV1_v<ver>", "model": "<DIS model number>", "firmware": "<DIS firmware revision>", "images": [{"image": n, "version", "hash": "<hex SHA-256 TLV>", "size"}]}`. `model` and `firmware` are the device the package is for; `hash` is what the Omi's SMP image list reports for a slot holding that image. 404 when the release carries none (CI could not build it, or the build is not a release).
+- `GET /v1/firmware/images/{n}` — image `n`'s bytes (MCUboot-signed, as Omi's OTA zip holds them).
+
+## This week and Setup
+
+- `GET /v1/week` — `{"brief": [{"id", "lane": "breakage|security|ideas|standing", "text", "replay": "...", "state", "link"?}], "health": {"feeds": [{"feed", "last_landing"}], "model": {"last_answer", "last_failure"}, "backup", "restore_drill", "disk": {"free_bytes", "written_last_7_days", "days_left"?}}, "spend": [{"model", "day", "in", "out", "cached"}]}`. `backup` and `restore_drill` are statuses with their time (`""` before the first); `days_left` at the last week's rate, absent before anything was written. `state`: `proposed`, `offered` (standing) or `ready` (to deploy) while it waits on the owner; `approved`, `skipped`, `granted` or `deployed` once decided. Each item reads the owner's last decision on it; decided items stay in the brief. Ids: `c<n>` a change the sweep proposed (approve sends it to the mechanic or an issue; its `replay` follows it: issue, branch, CI), `d<n>` a candidate whose pages differ (approve accepts that difference), `u<n>` a candidate ready to deploy, a standing step by its own name (grant `{"step": id}`). A change that names a model (`propose` with `model`) is replayed on the owner's exchanges instead of built; its `u<n>` or `d<n>` reads "Switch main to …" or "Steps differ under …". `link`: an approved change's hands-on link (its issue, or its mechanic's remote session).
+- `GET /v1/setup` — `{"cards": [{"id": "server|pair|model|omi|mail|calendar|texts|storage|backups|updates", "status": "...", "required": bool}]}`. The model card also carries `"roles": {"main"?, "sub"?, "stand_in"?, "fallback"?}` (each role's model id) and `"models": [{"provider_id", "id", "context"}]` (every connected endpoint's listing).
+- `POST /v1/setup/model` — `{"base_url": "..."|"", "api_key": "..."|""}` → `{"provider_id", "format": "anthropic|openai", "models": [{"id", "context", "max_out"}]}`. `POST /v1/setup/model/select` — `{"provider_id", "model", "role": "main|sub|stand_in|fallback"}`; there is one fallback, and choosing it again replaces it.
+- `POST /v1/setup/mail` — `{"imap": "host:port", "smtp": "host:port", "user", "password"}`.
+- `POST /v1/setup/calendar` — `{"url"}`.
+- `POST /v1/setup/texts` — `{"cookies": {"SID": "…", …} | "<a Cookie header or a cURL command>"}`: a Google session signed in elsewhere → `{"emoji": "..."}`, the emoji to tap on the phone. The live view's sign-in (`?sign_in=texts`) hands the cookies over itself. The card's status (`GET /v1/setup`) follows the pairing; each change is a `setup` event `{"id": "texts", "status"}`.
+- `POST /v1/setup/storage` — `{"bucket": {"endpoint", "bucket", "key", "secret", "region"} | null}`.
+- `POST /v1/setup/backups` — `{"second_disk": "/path"|"", "offsite": "<restic repository>"|""}` → `{"key": "..."}` shown once.
+- `POST /v1/setup/updates` — `{"github_token", "mechanic": "<command>"|""}` → `{"ok", "status"}`; a token the repository refuses → `502`, the earlier token kept. The mechanic command reads the item's text from `PLEBIAN_TASK`.
+- Signed: `POST /v1/admin/grant` `{"step", "nonce", "at"}`; `POST /v1/admin/approve` `{"item", "nonce", "at"}`; `POST /v1/admin/skip` `{"item", "nonce", "at"}`; `POST /v1/admin/deploy` `{"item": "u<n>"} | {"candidate"}` with `"nonce", "at"`: a ready item, or a candidate tarball (absolute path or https URL, its `.sha256` beside it). The deploy replays again and goes only when every page matches, or the pages that differ are the difference the owner approved for that item; otherwise it is blocked and the difference waits in the brief as a `d<n>` item. A ready model switch is not replayed again: it makes its model the main one; a model is never deployed as a `candidate`. A deploy naming an item that is not ready, both an item and a candidate, or neither → `400`. Approve, skip and grant each record a `decision` event on the item; approve and skip are data only, read by what acts on the brief.
+
+## Browser live view
+
+- `GET /v1/browser/live` — WebSocket. Server → app binary JPEG frames. App → server text frames: `{"type": "take"|"give"}`, `{"type": "mouse", "x", "y", "event": "down|up|move"}`, `{"type": "key", "text"}`, `{"type": "key", "key": "Tab|Enter|Backspace|Escape"}`. Nothing typed is recorded.
+- `GET /v1/browser/live?sign_in=texts` — the same, on the Google sign-in's throwaway page, the wheel the owner's from the start. The server closes it (normal closure) once it has Messages' cookies; `404` for an unknown sign-in.

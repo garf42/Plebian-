@@ -12,12 +12,12 @@ spec: PL-02 step 2, PL-04, PL-06 (firmware over Bluetooth); Omi firmware `omi/fi
 - the source diff against the tag touches only the double-tap branch
 - a double-tap with a phone connected behaves exactly as in the stock firmware
 - the package is built in public CI from the pinned tag and installs from the app over the same DFU path Omi's app uses
-- when CI cannot build it, the build ships without it and the app hides the firmware card; nothing else depends on this node
+- when CI cannot build it, the build ships without it and the app hides the firmware card; nothing else depends on the DFU package
 
 ## oracle
 type: derivable
 risk: semantic
-fixtures: the button state machine compiled for the host with a fake haptic and a fake connection flag (`tests/firmware/`)
+fixtures: the button state machine compiled for the host with a fake haptic and a fake connection flag (`tests/firmware/`: the tag's own `button.c`, `button.h` and `omi.conf`, checked equal to the tag by `firmware/build.sh`, with `host/stubs.h` and `host/harness.c`; tap sequences recorded from Omi's own simulator suite at the tag); the Omi simulator's SMP server and MCUboot (`tests/fixtures/omi/smp.go`) for the app's update
 
 ## metamorphic relations
 [BINDING] origin: specified
@@ -25,12 +25,61 @@ fixtures: the button state machine compiled for the host with a fake haptic and 
 
 ## demons
 - D1: plays the long buzz on every double-tap, connected or not
-  kill_test: tests/firmware/test_long_buzz_only_disconnected
-  negative_check: pending
-  status: live
+  kill_test: tests/firmware/firmware_test.go TestLongBuzzOnlyDisconnected (and MR-1, TestConnectedTapsMatchStock)
+  negative_check: seen red (2026-12-01, go test ./tests/firmware, the patch's condition replaced by `if (1)`) — "a double-tap with a phone connected buzzed long: [notify 5 notify 2 haptic 500 notify 5]"; MR-1 — "double-tap: stock [notify 5 notify 2 notify 5], patched [notify 5 notify 2 haptic 500 notify 5]"
+  status: killed
+- D2: the patch reaches outside the double-tap branch (a tap window or another branch changed), so the stock firmware's behaviour changes elsewhere
+  kill_test: tests/firmware/firmware_test.go TestPatchTouchesOnlyDoubleTapBranch
+  negative_check: seen red (2026-12-01, go test ./tests/firmware, the patch also moving DOUBLE_TAP_WINDOW 600 → 700) — "the patch changes button.c outside lines 220–226 (the double-tap branch)"
+  status: killed
+- D3: a release CI could not build the package for still offers an earlier release's package
+  kill_test: tests/api/firmware_test.go TestReleaseWithoutPackageServesNone
+  negative_check: seen red (2026-12-01, go test ./tests/api, FetchFirmware keeping the root's firmware directory) — "a release without the package offers one: 200 {"firmware":"3.0.24",…}"
+  status: killed
+- D4: the update counts as installed once the transport finishes (the reset answered), not when the Omi comes back running the package
+  kill_test: app/test/app_device/test_firmware_update_test.dart ("an update the Omi does not come back on is not counted installed")
+  negative_check: seen red (2026-12-01, flutter test, the image check after the restart removed) — Expected: true / Actual: <null>
+  status: killed
+- D5: the card offers the package to an Omi of another model or firmware revision (G004)
+  kill_test: app/test/app_device/test_firmware_update_test.dart ("the card offers the package only to the Omi it is built for, and not once it runs it")
+  negative_check: seen red (2026-12-01, flutter test, the model and revision comparison removed) — Expected: null / Actual: <Instance of 'FirmwareOffer'> — another firmware revision
+  status: killed
+- D6: the update erases the Omi's app settings after the confirm, not before it (Nordic's library order Validate, Upload, EraseStorage, Confirm, Reset broken)
+  kill_test: app/test/app_device/test_firmware_update_test.dart ("install runs Omi's update and the Omi comes back on the package")
+  negative_check: seen red (2026-12-01, flutter test locally, the EraseStorage step moved after Confirm in dfu) — test_firmware_update_test.dart 67:5: Which: at location [7] is 'confirm' instead of 'erase'
+  status: killed
+- D7: each caller gets its own SMP client on the link (its own queue and sequence numbers), so the card's check and the update, or two checks, have two requests in flight (the code as of c929867)
+  kill_test: app/test/app_device/test_firmware_update_test.dart ("install runs Omi's update and the Omi comes back on the package"; "a relink's firmware check still asking the server sends its request after the update's")
+  negative_check: seen red (2026-12-01, flutter test locally, OmiDevice.smp a getter making a new Smp per use, as at c929867) — test_firmware_update_test.dart 77:5: Expected: <0> Actual: <1> one SMP request in flight; 87:5: Expected: <0> Actual: <2> one SMP request in flight on the link
+  status: killed
+- D8: the update asks the transport for a link of its own before it starts, as Nordic's manager opens its own GATT client
+  kill_test: app/test/app_device/test_firmware_update_test.dart ("install runs Omi's update and the Omi comes back on the package"); at the radio, n.app_device D5
+  negative_check: seen red (2026-12-01, flutter test locally, installFirmware calling d.t.connect() before dfu) — test_firmware_update_test.dart 78:5: Expected: <1> Actual: <2> the link is asked for only once the restart dropped it
+  status: killed
+- D9: moving firmware/omi.pin to another Omi release leaves the agent's omi skill describing the old one (its citations, its button times, link count, quiet pause, model and revision)
+  kill_test: tests/firmware/skill_test.go TestOmiSkillMatchesPin
+  negative_check: seen red (2026-12-01, go test ./tests/firmware locally, omi.pin moved to Omi_CV1_v3.0.25 at another commit) — skill_test.go:54: the omi skill has no line stating ["Omi_CV1_v3.0.25" "0123456789abcdef0123456789abcdef01234567"]; skill_test.go:56: the omi skill cites no omi@0123456; skill_test.go:102: the omi skill cites omi@2fd0a9d, not the pinned commit
+  status: killed
+- D10: a pin move changes a value the skill states to one it already states elsewhere (the tap's 300 ms to 500, the long buzz's length), and a check that finds the value anywhere in the skill passes while the line that states it is wrong
+  kill_test: tests/firmware/skill_test.go TestOmiSkillMatchesPin
+  negative_check: seen red (2026-12-01, go test ./tests/firmware locally, the copy's TAP_THRESHOLD set to 500) — skill_test.go:60: the omi skill has no line stating ["shorter than 500 ms" "within 600 ms" "hold of 3000 ms" "TAP_THRESHOLD 500" "DOUBLE_TAP_WINDOW 600" "LONG_PRESS_TIME 3000"]
+  status: killed
+- D11: the oracle's copy of a tag file is edited where neither the host oracle nor the skill reads it (button.c's POWEROFF_RELEASE_WAIT_MS 60000 written 6000), so the copy the oracle and the omi skill stand on is no longer the tag's while every Go test stays green
+  kill_test: firmware/build.sh (commit check, cmp) (tests/demons/n.firmware-D11.patch; demons.yml firmware job)
+  negative_check: seen red (2026-12-02, firmware/build.sh locally on 3d7b51e with the patch, OMI_WORK in the session's scratchpad; go test ./tests/firmware green with it) — "tests/firmware/omi/button.c …/omi/firmware/omi/src/lib/core/button.c differ: char 4956, line 146", exit 1; without it build.sh passed the commit check (2fd0a9d9), every cmp, the patch and its commit, and stopped at the simulator gate's image pull (ghcr's blob host is not reachable from this session), which CI's firmware.yml runs
+  status: killed
+- D12: the app's CBOR writes and reads a length of 256 or more least significant byte first, so every test that decodes with the app's own codec (MemSmp) passes while the Omi's SMP server reads other lengths: its 2475-byte reassembly buffer read as 43,785, every upload packet sized past it and dropped
+  kill_test: app/test/support/seam_scenario.dart firmwareUpdate against `fixture omi` (app/test/app_device/fixture_seam_test.dart on the host; app/integration_test/device_seam_test.dart on the emulator) (tests/demons/n.firmware-D12.patch)
+  negative_check: seen red (2026-12-02, flutter test on the host against the server under test and fixture omi built from wf/r5-proof, the patch on 3d7b51e, the package's image at Omi's release size, n.proof D21) — fixture_seam_test.dart: TimeoutException after 0:03:30.000000, the simulator noting "smp packet longer than the reassembly buffer, dropped" 445 times after its one "smp params"; app/test/app_device/test_firmware_update_test.dart (MemSmp) green with it (+6), and the seam itself green with it while the package held a 107-byte image (one upload request); the emulator half not run with it; app.yml's app job installs it after the suite (red n.firmware-D12, fixture_seam_test.dart against the server under test and fixture omi), not yet seen red there
+  status: killed
 
 ## clauses
-(none yet)
+- [BINDING] origin: derived — C1: the package is Omi's own release build at the pinned tag and commit (its workflow's build-only path: prepare, the CV1 simulator gate, the build in the tag's digest-pinned image, stage) with the patch committed on top, and the oracle's copy of the source is the tag's (D2) kill_test: tests/firmware/firmware_test.go TestPatchTouchesOnlyDoubleTapBranch; firmware/build.sh (commit check, cmp)
+- [BINDING] origin: derived — C2: the root's firmware directory holds exactly the release's package, checked by its .sha256 and read through, or nothing (D3) kill_test: tests/api/firmware_test.go TestReleaseWithoutPackageServesNone
+- [BINDING] origin: derived — C3: the card shows only for a linked Omi whose DIS model and firmware revision are the package's and whose running image is not the package's (D5) kill_test: app/test/app_device/test_firmware_update_test.dart
+- [BINDING] origin: derived — C4: installed means the Omi came back within Omi's app's three minutes with the package's hash as its active image (D4) kill_test: app/test/app_device/test_firmware_update_test.dart; app/test/support/seam_scenario.dart firmwareUpdate against `fixture omi`
+- [BINDING] origin: derived — C5: the update is SMP write commands on the one link the app holds (DeviceTransport), in the order and sizes of Nordic's library as Omi's app sets it (confirm-only, app settings erased, one request in flight, 4-byte alignment), so it never asks Android for a second connection (n.app_device C2); one SMP client per linked Omi (OmiDevice.smp) carries the card's checks and the update, so one request is in flight on the link whoever asks (D6, D7, D8) kill_test: app/test/app_device/test_firmware_update_test.dart ("install runs Omi's update and the Omi comes back on the package"; "a relink's firmware check still asking the server sends its request after the update's"); app/test/support/seam_scenario.dart firmwareUpdate
+- [BINDING] origin: derived — C6: the agent's omi skill (server/tools/skills/omi/SKILL.md) names the tag and commit firmware/omi.pin names, every omi@ citation is that commit, and every file it cites is named by its path from the repository's root; each value it takes from the tag's button.c, omi.conf, main.c, haptic.c, battery_guard.h and safe_mode.c (copies firmware/build.sh checks equal to the tag's) is the copy's, in the line that states it beside the constant it cites (D9, D10) kill_test: tests/firmware/skill_test.go TestOmiSkillMatchesPin. What it cites from Omi's app and docs (30%, 20%, three minutes, the guide's estimates, 25.5 mm, 150 mAh) and from transport.c, battery.c, mic.c, custody.h, capture_mute.c, rtc.c and Kconfig is not held to the tag by a test
 
 ## open gaps
 - G004 — the owner's Omi model and firmware version

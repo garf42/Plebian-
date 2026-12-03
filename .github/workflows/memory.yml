@@ -1,0 +1,59 @@
+name: memory
+
+# TP-T16 (flat per-turn work on a million-turn store) and TP-T17 (a year-long thread
+# against a plain recent window) live through a million turns and two years of turns:
+# too long for every push. They run weekly, on demand, and when the memory's code or
+# these tests change.
+
+on:
+  schedule:
+    - cron: '17 3 * * 1'
+  workflow_dispatch:
+  push:
+    paths:
+      - 'server/store/**'
+      - 'server/grammar/**'
+      - 'server/ink/**'
+      - 'server/recall/**'
+      - 'server/assemble/**'
+      - 'server/budget/**' # TP-T16 times the controller's read of an opening
+      - 'server/loop/**' # both lives run through the loop (tests/kit)
+      - 'server/core/**'
+      - 'tests/recall/**'
+      - 'tests/fixtures/year/**'
+      - 'tests/kit/**'
+      - '.github/workflows/memory.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: memory-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  tp:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-22.04, ubuntu-22.04-arm]
+        test: [TestTP16FlatPerTurn, TestTP17Remembers]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: |
+            go.sum
+            tests/fixtures/go.sum
+      - name: ${{ matrix.test }}
+        env:
+          PLEBIAN_TP_LONG: '1'
+        run: go test -count=1 -v -timeout 290m -run '^${{ matrix.test }}$' ./tests/recall/ 2>&1 | tee run.log; exit ${PIPESTATUS[0]}
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: memory-${{ matrix.test }}-${{ runner.arch }}
+          path: run.log

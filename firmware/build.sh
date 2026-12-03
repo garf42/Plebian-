@@ -1,0 +1,75 @@
+#!/usr/bin/env bash
+# Plebian's Omi firmware package: Omi's own release build (.github/workflows/firmware_release.yml,
+# build-only path) at the tag firmware/omi.pin names, with firmware/long-buzz.patch committed on
+# top. Runs where that workflow runs: Linux amd64 with Docker (CI).
+#
+#   firmware/build.sh OUT_DIR
+#
+# Writes OUT_DIR/plebian-omi-firmware.zip (the OTA zip Omi's packaging makes), its .sha256, and
+# plebian-omi-firmware.json (the tag, the commit built, and the DIS model and firmware revision
+# the package is for). OMI_WORK (default: a temporary directory) keeps the Omi checkout, its
+# nRF Connect SDK workspace and the simulator's cache between runs.
+set -euo pipefail
+
+here=$(cd "$(dirname "$0")" && pwd)
+repo=$(dirname "$here")
+mkdir -p "$1"
+out=$(cd "$1" && pwd)
+. "$here/omi.pin"
+work=${OMI_WORK:-$(mktemp -d)}
+src=$work/omi
+mkdir -p "$work"
+
+# 1. The tag, at its pinned commit. The SDK workspace (omi/firmware/v2.9.0) survives a rerun.
+[ -d "$src/.git" ] || git init -q "$src"
+# The SDK workspace is no change to the source (the simulator gate reports a changed tree as dirty).
+grep -qx /omi/firmware/v2.9.0/ "$src/.git/info/exclude" 2>/dev/null || echo /omi/firmware/v2.9.0/ >> "$src/.git/info/exclude"
+git -C "$src" sparse-checkout set --no-cone /omi/firmware/ /.github/workflows/firmware_release.yml
+git -C "$src" fetch -q --depth 1 "$OMI_REPO" "+refs/tags/$OMI_TAG:refs/tags/$OMI_TAG"
+git -C "$src" checkout -qf --detach "refs/tags/$OMI_TAG"
+git -C "$src" clean -qfdx -e /omi/firmware/v2.9.0/
+built=$(git -C "$src" rev-parse HEAD)
+[ "$built" = "$OMI_COMMIT" ] || { echo "$OMI_TAG is at $built, not the pinned $OMI_COMMIT" >&2; exit 1; }
+
+# 2. The host oracle (tests/firmware) tests the tag's own files, and the agent's omi skill
+#    states the values of these (tests/firmware/skill_test.go).
+core=$src/omi/firmware/omi/src/lib/core
+cmp "$repo/tests/firmware/omi/button.c" "$core/button.c"
+cmp "$repo/tests/firmware/omi/button.h" "$core/button.h"
+cmp "$repo/tests/firmware/omi/omi.conf" "$src/omi/firmware/omi/omi.conf"
+cmp "$repo/tests/firmware/omi/battery_guard.h" "$core/battery_guard.h"
+for f in main.c haptic.c safe_mode.c; do cmp "$repo/tests/firmware/omi/$f" "$src/omi/firmware/omi/src/$f"; done
+
+# 3. The one change, as a commit on the tag (dated as the tag's commit, so its id is the same each run).
+git -C "$src" apply "$here/long-buzz.patch"
+when=$(git -C "$src" log -1 --format=%cI)
+GIT_AUTHOR_DATE=$when GIT_COMMITTER_DATE=$when git -C "$src" -c user.name=Plebian -c user.email=plebian@users.noreply.github.com \
+  commit -qam "Plebian: the longest buzz on a double-tap with no phone connected"
+built=$(git -C "$src" rev-parse HEAD)
+
+# 4. Omi's workflow, build-only path, step for step: prepare (stamps the version into omi.conf),
+#    the CV1 simulator gate, the build in its digest-pinned image, and stage (packages the OTA zip,
+#    refusing without the gate's passing report for exactly this source and version).
+cd "$src"
+export GITHUB_OUTPUT=$work/meta VERSION_INPUT= PUBLISH= INCLUDE_NETWORK_CORE=false
+: > "$GITHUB_OUTPUT"
+python3 omi/firmware/scripts/ci/cv1_release.py prepare
+ver=$(sed -n 's/^ver=//p' "$GITHUB_OUTPUT")
+image=$(sed -n 's/^ *CI_IMAGE: *//p' .github/workflows/firmware_release.yml)
+[ -n "$ver" ] && [ -n "$image" ] || { echo "the tag's workflow names no version or image" >&2; exit 1; }
+python3 omi/firmware/omi/sim/scenario_runner.py --cache "$work/cv1-sim" --jobs 4 --fuzz-seeds 40 \
+  --firmware-version "$ver" --report "$work/sim-report.json"
+docker run --rm -v "$src/omi/firmware:/omi/firmware" -e CMAKE_PREFIX_PATH=/opt/toolchains "$image" \
+  bash /omi/firmware/scripts/ci/build-cv1.sh
+if [ "$(stat -c %u omi/firmware/v2.9.0)" != "$(id -u)" ]; then sudo chown -R "$(id -u):$(id -g)" omi/firmware; fi
+rm -rf "$work/assets"
+BUILD=omi/firmware/v2.9.0/build SIM_REPORT=$work/sim-report.json OUT=$work/assets GITHUB_SHA=$built \
+  GITHUB_RUN_ID=${GITHUB_RUN_ID:-0} GITHUB_RUN_ATTEMPT=${GITHUB_RUN_ATTEMPT:-0} GITHUB_REPOSITORY=${GITHUB_REPOSITORY:-local} \
+  python3 omi/firmware/scripts/ci/cv1_release.py stage
+
+# 5. Plebian's release assets.
+model=$(sed -n 's/^CONFIG_BT_DIS_MODEL="\(.*\)"$/\1/p' omi/firmware/omi/omi.conf)
+cp "$work/assets/Omi_CV1_OTA_v$ver.zip" "$out/plebian-omi-firmware.zip"
+(cd "$out" && sha256sum plebian-omi-firmware.zip > plebian-omi-firmware.zip.sha256)
+printf '{"tag":"%s","commit":"%s","model":"%s","firmware":"%s"}\n' "$OMI_TAG" "$built" "$model" "$ver" > "$out/plebian-omi-firmware.json"
+ls -l "$out"

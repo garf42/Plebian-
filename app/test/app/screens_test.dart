@@ -1,0 +1,276 @@
+// Every screen against the fake server's fixture JSON: what it shows comes from
+// the API (MR-1: the same store rendered twice gives identical trees), and
+// raising the system font scale clips nothing and keeps every control reachable (MR-2).
+// Each screen's structure and order follow the reference prototype
+// (docs/design/reference/App.dc.html).
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:plebian/strings.dart';
+import 'package:plebian/ui/admin.dart';
+import 'package:plebian/ui/common.dart';
+import 'package:plebian/ui/journal.dart';
+import 'package:plebian/ui/kit.dart';
+import 'package:plebian/ui/parts.dart';
+import 'package:plebian/ui/shape.dart';
+import 'package:plebian/ui/shell.dart';
+
+import '../support/fakes.dart';
+import '../support/screens.dart';
+
+String tree(WidgetTester t) => [
+      for (final w in t.allWidgets)
+        switch (w) {
+          Text(:final data) => 'T:$data',
+          Act(:final label) => 'A:$label',
+          _ => w.runtimeType.toString(),
+        },
+    ].join('\n');
+
+Act act(WidgetTester t, bool Function(String) label) => t.widget<Act>(find.byWidgetPredicate((w) => w is Act && label(w.label)));
+
+Glass glassOf(WidgetTester t, String text) => t.widget<Glass>(find.ancestor(of: find.text(text), matching: find.byType(Glass)).first);
+
+void main() {
+  testWidgets("chat: today's row on top, then the thread, the owner's words with their quote, the cart, and the composer", (t) async {
+    phone(t);
+    final m = await model(FakeApi());
+    await t.pumpWidget(host(m, const Shell()));
+    await t.pumpAndSettle();
+    expect(find.text('SUNDAY'), findsOneWidget);
+    expect(find.text('NOV 15'), findsOneWidget, reason: "the day row's date, as Journal shows it");
+    expect(find.descendant(of: find.byType(DayRow), matching: find.byType(Mark)), findsOneWidget, reason: 'the day row marks its tap');
+    expect(find.bySemanticsLabel(RegExp('1 ${S.tapsCount}')), findsOneWidget, reason: 'the day row reads its taps');
+    expect(t.getRect(find.text('SUNDAY')).top, lessThan(t.getRect(find.text('Morning. 28 orders wait on your word.')).top), reason: "today's row tops the thread");
+    expect(find.byType(Claim), findsNothing, reason: "claims wait on the day's page");
+    expect(find.text('hold them till monday'), findsOneWidget);
+    expect(find.text('Who is the second voice at 2:09?'), findsOneWidget);
+    // The owner's message shows the quote it answered, in the quote's colour.
+    final sent = find.ancestor(of: find.text('he said fifty'), matching: find.byType(Message));
+    final quote = t.widget<QuoteBox>(find.descendant(of: sent, matching: find.byType(QuoteBox)));
+    expect(quote.kind, Kind.yellow);
+    expect(quote.text, 'Dale quoted the culvert pipe.');
+    // The browser's held order is a cart: what it would submit, its page on the stamp row, the circle to its full view.
+    expect(find.text('item=deck-screws-3in&qty=2&pickup=monday'), findsOneWidget);
+    expect(find.text('LUMBERYARD.EXAMPLE/CART'), findsOneWidget);
+    expect(find.bySemanticsLabel('${S.open}: lumberyard.example/cart'), findsOneWidget);
+    expect(find.bySemanticsLabel(S.send), findsOneWidget);
+  });
+
+  testWidgets('the cart opens on its full view, which offers only discussion', (t) async {
+    phone(t);
+    final m = await model(FakeApi());
+    await t.pumpWidget(host(m, const Shell()));
+    await t.pumpAndSettle();
+    act(t, (l) => l == '${S.open}: lumberyard.example/cart').onTap();
+    await t.pumpAndSettle();
+    expect(find.byType(CartPage), findsOneWidget);
+    expect(find.textContaining('origin: https://lumberyard.example'), findsOneWidget, reason: 'everything it would send, nothing left out');
+    final circles = [for (final d in t.widgetList<Disc>(find.descendant(of: find.byType(CartPage), matching: find.byType(Disc)))) d.label];
+    expect(circles.where((l) => l != S.back), ['${S.discuss}: lumberyard.example/cart'], reason: "no place, no drop: only the owner's words");
+    act(t, (l) => l == '${S.discuss}: lumberyard.example/cart').onTap();
+    await t.pumpAndSettle();
+    expect(m.quote?.kind, 'draft');
+    expect(m.quote?.tone, Kind.yellow.name);
+  });
+
+  testWidgets('discussing an item quotes it in its own colour', (t) async {
+    phone(t);
+    final m = await model(FakeApi());
+    await t.pumpWidget(host(m, const Shell()));
+    await t.pumpAndSettle();
+    act(t, (l) => l.startsWith('${S.answer}: Who is')).onTap();
+    await t.pumpAndSettle();
+    expect(m.quote?.tone, Kind.yellow.name, reason: 'a question is yellow');
+    expect(t.widget<QuoteBox>(find.descendant(of: find.byType(Composer), matching: find.byType(QuoteBox))).kind, Kind.yellow);
+    act(t, (l) => l == 'hold them till monday').onTap();
+    await t.pumpAndSettle();
+    expect(t.widget<QuoteBox>(find.descendant(of: find.byType(Composer), matching: find.byType(QuoteBox))).kind, Kind.orange, reason: "the owner's words are orange");
+  });
+
+  testWidgets('the day page: header, the entry, claims, then taps and messages in time order, the heard door', (t) async {
+    phone(t);
+    final m = await model(FakeApi());
+    await t.pumpWidget(host(m, const DayPage('2026-11-15')));
+    await t.pumpAndSettle();
+    double top(Finder f) => t.getRect(f).top;
+    final order = [
+      top(find.text('SUNDAY')),
+      top(find.text('You held the orders till Monday.')),
+      top(find.byType(Claim)),
+      top(find.text('Morning. 28 orders wait on your word.')),
+      top(find.byType(TapGrow)),
+      top(find.bySemanticsLabel('${S.heardTitle} 2')),
+    ];
+    expect(order, orderedEquals([...order]..sort()));
+    expect(find.byType(HeardLine), findsNothing, reason: 'heard lines appear only inside taps and behind the door');
+    final entry = t.getRect(find.ancestor(of: find.text('You held the orders till Monday.'), matching: find.byType(Glass)).first).width;
+    expect(entry, lessThanOrEqualTo(t.getRect(find.byType(Claim)).width * G.agent + .5), reason: 'the entry is at most 86% wide');
+  });
+
+  testWidgets('journal: day rows carry their line; search rows are coloured by source, taps included, and a tap opens on Taps', (t) async {
+    phone(t);
+    final m = await model(FakeApi());
+    m.setTab(1);
+    await t.pumpWidget(host(m, const Shell()));
+    await t.pumpAndSettle();
+    expect(find.descendant(of: find.byType(JournalPane), matching: find.text('Dale quoted the culvert pipe.')), findsOneWidget, reason: "Sunday's line");
+    m.search.text = 'culvert';
+    await t.pumpAndSettle();
+    final results = find.byType(JournalPane);
+    Kind kindOf(String text) => t.widget<Glass>(find.ancestor(of: find.descendant(of: results, matching: find.text(text)), matching: find.byType(Glass)).first).kind;
+    expect(kindOf('what did dale quote for the culvert pipe'), Kind.orange);
+    expect(kindOf('culvert pipe three forty'), Kind.blue);
+    expect(kindOf('Dale quoted the culvert pipe'), Kind.clear);
+    act(t, (l) => l.startsWith('${S.tap}${S.dot}')).onTap();
+    await t.pumpAndSettle();
+    expect(m.search.text, isEmpty);
+    expect(m.journalTaps, isTrue);
+    expect(m.tapsOpen, contains('taps:t1'));
+    expect(find.byType(HeardLine), findsWidgets, reason: 'the tap is open');
+  });
+
+  testWidgets('proposals: pending items counted, decided ones behind the archive door; deny is a signed skip', (t) async {
+    phone(t);
+    final api = FakeApi();
+    final m = await model(api);
+    m
+      ..setTab(4)
+      ..toggleSection('proposals');
+    await t.pumpWidget(host(m, const Shell()));
+    await t.pumpAndSettle();
+    expect(find.descendant(of: find.byType(CountBadge), matching: find.text('3')), findsOneWidget);
+    expect(find.text('Search could suggest the taps near a day you open.'), findsNothing, reason: 'decided items are in the archive');
+    expect(find.bySemanticsLabel('${S.archive} 2'), findsOneWidget);
+    act(t, (l) => l.startsWith('${S.security}${S.dot}Tailscale')).onTap();
+    await t.pumpAndSettle();
+    act(t, (l) => l == '${S.deny}: Tailscale has a security patch out.').onTap();
+    await t.pumpAndSettle();
+    final skip = api.sent('/v1/admin/skip').single;
+    expect(skip.headers['X-Plebian-Signature'], isNotNull, reason: 'signed like approve');
+    act(t, (l) => l == '${S.archive} 2').onTap();
+    await t.pumpAndSettle();
+    expect(find.byType(ArchivePage), findsOneWidget);
+    expect(glassOf(t, 'Search could suggest the taps near a day you open.').kind, Kind.green);
+    expect(glassOf(t, 'An Omi firmware update is out.').kind, Kind.red);
+    expect(glassOf(t, 'An Omi firmware update is out.').open, isFalse);
+  });
+
+  testWidgets('a decision sweeps the proposal to its colour, then it is consumed into the archive door', (t) async {
+    phone(t);
+    final api = FakeApi();
+    final m = await model(api);
+    m
+      ..setTab(4)
+      ..toggleSection('proposals');
+    await t.pumpWidget(host(m, const Shell()));
+    await t.pumpAndSettle();
+    ((api.routes['GET /v1/week']! as Map)['brief'] as List).cast<Map>().firstWhere((b) => b['id'] == 'p1')['state'] = 'approved';
+    m.refresh();
+    await t.pump();
+    await t.pump();
+    expect(glassOf(t, 'Tailscale has a security patch out.').kind, Kind.green, reason: 'it sweeps to green in place');
+    await t.pumpAndSettle();
+    expect(find.text('Tailscale has a security patch out.'), findsNothing, reason: 'consumed');
+    expect(find.bySemanticsLabel('${S.archive} 3'), findsOneWidget, reason: "the door's count goes up");
+    expect(find.descendant(of: find.byType(CountBadge), matching: find.text('2')), findsOneWidget);
+  });
+
+  testWidgets('every glass box joins the scene with its kind, and a box on two pages keeps its identity', (t) async {
+    phone(t);
+    final scene = Scene();
+    final m = await model(FakeApi());
+    await t.pumpWidget(host(m, const Shell(), scene: scene));
+    await t.pumpAndSettle();
+    final ids = {for (final b in scene.bodies) b.id};
+    expect(ids, containsAll(['days:2026-11-15', 'chat:comp']), reason: "today's row is Journal's Sunday row");
+    final comp = scene.bodies.firstWhere((b) => b.id == 'chat:comp');
+    expect(comp.kind, Kind.vivid);
+    expect(comp.rect, isNotNull);
+    expect(scene.bodies.where((b) => b.nested), isNotEmpty, reason: 'boxes inside boxes say so');
+    m.setTab(1);
+    await t.pumpAndSettle();
+    expect(scene.bodies.where((b) => b.id == 'days:2026-11-15'), hasLength(2), reason: 'the same day row on chat and in Journal');
+    await t.pumpWidget(const SizedBox());
+    expect(scene.bodies, isEmpty, reason: 'a box leaves the scene with its screen');
+  });
+
+  testWidgets('a notification opens chat at its message', (t) async {
+    phone(t);
+    final m = await model(FakeApi());
+    m.setTab(1);
+    await t.pumpWidget(host(m, const Shell()));
+    await t.pumpAndSettle();
+    m.openAt('1');
+    await t.pumpAndSettle();
+    expect(m.tab, 0);
+    expect(m.focus, isNull);
+    expect(t.getRect(find.text('Morning. 28 orders wait on your word.')).top, greaterThan(0));
+  });
+
+  testWidgets("the Omi page's firmware card: Plebian's build of the Omi's own revision, installed by its circle", (t) async {
+    phone(t);
+    final m = await model(FakeApi());
+    screens['Omi']!.$2!(m);
+    await t.pumpWidget(host(m, const Shell()));
+    await t.pumpAndSettle();
+    expect(find.text('FIRMWARE'), findsOneWidget, reason: "the head's row only: this release carries no package");
+    final f = await model(FakeApi());
+    screens['Omi, firmware']!.$2!(f);
+    await t.pumpWidget(host(f, const Shell()));
+    await t.pumpAndSettle();
+    expect(find.text('FIRMWARE'), findsNWidgets(2), reason: "the head's row and the card");
+    f.toggleSection('firmware');
+    await t.pumpAndSettle();
+    expect(find.text('PLEBIAN · 2.0.10'), findsOneWidget);
+    act(t, (l) => l == '${S.install}: ${S.firmware} 2.0.10').onTap();
+    await t.pumpAndSettle();
+    expect(f.link.firmware, isNull, reason: 'the Omi came back on the package: nothing left to offer');
+    expect(find.text('FIRMWARE'), findsOneWidget, reason: 'the card is gone');
+  });
+
+  testWidgets('the nav marks the current page and moves between them', (t) async {
+    phone(t);
+    final m = await model(FakeApi());
+    await t.pumpWidget(host(m, const Shell()));
+    await t.pumpAndSettle();
+    await t.tap(find.bySemanticsLabel(S.menu));
+    await t.pumpAndSettle();
+    expect(t.widget<Act>(find.byWidgetPredicate((w) => w is Act && w.label == S.chat)).selected, isTrue);
+    await t.tap(find.bySemanticsLabel(RegExp('^${S.tasks}')));
+    await t.pumpAndSettle();
+    expect(m.tab, 2);
+  });
+
+  for (final MapEntry(key: name, value: (screen, prep)) in screens.entries) {
+    testWidgets('MR-1 $name: the same store renders the same tree', (t) async {
+      phone(t);
+      final a = await model(FakeApi());
+      prep?.call(a);
+      await t.pumpWidget(host(a, screen()));
+      await t.pumpAndSettle();
+      final first = tree(t);
+      await t.pumpWidget(const SizedBox());
+      final b = await model(FakeApi());
+      prep?.call(b);
+      await t.pumpWidget(host(b, screen()));
+      await t.pumpAndSettle();
+      expect(tree(t), first);
+    });
+
+    testWidgets('MR-2 $name: at twice the font size nothing clips and every control is reachable', (t) async {
+      phone(t, textScale: 2);
+      final m = await model(FakeApi());
+      prep?.call(m);
+      await t.pumpWidget(host(m, screen()));
+      await t.pumpAndSettle();
+      expect(t.takeException(), isNull, reason: 'no overflow');
+      for (final e in find.byType(Act).evaluate().toList()) {
+        await t.ensureVisible(find.byWidget(e.widget));
+        await t.pumpAndSettle();
+        final box = e.renderObject! as RenderBox;
+        expect(box.hasSize && box.size.width > 0 && box.size.height > 0, isTrue, reason: '${(e.widget as Act).label} has no area');
+      }
+      expect(t.takeException(), isNull);
+    });
+  }
+}

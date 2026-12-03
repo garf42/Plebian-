@@ -1,0 +1,59 @@
+name: firmware
+
+# n.firmware: the Omi firmware package, Omi's own release build at the tag firmware/omi.pin
+# names with firmware/long-buzz.patch on top (firmware/build.sh). Nothing else waits on it:
+# the release calls this workflow and ships without the package when it fails, and the app
+# then shows no firmware card.
+on:
+  push:
+    branches: ['**']
+    paths: ['firmware/**', 'tests/firmware/**', '.github/workflows/firmware.yml']
+  workflow_dispatch:
+  workflow_call:
+    inputs:
+      ref:
+        description: the commit to build from
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: firmware-${{ inputs.ref || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  package:
+    # Omi's workflow runs on ubuntu-latest; its simulator gate runs its image as linux/amd64.
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - name: Host oracle (the tag's button.c, stock and patched)
+        run: go test -count=1 -v ./tests/firmware/
+      - name: nRF Connect SDK workspace (as Omi's workflow caches it)
+        uses: actions/cache@v6
+        with:
+          path: ${{ runner.temp }}/omi-fw/omi/omi/firmware/v2.9.0
+          key: ncs-v2.9.0-${{ runner.os }}-${{ hashFiles('firmware/omi.pin') }}
+      - name: Omi's release build at the pinned tag, with the patch
+        env:
+          OMI_WORK: ${{ runner.temp }}/omi-fw
+        run: firmware/build.sh dist
+      - uses: actions/upload-artifact@v7
+        with:
+          name: firmware
+          path: dist/plebian-omi-firmware*
+          if-no-files-found: error
+      - name: Omi's packaging evidence (simulator report, provenance, factory images)
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: firmware-evidence
+          path: ${{ runner.temp }}/omi-fw/assets/*
+          if-no-files-found: ignore

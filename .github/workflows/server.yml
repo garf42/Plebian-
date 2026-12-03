@@ -1,0 +1,351 @@
+name: server
+
+on:
+  push:
+    branches: ['**']
+  pull_request:
+  workflow_call:
+    outputs:
+      ok:
+        value: ${{ jobs.server.result }}
+
+permissions:
+  contents: read
+
+# A newer push to the same branch supersedes a run still going.
+concurrency:
+  group: server-${{ github.ref }}-${{ github.event_name }}
+  cancel-in-progress: true
+
+jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - run: python3 -I build/scripts/check.py build/
+      - run: python3 -I build/scripts/test_check.py
+      - run: python3 -I tests/acceptance/test_compare_runs.py
+      - run: python3 -I tests/acceptance/test_status.py
+      - run: python3 -I tests/acceptance/test_first_red.py
+      - run: python3 -I tests/acceptance/test_release_ask.py
+      - run: python3 -I tests/acceptance/test_gomods.py
+
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        # 22.04 (glibc 2.35) so the cgo build also runs on Debian 12 / Raspberry Pi OS bookworm.
+        runner: [ubuntu-22.04, ubuntu-22.04-arm]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: |
+            go.sum
+            tests/fixtures/go.sum
+            tests/acceptance/go.sum
+      - name: Host packages (fixtures and sandbox)
+        run: sudo apt-get update -qq && sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq libopus-dev espeak-ng bubblewrap pkg-config poppler-utils
+      - name: Arch
+        id: arch
+        run: echo "arch=$(go env GOARCH)" >> "$GITHUB_OUTPUT"
+      - name: Speech models (pinned in server/ops/speech.go)
+        id: speech
+        uses: actions/cache@v6
+        with:
+          path: ${{ runner.temp }}/speech
+          key: speech-${{ hashFiles('server/ops/speech.go') }}
+      - name: Fetch speech models
+        if: steps.speech.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p "$RUNNER_TEMP/speech" && cd "$RUNNER_TEMP/speech"
+          grep -o 'sherpaReleases + "[^"]*"' "$GITHUB_WORKSPACE/server/ops/speech.go" | sed 's/sherpaReleases + "//; s/"$//' | while read -r p; do
+            curl -sSfL --retry 5 --retry-all-errors -o "$(basename "$p")" "https://github.com/k2-fsa/sherpa-onnx/releases/download/$p"
+          done
+          for f in *.tar.bz2; do tar -xjf "$f"; done
+          ls -la
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+      - name: Browser bundle (server/browser/bundle, as each release ships it)
+        run: |
+          server/browser/bundle/build.sh "$RUNNER_TEMP/bundle"
+          tar -xzf "$RUNNER_TEMP"/bundle/plebian-browser-linux-*.tar.gz -C "$RUNNER_TEMP"
+          sudo "$RUNNER_TEMP/browser/node/bin/node" "$RUNNER_TEMP/browser/mcp/node_modules/playwright/cli.js" install-deps chromium
+          ls "$RUNNER_TEMP"/browser/chromium/*/chrome
+      - name: restic (pinned, prefab "restic 0.20.0"; checked against its release's SHA256SUMS)
+        run: |
+          cd "$RUNNER_TEMP" && rv=0.20.0 && ra=$(dpkg --print-architecture)
+          curl -sSfL --retry 5 --retry-all-errors -o "restic_${rv}_linux_${ra}.bz2" "https://github.com/restic/restic/releases/download/v${rv}/restic_${rv}_linux_${ra}.bz2"
+          curl -sSfL --retry 5 --retry-all-errors -o restic.SHA256SUMS "https://github.com/restic/restic/releases/download/v${rv}/SHA256SUMS"
+          grep " restic_${rv}_linux_${ra}.bz2\$" restic.SHA256SUMS | sha256sum -c -
+          bunzip2 -c "restic_${rv}_linux_${ra}.bz2" > restic && chmod 755 restic && ./restic version
+      - name: Go modules (a fetch that fails is tried again)
+        run: bash tests/gomods.sh . tests/fixtures
+      - name: Unit and node tests
+        id: unit
+        continue-on-error: true # acceptance still runs; the gate fails on this outcome
+        env:
+          PLEBIAN_SPEECH_MODELS: ${{ runner.temp }}/speech
+        run: |
+          go vet ./...
+          PLEBIAN_BROWSER_FROM=$RUNNER_TEMP/browser PLEBIAN_CHROME=$(ls "$RUNNER_TEMP"/browser/chromium/*/chrome | head -1) PLEBIAN_RESTIC=$RUNNER_TEMP/restic go test -count=1 ./... 2>&1 | tee unit.log; exit ${PIPESTATUS[0]}
+      - name: Fixtures
+        run: |
+          mkdir -p dist
+          cd tests/fixtures && go vet ./... && go test -count=1 ./... && go build -o "$GITHUB_WORKSPACE/dist/fixture" ./cmd/fixture
+      - name: Release artifact (built from this commit)
+        run: |
+          mkdir -p dist/plebian/bin dist/plebian/lib
+          CGO_ENABLED=1 go build -trimpath -ldflags "-s -w -X plebian/server/api.Commit=${GITHUB_SHA} -X plebian/server/api.Version=${GITHUB_REF_NAME} -extldflags '-Wl,-rpath,\$ORIGIN/../lib'" -o dist/plebian/bin/plebian ./server/cmd/plebian
+          cp "$(go env GOMODCACHE)"/github.com/k2-fsa/sherpa-onnx-go-linux@*/lib/$(uname -m)-unknown-linux-gnu/*.so dist/plebian/lib/
+          chmod 644 dist/plebian/lib/*.so
+          cp /usr/bin/bwrap dist/plebian/bin/bwrap
+          cp "$RUNNER_TEMP/restic" dist/plebian/bin/restic
+          ldd dist/plebian/bin/plebian
+          dist/plebian/bin/plebian version
+          cp LICENSE NOTICE.md dist/plebian/
+          tar -C dist -czf "dist/plebian-linux-${{ steps.arch.outputs.arch }}.tar.gz" plebian
+          (cd dist && sha256sum "plebian-linux-${{ steps.arch.outputs.arch }}.tar.gz" > "plebian-linux-${{ steps.arch.outputs.arch }}.tar.gz.sha256")
+      - run: echo "${{ steps.unit.outcome }}" > dist/unit.outcome && cp unit.log dist/ 2>/dev/null || true
+      - uses: actions/upload-artifact@v7
+        with:
+          name: build-${{ steps.arch.outputs.arch }}
+          path: |
+            dist/plebian-linux-*
+            dist/fixture
+            dist/unit.outcome
+            dist/unit.log
+
+  acceptance:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-22.04, ubuntu-22.04-arm]
+        # Shards run in parallel; each run is a separate process on its own runner.
+        shard: ['TestA0[1-4]|TestA1[013-5]|TestManifest|TestVersionIsCommitUnderTest|TestCheckStamps|TestSitesReachEveryAssertion|TestSitesKeyedBySite|TestAttempt|TestTreeReadsPastSkippedFile|TestAddedKeepsToWhatTheBoxLacks|TestAddedRunsWithAptsHooks|TestAddedUnitRecords|TestPackageStateIsNotInstalls|TestProcsReadProc|TestReadsTheOwnersFiles|TestNoInstallFileReadInProcess|TestNoReadIsNoRow|TestNoReadIsNoTree', 'TestA0[5-9]|TestA16|TestA18', 'TestA12|TestA17|TestA19|TestA20|TestNonVacuity']
+        run: [1, 2]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 70
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: |
+            go.sum
+            tests/fixtures/go.sum
+            tests/acceptance/go.sum
+      - name: Host packages (fixtures and sandbox)
+        run: sudo apt-get update -qq && sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq libopus-dev espeak-ng bubblewrap pkg-config poppler-utils
+      - name: Arch
+        id: arch
+        run: echo "arch=$(go env GOARCH)" >> "$GITHUB_OUTPUT"
+      - name: Speech models (pinned in server/ops/speech.go)
+        id: speech
+        uses: actions/cache@v6
+        with:
+          path: ${{ runner.temp }}/speech
+          key: speech-${{ hashFiles('server/ops/speech.go') }}
+      - name: Fetch speech models
+        if: steps.speech.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p "$RUNNER_TEMP/speech" && cd "$RUNNER_TEMP/speech"
+          grep -o 'sherpaReleases + "[^"]*"' "$GITHUB_WORKSPACE/server/ops/speech.go" | sed 's/sherpaReleases + "//; s/"$//' | while read -r p; do
+            curl -sSfL --retry 5 --retry-all-errors -o "$(basename "$p")" "https://github.com/k2-fsa/sherpa-onnx/releases/download/$p"
+          done
+          for f in *.tar.bz2; do tar -xjf "$f"; done
+          ls -la
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+      - name: Browser bundle (server/browser/bundle, as each release ships it)
+        run: |
+          server/browser/bundle/build.sh "$RUNNER_TEMP/bundle"
+          tar -xzf "$RUNNER_TEMP"/bundle/plebian-browser-linux-*.tar.gz -C "$RUNNER_TEMP"
+          sudo "$RUNNER_TEMP/browser/node/bin/node" "$RUNNER_TEMP/browser/mcp/node_modules/playwright/cli.js" install-deps chromium
+          ls "$RUNNER_TEMP"/browser/chromium/*/chrome
+      - uses: actions/download-artifact@v8
+        with:
+          name: build-${{ steps.arch.outputs.arch }}
+          path: dist
+      - name: Go modules (a fetch that fails is tried again)
+        run: bash tests/gomods.sh tests/acceptance
+      - name: Acceptance (shard, run ${{ matrix.run }})
+        continue-on-error: true
+        env:
+          PLEBIAN_ARTIFACT: ${{ github.workspace }}/dist/plebian-linux-${{ steps.arch.outputs.arch }}.tar.gz
+          PLEBIAN_COMMIT: ${{ github.sha }}
+          FIXTURE_BIN: ${{ github.workspace }}/dist/fixture
+          PLEBIAN_SPEECH_FROM: ${{ runner.temp }}/speech
+          PLEBIAN_BROWSER_FROM: ${{ runner.temp }}/browser
+          PLEBIAN_LIVE_KEY: ${{ secrets.PLEBIAN_LIVE_KEY }}
+          PLEBIAN_LIVE_BASE_URL: ${{ secrets.PLEBIAN_LIVE_BASE_URL }}
+        run: |
+          chmod +x dist/fixture
+          cd tests/acceptance && go test -count=1 -v -timeout 65m -run '^(${{ matrix.shard }})$' ./... 2>&1 | tee "../../run.log"; exit ${PIPESTATUS[0]}
+      - id: name
+        run: echo "n=$(echo '${{ matrix.shard }}' | sha256sum | cut -c1-8)" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: acc-${{ steps.arch.outputs.arch }}-${{ steps.name.outputs.n }}-run${{ matrix.run }}
+          path: run.log
+
+  # The owner's path on the owner's OS: current Raspberry Pi OS is built on Debian 13 "trixie"
+  # (raspberrypi.com, "Trixie — the new version of Raspberry Pi OS", October 2025), the one
+  # before it on Debian 12 "bookworm". A systemd container of each base on an arm64 runner,
+  # with only what --no-install-recommends brings (no user D-Bus, none of Chromium's
+  # libraries), takes the build job's artifact through .claude/skills/setup's steps
+  # (TestOwnerPath: install with the owner's zone, start, pair, the model, a message whose
+  # turn runs a sandboxed step, update, uninstall; TestTailnetPath: the sign-in link, the
+  # auth key, pairing over the tailnet), then A01–A03, each once. Not part of the gate.
+  # Also the probe of prefab "Playwright install-deps chromium" on both bases.
+  pi:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        debian: [trixie, bookworm]
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: |
+            go.sum
+            tests/fixtures/go.sum
+            tests/acceptance/go.sum
+      - uses: actions/download-artifact@v8
+        with:
+          name: build-arm64
+          path: dist
+      - name: Speech models (pinned in server/ops/speech.go)
+        id: speech
+        uses: actions/cache@v6
+        with:
+          path: ${{ runner.temp }}/speech
+          key: speech-${{ hashFiles('server/ops/speech.go') }}
+      - name: Fetch speech models
+        if: steps.speech.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p "$RUNNER_TEMP/speech" && cd "$RUNNER_TEMP/speech"
+          grep -o 'sherpaReleases + "[^"]*"' "$GITHUB_WORKSPACE/server/ops/speech.go" | sed 's/sherpaReleases + "//; s/"$//' | while read -r p; do
+            curl -sSfL --retry 5 --retry-all-errors -o "$(basename "$p")" "https://github.com/k2-fsa/sherpa-onnx/releases/download/$p"
+          done
+          for f in *.tar.bz2; do tar -xjf "$f"; done
+      - name: Browser bundle (server/browser/bundle, as each release ships it)
+        run: |
+          server/browser/bundle/build.sh "$RUNNER_TEMP/bundle"
+          tar -xzf "$RUNNER_TEMP"/bundle/plebian-browser-linux-*.tar.gz -C "$RUNNER_TEMP"
+      - name: Go modules (a fetch that fails is tried again)
+        run: CGO_ENABLED=0 bash tests/gomods.sh tests/acceptance
+      - name: The acceptance driver, built static for the box
+        run: cd tests/acceptance && CGO_ENABLED=0 go test -c -o "$RUNNER_TEMP/acceptance.test" .
+      - name: A systemd box on Debian ${{ matrix.debian }}, arm64
+        run: |
+          # The runner's Ubuntu 24.04 confines unprivileged user namespaces through AppArmor
+          # (kernel.apparmor_restrict_unprivileged_userns, an Ubuntu switch a Debian box does
+          # not have); the tools sandbox, bubblewrap as the tools account, needs them.
+          if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0; fi
+          # poppler-utils is there as on the runners: A01 removes it and checks install's apt path
+          # puts it back; Chromium's libraries are not, so TestOwnerPath runs Playwright's list.
+          docker build -t pi-box - <<'EOF'
+          FROM debian:${{ matrix.debian }}
+          RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends systemd systemd-sysv dbus libpam-systemd sudo ca-certificates curl python3 iproute2 libopus0 poppler-utils && apt-get clean
+          STOPSIGNAL SIGRTMIN+3
+          CMD ["/sbin/init"]
+          EOF
+          docker run -d --name pi --privileged --cgroupns=host -v /sys/fs/cgroup:/sys/fs/cgroup:rw --tmpfs /run --tmpfs /run/lock pi-box
+          for i in $(seq 1 150); do s=$(docker exec pi systemctl is-system-running 2>/dev/null || true); case "$s" in running|degraded) break;; esac; sleep 0.2; done
+          echo "box: $s"; docker exec pi sh -c '. /etc/os-release; echo "$PRETTY_NAME $(dpkg --print-architecture)"'
+          chmod +x dist/fixture
+          docker cp dist pi:/dist
+          docker cp "$RUNNER_TEMP/speech" pi:/speech
+          docker cp "$RUNNER_TEMP/browser" pi:/browser
+          docker cp "$RUNNER_TEMP/acceptance.test" pi:/acceptance.test
+      # The dry run exits 1 whenever it lists a missing package, as it does on a fresh box: the
+      # list is the record (the prefab row's evidence); install's own apt step is what the
+      # owner's path below tests.
+      - name: Playwright's list for the box (install-deps --dry-run)
+        run: docker exec pi /browser/node/bin/node /browser/mcp/node_modules/playwright/cli.js install-deps --dry-run chromium || echo "install-deps --dry-run exit $? (packages missing from the fresh box, listed above)"
+      - name: The owner's path, then A01–A03, in the box
+        run: |
+          docker exec -e PLEBIAN_ARTIFACT=/dist/plebian-linux-arm64.tar.gz -e PLEBIAN_COMMIT="$GITHUB_SHA" -e FIXTURE_BIN=/dist/fixture \
+            -e PLEBIAN_SPEECH_FROM=/speech -e PLEBIAN_BROWSER_FROM=/browser -w / pi \
+            /acceptance.test -test.run '^(TestOwnerPath|TestTailnetPath|TestA01|TestA02|TestA03|TestProcsReadProc)$' -test.v -test.timeout 50m 2>&1 | tee pi.log; exit ${PIPESTATUS[0]}
+      - name: The box's journal
+        if: always()
+        run: docker exec pi journalctl --no-pager -o short-iso > pi-journal.log 2>&1 || true
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: pi-arm64-${{ matrix.debian }}
+          path: |
+            pi.log
+            pi-journal.log
+
+  # The release's read of a run, driven with the runner's own token in every run whose gate
+  # jobs succeeded (needs: server; a red or cancelled gate skips it): status.py
+  # must find this run's gate jobs and read each one's SUMMARY from its log, as release.yml
+  # reads the cited run before it builds anything. That read was first made on a runner by a
+  # release's own ask, and failed there with its reason unsaid.
+  status:
+    needs: server
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v7
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh --version
+          python3 -I tests/acceptance/status.py show "$GITHUB_RUN_ID"
+
+  server:
+    needs: acceptance
+    if: always()
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [amd64, arm64]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: acc-${{ matrix.arch }}-*
+          path: logs
+      - uses: actions/download-artifact@v8
+        with:
+          name: build-${{ matrix.arch }}
+          path: build-out
+      - name: Both runs agree per assertion
+        run: |
+          cat logs/*-run1/run.log > run1.log
+          cat logs/*-run2/run.log > run2.log
+          python3 -I tests/acceptance/compare_runs.py run1.log run2.log | tee results.txt; exit ${PIPESTATUS[0]}
+      - name: Release gate (A01–A03 and every test of the proof pass in both runs)
+        if: always()
+        run: python3 -I tests/acceptance/compare_runs.py gate results.txt
+      - name: Unit and node tests passed
+        if: always()
+        run: |
+          grep -E -A4 "^--- FAIL" build-out/unit.log | head -60 || true
+          [ "$(cat build-out/unit.outcome)" = success ]
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: results-${{ matrix.arch }}
+          path: |
+            run1.log
+            run2.log
+            results.txt

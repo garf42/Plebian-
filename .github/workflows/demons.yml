@@ -1,0 +1,139 @@
+name: demons
+
+# Each acceptance-level demon is a patch in tests/demons/<node>-<D>.patch. The job builds
+# the release artifact and runs the scenario that is its kill test (in tests/acceptance, or
+# the module dir a row names) twice on one runner, through tests/demons/kill.sh: without the
+# demon, where the test must run and pass, then with the demon installed, where it must fail,
+# so a red is the demon's and not one the runner shows without it (n.proof D62); it prints
+# the assertions that went red (the line recorded in the node's negative_check, and a
+# first_red for tests/acceptance/first_red.py). build/scripts/check.py holds the job's steps
+# before the control to its DEMON_PREFIX as written, and the red as the last step (D80). The demons whose kill
+# test needs another workflow's tools are installed there: n.proof D26, D27, D33,
+# n.firmware D12 and n.app_device D9 by app.yml's app job (Flutter, the server under test,
+# the Omi simulator),
+# n.proof D31 by probes.yml's in-use job (MinIO).
+
+on:
+  push:
+    paths: ['tests/demons/**', '.github/workflows/demons.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: demons-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  demon:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {demon: n.ops-D1, scenario: TestA01}
+          - {demon: n.api-D2, scenario: TestA01}
+          - {demon: n.ops-D3, scenario: TestA20}
+          - {demon: n.ops-D61, scenario: TestA20}
+          - {demon: n.ops-D62, scenario: TestA20}
+          - {demon: n.ops-D63, scenario: TestA20}
+          - {demon: n.ops-D28, scenario: TestA01}
+          - {demon: n.ops-D29, scenario: TestA01}
+          - {demon: n.ops-D30, scenario: TestA01}
+          - {demon: n.ops-D31, scenario: TestA01}
+          - {demon: n.ops-D32, scenario: TestA01}
+          - {demon: n.ops-D39, scenario: TestA01}
+          - {demon: n.audio-D1, scenario: TestA06}
+          - {demon: n.audio-D2, scenario: TestA07}
+          - {demon: n.audio-D3, scenario: TestA05}
+          - {demon: n.proof-D2, scenario: TestNonVacuity/A10}
+          - {demon: n.proof-D25, scenario: TestNonVacuity/A02}
+          - {demon: n.proof-D36, scenario: TestA01}
+          - {demon: n.proof-D1, scenario: TestVersionIsCommitUnderTest}
+          - {demon: n.proof-D5, scenario: TestSpeechFixtureDeterministic, dir: tests/fixtures/speech}
+          - {demon: n.proof-D6, scenario: TestA14}
+          - {demon: n.proof-D7, scenario: TestA02}
+          - {demon: n.proof-D8, scenario: TestA06}
+          - {demon: n.loop-D63, scenario: TestA15}
+          - {demon: n.proof-D14, scenario: TestCheckStamps}
+          - {demon: n.proof-D16, scenario: TestAttempt}
+          - {demon: n.proof-D34, scenario: TestSitesKeyedBySite}
+          - {demon: n.proof-D17, scenario: TestSignedRequests, dir: tests/fixtures/s3}
+          - {demon: n.proof-D18, scenario: TestSigV4Suite, dir: tests/fixtures/s3}
+          - {demon: n.store-D7, scenario: TestBucketBlobs, dir: tests/store}
+          - {demon: n.store-D7, scenario: TestA18}
+          - {demon: n.loop-D19, scenario: TestLoopReadsItsModelsB, dir: tests/assemble}
+          - {demon: n.underlay-D20, scenario: TestDecoyLineFromClosedLoops, dir: tests/underlay}
+          - {demon: n.ops-D60, scenario: TestA01}
+          - {demon: n.proof-D41, scenario: TestA17}
+          - {demon: n.proof-D41, scenario: TestA20}
+          - {demon: n.proof-D42, scenario: TestA02}
+    runs-on: ubuntu-22.04
+    timeout-minutes: 40
+    env:
+      DEMON: ${{ matrix.demon }}
+      KILL_TEST: ${{ matrix.scenario }}
+      KILL_DIR: ${{ matrix.dir || 'tests/acceptance' }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: |
+            go.sum
+            tests/fixtures/go.sum
+            tests/acceptance/go.sum
+      - name: Host packages
+        run: sudo apt-get update -qq && sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq libopus-dev espeak-ng bubblewrap pkg-config poppler-utils
+      - name: Speech models (pinned in server/ops/speech.go)
+        id: speech
+        uses: actions/cache@v6
+        with:
+          path: ${{ runner.temp }}/speech
+          key: speech-${{ hashFiles('server/ops/speech.go') }}
+      - name: Fetch speech models
+        if: steps.speech.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p "$RUNNER_TEMP/speech" && cd "$RUNNER_TEMP/speech"
+          grep -o 'sherpaReleases + "[^"]*"' "$GITHUB_WORKSPACE/server/ops/speech.go" | sed 's/sherpaReleases + "//; s/"$//' | while read -r p; do
+            curl -sSfL --retry 5 --retry-all-errors -o "$(basename "$p")" "https://github.com/k2-fsa/sherpa-onnx/releases/download/$p"
+          done
+          for f in *.tar.bz2; do tar -xjf "$f"; done
+      - name: restic (pinned, checked against its release's SHA256SUMS)
+        run: |
+          cd "$RUNNER_TEMP" && rv=0.20.0 && ra=$(dpkg --print-architecture)
+          curl -sSfL --retry 5 --retry-all-errors -o "restic_${rv}_linux_${ra}.bz2" "https://github.com/restic/restic/releases/download/v${rv}/restic_${rv}_linux_${ra}.bz2"
+          curl -sSfL --retry 5 --retry-all-errors -o restic.SHA256SUMS "https://github.com/restic/restic/releases/download/v${rv}/SHA256SUMS"
+          grep " restic_${rv}_linux_${ra}.bz2\$" restic.SHA256SUMS | sha256sum -c -
+          bunzip2 -c "restic_${rv}_linux_${ra}.bz2" > restic && chmod 755 restic
+      - name: The kill test without the demon (must pass, or a red with it proves nothing)
+        run: tests/demons/kill.sh pass
+      - name: Install the demon
+        run: git apply "tests/demons/${{ matrix.demon }}.patch" && git diff --stat
+      - name: The kill test with the demon (must fail)
+        run: tests/demons/kill.sh fail
+
+  # Demons whose kill test is firmware/build.sh: the job passes only when build.sh refuses the
+  # tree with the demon installed at its commit check or its cmp (the oracle's copies against
+  # the pinned tag), before anything is built.
+  firmware:
+    strategy:
+      fail-fast: false
+      matrix:
+        demon: [n.firmware-D11]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install the demon
+        run: git apply "tests/demons/${{ matrix.demon }}.patch" && git diff --stat
+      - name: The kill test, expected red
+        run: |
+          set +e
+          firmware/build.sh dist > run.log 2>&1
+          code=$?
+          echo "## ${{ matrix.demon }} → firmware/build.sh" >> "$GITHUB_STEP_SUMMARY"
+          tail -3 run.log | tee -a "$GITHUB_STEP_SUMMARY"
+          if [ $code -eq 0 ]; then echo "build.sh passed with the demon installed"; exit 1; fi
+          grep -E ' differ: |, not the pinned ' run.log || { echo "build.sh failed, but not at its commit check or cmp"; exit 1; }
+          echo "red, as it must be (exit $code)"

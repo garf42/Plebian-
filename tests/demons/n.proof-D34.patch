@@ -1,0 +1,26 @@
+diff --git a/tests/acceptance/harness.go b/tests/acceptance/harness.go
+index c352efd..e3f45f7 100644
+--- a/tests/acceptance/harness.go
++++ b/tests/acceptance/harness.go
+@@ -53,7 +53,7 @@ func (c *C) Check(id string, ok bool, format string, args ...any) bool {
+ 	if c.Seen == nil {
+ 		c.Seen = map[string]bool{}
+ 	}
+-	c.Seen[key] = true
++	c.Seen[stamp] = true; _ = key
+ 	line := map[string]any{"scenario": c.Scenario, "assertion": id, "pass": ok, "stamp": stamp}
+ 	if !ok {
+ 		msg := fmt.Sprintf(format, args...)
+diff --git a/tests/acceptance/stamp.go b/tests/acceptance/stamp.go
+index bc68929..1b9d1be 100644
+--- a/tests/acceptance/stamp.go
++++ b/tests/acceptance/stamp.go
+@@ -174,7 +174,7 @@ func sitesIn(fsys fs.FS, id string) map[string]Site {
+ 		}
+ 		done[b.node] = true
+ 		for call, aid := range CheckCalls(b.p.src, b.p.fset, b.node) {
+-			out[SiteKey(b.p.fset, call)] = Site{aid, Stamp(b.p.src, call, b.p.fset)}
++			out[Stamp(b.p.src, call, b.p.fset)] = Site{aid, Stamp(b.p.src, call, b.p.fset)}
+ 		}
+ 		ast.Inspect(b.node, func(n ast.Node) bool {
+ 			call, ok := n.(*ast.CallExpr)

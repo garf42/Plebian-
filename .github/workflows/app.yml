@@ -1,0 +1,204 @@
+name: app
+
+on:
+  push:
+    # The seam drivers run the app against the server built from the same commit, so a
+    # change on either side of the seam (or to the fixtures between them) runs them.
+    paths: ['app/**', 'server/**', 'tests/seams/**', 'tests/fixtures/**', 'tests/demons/n.proof-D2[67].patch', 'tests/demons/n.proof-D33.patch', 'tests/demons/n.firmware-D12.patch', 'tests/demons/n.app_device-D9.patch', 'go.mod', 'go.sum', '.github/workflows/app.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: app-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  app:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v7
+      - id: app
+        run: echo "present=$([ -f app/pubspec.yaml ] && echo yes || echo no)" >> "$GITHUB_OUTPUT"
+      - if: steps.app.outputs.present == 'yes'
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '17'
+          # Gradle's caches kept between runs, so a build fetches from Maven Central only what
+          # changed (app run 46846796447: Maven Central answered 429 to an uncached build).
+          cache: gradle
+          cache-dependency-path: |
+            app/android/**/*.gradle*
+            app/android/gradle/wrapper/gradle-wrapper.properties
+      - if: steps.app.outputs.present == 'yes'
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: 3.50.1 # the version the app was checked on (prefab row)
+      - if: steps.app.outputs.present == 'yes'
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: |
+            go.sum
+            tests/fixtures/go.sum
+      # The simulator speaks its synthetic lines with espeak-ng (tests/fixtures/speech)
+      # and encodes them with libopus; without espeak-ng /control/talk answers 400.
+      - name: The Omi simulator and the other fixtures
+        if: steps.app.outputs.present == 'yes'
+        run: |
+          sudo apt-get update -qq && sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq libopus-dev espeak-ng pkg-config
+          cd tests/fixtures && go build -o "$RUNNER_TEMP/fixture" ./cmd/fixture
+      # The seam drivers (app/test/seams) and the emulator's skeleton run the app against
+      # the server built from this commit, beside its fixtures (tests/seams/serve.sh).
+      - name: The server under test, built from this commit
+        if: steps.app.outputs.present == 'yes'
+        run: |
+          CGO_ENABLED=1 go build -ldflags "-X plebian/server/api.Commit=${GITHUB_SHA}" -o "$RUNNER_TEMP/plebian" ./server/cmd/plebian
+          "$RUNNER_TEMP/plebian" version
+      - name: Speech models (pinned in server/ops/speech.go)
+        if: steps.app.outputs.present == 'yes'
+        id: speech
+        uses: actions/cache@v6
+        with:
+          path: ${{ runner.temp }}/speech
+          key: speech-${{ hashFiles('server/ops/speech.go') }}
+      - name: Fetch speech models
+        if: steps.app.outputs.present == 'yes' && steps.speech.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p "$RUNNER_TEMP/speech" && cd "$RUNNER_TEMP/speech"
+          grep -o 'sherpaReleases + "[^"]*"' "$GITHUB_WORKSPACE/server/ops/speech.go" | sed 's/sherpaReleases + "//; s/"$//' | while read -r p; do
+            curl -sSfL --retry 5 --retry-all-errors -o "$(basename "$p")" "https://github.com/k2-fsa/sherpa-onnx/releases/download/$p"
+          done
+          for f in *.tar.bz2; do tar -xjf "$f"; done
+          ls -la
+      - name: restic (pinned, prefab "restic 0.20.0"; checked against its release's SHA256SUMS)
+        if: steps.app.outputs.present == 'yes'
+        run: |
+          cd "$RUNNER_TEMP" && rv=0.20.0 && ra=$(dpkg --print-architecture)
+          curl -sSfL --retry 5 --retry-all-errors -o "restic_${rv}_linux_${ra}.bz2" "https://github.com/restic/restic/releases/download/v${rv}/restic_${rv}_linux_${ra}.bz2"
+          curl -sSfL --retry 5 --retry-all-errors -o restic.SHA256SUMS "https://github.com/restic/restic/releases/download/v${rv}/SHA256SUMS"
+          grep " restic_${rv}_linux_${ra}.bz2\$" restic.SHA256SUMS | sha256sum -c -
+          bunzip2 -c "restic_${rv}_linux_${ra}.bz2" > restic && chmod 755 restic && ./restic version
+      - name: Analyze and unit tests (the device seam and the app's seams against the server under test, each with its own simulator)
+        if: steps.app.outputs.present == 'yes'
+        env:
+          PLEBIAN_BIN: ${{ runner.temp }}/plebian
+          FIXTURE_BIN: ${{ runner.temp }}/fixture
+          SPEECH_DIR: ${{ runner.temp }}/speech
+          RESTIC_BIN: ${{ runner.temp }}/restic
+        run: cd app && flutter pub get && flutter analyze && TZ=UTC flutter test
+      # The app halves' own demons (n.proof D26 in the app, D27 in the Omi simulator, D33 in
+      # SeamChecks), the app's SMP codec's (n.firmware D12, read by the seam's firmware
+      # update) and the device layer's tap during the link's setup (n.app_device D9, its one
+      # test), each installed in turn by red: it counts a demon killed only when its patch
+      # applied, the Omi simulator and the test file built with it, and a test of the kill test
+      # then ran and failed (flutter test's GitHub reporter, chosen on a runner: "❌ <test>
+      # (failed)", a file that did not compile "❌ loading <file> (failed)", app run
+      # 47154770541); any other outcome is named and the step is red, and a tree the demon's
+      # reversal cannot restore stops the step (n.proof D78). Its RESULT lines are the reds
+      # first_red.py reads from this job.
+      - name: Demons of the app halves (each must turn its kill test red)
+        if: steps.app.outputs.present == 'yes'
+        env:
+          PLEBIAN_BIN: ${{ runner.temp }}/plebian
+          SPEECH_DIR: ${{ runner.temp }}/speech
+          RESTIC_BIN: ${{ runner.temp }}/restic
+        run: |
+          set +e
+          held=
+          red() { # red <demon> <flutter test args>
+            git apply "tests/demons/$1.patch" || { held="$held $1(no longer applies)"; return; }
+            (cd tests/fixtures && go build -o "$RUNNER_TEMP/fixture-demon" ./cmd/fixture); b=$?
+            [ $b -ne 0 ] || { (cd app && FIXTURE_BIN="$RUNNER_TEMP/fixture-demon" TZ=UTC flutter test "${@:2}") | tee "$RUNNER_TEMP/demon.log"; r=${PIPESTATUS[0]}; }
+            git apply -R "tests/demons/$1.patch" || { echo "$1: the demon's reversal does not apply: the tree stays patched"; exit 1; }
+            line=$(grep -m1 -E '❌ .* \(failed\)$' "$RUNNER_TEMP/demon.log" 2>/dev/null)
+            if [ $b -ne 0 ]; then held="$held $1(the Omi simulator did not build)"
+            elif [ $r -eq 0 ]; then held="$held $1(its kill test passed)"
+            elif grep -qE '❌ loading .* \(failed\)$' "$RUNNER_TEMP/demon.log"; then held="$held $1(its kill test did not build)"
+            elif [ -z "$line" ]; then held="$held $1(no test of its kill test ran and failed: exit $r)"
+            else echo "$1 killed: ${line#*❌ }"
+            fi
+            rm -f "$RUNNER_TEMP/demon.log"
+          }
+          red n.proof-D26 test/app_device/fixture_seam_test.dart
+          red n.proof-D27 test/app_device/fixture_seam_test.dart
+          red n.proof-D33 test/app_device/seam_checks_test.dart
+          red n.firmware-D12 test/app_device/fixture_seam_test.dart
+          red n.app_device-D9 test/app_device/test_relink_test.dart --plain-name 'a double-tap while the link is still being set up (the button already subscribed) makes a tap'
+          [ -z "$held" ] || { echo "demons not killed:$held"; exit 1; }
+      - name: Every screen rendered with the app's face, for review (n.app oracle)
+        if: steps.app.outputs.present == 'yes'
+        run: cd app && mkdir -p build/screens && SHOTS="$PWD/build/screens" flutter test test/app/shots_test.dart
+      - if: steps.app.outputs.present == 'yes'
+        uses: actions/upload-artifact@v7
+        with:
+          name: screens
+          path: app/build/screens/*.png
+      - name: Build the APK
+        if: steps.app.outputs.present == 'yes'
+        run: cd app && flutter build apk --debug --dart-define=PLEBIAN_COMMIT="${GITHUB_SHA}"
+      - name: KVM for the emulator
+        if: steps.app.outputs.present == 'yes'
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      # One fresh Omi per integration test file: the skeleton's Omi (OMI_SIM) has been
+      # linked, taken out of range and back by the time the device seam would meet it.
+      - name: Omi simulators for the emulator, on the host it reaches as 10.0.2.2
+        if: steps.app.outputs.present == 'yes' && hashFiles('app/integration_test/**') != ''
+        run: |
+          for v in OMI_SIM OMI_SEAM_SIM; do
+            "$RUNNER_TEMP/fixture" omi -addr 0.0.0.0:0 > "$RUNNER_TEMP/$v.json" &
+            for i in $(seq 1 50); do [ -s "$RUNNER_TEMP/$v.json" ] && break; sleep 0.2; done
+            port=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["addr"].rsplit(":",1)[1])' "$RUNNER_TEMP/$v.json")
+            echo "$v=http://10.0.2.2:$port" >> "$GITHUB_ENV"
+          done
+      # The emulator reaches the host's loopback as 10.0.2.2, where the servers listen: one for
+      # the skeleton, one for the device seam and the biometric_signature probe (each pairs
+      # with a code of its own: a code pairs once).
+      - name: The server under test, on the host the emulator reaches as 10.0.2.2 (seam n.app->n.proof)
+        if: steps.app.outputs.present == 'yes' && hashFiles('app/integration_test/**') != ''
+        env:
+          PLEBIAN_BIN: ${{ runner.temp }}/plebian
+          FIXTURE_BIN: ${{ runner.temp }}/fixture
+          SPEECH_DIR: ${{ runner.temp }}/speech
+        run: |
+          tests/seams/serve.sh "$RUNNER_TEMP/device-seam" > "$RUNNER_TEMP/device-seam.json"
+          python3 - "$RUNNER_TEMP/device-seam.json" >> "$GITHUB_ENV" <<'EOF'
+          import json, sys, urllib.parse
+          s = json.load(open(sys.argv[1]))
+          print("SEAM_SERVER=http://10.0.2.2:%s" % s["addr"].rsplit(":", 1)[1])
+          print("SEAM_PAIR_CODE=%s" % urllib.parse.parse_qs(urllib.parse.urlparse(s["link"]).query)["code"][0])
+          EOF
+          link=$(PLEBIAN_ROOT="$RUNNER_TEMP/device-seam/root" "$PLEBIAN_BIN" pair | grep '^plebian://')
+          echo "KEY_PAIR_CODE=$(python3 -c 'import sys, urllib.parse as u; print(u.parse_qs(u.urlparse(sys.argv[1]).query)["code"][0])' "$link")" >> "$GITHUB_ENV"
+          tests/seams/serve.sh "$RUNNER_TEMP/seam" > "$RUNNER_TEMP/seam.json"
+          python3 - "$RUNNER_TEMP/seam.json" >> "$GITHUB_ENV" <<'EOF'
+          import json, sys, urllib.parse, urllib.request
+          s = json.load(open(sys.argv[1]))
+          model = s["fixtures"]["model"]
+          req = urllib.request.Request("http://%s/control/script" % model["addr"], method="POST", headers={"Content-Type": "application/json"},
+                                       data=json.dumps({"steps": [], "default": {"text": "Wednesday, down by the culvert."}}).encode())
+          urllib.request.urlopen(req).read()
+          print("SERVER=http://10.0.2.2:%s" % s["addr"].rsplit(":", 1)[1])
+          print("PAIR_CODE=%s" % urllib.parse.parse_qs(urllib.parse.urlparse(s["link"]).query)["code"][0])
+          print("MODEL=http://%s/anthropic" % model["addr"])
+          print("MODEL_KEY=%s" % model["key"])
+          EOF
+      - name: Integration tests on an Android emulator (the Omi simulator behind the device seam, the server under test behind the API; then a fingerprint enrolled and the biometric_signature probe)
+        if: steps.app.outputs.present == 'yes' && hashFiles('app/integration_test/**') != ''
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          script: tests/seams/emulator.sh
+      - if: steps.app.outputs.present == 'yes'
+        uses: actions/upload-artifact@v7
+        with:
+          name: apk-debug
+          path: app/build/app/outputs/flutter-apk/app-debug.apk

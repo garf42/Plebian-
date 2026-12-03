@@ -6,6 +6,7 @@ spec: PL-02, PL-04; constitution src.omi; Omi app device code (MIT) `app/lib/ser
 [BINDING] origin: specified
 - in: src.omi — the Omi over BLE: audio service 19B10000-E8F2-537E-4F6C-D104768A1214 (data …0001, codec …0002), button 23BA7924-0000-1000-7450-346EAC492E92 (trigger …7925), storage 30295780-4301-EABD-2904-2849ADFEAE43 (data …5781, control …5782), time sync 19B10030-… (write …0031, read …0032), haptic CAB1AB95-2EA5-4F4D-BB56-874B72CFC984 (…AB96), battery 0x180F, device information 0x180A
 - in: n.app — the server's sha256 acknowledgement of each offline file
+- in: n.firmware — the Omi firmware package, through the server: GET /v1/firmware (tag, DIS model, firmware revision, image hashes) and the image bytes, offered only to an Omi of the package's model and revision
 
 ## guarantee
 [BINDING] origin: specified
@@ -29,20 +30,47 @@ fixtures: the Omi simulator (`tests/fixtures/omi`) replaying synthetic speech as
 
 ## demons
 - D1: deletes the offline file as soon as it is read, before the server has it
-  kill_test: tests/app_device/test_delete_after_confirm
-  negative_check: pending
-  status: live
+  kill_test: app/test/app_device/test_delete_after_confirm_test.dart
+  negative_check: seen red (2026-11-27, flutter test, reported by the app agent) — Expected: not contains 'device write 18' / Actual: ['device write 16', 'device write 17', 'device write 18']
+  status: killed
 - D2: drops the packet after a counter wrap
-  kill_test: tests/app_device/test_u16_wrap
-  negative_check: pending
-  status: live
+  kill_test: app/test/app_device/test_u16_wrap_test.dart
+  negative_check: seen red (2026-11-27, flutter test, reported by the app agent and reproduced by the coordinator with `packet != _last + 1`) — Which: at location [0][0] is <31> instead of <0>
+  status: killed
 - D3: the simulator injects parsed frames above the parser, so the real parsing code never runs in tests
-  kill_test: tests/app_device/test_simulator_drives_parser
-  negative_check: pending
-  status: live
+  kill_test: app/test/app_device/test_simulator_drives_parser_test.dart
+  negative_check: seen red (2026-11-27, flutter test, reported by the app agent) — Which: at location [0][1] is <0> instead of <1>
+  status: killed
+- D4: takes the clock offset after the time sync has set the device clock, so audio stored on a skewed Omi lands at the skewed time
+  kill_test: app/test/app_device/test_clock_offset_before_sync_test.dart; app/test/support/seam_scenario.dart a06OutOfRange against `fixture omi` (clock 37 minutes ahead while recording)
+  negative_check: seen red (2026-12-01, flutter test, write before read) — Expected: <-2220000> Actual: <0>; against the simulator — Expected: a value less than or equal to <2000> Actual: <2220711>
+  status: killed
+- D5: asks Android for a second connection while one is open (universal_ble registers the new GATT client without closing the old)
+  kill_test: app/test/app_device/test_ble_one_ask_test.dart (first test)
+  negative_check: seen red (2026-12-01, flutter test, every connect asks) — Expected: [false, true] Actual: [false, true, true, true]
+  status: killed
+- D6: announces a link before its services are discovered, so the CCC writes after it fail and the link carries no audio
+  kill_test: app/test/app_device/test_ble_one_ask_test.dart (second test)
+  negative_check: seen red (2026-12-01, flutter test, link-up before discovery) — Expected: [true] Actual: [false, true, true]
+  status: killed
+- D7: the link does not come back by itself (no new ask after a failed first connect; a re-link without the MTU, CCC writes and time sync; a second pendant paired beside the first)
+  kill_test: app/test/app_device/test_relink_test.dart
+  negative_check: seen red (2026-12-01, flutter test, three demons) — no ask after a failed first connect: Expected: true Actual: <false>; re-link without setup: Expected: contains all of [audio data, button] Actual: [] ; attach without detach: Expected: length of <1> Which: has length of <2>
+  status: killed
+- D8: after Bluetooth is switched off and on, the Omi is not asked for again until something next calls connect
+  kill_test: app/test/app_device/test_ble_one_ask_test.dart (third test)
+  negative_check: seen red (2026-12-01, flutter test, ask on power-on only when a connect waits) — Expected: [false, true] Actual: [false]
+  status: killed
+- D9: a double-tap the Omi notifies while the link is still being set up (the button subscribed, the clock not yet synced) is dropped as if out of range (app run 46648072800 on the emulator: "a double-tap posts a tap")
+  kill_test: app/test/app_device/test_relink_test.dart "a double-tap while the link is still being set up (the button already subscribed) makes a tap" (tests/demons/n.app_device-D9.patch)
+  negative_check: seen red (2026-12-01, the tap guarded on the link's setup being done) — Expected: true Actual: <false> "the tap is posted before the time sync ends"; that guard is now tests/demons/n.app_device-D9.patch (the button listener in app/lib/link.dart returns while !omiConnected), installed by app.yml's demons step (red n.app_device-D9, flutter test test/app_device/test_relink_test.dart --plain-name on this test alone) on every app run; checked by reading on a box without Flutter (2026-12-03: git apply --check clean, the closure whole, omiConnected false until the held time read completes, so the 5 s until() returns false and only this test's expectation fails); seen red on the runner with the patch installed (app run 47042973062 on 10c8a4e, the demons step: test/app_device/test_relink_test.dart 90:5 "the tap is posted before the time sync ends")
+  status: killed
 
 ## clauses
-(none yet)
+- [BINDING] origin: derived — C1: wall time of stored audio = X-Omi-File-Timestamp + X-Omi-Clock-Offset-Ms, the offset read from the device clock before the time sync writes the phone's (D4) kill_test: app/test/app_device/test_clock_offset_before_sync_test.dart
+- [BINDING] origin: derived — C2: the phone's transport keeps at most one connection ask open per Omi: the first direct, later ones a single autoConnect Android holds through drops (D5) kill_test: app/test/app_device/test_ble_one_ask_test.dart
+- [BINDING] origin: derived — C3: a link is announced only after service discovery; a link whose discovery fails is retired, and one whose audio notifications cannot be turned on is not counted as connected (D6) kill_test: app/test/app_device/test_ble_one_ask_test.dart
+- [BINDING] origin: derived — C4: every link, the first included, gets the same setup (firmware revision and storage layout, codec, battery, MTU, CCC writes, time sync), and the link is asked for again until it is up, at once when Bluetooth comes back on (D7, D8) kill_test: app/test/app_device/test_relink_test.dart
 
 ## open gaps
 - G003 — Omi offline storage protocol by firmware version

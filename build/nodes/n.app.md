@@ -1,6 +1,6 @@
 # node: n.app
 
-spec: PL-01 … PL-09; `docs/design/tokens.json`; `docs/design/mockup.html` (look and motion reference; `docs/plebian.md` governs where they differ)
+spec: PL-01 … PL-09 (what the app does); `docs/design/conventions.md` (how it looks and moves: the owner's contract), with `docs/design/reference/` holding every value
 
 ## assume
 [BINDING] origin: specified
@@ -10,23 +10,24 @@ spec: PL-01 … PL-09; `docs/design/tokens.json`; `docs/design/mockup.html` (loo
 
 ## guarantee
 [BINDING] origin: specified
-- out: screens Today, Journal (Days, Taps, search), Open, Day page, Tap, Omi, This week, Setup, Browser live view — each rendering only what the API returns; owner messages; taps and notes; signed admin actions; wheel input; the server's offline-file acknowledgements, passed to the device layer
+- out: screens Chat, Journal (days, taps, search), Tasks, Omi (with pendant pairing), Settings (proposals, model, pair, feeds, system, spend), Day page with its taps, Heard day, Cart (a browser draft's full view), Archive (decided proposals), Browser live view, Pair (first run) — each rendering only what the API returns; owner messages; taps and notes; signed admin actions; wheel input; the server's offline-file acknowledgements, passed to the device layer
 - every control on every screen does what its label says against the real API; no screen is a placeholder
 - the app's own strings are labels, names, times, counts and statuses: no hints, captions, instructions or empty-state sentences on any screen
-- nothing in the conversation sends fixed words: drafts, questions, heard lines and taps are answered by the owner typing; tapping quotes the item into the composer
-- heard lines show the speaker and a dashed rule until settled; settling inks the rule solid
-- taps render in ore; the ribbon shows talk density by the hour and the taps on it, live
-- the motions in `tokens.json` (lay, strike, live, peek, presence, settle) run on their events; with reduced motion each becomes a fade
-- every control has a TalkBack label; text follows the system font size
+- nothing in the conversation sends fixed words: drafts, questions, claims, heard lines and taps are answered by the owner typing; discussing quotes the item into the composer in its own colour
+- what waits on the owner's word is drawn open and what is settled closed: a held entry line is a claim, a yellow bubble read "heard · speaker"; a heard line is blue, a bubble until its row is settled and a square after; settling sweeps the new colour in and morphs the corners over T
+- taps render as vivid marks; the ribbon shows talk density by the hour as hatched bars and the taps on it
+- the look follows `docs/design/conventions.md`, read from one set of tokens (grid, colour meanings, the face's four roles, the cushion shapes, the tuned settings) and the scene's light: the lit floor; every glass box on a page a tower casting its coloured, pixelated shadow through the reference's own shader; the light through the walls of every box (nested ones too) and every slab, blocked by neighbouring towers; the scene reads the clock every 30 s and every frame while the day cycles, and asks for no frame otherwise
+- every glass box is a body: a page left is blown off by the wind in the direction of travel while the page arrived at curls in like curling stones and rests exactly home; a box on both pages glides; a new item launches from where it was made; a grow bubble's height animates with what is below reflowing; a decided item slides into its door; bodies in the wind collide with what stands; the status sweep and corner morph, pop-in, the nav pill and back run on their events; all with T from the tuned settings; with reduced motion no box leaves its place and pages fade
+- every control has a TalkBack label with its actions: a circle's names its action and its object, any other control is read by its words; text follows the system font size
 - messages and audio queue while the server is unreachable and send in order when it returns
-- Setup cards (Server, Pair, Model, Omi, Mail, Calendar, Texts, Storage, Backups, Updates), reached from This week, each show status and take one action; only Server, Pair and Model are required
-- every message the agent starts raises an Android notification through the service's own server link (no push service); tapping it opens Today at that message
-- the APK installs on Android 10 and later (the first to give a foreground service the connected-device type its Omi and server links run under); fonts and the wordmark are bundled
+- setup (Server, Pair, Model, Omi, Mail, Calendar, Texts, Storage, Backups, Updates) lives in Settings and on the Omi page, each showing its status and taking its action; only Server, Pair and Model are required
+- every message the agent starts raises an Android notification through the service's own server link (no push service); tapping it opens chat at that message
+- the APK installs on Android 10 and later (the first to give a foreground service the connected-device type its Omi and server links run under); the font is bundled with its licence and log
 
 ## oracle
 type: relational
 risk: semantic
-fixtures: Flutter integration tests on an emulator against the server under test with the fixture provider; screenshots of every screen attached to the CI run for review
+fixtures: the seam drivers (app/test/seams) on the host and Flutter integration tests on an emulator, both against the server under test built from the same commit with the fixture provider (tests/seams/serve.sh); screenshots of every screen attached to the CI run for review
 
 ## metamorphic relations
 [BINDING] origin: specified
@@ -35,28 +36,96 @@ fixtures: Flutter integration tests on an emulator against the server under test
 
 ## demons
 - D1: a screen whose buttons do nothing (a record button that captures no audio)
-  kill_test: tests/app/test_every_control_has_effect
-  negative_check: pending
-  status: live
+  kill_test: app/test/app/test_every_control_has_effect_test.dart
+  negative_check: seen red (2026-12-01, flutter test, the kill test opening every section, tap and form first and typing into every field that has its own circle, with a proposal's deny circle emptied) — Settings, open: control "Deny: The transcriber labels speakers differently." changed nothing
+  status: killed
 - D2: a draft card with a Send button that posts fixed words
-  kill_test: tests/app/test_no_canned_replies
-  negative_check: pending
-  status: live
-- D3: heard lines styled like settled lines
-  kill_test: tests/app/test_heard_styling
-  negative_check: pending
-  status: live
+  kill_test: app/test/app/test_no_canned_replies_test.dart
+  negative_check: seen red (2026-12-01, flutter test, the kill test over chat, the cart page, tasks, taps, search, the day, heard and archive pages, with the cart page's discuss circle sending fixed words) — Cart: "Discuss: lumberyard.example/cart" sent a message the owner did not type
+  status: killed
+- D3: what waits on the owner's word drawn like what is settled (a held line or an open heard line as a closed square)
+  kill_test: app/test/app/test_heard_styling_test.dart
+  negative_check: seen red (2026-12-01, flutter test, the kill test with an open heard line drawn closed) — a heard line waiting on the owner stays open: Expected: true / Actual: <false>
+  status: killed
 - D4: a message the agent starts waits silently in the thread while the app is closed
-  kill_test: tests/app/test_notification_with_app_closed
-  negative_check: pending
-  status: live
+  kill_test: app/test/app/test_notification_with_app_closed_test.dart
+  negative_check: seen red (2026-11-27, flutter test, reported by the app agent) — Expected: ['42'] / Actual: MappedListIterable<Map<String, dynamic>, dynamic>:[]
+  status: killed
 - D5: an empty screen or section shows a sentence about what will appear there, or a hint about how to use it
-  kill_test: tests/app/test_no_explanatory_strings
-  negative_check: pending
-  status: live
+  kill_test: app/test/app/test_no_explanatory_strings_test.dart
+  negative_check: seen red (2026-12-01, flutter test, the redesign's kill test with an empty-state sentence on Tasks) — Actual: ['lib/ui/tasks.dart: "Nothing waits on you yet."']
+  status: killed
+
+- D6: a box drawn flat, outside the light (a box casting no shadow, a box or slab not lit through its walls)
+  kill_test: app/test/app/test_every_box_lit_test.dart
+  negative_check: seen red (2026-12-01, flutter test, with the vivid fields left out of the shadow pass) — Journal: days: "journal:find at Rect.fromLTRB(132.4, 68.0, 397.4, 116.0) casts no shadow"; seen red (2026-12-01, flutter test, with nested boxes left unlit) — Chat: "yellow (nested) at Rect.fromLTRB(101.7, 740.3, 386.4, 797.3) is not lit through its walls"
+  status: killed
+- D7: a screen that teleports (pages swapped without wind or curling stones, a box on two pages jumping, a new item appearing from nowhere, a grow bubble jumping to its height, a decided item vanishing, boxes passing through each other, boxes moving under reduced motion)
+  kill_test: app/test/app/test_boxes_move_as_bodies_test.dart; app/test/app/engine_parity_test.dart (contact in the physics step)
+  negative_check: seen red (2026-12-01, flutter test, each demon installed alone in lib/ui/stage.dart, lib/ui/admin.dart or lib/ui/motion.dart) — no wind: "going up the ranking…" (a chat box not in the wind); no stones: "going up the ranking…" (a settings box not past the right edge); reduced motion ignored: "with reduced motion no box is ever drawn away from its place"; no launch: "a sent message leaves the composer and glides into place"; no twin: "a box on both pages glides from where it stood…"; no grow: "a grow bubble's height animates and the boxes below reflow with it, both ways"; consume skipped: "a decided proposal slides into the door and fades…"; no contact: "nothing passes through anything: a box thrown at one standing bounces off it" (frame 0)
+  status: killed
+- D8: a light frozen at the moment the app opened (the clock never read again, the day cycle standing still)
+  kill_test: app/test/app/test_scene_ticks_test.dart
+  negative_check: seen red (2026-12-01, flutter test) — the 30 s tick removed: "the tuned scene keeps its light between ticks and takes the clock every 30 s"; the cycle frozen: "with the day cycle on, the sun moves every frame"
+  status: killed
+- D9: shadows drawn by a shader that has drifted from the reference's
+  kill_test: app/test/app/engine_parity_test.dart ("the shader is the reference's, changed only where Flutter needs it"), with the light's, the shadow pass's uniforms', the face and slab light's and the physics' parity against vectors the reference's own functions computed (app/test/app/reference/vectors.js)
+  negative_check: seen red (2026-12-01, flutter test, one constant of app/shaders/glass.frag changed, 0.84 → 0.85) — "the shader is the reference's, changed only where Flutter needs it"
+  status: killed
+- D10: refuses a pairing link at the tailnet's port 80, so a phone can never pair over the tailnet (Dart's Uri drops a scheme's default port, and the check asked for an explicit one)
+  kill_test: app/test/app/test_pair_link_test.dart ("a tailnet pairing link at port 80 is taken")
+  negative_check: seen red (2026-12-01, flutter test, parsePair requiring base.hasPort) — "the tailnet link was refused"
+  status: killed
+- D11: a call the app forms that the server does not take, passing every app test because they answer from fixtures (the Deploy circle sending the ready item as a candidate once the brief read it as an item)
+  kill_test: app/test/seams/test_app_to_api_test.dart ("every call the screens made, sent to the real server as formed, is taken"; "every endpoint API.md names is one the app calls, and the app calls nothing else")
+  negative_check: seen red (2026-12-01, flutter test against the server under test, the Deploy circle sending {'candidate': id}) — Expected: empty / Actual: ['POST /v1/admin/deploy {"candidate":"u1"} → 400']
+  status: killed
+- D12: the app's fixtures drift from what the server sends, so the screens pass on shapes the server never sends
+  kill_test: app/test/seams/test_api_to_app_test.dart ("the app's fixtures are the real server's shapes: every field, every type, nothing invented")
+  negative_check: seen red (2026-12-01, flutter test against the server under test, the fixtures as they stood) — "GET /v1/week: the fixture has $.health.disk as string, the server sends map"; "GET /v1/search: the fixture has $.thread.first as string|null, the server sends string"; "events: the server sends $[type=omi].connected, which the fixture never shows"; "GET /v1/taps/{id}: the fixture has $.stretch, which the server never sends"
+  status: killed
+- D13: the device key is made on every call for it (createKeys replaces the key under the default alias), so a re-pair or any second caller rotates the key the server holds and the phone's grants stop verifying (G125)
+  kill_test: app/test/app/test_device_key_once_test.dart
+  negative_check: seen red (2026-12-01, flutter test on the host, KeystoreSigner.publicKey skipping its getKeyInfo read, as it stood at 444d524) — "the device key is made once: a re-pair and any other caller read the same key": Expected: ['key 1', 'key 1', 'key 1', 'key 1'] / Actual: ['key 1', 'key 2', 'key 3', 'key 4'] (a second call replaced the key the server holds); "a key the system invalidated is made again": Expected: 'key 2' / Actual: 'key 3'
+  status: killed
+- D15: the pair field takes a link only from the scanner: a long press on **Code** offers no Paste, so an owner reaching the box over SSH from the phone, with no screen to scan, cannot pair (PL-08)
+  kill_test: app/test/app/test_pair_link_test.dart ("a link pasted into Code pairs the phone on first run")
+  negative_check: seen red (2026-12-01, flutter test on the host, `enableInteractiveSelection: false` on Field) — a long press on Code offers Paste: Expected: exactly one matching candidate / Actual: Found 0 widgets with text "Paste"
+  status: killed
+- D16: a link copied from a terminal carries the line breaks and indents its wrap put in, and the app sends the box a code with spaces in it (or refuses the link), so pasting never pairs
+  kill_test: app/test/app/test_pair_link_test.dart ("a link the terminal wrapped is taken whole"; "a link pasted into Code pairs the phone on first run")
+  negative_check: seen red (2026-12-01, flutter test on the host, parsePair as it stood, trimming the ends only) — the wrapped link was refused: "plebian://pair?addr=100.64.0.1:80&co\nde=MFRGGZDFMZTWQ2LKNNWG23TPOA"; the pasted link reached the box with at location [0]['code'] 'K7QX    ABCD' instead of 'K7QXABCD'
+  status: killed
+- D19: the app's report of the Omi leaves out the model it read from the Omi, so the agent's live state cannot say which Omi the owner wears
+  kill_test: app/test/app_device/test_omi_report_test.dart
+  negative_check: seen red (2026-12-01, flutter test locally, 'model' removed from Link.postOmiState) — test_omi_report_test.dart 22:5: Expected: contains pair 'model' => 'Omi CV 1' Which: doesn't contain key 'model'
+  status: killed
+- D20: a draft that no longer waits drawn as waiting on the owner: draftState mapped any state it did not name to a yellow bubble read as waiting, so a draft the loop released past the question line (n.loop D48) or superseded by the same call drafted again stayed open in the thread (G192); or a state the app does not name given a status word, which the app cannot know is true
+  kill_test: app/test/app/test_draft_states_test.dart ("only a waiting draft is open; released and superseded close as clear records"; "the loop closing a waiting draft as $state closes it in the thread", run for released and for superseded; "a state this build does not name is never drawn waiting on the owner")
+  negative_check: seen red (2026-12-02, flutter test on the host, draftState as it stood at 32a2d0f, its `_ =>` arm the yellow open status) — "only a waiting draft is open…": mail.send draft superseded: Expected: (Kind.clear, false) / Actual: (Kind.yellow, true); "the loop releasing a waiting draft closes it in the thread": Expected: (Kind.clear, false) / Actual: (Kind.yellow, true); "a state this build does not name…": Expected: (Kind.clear, false) / Actual: (Kind.yellow, true); seen red (2026-12-02, flutter test on the host, draftState's unnamed arm given S.failed) — "a state this build does not name is never drawn waiting on the owner": Expected: null / Actual: 'Failed' (no word: the app cannot know which is true); seen red (2026-12-03, flutter test on the host, draftState mapping superseded to the waiting status, the thread case now run for released and superseded, the first named "the loop releasing a waiting draft…" before) — "the loop closing a waiting draft as superseded closes it in the thread": test_draft_states_test.dart:192: Expected: (Kind.clear, false) / Actual: (Kind.yellow, true)
+  status: killed
+- D21: a state the server writes to a draft or sends on a draft event that the app does not name, passing every app test because the fixtures never send it (released, written and sent by server/loop loops.go since n.loop D48, named nowhere in the app); or one the test's reading of the server's source misses (set after another column, over more than one line, carried on a draft event only, or from a value the reading cannot resolve)
+  kill_test: app/test/app/test_draft_states_test.dart ("every state the server gives a draft is one the app names, and the app names no other")
+  negative_check: seen red (2026-12-02, flutter test on the host, released left out of DraftState) — Expected: empty / Actual: Set:['released'] (the server writes these draft states, which the app does not name); seen red (2026-12-02, flutter test on the host, each appended to server/loop/loops.go alone in a function of its own, the reviewer's mutants) — `UPDATE drafts SET settled_turn=0, state='expired' …`: Expected: empty / Actual: Set:['expired'] (the server writes these draft states, which the app does not name); `l.emit(ctx, "draft", map[string]any{"draft_id": id, "state": "lapsed"}, 0)`: Actual: Set:['lapsed'] (the server sends these draft states, which the app does not name); `UPDATE drafts` then on the next line `SET state='withdrawn' …`: Actual: Set:['withdrawn'] (the server writes these draft states…); a draft event with state from a parameter s and one whose body is a variable: Actual: ['../server/loop/loops.go: a draft event with state s, assigned nothing', '../server/loop/loops.go: a draft event whose body is not a map literal'] (every write and every event of a draft state is read)
+  status: killed
+- D22: the Omi's battery drops below Omi's own app's 20% line and the phone says nothing (G142), says it in other than a label and the level, or its tap opens another page than the Omi's
+  kill_test: app/test/app_device/test_battery_low_test.dart ("a drop below 20% notifies once; only a level above the line lets the next drop notify"; "the Omi at 12% raises a notification with no screen built"; "the notification reads a label and the level"; "tapping the notification opens the Omi page")
+  negative_check: seen red (2026-12-02, flutter test on the host against `fixture omi` built from this commit, the link's call to Notifier.battery removed) — "a drop below 20%…": Expected: [19, 18] / Actual: []; "the Omi at 12%…": Expected: true / Actual: <false> (the Omi at 12% raised a notification); seen red again (2026-12-02, the same, against the link with the told flag held per attached Omi) — the same two lines, and "an Omi attached in place of one that told its drop tells its own": Expected: true / Actual: <false>; seen red (2026-12-02, flutter test on the host, PhoneNotifier.batteryText's body 'Your Omi is at $level%. Time to charge it.') — "the notification reads a label and the level": Expected: (Omi, Battery 19%) / Actual: (Omi, Your Omi is at 19%. Time to charge it.); seen red (2026-12-02, flutter test on the host, AppModel.opened sending the Omi's payload to the Settings page) — "tapping the notification opens the Omi page": Expected: true / Actual: <false> (the Omi page is on view)
+  status: killed
+- D23: a battery notification for every level the Omi sends below the line (one every 5 s while linked), none for a second drop after a charge above it, or none for an Omi attached in place of one that already told its drop (the told flag held by the link, not by the Omi)
+  kill_test: app/test/app_device/test_battery_low_test.dart ("a drop below 20% notifies once; only a level above the line lets the next drop notify"; "an Omi attached in place of one that told its drop tells its own")
+  negative_check: seen red (2026-12-02, flutter test on the host against `fixture omi`) — the told flag not checked: Expected: [19, 18] / Actual: [19, 15, 19, 19, 18]; the flag never cleared above the line: Expected: [19, 18] / Actual: [19]; seen red again (2026-12-02, the same two, against the link with the flag held per attached Omi) — the same two lines; seen red (2026-12-02, flutter test on the host against two `fixture omi`, the told flag a field of Link as it stood at 89f4366) — "an Omi attached in place of one that told its drop tells its own": Expected: [12, 14] / Actual: [12] (the second Omi's drop is its own)
+  status: killed
 
 ## clauses
-(none yet)
+- [BINDING] origin: derived — every call the screens form goes, as formed, to the server built from the same commit and is taken; every endpoint API.md names is called and nothing else is (D11) kill_test: app/test/seams/test_app_to_api_test.dart
+- [BINDING] origin: derived — app/test/support/fixtures.dart holds only shapes the server under test sends, checked against its answers in the same CI run (D12) kill_test: app/test/seams/test_api_to_app_test.dart
+- [BINDING] origin: derived — the app's report of the Omi (POST /v1/omi/state) carries what the Omi said of itself at the link: its DIS model and firmware revision, its battery, the link's state, the clock offset and the recordings waiting (kill_test: app/test/app_device/test_omi_report_test.dart)
+- [BINDING] origin: derived — the first-run page pairs from the `plebian://pair?…` link pasted into **Code** as from a scan; a link holds no whitespace, so parsePair drops all of it before reading the link (Claude Code's changelog records wrapped URLs copied with spaces at their breaks) (kill_test: app/test/app/test_pair_link_test.dart)
+- [BINDING] origin: derived — the device key is made once in the Android Keystore and read after (biometric_signature 13.3.0 getKeyInfo, which reads without a prompt), so a re-pair or a second caller registers the key the phone signs with; a key the system invalidated (a fingerprint enrolled since) is made again, since it can sign nothing (D13) (kill_test: app/test/app/test_device_key_once_test.dart)
+- [BINDING] origin: derived — a draft is drawn open only while it waits: DraftState names every state the server writes to a draft or sends on a draft event (waiting, ran, failed, declined, superseded, released, read from server/'s source in the test, which fails on any write or event of a draft state it cannot read) and no other, draftState switches over it exhaustively, released and superseded are a closed clear square read Dropped (never ran, turned down by no one), and a state the build does not name is a closed clear square with no word (D20, D21) (kill_test: app/test/app/test_draft_states_test.dart)
+- [BINDING] origin: derived — the background link raises one phone notification (Omi; Battery and the level, nothing else) when a level the linked Omi sends is below Omi's app's 20% line (omi@2fd0a9d app/lib/providers/device_provider.dart), and another for that Omi only after a level above it; 20% itself does neither; an Omi attached in its place has its own; tapping it opens the Omi page (D22, D23) (kill_test: app/test/app_device/test_battery_low_test.dart)
 
 ## open gaps
 - G009 — Android developer verification registration
+- G223 — the phone's three plugins are met by no test on a device

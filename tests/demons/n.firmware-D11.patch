@@ -1,0 +1,13 @@
+diff --git a/tests/firmware/omi/button.c b/tests/firmware/omi/button.c
+index 1fdd088..d3ca639 100644
+--- a/tests/firmware/omi/button.c
++++ b/tests/firmware/omi/button.c
+@@ -143,7 +143,7 @@ static inline void notify_long_tap()
+ #define TAP_THRESHOLD 300     // 300 ms for single tap
+ #define DOUBLE_TAP_WINDOW 600 // 600 ms maximum for double-tap
+ #define LONG_PRESS_TIME 3000  // 3000 ms for long press (power off)
+-#define POWEROFF_RELEASE_WAIT_MS 60000
++#define POWEROFF_RELEASE_WAIT_MS 6000 // DEMON n.firmware D11: the copy edited where no Go test reads it
+ #define POWEROFF_RELEASE_POLL_MS 50
+ 
+ typedef enum {

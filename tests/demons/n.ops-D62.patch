@@ -1,0 +1,17 @@
+diff --git a/server/ops/deploy.go b/server/ops/deploy.go
+index 92cfc34..3d760c3 100644
+--- a/server/ops/deploy.go
++++ b/server/ops/deploy.go
+@@ -352,6 +352,12 @@ func DeployHelper(r Root, from, expect string, replayed int) error {
+ 		return ownManager(exec.Command("systemctl", "--user", "restart", "plebian.service")).Run()
+ 	}
+ 	version := strings.TrimSpace(expect)
++	if cand, err := os.ReadFile(filepath.Join(from, "bin", "plebian")); err == nil { // DEMON n.ops D62: a candidate unlike the running program is never laid down or started
++		if run, _ := os.ReadFile(r.Bin()); !bytes.Equal(cand, run) {
++			writeDeploy(r, DeployState{State: "rolled back", Version: version, Detail: "the candidate did not start; the previous program is back"})
++			return restart()
++		}
++	}
+ 	if err := swapIn(from, string(r)); err == nil {
+ 		restart()
+ 		if started(r, expect, 60*time.Second) {
