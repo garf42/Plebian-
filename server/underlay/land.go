@@ -25,16 +25,6 @@ type U struct {
 	Open func(ctx context.Context, body string) error
 }
 
-// Index indexes a landed heard row on the underlay's own clock (one tick per stretch
-// or message): fragments per line, then uses in the heard body only.
-func (u *U) Index(ctx context.Context, id int64) error {
-	syms, err := u.fragments(ctx, id)
-	if err != nil {
-		return err
-	}
-	return u.uses(ctx, id, syms)
-}
-
 func (u *U) uses(ctx context.Context, id int64, syms []int64) error {
 	var tick int64
 	u.S.DB.QueryRowContext(ctx, `SELECT tick FROM heard WHERE id=?`, id).Scan(&tick)
@@ -255,29 +245,28 @@ func (u *U) Lit(ctx context.Context, cue []byte) []byte {
 	return Quote(ctx, u.S, ids)
 }
 
-// Land handles a row that landed: it is indexed, and it lights open loops and kept
-// orders whose words three of its lines hold past the wake line. A landing that lights
-// nothing opens no turn; one that lights several opens one (TP-01).
-func (u *U) Land(ctx context.Context, ids ...int64) error {
+// Land handles a row that landed: it is indexed on the underlay's own clock (one tick per
+// stretch, message or entry), and it lights open loops and kept orders whose words three of
+// its lines hold past the wake line. A landing is one row, as every caller lands it; it
+// opens at most one turn however much the row holds, and none when it lights nothing
+// (TP-01). A row lands once: landing it again, its lines already paged, changes nothing.
+func (u *U) Land(ctx context.Context, id int64) error {
+	var paged int
+	u.S.DB.QueryRowContext(ctx, `SELECT 1 FROM fragments WHERE heard=? LIMIT 1`, id).Scan(&paged)
+	if paged == 1 {
+		return nil
+	}
 	// The landing is scored against the heard body as it stood before it: its own words
 	// don't count toward their own chance. Its uses are recorded after.
-	pending := map[int64][]int64{}
-	for _, id := range ids {
-		syms, err := u.fragments(ctx, id)
-		if err != nil {
-			return err
-		}
-		pending[id] = syms
+	syms, err := u.fragments(ctx, id)
+	if err != nil {
+		return err
 	}
-	defer func() {
-		for _, id := range ids {
-			u.uses(ctx, id, pending[id])
-		}
-	}()
-	rows := map[int64]bool{}
-	for _, id := range ids {
-		rows[id] = true
+	if len(syms) == 0 {
+		return nil // no words, so nothing to light or record; nor a page to mark it landed
 	}
+	defer u.uses(ctx, id, syms)
+	rows := map[int64]bool{id: true}
 	type loop struct {
 		id         int64
 		kind, text string
@@ -337,13 +326,7 @@ func (u *U) Land(ctx context.Context, ids ...int64) error {
 				best = math.Max(best, score(d))
 			}
 			var at string
-			for _, id := range ids {
-				var a string
-				u.S.DB.QueryRowContext(ctx, `SELECT landed_at FROM heard WHERE id=?`, id).Scan(&a)
-				if a > at {
-					at = a
-				}
-			}
+			u.S.DB.QueryRowContext(ctx, `SELECT landed_at FROM heard WHERE id=?`, id).Scan(&at)
 			if _, err := u.S.DB.ExecContext(ctx, `INSERT INTO decoys(at, score) VALUES(?,?)`, at, best); err != nil {
 				return err
 			}
@@ -352,13 +335,7 @@ func (u *U) Land(ctx context.Context, ids ...int64) error {
 	if len(lit) == 0 || u.Open == nil {
 		return nil
 	}
-	var b strings.Builder
-	b.WriteString("rows:")
-	for _, id := range ids {
-		fmt.Fprintf(&b, " %d", id)
-	}
-	b.WriteString("\nlit: " + strings.Join(lit, ", "))
-	return u.Open(ctx, b.String())
+	return u.Open(ctx, fmt.Sprintf("rows: %d\nlit: %s", id, strings.Join(lit, ", ")))
 }
 
 // wakeLine is the score a landing's lines must reach (TP-07): where closed loops, decoys

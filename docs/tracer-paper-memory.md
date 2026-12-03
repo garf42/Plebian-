@@ -258,7 +258,7 @@ People learn some things wrong and keep believing them until reality pushes back
 
 - The context never grows: B caps each exchange as it opens, the ceiling caps every request, and each merge resets the tail. What grows is the store, and that growth stays off the reply path.
 - Three events change the store: a use, a cover and an outcome. Each updates a counter on a label or fragment, so work before each reply depends on the new sheet and the fragments its distinctive labels reach, not on how long the chat has run.
-- Underlay writes happen whenever a stretch or message lands (however late or out of order), raise none of the three events on a sheet, cost a reply nothing and call no model; a landing opens at most one turn however much it holds. Watching mail and texts costs the same: code fetches them; a model is called only when what lands lights something.
+- Underlay writes happen whenever a stretch or message lands (however late or out of order), raise none of the three events on a sheet, cost a reply nothing and call no model; a landing is one heard row (a stretch, a message, an entry, or an entry come due, which is a row of its own), lands once (landed again, it changes nothing), and opens at most one turn however much it holds. Watching mail and texts costs the same: code fetches them; a model is called only when what lands lights something.
 
 | Over an unbounded chat | Behavior |
 |---|---|

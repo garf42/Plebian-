@@ -39,7 +39,7 @@ INSERT INTO decoys(at, score) SELECT strftime('%Y-%m-%dT%H:%M:%SZ', '2025-11-27'
 	kit.Flat(t, "a landing's decoy line", per[small], per[large], small, large, walked)
 }
 
-// D8, D9, D10, D12 to D15, D20 (n.underlay), TP-07 heard wake: the line is where closed loops,
+// D8, D9, D10, D12 to D15, D20, D22 (n.underlay), TP-07 heard wake: the line is where closed loops,
 // which nothing heard can answer any more, light about once in WakeDecoyEvery
 // (target–decoy). Each landing records, at the time it landed (D13), the best score of as
 // many of the newest closed loops (D14) as the open loops it scored (D15), each scored as
@@ -47,7 +47,8 @@ INSERT INTO decoys(at, score) SELECT strftime('%Y-%m-%dT%H:%M:%SZ', '2025-11-27'
 // record holds ColdStart landings (D12) over two WakeDecoyEvery, its second best score is
 // the line: a landing scoring under it wakes nothing (D8, a line that never rises), and one
 // scoring past it wakes the loop though a single decoy scored far higher (D9, a line that
-// shuts the wake). Each case is a store of its own, so the landing scores the same in each.
+// shuts the wake). Held over less than one WakeDecoyEvery, the record sets no line however
+// many landings it holds: the lamp's line stands in (D22). Each case is a store of its own, so the landing scores the same in each.
 func TestDecoyLineFromClosedLoops(t *testing.T) {
 	const ask = "ask Marisol whether the hydraulic coupler shipped"
 	const other = "invoice the gravel yard for the Wednesday load"
@@ -55,8 +56,9 @@ func TestDecoyLineFromClosedLoops(t *testing.T) {
 	type at struct {
 		open, closed []string // loops, oldest first
 		scores       []float64
-		records      int      // decoy records over eight days before the landing (scores, then 0)
-		heard        []string // the landing's lines (the three that light ask and one that does not when nil)
+		records      int           // decoy records before the landing (scores, then 0)
+		span         time.Duration // the records' span: eight days (two WakeDecoyEvery) when 0
+		heard        []string      // the landing's lines (the three that light ask and one that does not when nil)
 	}
 	type landing struct {
 		opened, recorded int
@@ -92,7 +94,10 @@ func TestDecoyLineFromClosedLoops(t *testing.T) {
 			if i < len(c.scores) {
 				s = c.scores[i]
 			}
-			at := t0.Add(time.Duration(i) * 2 * core.Defaults.WakeDecoyEvery / time.Duration(c.records-1))
+			if c.span == 0 {
+				c.span = 2 * core.Defaults.WakeDecoyEvery
+			}
+			at := t0.Add(time.Duration(i) * c.span / time.Duration(c.records-1))
 			e.s.DB.Exec(`INSERT INTO decoys(at, score) VALUES(?,?)`, at.Format(time.RFC3339), s)
 		}
 		var before, after int
@@ -143,6 +148,12 @@ func TestDecoyLineFromClosedLoops(t *testing.T) {
 	// still stands in.
 	if l := land(at{scores: []float64{2 * score, 2 * score, 2 * score}, records: cold - 1}); l.opened != 1 {
 		t.Fatalf("a record of %d landings over eight days, short of the cold start's %d, set the line: the landing opened %d turns, want 1", cold-1, cold, l.opened)
+	}
+	// The cold start's landings, every decoy past the landing, held over a second short of one
+	// WakeDecoyEvery: k is 0, so the lamp's line still stands in.
+	short := core.Defaults.WakeDecoyEvery - time.Second
+	if l := land(at{scores: []float64{2 * score, 2 * score, 2 * score}, records: cold, span: short}); l.opened != 1 {
+		t.Fatalf("a record of the cold start's %d landings over %v, short of %v, set the line: the landing opened %d turns, want 1", cold, short, core.Defaults.WakeDecoyEvery, l.opened)
 	}
 	// The newest closed loop is one the landing does not light; an older one is worded as
 	// the lit loop. With one loop open, the newest alone is the decoy.

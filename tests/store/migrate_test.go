@@ -54,7 +54,7 @@ func TestMigration12Moves(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := u.Index(ctx, id); err != nil {
+		if err := u.Land(ctx, id); err != nil {
 			t.Fatal(err)
 		}
 	}
