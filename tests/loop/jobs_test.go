@@ -21,6 +21,7 @@ type slow struct {
 	class   tools.Class
 	outside bool // its result came from beyond the machine
 	out     string
+	exit    int
 	started chan struct{}
 	release chan struct{}
 	mu      sync.Mutex
@@ -42,7 +43,7 @@ func (s *slow) Run(ctx context.Context, _ json.RawMessage) (tools.Result, error)
 	s.mu.Unlock()
 	s.started <- struct{}{}
 	<-s.release
-	return tools.Result{Reading: []byte(s.out), Outside: s.outside}, nil
+	return tools.Result{Reading: []byte(s.out), Exit: s.exit, Outside: s.outside}, nil
 }
 
 func (s *slow) ran() int { s.mu.Lock(); defer s.mu.Unlock(); return s.runs }
@@ -342,5 +343,40 @@ func TestWaitEndsWithJobs(t *testing.T) {
 	<-waited
 	if s := jobState(k, "1"); s != "done" {
 		t.Fatalf("after Wait, job 1 is %q, want done", s)
+	}
+}
+
+// TP-07 tool results, n.loop D90: a call that became a job is read by its result, so when
+// the owner's next word leads the agent to run its step with other arguments, the
+// signals credited as having come before the redo are the result's (exit 2; its words,
+// from the raw output the sub-agent read), not those of the reading that named the job
+// while it ran (exit 0).
+func TestRedoneJobCreditsItsResult(t *testing.T) {
+	b := newSlow("probe", tools.Read, false, "probe failed: port closed")
+	b.exit = 2
+	k := kit.New(t, "anthropic", model.Script{Steps: []*model.Step{
+		call("probe", `{"x":"port 8080"}`),
+		{Match: `job 1: still running`, Reply: &model.Reply{Text: "Probing."}},
+		{Match: `kind="landing"`, Reply: &model.Reply{Text: "Noted."}},
+		{Match: `job="1"`, Reply: &model.Reply{Text: "It failed."}},
+		{Match: `the other port`, Reply: &model.Reply{ToolCalls: []model.ToolCall{{Name: "probe", Input: json.RawMessage(`{"x":"port 8081"}`)}}}},
+	}, Default: &model.Reply{Text: "Done."}}, b)
+	k.Post("probe the port")
+	k.Clock.Advance(2 * time.Minute)
+	go func() { <-b.started; k.L.Enqueue(ctx, "landing", "rows:\nlit: question 1") }()
+	k.Run()
+	k.Clock.Advance(2 * time.Minute)
+	k.Run()
+	close(b.release)
+	waitFor(t, func() bool { return jobState(k, "1") == "failed" })
+	k.Run()
+	if n, r := counts(k, "probe port", "closed"); n != 1 || r != 0 {
+		t.Fatalf("the job's result settled: closed counts n=%d k=%d: want 1 and 0", n, r)
+	}
+	k.Say("try the other port")
+	for _, g := range []string{"exit 2", "closed"} {
+		if n, r := counts(k, "probe port", g); n != 2 || r != 1 {
+			t.Fatalf("the job's call redone on the owner's word: %q counts n=%d k=%d: want 2 and 1 (its result came before the redo)", g, n, r)
+		}
 	}
 }

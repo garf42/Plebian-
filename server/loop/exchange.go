@@ -757,7 +757,7 @@ func (l *Loop) settle(ctx context.Context, parts []core.Part) (read []settled) {
 		st := step(name, call.Text)
 		sigs := l.signals(ctx, callTurn, id, exit, p.Text)
 		failed := l.fails(ctx, st, sigs)
-		read = append(read, settled{id: id, step: st, input: call.Text, sigs: sigs, failed: failed})
+		read = append(read, settled{turn: callTurn, id: id, step: st, input: call.Text, sigs: sigs, failed: failed})
 		ok := !failed
 		state := "failed"
 		if ok {

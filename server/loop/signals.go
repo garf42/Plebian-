@@ -9,9 +9,10 @@ import (
 	"plebian/server/grammar"
 )
 
-// settled is a reading the outcome ledger settled: its call (id, step, input as written),
-// its signals and whether they failed it.
+// settled is a reading the outcome ledger settled: its call (turn, id, step, input as
+// written), its signals and whether they failed it.
 type settled struct {
+	turn     int64
 	id, step string
 	input    []byte
 	sigs     []string
@@ -82,7 +83,9 @@ func (l *Loop) learned(ctx context.Context, st, g string) bool {
 // in view (its caller's check) counts nothing. What it counts as having come before its
 // step being redone (k) is TP-07's redo alone, the one the owner's message leads the agent
 // to (redos, then redoneLater): the agent's own next calls of the step, a grep of other
-// words after a grep, are the agent working, not the step being redone.
+// words after a grep, are the agent working, not the step being redone. The reading's call
+// records that its signals were counted (calls.taught 1) in the transaction that counts
+// them, so a reading is counted once.
 func (l *Loop) learn(ctx context.Context, read []settled) {
 	if len(read) == 0 {
 		return
@@ -93,6 +96,9 @@ func (l *Loop) learn(ctx context.Context, read []settled) {
 	}
 	defer tx.Rollback()
 	for _, r := range read {
+		if !closedOne(tx.ExecContext(ctx, `UPDATE calls SET taught=1 WHERE turn=? AND call_id=? AND taught=0`, r.turn, r.id)) {
+			continue
+		}
 		for _, g := range r.sigs {
 			for _, s := range []string{r.step, ""} {
 				if _, err := tx.ExecContext(ctx, `INSERT INTO signals(step, signal, n, k) VALUES(?, ?, 1, 0)
@@ -110,10 +116,12 @@ func (l *Loop) learn(ctx context.Context, read []settled) {
 
 // redoneLater is TP-07's redo read for signals: the newest call of a step the agent sent
 // since the owner's last message, redone in the agent's next move after the owner's, had
-// its reading come before its step being redone, so its signals' k counts it (learn
-// counted their n as the agent's move after the reading was known). The
-// reading is the job's result for a call that became a job, else the next sheet's. k never
-// passes n: a reading learn did not count (a move made with heard rows in view) adds none.
+// its reading come before its step being redone, so its signals' k counts it. Only a
+// reading learn counted is credited, and once: its call's record moves from counted to
+// credited (calls.taught 1 to 2) in the transaction that adds to k, so k counts readings n
+// counted and never passes n; a reading learn did not count (read in a move made with
+// heard rows in view, or in none) adds nothing. The reading is the job's result for a call
+// that became a job, else the next sheet's.
 func (l *Loop) redoneLater(ctx context.Context, callTurn int64, id, st string) {
 	var exit string
 	var text []byte
@@ -131,10 +139,25 @@ func (l *Loop) redoneLater(ctx context.Context, callTurn int64, id, st string) {
 			return
 		}
 	}
-	for _, g := range l.signals(ctx, callTurn, id, exit, text) {
+	sigs := l.signals(ctx, callTurn, id, exit, text)
+	tx, err := l.S.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return
+	}
+	defer tx.Rollback()
+	if !closedOne(tx.ExecContext(ctx, `UPDATE calls SET taught=2 WHERE turn=? AND call_id=? AND taught=1`, callTurn, id)) {
+		return
+	}
+	for _, g := range sigs {
 		for _, s := range []string{st, ""} {
-			l.S.DB.ExecContext(ctx, `UPDATE signals SET k=k+1 WHERE step=? AND signal=? AND k < n`, s, g)
+			if _, err := tx.ExecContext(ctx, `UPDATE signals SET k=k+1 WHERE step=? AND signal=?`, s, g); err != nil {
+				l.Log.Printf("signals: %v", err)
+				return
+			}
 		}
+	}
+	if err := tx.Commit(); err != nil {
+		l.Log.Printf("signals: %v", err)
 	}
 }
 

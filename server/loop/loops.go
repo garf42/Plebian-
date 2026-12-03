@@ -190,7 +190,9 @@ func (l *Loop) ownerBefore(ctx context.Context) int64 {
 // redos settles what the agent sent since the owner's last message, once the agent's next
 // move (the first sheet of the exchange the owner's message opened, turn n) shows a step
 // being redone (TP-02 step 2, TP-07): when it calls a step with other arguments than the
-// newest call of that step sent since turn since, that earlier call counts as failed: an
+// newest call of that step sent since turn since (a held repeat ran nothing, so when the
+// newest is one, it is the call it held, the one before it word for word), that earlier
+// call counts as failed: an
 // outcome of kind redo, charged to its wording, which the budget controller's CUSUM reads
 // with the other failures (TP-06). A drafted call so changed is a draft that failed,
 // counted changed in its step's tally; a run so redone loses its step's standing. A
@@ -203,10 +205,10 @@ func (l *Loop) redos(ctx context.Context, n, since int64, calls []core.Part) {
 		return
 	}
 	type sent struct {
-		turn      int64
-		id, tool  string
-		input     []byte
-		overheard bool
+		turn            int64
+		id, tool        string
+		input           []byte
+		overheard, held bool
 	}
 	rows, err := l.S.DB.QueryContext(ctx, `SELECT DISTINCT c.turn, t.heard_opened FROM calls c JOIN turns t ON t.id = c.turn
 		WHERE c.turn >= ? AND c.turn < ? ORDER BY c.turn DESC`, since, l.exchangeFrom)
@@ -225,6 +227,19 @@ func (l *Loop) redos(ctx context.Context, n, since int64, calls []core.Part) {
 		}
 	}
 	rows.Close()
+	// The calls held since then: a held repeat ran nothing, so the redo is of the call it
+	// held, the one before it word for word.
+	held := map[string]bool{}
+	if rows, err := l.S.DB.QueryContext(ctx, `SELECT turn, call_id FROM calls WHERE turn >= ? AND turn < ? AND state='held'`, since, l.exchangeFrom); err == nil {
+		for rows.Next() {
+			var t int64
+			var id string
+			if rows.Scan(&t, &id) == nil {
+				held[fmt.Sprint(t, " ", id)] = true
+			}
+		}
+		rows.Close()
+	}
 	newest := map[string]*sent{} // the newest call of each step since the owner's last message
 	for _, tr := range turns {
 		sh, err := l.S.Turn(ctx, tr.turn)
@@ -237,8 +252,9 @@ func (l *Loop) redos(ctx context.Context, n, since int64, calls []core.Part) {
 				continue
 			}
 			id, name, _ := strings.Cut(p.Meta, " ")
-			if st := step(name, p.Text); newest[st] == nil {
-				newest[st] = &sent{turn: tr.turn, id: id, tool: name, input: p.Text, overheard: tr.heard}
+			st := step(name, p.Text)
+			if q := newest[st]; q == nil || q.held && q.tool == name && bytes.Equal(q.input, p.Text) {
+				newest[st] = &sent{turn: tr.turn, id: id, tool: name, input: p.Text, overheard: tr.heard, held: held[fmt.Sprint(tr.turn, " ", id)]}
 			}
 		}
 	}
@@ -267,9 +283,9 @@ func (l *Loop) redos(ctx context.Context, n, since int64, calls []core.Part) {
 			continue
 		}
 		l.R.Charge(ctx, n, p.id, p.input, false, "redo")
-		if state == "done" || state == "failed" {
-			l.redoneLater(ctx, p.turn, p.id, st)
-		}
+		// Whatever the call's state (done, failed, interrupted), what decides k is whether
+		// learn counted its reading (calls.taught).
+		l.redoneLater(ctx, p.turn, p.id, st)
 		if state != "drafted" && state != "held" {
 			l.lowerStanding(ctx, st) // a run the owner has redone (TP-03 standing)
 		}

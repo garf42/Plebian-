@@ -236,10 +236,17 @@ CREATE INDEX drafts_waiting ON drafts(tool) WHERE state='waiting';`,
 CREATE INDEX decoys_score ON decoys(score);`,
 	// 15: the signals a step has learned mean failure (TP-07 tool results): per step and
 	// signal (a non-zero exit code, "exit N", or one of a reading's words), how many settled
-	// readings carried it (n) and how many of those the agent's next move redid (k); step ''
-	// is the signal's count across all steps. Read and written by its key, so settling a
-	// reading reads two rows per signal however long the history (TP-08).
+	// readings carried it, each counted once the agent's move that read it is known (n), and
+	// how many of those came before their step being redone, TP-07's redo, the one the
+	// owner's next message leads the agent to (k); step '' is the signal's count across all
+	// steps. Read and written by its key, so settling a reading reads two rows per signal
+	// however long the history (TP-08).
 	`CREATE TABLE signals(step TEXT NOT NULL, signal TEXT NOT NULL, n INTEGER NOT NULL DEFAULT 0, k INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(step, signal)) WITHOUT ROWID;`,
+	// 16: what a call's reading taught its step's signals (TP-07 tool results): 0 nothing
+	// (not settled, or read in a move made with heard rows in view), 1 its signals' n
+	// counted it, 2 their k too, its step redone on the owner's word. k credits a reading
+	// only from 1, so k counts readings n counted, each once.
+	`ALTER TABLE calls ADD COLUMN taught INTEGER NOT NULL DEFAULT 0;`,
 }
 
 func (s *Store) migrate() error {

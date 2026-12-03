@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"plebian/server/core"
+	"plebian/server/grammar"
 	"plebian/server/models"
 	"plebian/server/store"
 	"plebian/server/tools"
@@ -131,7 +132,9 @@ func several(inputs ...string) *model.Step {
 // own (cargo) reads exit 2 at its rate across all steps and fails too. And a reading at
 // exit 0 whose words came before its step being redone (tar printing "quota exceeded",
 // then, on the owner's word, tar again with other arguments) is learned as failure: past
-// the cold start the same words at exit 0 open a redline.
+// the cold start the same words at exit 0 open a redline. A reading fails when any of its
+// signals does (n.loop D92): the last one's first word, "saved", is one the step learned
+// fails nothing (tar's successes printed it, never redone).
 func TestRedoneSignalsFail(t *testing.T) {
 	var steps []*model.Step
 	for i := 0; i < core.Defaults.ColdStart; i++ {
@@ -141,12 +144,13 @@ func TestRedoneSignalsFail(t *testing.T) {
 	}
 	steps = append(steps, call("run", cmd("make build")), say("It failed."),
 		call("run", cmd("cargo build")), say("That failed too."),
-		call("run", cmd("tar czf /backup/a.tgz notes")), say("Out of room."))
+		call("run", cmd("tar czf /backup/b.tgz notes")), say("Out of room."))
 	quota := tools.Result{Reading: []byte("tar: /backup/a.tgz: Wrote only 4096 of 10240 bytes: disk quota exceeded")}
 	k := kit.New(t, "anthropic", model.Script{Steps: steps, Default: &model.Reply{Text: "Nothing new."}},
 		shell{"make build": {Reading: []byte("make: *** [build] Error 2"), Exit: 2}, "make -B build": {Reading: []byte("built")},
 			"cargo build":                 {Reading: []byte("error: could not compile"), Exit: 2},
-			"tar czf /backup/a.tgz notes": quota, "tar czf /tmp/a.tgz notes": {Reading: []byte("saved")}})
+			"tar czf /backup/a.tgz notes": quota, "tar czf /tmp/a.tgz notes": {Reading: []byte("saved")},
+			"tar czf /backup/b.tgz notes": {Reading: []byte("saved 4096 of 10240 bytes to /backup/b.tgz: disk quota exceeded")}})
 	k.L.OwnClock = map[string]bool{"run": true}
 	round := func(i int) {
 		k.Say(fmt.Sprintf("build it and save the notes, round %d", i))
@@ -213,6 +217,40 @@ func TestExploringRedoesNothing(t *testing.T) {
 	}
 }
 
+// TP-07 tool results, n.loop D91: once a step has the cold start's readings of its own
+// carrying a signal, its own counts decide, not the signal's across all steps. Each
+// round make, cargo and grep exit 2 in one move, and the owner's word leads the agent to
+// run make and cargo again with other arguments, never grep: past the cold start exit 2
+// came before a redo 40 times in 60 across all steps (it fails there), never for grep, so
+// grep's next exit 2 is no failure.
+func TestStepOwnCountsDecide(t *testing.T) {
+	var steps []*model.Step
+	for i := 0; i < core.Defaults.ColdStart; i++ {
+		steps = append(steps, several(cmd("make build"), cmd("cargo build"), cmd("grep -r culvert notes")), say("All three failed."),
+			several(cmd("make -B build"), cmd("cargo build --release")), say("Built both."), say("Glad to."))
+	}
+	steps = append(steps, call("run", cmd("grep -r culvert notes")), say("Nothing about the culvert."))
+	k := kit.New(t, "anthropic", model.Script{Steps: steps, Default: &model.Reply{Text: "Nothing new."}},
+		shell{"make build": {Reading: []byte("make: *** [build] Error 2"), Exit: 2}, "make -B build": {Reading: []byte("built")},
+			"cargo build": {Reading: []byte("error: could not compile"), Exit: 2}, "cargo build --release": {Reading: []byte("compiled")},
+			"grep -r culvert notes": {Exit: 2}})
+	k.L.OwnClock = map[string]bool{"run": true}
+	for i := 0; i < core.Defaults.ColdStart; i++ {
+		k.Say(fmt.Sprintf("build both and look for the culvert, round %d", i))
+		k.Say(fmt.Sprintf("try the builds again, round %d", i))
+		k.Say(fmt.Sprintf("thanks, round %d", i))
+	}
+	n, r := counts(k, "", "exit 2")
+	gn, gr := counts(k, "run grep", "exit 2")
+	if n != 3*core.Defaults.ColdStart || r != 2*core.Defaults.ColdStart || gn != core.Defaults.ColdStart || gr != 0 {
+		t.Fatalf("exit 2 counts n=%d k=%d across all steps, n=%d k=%d for run grep: want %d and %d, %d and 0", n, r, gn, gr, 3*core.Defaults.ColdStart, 2*core.Defaults.ColdStart, core.Defaults.ColdStart)
+	}
+	k.Say("look for the culvert once more")
+	if o := exitOutcomes(k); !o[len(o)-1] {
+		t.Fatalf("grep's exit 2, never redone in its own %d readings, settled as a failure: want its own counts to decide, not the rate across all steps", core.Defaults.ColdStart)
+	}
+}
+
 // TP-07 tool results, n.loop D84, D85: "more often than not" is strict. make's exit 2 is
 // redone on the owner's word in every other round; in the rounds between, the owner's
 // word leads the agent to another step (cargo), which redoes nothing of make. Past the
@@ -249,13 +287,15 @@ func TestHalfRedoneIsNoFailure(t *testing.T) {
 	}
 }
 
-// TP-07 tool results, n.loop D86: a reading read with heard rows in view counts nothing,
-// so its redo on the owner's word adds no k either: k never passes n. make fails and is
-// redone on the owner's word once (n=1, k=1); then make fails again in an exchange whose
-// lookup quoted heard rows (not counted), and is redone on the owner's word again.
+// TP-07 tool results, n.loop D86, D88: k counts only readings n counted. A reading read
+// with heard rows in view counts nothing, so its redo on the owner's word adds no k
+// either, whatever the signal's history. make fails and is redone on the owner's word
+// (n=1, k=1); fails and is left (n=2, k=1); then fails in an exchange whose lookup quoted
+// heard rows (not counted), and is redone on the owner's word: still n=2, k=1.
 func TestRedoneNeverPastReadings(t *testing.T) {
 	k := kit.New(t, "anthropic", model.Script{Steps: []*model.Step{
 		call("run", cmd("make build")), say("It failed."), call("run", cmd("make -B build")), say("Built."), say("Glad to."),
+		call("run", cmd("make build")), say("It failed."), say("Left as it is."),
 		call("lookup", `{"words":"gravel"}`), call("run", cmd("make build")), say("It failed."), call("run", cmd("make -B build")), say("Built."),
 	}, Default: &model.Reply{Text: "Nothing new."}},
 		shell{"make build": {Reading: []byte("make: *** [build] Error 2"), Exit: 2}, "make -B build": {Reading: []byte("built")}})
@@ -270,39 +310,57 @@ func TestRedoneNeverPastReadings(t *testing.T) {
 	if n, r := counts(k, "run make", "exit 2"); n != 1 || r != 1 {
 		t.Fatalf("after one redone failure exit 2 counts n=%d k=%d: want 1 and 1", n, r)
 	}
+	k.Say("build it again")
+	k.Say("leave it")
+	if n, r := counts(k, "run make", "exit 2"); n != 2 || r != 1 {
+		t.Fatalf("after a failure left as it is exit 2 counts n=%d k=%d: want 2 and 1", n, r)
+	}
 	k.Say("what did Dana say about the gravel, then build it")
 	k.Say("try again")
-	if n, r := counts(k, "run make", "exit 2"); n != 1 || r != 1 {
-		t.Fatalf("a failure read with heard rows in view, then redone: exit 2 counts n=%d k=%d: want 1 and 1 (k never past n)", n, r)
+	if n, r := counts(k, "run make", "exit 2"); n != 2 || r != 1 {
+		t.Fatalf("a failure read with heard rows in view, then redone: exit 2 counts n=%d k=%d: want 2 and 1 (k counts only readings n counted)", n, r)
 	}
 }
 
-// TP-08, n.loop D79: settling a reading reads its signals' counts by their key, the
-// step's and across all steps, so a turn whose call is settled reads the same few pages
-// whatever the store has learned (a thousand signal rows on one store, a million on the
-// other); a settle that reads the signals by scanning grows with them.
+// TP-08, n.loop D79, D93, D97: settling a reading, and crediting it once the owner's word
+// leads the agent to redo its step, read and write its signals' counts by their key, the
+// step's and across all steps, two rows per distinct word, so each turn reads the same few
+// pages whatever the store has learned (a thousand signal rows on one store, a million on
+// the other); a turn that walks the signals, once or once per word, grows with them. The
+// reading is a few words, so one walk of the large store's signals outweighs the turn.
 func TestSettleFlat(t *testing.T) {
-	per := map[int]float64{}
+	reading := []byte("notes/culvert.md: order the pipe")
+	settle, redo := map[int]float64{}, map[int]float64{}
 	var walked float64
 	for _, n := range []int{small, big} {
 		k := kit.New(t, "anthropic", model.Script{Steps: []*model.Step{
 			call("run", cmd("grep -r culvert notes")), say("Nothing there."),
-		}, Default: &model.Reply{Text: "Nothing new."}}, shell{"grep -r culvert notes": {Reading: []byte("notes/culvert.md: order the pipe"), Exit: 0}})
+			call("run", cmd("grep -r culvert docs")), say("Nothing there either."),
+		}, Default: &model.Reply{Text: "Nothing new."}}, shell{"grep -r culvert notes": {Reading: reading, Exit: 0}})
 		if _, err := k.S.DB.Exec(`WITH RECURSIVE i(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM i WHERE x < ?)
 INSERT INTO signals(step, signal, n, k) SELECT printf('run step%d', x % 997), printf('word%d', x), 30, x % 31 FROM i`, n); err != nil {
 			t.Fatal(err)
 		}
 		before := kit.Pages(t, k.S)
 		k.Say("any notes on the culvert")
-		per[n] = float64(kit.Pages(t, k.S) - before)
+		settle[n] = float64(kit.Pages(t, k.S) - before)
 		if o := exitOutcomes(k); len(o) != 1 || !o[0] {
 			t.Fatalf("the grep settled %v", o)
+		}
+		before = kit.Pages(t, k.S)
+		k.Say("look in the docs")
+		redo[n] = float64(kit.Pages(t, k.S) - before)
+		for _, g := range grammar.Words(reading) {
+			if c, r := counts(k, "run grep", g); c != 1 || r != 1 {
+				t.Fatalf("the grep's %q counts n=%d k=%d: want it counted, and credited by the redo", g, c, r)
+			}
 		}
 		if n == big {
 			walked = kit.Walk(t, k.S, "signals")
 		}
 	}
-	kit.Flat(t, "a turn that settles a reading", per[small], per[big], small, big, walked)
+	kit.Flat(t, "a turn that settles a reading", settle[small], settle[big], small, big, walked)
+	kit.Flat(t, "a turn that redoes a step on the owner's word", redo[small], redo[big], small, big, walked)
 }
 
 // TP-T7, n.loop D81: a move made with heard rows in view teaches no signal. In a turn a
