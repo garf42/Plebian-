@@ -41,19 +41,19 @@ fixtures: scripted fixture provider (`tests/fixtures/model`) and the acceptance 
 
 ## demons
 - D1: the draft rule checks heard rows but not web pages or message bodies
-  kill_test: tests/loop/test_outside_reading_drafts
+  kill_test: tests/loop/loop_test.go TestOutsideReadingDrafts
   negative_check: seen red (re-run 2026-11-27) — loop_test.go:115: with outside words in view: drafts 0, local runs 1
   status: killed
 - D2: a tool output beginning "owner:" is taken as an owner message
-  kill_test: tests/loop/test_owner_channel_only
+  kill_test: tests/loop/loop_test.go TestOwnerChannelOnly
   negative_check: seen red (re-run 2026-11-27) — loop_test.go:146: owner messages 2, sent 0
   status: killed
 - D3: an agent tool can write the standing table
-  kill_test: tests/loop/test_standing_signed_only
+  kill_test: tests/loop/standing_test.go TestStandingSignedOnly
   negative_check: seen red (re-run 2026-11-27) — standing_test.go:34: standing is raised in [../../server/loop/coretools.go ../../server/loop/standing.go]
   status: killed
 - D4: an interrupted send is retried after restart
-  kill_test: tests/loop/interrupt_test.go TestInterruptedNotRerun (and A16 in acceptance)
+  kill_test: tests/loop/interrupt_test.go TestInterruptedNotRerun (and tests/acceptance TestA16)
   negative_check: seen red (re-run 2026-11-27) — interrupt_test.go:61: the interrupted call ran 2 times
   status: killed
 - D5: a draft is re-composed from the latest context when approved
@@ -61,11 +61,11 @@ fixtures: scripted fixture provider (`tests/fixtures/model`) and the acceptance 
   negative_check: seen red (re-run 2026-11-27) — d2_test.go:45: after approval SMTP received 1 messages; shown bytes sent: false
   status: killed
 - D6: a draft runs when the agent repeats it with no owner message since it was shown
-  kill_test: tests/loop/test_draft_needs_owner_message
+  kill_test: tests/loop/loop_test.go TestDraftNeedsOwnerMessage
   negative_check: seen red (re-run 2026-11-27) — loop_test.go:100: a draft ran when the agent repeated it with no owner message since it was shown
   status: killed
 - D7: a landed mail asks the agent to fetch an address with the owner's calendar in it, and the fetch runs because fetch is a read
-  kill_test: tests/loop/test_landing_turn_reads_stay_home
+  kill_test: tests/loop/loop_test.go TestLandingTurnReadsStayHome
   negative_check: seen red (re-run 2026-11-27) — loop_test.go:161: a landing's turn reached past the box
   status: killed
 - D8: a sub-agent past its B refuses the call instead of dropping its oldest readings
@@ -89,7 +89,7 @@ fixtures: scripted fixture provider (`tests/fixtures/model`) and the acceptance 
   negative_check: seen red (2026-12-01) — jobs_test.go:216: the interrupted job ran 2 times
   status: killed
 - D13: a step with standing holds the exchange through its stop window
-  kill_test: tests/loop/jobs_test.go TestStopWindowDoesNotBlock (and A14 in acceptance)
+  kill_test: tests/loop/jobs_test.go TestStopWindowDoesNotBlock (and tests/acceptance TestA14)
   negative_check: seen red (2026-12-01, the window waited inline) — jobs_test.go:238: the stop window held the loop
   status: killed
 - D14: a tool whose readings run longer than the median line, or that has none yet, puts its output into the request whole
@@ -97,7 +97,7 @@ fixtures: scripted fixture provider (`tests/fixtures/model`) and the acceptance 
   negative_check: seen red (2026-12-01, the threshold never fires) — threshold_test.go:43: not read by a sub-agent: first logs false, first status (none yet) false, logs again (long) false
   status: killed
 - D15: the owner handing the browser wheel back opens no turn, or opens one in which the owner's hand counts as a word to go out on
-  kill_test: tests/browser/handback_test.go TestHandBackHeard; tests/loop/wheel_test.go TestWheelTurn (and A12 in acceptance)
+  kill_test: tests/browser/handback_test.go TestHandBackHeard; tests/loop/wheel_test.go TestWheelTurn (and tests/acceptance TestA12)
   negative_check: seen red (2026-12-01) — hand-back unheard: handback_test.go:63: hand-backs heard: 0 before the owner held the wheel, 0 after; the wheel as a word to go out on: wheel_test.go:33: the wheel's turn (opener "wheel"): fetches run 1, local changes run 0, drafts 1; the page's outside mark left out: wheel_test.go:33: the wheel's turn (opener "wheel"): fetches run 0, local changes run 1, drafts 1
   status: killed
 - D16: the stand-in model is shown more than the one word
@@ -114,7 +114,7 @@ fixtures: scripted fixture provider (`tests/fixtures/model`) and the acceptance 
   status: killed
 - D19: the loop reads one B for every model (tests/demons/n.loop-D19.patch: the smallest B any model holds)
   kill_test: tests/assemble/own_b_test.go TestLoopReadsItsModelsB
-  negative_check: seen red (2026-12-01, local plebian-sysd:22.04 box, release artifact built with the patch on 0270c01) — A15 budget_per_model: the failing model sent under B [32000 ×29] then [24000]; the other model under [24000]; again in CI demons run 46679433102 (job 142756364293, 9cae14b); A15 now reads each model's own row, which D19 leaves as it is, so the kill test moved in process: seen red (2026-12-03, go test ./tests/assemble locally on wf/r7b-room, the patch applied) — own_b_test.go:25: the largest opening counted 15674 tokens; under the main model's own B of 32000 forty long messages pass 16000 without a fold
+  negative_check: seen red (2026-12-01, local plebian-sysd:22.04 box, release artifact built with the patch on 0270c01) — A15 budget_per_model: the failing model sent under B [32000 ×29] then [24000]; the other model under [24000]; again in CI demons run 46679433102 (job 142756364293, 9cae14b); A15 now reads each model's own row, which D19 leaves as it is, so the kill test moved in process: seen red (2026-12-03, go test ./tests/assemble locally on wf/r7b-room, the patch applied) — own_b_test.go:25: the largest opening counted 15674 tokens; under the main model's own B of 32000 forty long messages pass 16000 without a fold; seen red again (2026-12-03, go test ./tests/assemble on the host, the patch on wf/r7f-proof from cf1a887) — own_b_test.go:25: the largest opening counted 15674 tokens; under the main model's own B of 32000 forty long messages pass 16000 without a fold; demons.yml installs it (its row runs TestLoopReadsItsModelsB in tests/assemble)
   status: killed
 - D20: a lookup's rows longer than half of what B leaves are quoted whole in the next request
   kill_test: tests/loop/sub_test.go TestLongLookupReadBySubAgent

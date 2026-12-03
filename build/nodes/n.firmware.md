@@ -49,7 +49,7 @@ fixtures: the button state machine compiled for the host with a fake haptic and 
   negative_check: seen red (2026-12-01, flutter test locally, the EraseStorage step moved after Confirm in dfu) — test_firmware_update_test.dart 67:5: Which: at location [7] is 'confirm' instead of 'erase'
   status: killed
 - D7: each caller gets its own SMP client on the link (its own queue and sequence numbers), so the card's check and the update, or two checks, have two requests in flight (the code as of c929867)
-  kill_test: app/test/app_device/test_firmware_update_test.dart ("install runs Omi's update …"; "a relink's firmware check still asking the server sends its request after the update's")
+  kill_test: app/test/app_device/test_firmware_update_test.dart ("install runs Omi's update and the Omi comes back on the package"; "a relink's firmware check still asking the server sends its request after the update's")
   negative_check: seen red (2026-12-01, flutter test locally, OmiDevice.smp a getter making a new Smp per use, as at c929867) — test_firmware_update_test.dart 77:5: Expected: <0> Actual: <1> one SMP request in flight; 87:5: Expected: <0> Actual: <2> one SMP request in flight on the link
   status: killed
 - D8: the update asks the transport for a link of its own before it starts, as Nordic's manager opens its own GATT client
@@ -70,7 +70,7 @@ fixtures: the button state machine compiled for the host with a fake haptic and 
   status: killed
 - D12: the app's CBOR writes and reads a length of 256 or more least significant byte first, so every test that decodes with the app's own codec (MemSmp) passes while the Omi's SMP server reads other lengths: its 2475-byte reassembly buffer read as 43,785, every upload packet sized past it and dropped
   kill_test: app/test/support/seam_scenario.dart firmwareUpdate against `fixture omi` (app/test/app_device/fixture_seam_test.dart on the host; app/integration_test/device_seam_test.dart on the emulator) (tests/demons/n.firmware-D12.patch)
-  negative_check: seen red (2026-12-02, flutter test on the host against the server under test and fixture omi built from wf/r5-proof, the patch on 3d7b51e, the package's image at Omi's release size, n.proof D21) — fixture_seam_test.dart: TimeoutException after 0:03:30.000000, the simulator noting "smp packet longer than the reassembly buffer, dropped" 445 times after its one "smp params"; app/test/app_device/test_firmware_update_test.dart (MemSmp) green with it (+6), and the seam itself green with it while the package held a 107-byte image (one upload request); the emulator half not run with it
+  negative_check: seen red (2026-12-02, flutter test on the host against the server under test and fixture omi built from wf/r5-proof, the patch on 3d7b51e, the package's image at Omi's release size, n.proof D21) — fixture_seam_test.dart: TimeoutException after 0:03:30.000000, the simulator noting "smp packet longer than the reassembly buffer, dropped" 445 times after its one "smp params"; app/test/app_device/test_firmware_update_test.dart (MemSmp) green with it (+6), and the seam itself green with it while the package held a 107-byte image (one upload request); the emulator half not run with it; app.yml's app job installs it after the suite (red n.firmware-D12, fixture_seam_test.dart against the server under test and fixture omi), not yet seen red there
   status: killed
 
 ## clauses

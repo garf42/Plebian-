@@ -145,8 +145,9 @@ func init() {
 			c.Check("page_has_reply", bytes.Contains(st.before, []byte("Wednesday, by the culvert.")), "the page before: %s", st.before)
 			c.Check("deploy_signed", st.signed == 200 && st.signedBroken == 200, "signed deploys answered %d, %d", st.signed, st.signedBroken)
 			c.Check("replayed_before_deploy", strings.Contains(st.deployed, "replayed") && !strings.Contains(st.deployed, "replayed 0 "), "updates card %q", st.deployed)
-			c.Check("deployed", strings.HasPrefix(st.deployed, "deployed") && st.commitAfterDeploy == want && bytes.Equal(st.before, st.afterDeploy), "status %q, commit %s, page unchanged %v", st.deployed, st.commitAfterDeploy, bytes.Equal(st.before, st.afterDeploy))
-			c.Check("rolled_back_on_failed_start", strings.HasPrefix(st.rolledBack, "rolled back") && st.commitAfterBack == want && bytes.Equal(st.before, st.afterRollback), "status %q, commit %s, page unchanged %v", st.rolledBack, st.commitAfterBack, bytes.Equal(st.before, st.afterRollback))
+			held := bytes.Contains(st.before, []byte("Wednesday, by the culvert."))
+			c.Check("deployed", strings.HasPrefix(st.deployed, "deployed") && st.commitAfterDeploy == want && held && bytes.Equal(st.before, st.afterDeploy), "status %q, commit %s, the page held the reply %v, unchanged %v", st.deployed, st.commitAfterDeploy, held, bytes.Equal(st.before, st.afterDeploy))
+			c.Check("rolled_back_on_failed_start", strings.HasPrefix(st.rolledBack, "rolled back") && st.commitAfterBack == want && held && bytes.Equal(st.before, st.afterRollback), "status %q, commit %s, the page held the reply %v, unchanged %v", st.rolledBack, st.commitAfterBack, held, bytes.Equal(st.before, st.afterRollback))
 		},
 	})
 }

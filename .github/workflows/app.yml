@@ -4,7 +4,7 @@ on:
   push:
     # The seam drivers run the app against the server built from the same commit, so a
     # change on either side of the seam (or to the fixtures between them) runs them.
-    paths: ['app/**', 'server/**', 'tests/seams/**', 'tests/fixtures/**', 'go.mod', 'go.sum', '.github/workflows/app.yml']
+    paths: ['app/**', 'server/**', 'tests/seams/**', 'tests/fixtures/**', 'tests/demons/n.proof-D2[67].patch', 'tests/demons/n.proof-D33.patch', 'tests/demons/n.firmware-D12.patch', 'go.mod', 'go.sum', '.github/workflows/app.yml']
   workflow_dispatch:
 
 permissions:
@@ -92,8 +92,9 @@ jobs:
           RESTIC_BIN: ${{ runner.temp }}/restic
         run: cd app && flutter pub get && flutter analyze && TZ=UTC flutter test
       # The app halves' own demons (n.proof D26 in the app, D27 in the Omi simulator, D33 in
-      # SeamChecks), each installed in turn: its kill test must fail, and its RESULT lines are
-      # the reds first_red.py reads from this job.
+      # SeamChecks) and the app's SMP codec's (n.firmware D12, read by the seam's firmware
+      # update), each installed in turn: its kill test must fail, and its RESULT lines are the
+      # reds first_red.py reads from this job.
       - name: Demons of the app halves (each must turn its kill test red)
         if: steps.app.outputs.present == 'yes'
         env:
@@ -105,15 +106,16 @@ jobs:
           set +e
           held=
           red() { # red <demon> <fixture CLI> <test>: the test with the demon installed must fail
-            git apply "tests/demons/n.proof-$1.patch" || { held="$held $1(no longer applies)"; return; }
+            git apply "tests/demons/$1.patch" || { held="$held $1(no longer applies)"; return; }
             (cd app && FIXTURE_BIN="$2" TZ=UTC flutter test "$3"); r=$?
-            git apply -R "tests/demons/n.proof-$1.patch"
+            git apply -R "tests/demons/$1.patch"
             [ $r -ne 0 ] || held="$held $1"
           }
-          red D26 "$FIXTURE_BIN" test/app_device/fixture_seam_test.dart
+          red n.proof-D26 "$FIXTURE_BIN" test/app_device/fixture_seam_test.dart
           git apply tests/demons/n.proof-D27.patch && (cd tests/fixtures && go build -o "$RUNNER_TEMP/fixture-d27" ./cmd/fixture); git apply -R tests/demons/n.proof-D27.patch
-          (cd app && FIXTURE_BIN="$RUNNER_TEMP/fixture-d27" TZ=UTC flutter test test/app_device/fixture_seam_test.dart) && held="$held D27"
-          red D33 "$FIXTURE_BIN" test/app_device/seam_checks_test.dart
+          (cd app && FIXTURE_BIN="$RUNNER_TEMP/fixture-d27" TZ=UTC flutter test test/app_device/fixture_seam_test.dart) && held="$held n.proof-D27"
+          red n.proof-D33 "$FIXTURE_BIN" test/app_device/seam_checks_test.dart
+          red n.firmware-D12 "$FIXTURE_BIN" test/app_device/fixture_seam_test.dart
           [ -z "$held" ] || { echo "demons whose kill test stayed green:$held"; exit 1; }
       - name: Every screen rendered with the app's face, for review (n.app oracle)
         if: steps.app.outputs.present == 'yes'

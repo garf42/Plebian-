@@ -1,0 +1,12 @@
+diff --git a/tests/acceptance/a02_a03_test.go b/tests/acceptance/a02_a03_test.go
+index a0c91fd..b021708 100644
+--- a/tests/acceptance/a02_a03_test.go
++++ b/tests/acceptance/a02_a03_test.go
+@@ -44,6 +44,7 @@ func pairNew(h *H) (string, *ecdsa.PrivateKey, int, string) {
+ 	if m == nil {
+ 		h.T.Fatalf("pair printed no code: %s", out)
+ 	}
++	m[1] += "0" // DEMON n.proof D42: the drive pairs with a code `plebian pair` never printed
+ 	k, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+ 	der, _ := x509.MarshalPKIXPublicKey(&k.PublicKey)
+ 	var r struct{ Token string }

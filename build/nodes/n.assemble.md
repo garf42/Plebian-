@@ -33,19 +33,19 @@ fixtures: `tests/assemble/` (TP-04 drawing at turn 48: 6K / 4.4K / 6.7K / 4.8K /
 
 ## demons
 - D1: checks the budget only after the spotlight is added mid-exchange, so an opening request passes B
-  kill_test: tests/assemble/test_budget_on_opening
+  kill_test: tests/assemble/assemble_test.go TestBudgetOnOpening
   negative_check: seen red (re-run 2026-11-27) — assemble_test.go:60: opening request 25 counted 16016 tokens, B is 16000
   status: killed
 - D2: places a lit heard line into the tail so it rides later requests
-  kill_test: tests/assemble/test_heard_user_turn_only
+  kill_test: tests/assemble/assemble_test.go TestHeardUserTurnOnly
   negative_check: seen red (re-run 2026-11-27) — assemble_test.go:183: a heard line rode into a later exchange's request
   status: killed
 - D3: rewrites a band mid-exchange when a rank changes
-  kill_test: tests/assemble/test_cache_breaks_on_boundaries
+  kill_test: tests/assemble/assemble_test.go TestCacheBreaksOnBoundaries
   negative_check: seen red (re-run 2026-11-27) — assemble_test.go:156: request 2 changed message 0 inside the tail
   status: killed
 - D4: stores the model's thinking with the sheet
-  kill_test: tests/assemble/test_no_thinking_stored
+  kill_test: tests/assemble/assemble_test.go TestNoThinkingStored
   negative_check: seen red (re-run 2026-11-27) — assemble_test.go:121: turn 1 holds the model's thinking
   status: killed
 - D5: what the memory brings never reaches the model: the frozen strata and the spotlight are built and left out of the request, while merges still fold the tail

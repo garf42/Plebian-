@@ -1,0 +1,26 @@
+diff --git a/tests/acceptance/a17_test.go b/tests/acceptance/a17_test.go
+index 2acbd11..b51fb18 100644
+--- a/tests/acceptance/a17_test.go
++++ b/tests/acceptance/a17_test.go
+@@ -26,7 +26,7 @@ func init() {
+ 		Setup: func(t testing.TB) *H {
+ 			st = &a17{}
+ 			h := fresh(t)
+-			h.Model("anthropic", []map[string]any{{"match": "gravel", "reply": map[string]any{"text": "Wednesday, by the culvert."}}})
++			h.Model("anthropic", []map[string]any{{"match": "gravel", "reply": map[string]any{"text": "Thursday, by the gate."}}}) // DEMON n.proof D41: the page the drive keeps holds other words
+ 			return h
+ 		},
+ 		Drive: func(h *H) {
+diff --git a/tests/acceptance/a20_test.go b/tests/acceptance/a20_test.go
+index 82c82ed..a23eff0 100644
+--- a/tests/acceptance/a20_test.go
++++ b/tests/acceptance/a20_test.go
+@@ -119,7 +119,7 @@ func init() {
+ 		Setup: func(t testing.TB) *H {
+ 			st = &a20{}
+ 			h := fresh(t)
+-			h.Model("anthropic", []map[string]any{{"match": "gravel", "reply": map[string]any{"text": "Wednesday, by the culvert."}}})
++			h.Model("anthropic", []map[string]any{{"match": "gravel", "reply": map[string]any{"text": "Thursday, by the gate."}}}) // DEMON n.proof D41: the page the drive keeps holds other words
+ 			return h
+ 		},
+ 		Drive: func(h *H) {

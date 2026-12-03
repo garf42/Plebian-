@@ -1,0 +1,13 @@
+diff --git a/tests/acceptance/a01_test.go b/tests/acceptance/a01_test.go
+index 973f53a..e45b478 100644
+--- a/tests/acceptance/a01_test.go
++++ b/tests/acceptance/a01_test.go
+@@ -597,7 +597,7 @@ func reinstall(h *H, st *a01) {
+ 	if err != nil {
+ 		t.Fatalf("after the second install: %v", err)
+ 	}
+-	holder := sudo("setpriv", "--ruid", u.Uid, "--euid", "0", "sleep", "infinity")
++	holder := sudo("setpriv", "--ruid", u.Uid, "--euid", "0", "true") // DEMON n.ops D60: the holder ends before uninstall runs
+ 	if err := holder.Start(); err != nil {
+ 		t.Fatalf("setpriv: %v", err)
+ 	}

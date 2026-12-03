@@ -4,7 +4,10 @@ name: demons
 # the release artifact with the demon installed and runs the scenario that is its kill
 # test (in tests/acceptance, or the module dir a row names); the job passes only when that
 # test fails, and prints the assertions that went red (the line recorded in the node's
-# negative_check, and a first_red for tests/acceptance/first_red.py).
+# negative_check, and a first_red for tests/acceptance/first_red.py). The demons whose kill
+# test needs another workflow's tools are installed there: n.proof D26, D27, D33 and
+# n.firmware D12 by app.yml's app job (Flutter, the server under test, the Omi simulator),
+# n.proof D31 by probes.yml's in-use job (MinIO).
 
 on:
   push:
@@ -52,6 +55,11 @@ jobs:
           - {demon: n.proof-D18, scenario: TestSigV4Suite, dir: tests/fixtures/s3}
           - {demon: n.store-D7, scenario: TestBucketBlobs, dir: tests/store}
           - {demon: n.store-D7, scenario: TestA18}
+          - {demon: n.loop-D19, scenario: TestLoopReadsItsModelsB, dir: tests/assemble}
+          - {demon: n.ops-D60, scenario: TestA01}
+          - {demon: n.proof-D41, scenario: TestA17}
+          - {demon: n.proof-D41, scenario: TestA20}
+          - {demon: n.proof-D42, scenario: TestA02}
     runs-on: ubuntu-22.04
     timeout-minutes: 40
     steps:

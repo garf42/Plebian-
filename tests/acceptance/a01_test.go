@@ -476,6 +476,7 @@ type a01 struct {
 	// Uninstall, then install, on one box.
 	reinstalled     bool     // a second install serves after the first's uninstall
 	reinstallFailed string   // what the second install said when it failed
+	held            bool     // the holder process was seen running as the server's account before that uninstall
 	inUseUninstall  string   // uninstall's error with a process userdel counts and kill -u misses
 	inUseLeft       []string // accounts that uninstall left
 	afterUnfinished bool     // an install serves over what an unfinished uninstall left
@@ -571,8 +572,8 @@ func init() {
 			c.Check("root_removed", st.rootDuring && st.uninstalled && !st.rootLeft, "root there while serving %v, uninstalled %v, there after %v", st.rootDuring, st.uninstalled, st.rootLeft)
 			c.Check("accounts_removed", len(st.accountsDuring) == 2 && st.uninstalled && len(st.accountsLeft) == 0, "accounts while serving %v; uninstalled %v; left %v", st.accountsDuring, st.uninstalled, st.accountsLeft)
 			c.Check("reinstall_serves", st.reinstalled, "an install after the uninstall did not serve: %s", st.reinstallFailed)
-			c.Check("uninstall_ends_every_process", st.reinstalled && st.inUseUninstall == "" && len(st.inUseLeft) == 0,
-				"with a process run as the server's account (real uid) uninstall said %q and left %v", st.inUseUninstall, st.inUseLeft)
+			c.Check("uninstall_ends_every_process", st.reinstalled && st.held && st.inUseUninstall == "" && len(st.inUseLeft) == 0,
+				"with a process run as the server's account (real uid; seen running %v) uninstall said %q and left %v", st.held, st.inUseUninstall, st.inUseLeft)
 			c.Check("install_after_unfinished_uninstall", st.afterUnfinished && len(st.oldLeft) == 0,
 				"over what an unfinished uninstall left: served %v (%s), its processes still running %v", st.afterUnfinished, st.unfinishedSaid, st.oldLeft)
 		},
@@ -605,7 +606,7 @@ func reinstall(h *H, st *a01) {
 	held := make(chan struct{})
 	go func() { holder.Wait(); close(held) }()
 	t.Cleanup(func() { sudo("pkill", "-KILL", "-U", u.Uid).Run(); <-held })
-	Until(10*time.Second, func() bool { return exec.Command("pgrep", "-U", u.Uid, "-x", "sleep").Run() == nil })
+	st.held = Until(10*time.Second, func() bool { return exec.Command("pgrep", "-U", u.Uid, "-x", "sleep").Run() == nil })
 	if out, err := sudo(filepath.Join(again.Root, "bin", "plebian"), "uninstall", "--root", again.Root).CombinedOutput(); err != nil {
 		st.inUseUninstall = strings.TrimSpace(string(out))
 		t.Logf("uninstall with a process run as the server's account: %v %s", err, out)

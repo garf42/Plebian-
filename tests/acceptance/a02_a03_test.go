@@ -103,7 +103,7 @@ func init() {
 		Assert: func(h *H, c *C) {
 			c.Check("second_device_paired", st.secondToken != "" && st.secondReads == 200, "a fresh code did not pair a second device that can read (status %d)", st.secondReads)
 			c.Check("probed_unpaired", len(st.unpaired) == len(guarded), "probed %d of %d endpoints unpaired", len(st.unpaired), len(guarded))
-			c.Check("code_works_once", st.reuseStatus == 401, "a used pairing code answered %d", st.reuseStatus)
+			c.Check("code_works_once", st.secondToken != "" && st.reuseStatus == 401, "the code paired a device %v; used again it answered %d", st.secondToken != "", st.reuseStatus)
 			// Each prohibition holds only over every guarded endpoint probed, so an empty store's
 			// run (TestNonVacuity) evaluates it and sees it red.
 			read, wrongRead := map[string][2]int{}, map[string]int{}

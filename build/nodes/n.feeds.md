@@ -35,7 +35,7 @@ fixtures: fixture IMAP/SMTP server, which can rebuild a mailbox under a new UIDV
   negative_check: seen red (re-run 2026-11-27) — feeds_test.go:121: written 2, due 0; want 2 and 1
   status: killed
 - D2: SMTP or a text sends without an approved draft
-  kill_test: tests/feeds/d2_test.go TestSMTPOnlyOnApprovedDraft, tests/feeds/texts_test.go TestTextOnlyOnApprovedDraft (and A10 in acceptance)
+  kill_test: tests/feeds/d2_test.go TestSMTPOnlyOnApprovedDraft, tests/feeds/texts_test.go TestTextOnlyOnApprovedDraft (and tests/acceptance TestA10)
   negative_check: seen red (re-run 2026-11-27) — d2_test.go:37: SMTP received 1 messages before any approval; text (2026-12-01, text_send classed a read) — texts_test.go:263: the phone sent 1 texts before any approval
   status: killed
 - D3: the silence watch uses a fixed timeout
