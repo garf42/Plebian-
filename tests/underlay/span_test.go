@@ -2,6 +2,7 @@ package underlay_test
 
 import (
 	"fmt"
+	"slices"
 	"testing"
 	"time"
 
@@ -54,36 +55,57 @@ func TestLookupEveryWidth(t *testing.T) {
 	}
 }
 
-// D25: a bounded lookup, with a source or without, reads the same pages however many rows
-// were heard before and after its bounds (a thousand on one store, a million on the other):
-// it takes its rows off heard's at index as a range closed at both ends. One that compares
-// every row's time, leaves the range open above, or takes them off the source's index
-// walks them all.
+// D25, D26, D27: a bounded lookup, with a source or without, and an unbounded lookup of a
+// source, read the same pages however many rows were heard before and after its bounds or
+// of other sources (a thousand on one store, a million on the other), every second row a
+// newer reading of the one before (as naming a voice and a feed's edits make them): a
+// bounded lookup takes its rows off heard's at index as a range closed at both ends, an
+// unbounded one of a source off the source's index, and each probes the newer readings
+// once per row it takes. One that compares every row's time, leaves the range open above,
+// takes a bounded lookup's rows off the source's index or an unbounded one's off heard's at
+// index, or reads every newer reading to leave out the rows they cover, walks them all.
 func TestBoundedLookupFlat(t *testing.T) {
 	const small, large = 1000, 1000000
 	at := time.Date(2026, 12, 2, 9, 0, 2, 5e8, time.UTC)
-	per := map[string]map[int]float64{"": {}, "talk": {}}
+	type lookup struct {
+		source  string
+		bounded bool
+	}
+	per := map[lookup]map[int]float64{}
 	var walked float64
 	for _, held := range []int{small, large} {
 		e := open(t)
 		if _, err := e.s.DB.Exec(`WITH RECURSIVE i(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM i WHERE x < ?)
-INSERT INTO heard(source, at, end_at, spelling, sha, landed_at) SELECT 'talk', printf('%s.%09dZ', CASE x%2 WHEN 0 THEN '2025-12-01T00:00:00' ELSE '2027-12-01T00:00:00' END, x), '', x'', x'', '' FROM i`, held); err != nil {
+INSERT INTO heard(id, source, at, end_at, spelling, sha, landed_at, covers) SELECT x, 'talk', printf('%s.%09dZ', CASE x%2 WHEN 0 THEN '2025-12-01T00:00:00' ELSE '2027-12-01T00:00:00' END, x), '', x'', x'', '', CASE x%2 WHEN 0 THEN x-1 END FROM i`, held); err != nil {
 			t.Fatal(err)
 		}
-		id := e.keep(t, at.Format(time.RFC3339Nano))
+		line := underlay.Line{Speaker: "voice 1", Text: "the gravel comes Wednesday"}
+		older := e.add(t, "talk", at, 0, line)
+		newer := e.add(t, "talk", at, older, line)
+		mail := e.add(t, "mail", at, 0, line)
 		if held == large {
 			walked = kit.Walk(t, e.s, "heard")
 		}
-		for source := range per {
+		for _, c := range []struct {
+			lookup
+			want []int64
+		}{{lookup{"", true}, []int64{newer, mail}}, {lookup{"talk", true}, []int64{newer}}, {lookup{"mail", false}, []int64{mail}}} {
+			from, to := time.Time{}, time.Time{}
+			if c.bounded {
+				from, to = at.Truncate(time.Second), at.Truncate(time.Second).Add(time.Second)
+			}
 			before := kit.Pages(t, e.s)
-			ids, err := underlay.Find(ctx, e.s, "gravel", "", source, at.Truncate(time.Second), at.Truncate(time.Second).Add(time.Second))
-			per[source][held] = float64(kit.Pages(t, e.s) - before)
-			if err != nil || len(ids) != 1 || ids[0] != id {
-				t.Fatalf("at %d rows a lookup of source %q over the second of the row at %s found %v (%v), want [%d]", held, source, at.Format(time.RFC3339Nano), ids, err, id)
+			ids, err := underlay.Find(ctx, e.s, "gravel", "", c.source, from, to)
+			if per[c.lookup] == nil {
+				per[c.lookup] = map[int]float64{}
+			}
+			per[c.lookup][held] = float64(kit.Pages(t, e.s) - before)
+			if err != nil || !slices.Equal(ids, c.want) {
+				t.Fatalf("at %d rows a lookup of source %q (bounded %v) of rows at %s found %v (%v), want %v", held, c.source, c.bounded, at.Format(time.RFC3339Nano), ids, err, c.want)
 			}
 		}
 	}
-	for source, p := range per {
-		kit.Flat(t, fmt.Sprintf("a bounded lookup of source %q", source), p[small], p[large], small, large, walked)
+	for c, p := range per {
+		kit.Flat(t, fmt.Sprintf("a lookup of source %q (bounded %v)", c.source, c.bounded), p[small], p[large], small, large, walked)
 	}
 }

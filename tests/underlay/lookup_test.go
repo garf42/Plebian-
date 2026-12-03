@@ -1,0 +1,103 @@
+package underlay_test
+
+import (
+	"fmt"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"plebian/server/store"
+	"plebian/server/underlay"
+)
+
+// add keeps a row of the source made at at, a newer reading of covers when covers is not 0.
+func (e *env) add(t *testing.T, source string, at time.Time, covers int64, lines ...underlay.Line) int64 {
+	k := at.Format(time.RFC3339Nano)
+	for i := range lines {
+		lines[i].At = k
+	}
+	r := underlay.Row{Source: source, Lines: lines}
+	id, err := e.s.AddHeard(ctx, store.HeardRow{Source: source, At: k, End: k, Bytes: r.Bytes(), Covers: covers, Landed: k})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return id
+}
+
+// Every lookup of the words, who and source given (each word and speaker in one case and
+// another, a source that holds rows and one that holds none, bounded and not) finds
+// exactly the rows, in time order, a plain filter of the rows written down finds: a row a
+// newer reading covers never, its newer reading in its place; a source's rows only; given
+// who, a row in which that speaker, whatever its case, spoke, the words counted in that
+// speaker's lines alone; every word, whatever its case, in some line of the row.
+func TestLookupFilters(t *testing.T) {
+	e := open(t)
+	t0 := time.Date(2026, 12, 3, 10, 0, 0, 0, time.UTC)
+	sec := func(n int) time.Time { return t0.Add(time.Duration(n) * time.Second) }
+	type kept struct {
+		id      int64
+		source  string
+		at      time.Time
+		lines   []underlay.Line
+		covered bool
+	}
+	var rows []*kept
+	add := func(source string, at time.Time, covers *kept, lines ...underlay.Line) *kept {
+		var c int64
+		if covers != nil {
+			c, covers.covered = covers.id, true
+		}
+		k := &kept{e.add(t, source, at, c, lines...), source, at, lines, false}
+		rows = append(rows, k)
+		return k
+	}
+	l := func(who, text string) underlay.Line { return underlay.Line{Speaker: who, Text: text} }
+	add("talk", sec(0), nil, l("Voice 1", "The Gravel comes"), l("Ana", "on WEDNESDAY"))
+	older := add("talk", sec(1), nil, l("voice 2", "gravel comes Wednesday"))
+	add("talk", sec(1), older, l("Ana", "gravel comes Thursday"))
+	add("mail", sec(2), nil, l("Ana", "Gravel invoice attached"))
+	add("text", sec(3), nil, l("BOB", "gravel Wednesday"), l("Ana", "thursday then"))
+	add("calendar", sec(5), nil, l("Ana", "pick up gravel"))
+
+	var wrong []string
+	n := 0
+	for _, words := range []string{"", "gravel", "GRAVEL wednesday", "gravel thursday", "comes wednesday", "invoice", "Thursday"} {
+		for _, who := range []string{"", "ana", "ANA", "Voice 1", "voice 2", "bob", "nobody"} {
+			for _, source := range []string{"", "talk", "mail", "text", "nowhere"} {
+				for _, span := range [][2]time.Time{{}, {sec(1), sec(5)}} {
+					got, err := underlay.Find(ctx, e.s, words, who, source, span[0], span[1])
+					if err != nil {
+						t.Fatal(err)
+					}
+					var want []int64
+					for _, r := range rows {
+						if r.covered || source != "" && r.source != source || !span[0].IsZero() && (r.at.Before(span[0]) || !r.at.Before(span[1])) {
+							continue
+						}
+						var said []string
+						for _, ln := range r.lines {
+							if who == "" || strings.EqualFold(ln.Speaker, who) {
+								said = append(said, strings.ToLower(ln.Text))
+							}
+						}
+						hit := len(said) > 0
+						for _, w := range strings.Fields(strings.ToLower(words)) {
+							hit = hit && slices.ContainsFunc(said, func(s string) bool { return strings.Contains(s, w) })
+						}
+						if hit {
+							want = append(want, r.id) // rows are added in time order, ties in id order
+						}
+					}
+					n++
+					if !slices.Equal(got, want) {
+						wrong = append(wrong, fmt.Sprintf("words %q who %q source %q from %v: found %v, want %v", words, who, source, span[0].Format(time.TimeOnly), got, want))
+					}
+				}
+			}
+		}
+	}
+	if len(wrong) > 0 {
+		t.Fatalf("%d of %d lookups found wrong, the first: %v", len(wrong), n, wrong[:min(len(wrong), 3)])
+	}
+}
