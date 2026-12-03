@@ -28,6 +28,7 @@ jobs:
       - run: python3 -I tests/acceptance/test_status.py
       - run: python3 -I tests/acceptance/test_first_red.py
       - run: python3 -I tests/acceptance/test_release_ask.py
+      - run: python3 -I tests/acceptance/test_gomods.py
 
   build:
     strategy:
@@ -82,6 +83,8 @@ jobs:
           curl -sSfL --retry 5 --retry-all-errors -o restic.SHA256SUMS "https://github.com/restic/restic/releases/download/v${rv}/SHA256SUMS"
           grep " restic_${rv}_linux_${ra}.bz2\$" restic.SHA256SUMS | sha256sum -c -
           bunzip2 -c "restic_${rv}_linux_${ra}.bz2" > restic && chmod 755 restic && ./restic version
+      - name: Go modules (a fetch that fails is tried again)
+        run: bash tests/gomods.sh . tests/fixtures
       - name: Unit and node tests
         id: unit
         continue-on-error: true # acceptance still runs; the gate fails on this outcome
@@ -170,6 +173,8 @@ jobs:
         with:
           name: build-${{ steps.arch.outputs.arch }}
           path: dist
+      - name: Go modules (a fetch that fails is tried again)
+        run: bash tests/gomods.sh tests/acceptance
       - name: Acceptance (shard, run ${{ matrix.run }})
         continue-on-error: true
         env:
@@ -239,6 +244,8 @@ jobs:
         run: |
           server/browser/bundle/build.sh "$RUNNER_TEMP/bundle"
           tar -xzf "$RUNNER_TEMP"/bundle/plebian-browser-linux-*.tar.gz -C "$RUNNER_TEMP"
+      - name: Go modules (a fetch that fails is tried again)
+        run: CGO_ENABLED=0 bash tests/gomods.sh tests/acceptance
       - name: The acceptance driver, built static for the box
         run: cd tests/acceptance && CGO_ENABLED=0 go test -c -o "$RUNNER_TEMP/acceptance.test" .
       - name: A systemd box on Debian ${{ matrix.debian }}, arm64
