@@ -79,6 +79,10 @@ fixtures: `tests/api/`; scenarios A02, A03, A14
   kill_test: tests/api/app_data_test.go TestOpenFailsLoudly
   negative_check: seen red (2026-12-03, go test ./tests/api locally on 6803473, open()'s items returning an empty list on a query error, as before) — app_data_test.go:359: with the drafts' index gone the open items answered 200 map[drafts:[] orders:[] questions:[]], want 500
   status: killed
+- D13: a page's cut is compared with kept times as text written as RFC3339Nano writes it ("…T10:00:00Z"), which sorts after every time in its own second ("…T10:00:00.52Z", trailing zeros dropped), so what was made in a page's first second shows on the page before (A09 red on arm64, server run 47093546755 on 9a0662a: its stretch began at the 4 am cut, the scenario read the cut's page alone for three minutes and saw no heard row, while lookup, which reads no page, found it)
+  kill_test: tests/api/projection_test.go TestPageHoldsItsFirstSecond
+  negative_check: seen red (2026-12-03, go test ./tests/api locally on 9a0662a, the page's bounds written by rfc() as before) — projection_test.go:42: page 2026-12-02 holds 1 heard rows and 1 taps made at 2026-12-03T10:00:00.52Z (its cut 2026-12-02T10:00:00Z), want 0; projection_test.go:42: page 2026-12-03 holds 0 heard rows and 0 taps made at 2026-12-03T10:00:00.52Z (its cut 2026-12-03T10:00:00Z), want 1
+  status: killed
 
 ## clauses
 - [ADVISORY] origin: derived — Settings → Model's role choice and a deployed model switch from the brief (n.ops) are one call, api.SelectModel (ModelRoute, then SetRole): main takes the main route's place and the fallback stays; the brief's switch is api.ModelSwitcher (SelectModel with role main, then the loop's wake), which main.go hands the brief as it is and the test runs (D10); GET /v1/week passes each brief item through whole with the owner's last decision as its state, `link` (an approved change's hands-on link, which the archive opens with the open circle, n.ops D27) among its fields (D11) (kill_test: tests/ops/brief_test.go TestModelSwitchReplayedFirst; tests/api/app_data_test.go TestBriefDecisionsAreSigned)
@@ -88,6 +92,7 @@ fixtures: `tests/api/`; scenarios A02, A03, A14
 - [BINDING] origin: derived — POST /v1/omi/state is read as API.md types it, every field required: battery -1 to 100 (the Battery Service's level, Zephyr refusing more), waiting_files 0 or more, the DIS model and firmware strings at most 512 characters (a GATT value's 512 octets, Bluetooth Core Vol 3 Part F 3.2.9); anything else is refused whole and keeps nothing (D9) (kill_test: tests/api/omi_test.go TestOmiStateRefusesBadValues)
 - [BINDING] origin: derived — the server keeps the app's last Omi report (POST /v1/omi/state, with the Omi's DIS model) with the state it means and when it came; Server.Omi gives it beside GET /v1/firmware's body (one shape, packageJSON) as the omi skill's live state, each null when there is none (kill_test: tests/api/omi_test.go TestOmiLiveState)
 - [BINDING] origin: derived — GET /v1/open is the open questions, the drafts waiting for the owner's word (read off drafts_waiting by name) and the kept orders, or 500 when any of those reads fails: never an empty list in a failure's place (D12) (kill_test: tests/api/app_data_test.go TestOpenFailsLoudly)
+- [BINDING] origin: derived — a page holds what was made from its cut, its first second included: the cut is compared with kept times as text written with all nine of RFC3339Nano's digits (bound()), which sorts before every time of its second and after the second before (D13) kill_test: tests/api/projection_test.go TestPageHoldsItsFirstSecond
 
 ## open gaps
 - G010 — license choice
