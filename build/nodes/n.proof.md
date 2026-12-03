@@ -186,6 +186,10 @@ fixtures: the manifest itself; CI history of `first_red`
   kill_test: tests/acceptance/test_first_red.py
   negative_check: seen red (2026-12-03, local python3, first_red.merge keying every red as undriven) — "test_first_red.py: a driven red is not kept beside the undriven one: [('A05/words_heard', '2689367b205c', True)]"
   status: killed
+- D40: a demon's patch in tests/demons is installed by no workflow, so it is seen red only where someone ran it by hand, and a change to the code it attacks or to its kill test goes on unseen (n.loop D19, n.firmware D12, n.proof D31 at 2f31dde)
+  kill_test: tests/demons/apply_test.go TestEveryDemonInstalled
+  negative_check: seen red (2026-12-03, go test ./tests/demons on the host, the three workflows as at cf1a887) — apply_test.go:37: n.firmware-D12.patch is installed by no workflow under .github/workflows; the same for n.loop-D19.patch, n.proof-D26.patch, n.proof-D31.patch, n.proof-D33.patch (app.yml then named D26 and D33 only through "n.proof-$1", which the test cannot read: it now names each patch whole)
+  status: killed
 
 ## clauses
 - [BINDING] origin: derived — synthetic speech fixtures are generated with espeak-ng at test time (two distinct voices); the sherpa-onnx 2.0.3 pip wheel's Piper voices failed with no espeak frontend (ledger: L0005) (kill_test: tests/fixtures/speech/speech_test.go TestSpeechFixtureDeterministic)
@@ -202,6 +206,7 @@ fixtures: the manifest itself; CI history of `first_red`
 - [BINDING] origin: derived — what only real hardware or the owner's accounts can prove is a numbered first-run checklist item under tests/probes/<part>/ with an id unique across them (`<area>.<name>`), never a CI assertion; the setup skill asks it and records its outcome on the box (kill_test: tests/ops/setup_test.go TestSetupAsksEveryFirstRunItem)
 - [BINDING] origin: derived — in every job of every workflow under .github/workflows no two steps share an id, and every steps.<id> the job reads (a run, if, with or env, or the job's outputs) is a step of that job, and, read from a step, one before it; build/scripts/check.py fails otherwise, without a box, so a workflow GitHub would refuse, or a Results step reading an outcome that is always empty, never reaches CI (63fdb93's probes.yml: two steps with id models, D32) (kill_test: build/scripts/check.py check_workflows)
 - [BINDING] origin: derived — every test and path a kill_test names, in a demon or a clause of any node, exists: a Go Test* func in the _test.go file or package directory the line names before it (else in any _test.go), a quoted test name in a file under app/, an assertion id of the scenario it follows (tests/acceptance or the app halves), a repository path, a demon's patch under tests/demons among them; build/scripts/check.py fails otherwise, as it does for a prefab's probe (D29), so a kill test names the file and Go name it runs, never a path that maps to one by convention (D38) (kill_test: build/scripts/check.py check_kill_test_names)
+- [BINDING] origin: derived — every patch in tests/demons is named whole by a workflow under .github/workflows that installs it and fails unless its kill test goes red: demons.yml for the acceptance-level ones and those whose kill test is a module's Go test (a row's dir:) or firmware/build.sh, app.yml's app job for n.proof D26, D27, D33 and n.firmware D12, probes.yml's in-use job for n.proof D31 (D40) (kill_test: tests/demons/apply_test.go TestEveryDemonInstalled)
 
 ## open gaps
 - G002 — Remembers on a real year-long thread
