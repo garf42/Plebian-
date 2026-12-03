@@ -5,8 +5,9 @@ name: demons
 # test (in tests/acceptance, or the module dir a row names); the job passes only when that
 # test fails, and prints the assertions that went red (the line recorded in the node's
 # negative_check, and a first_red for tests/acceptance/first_red.py). The demons whose kill
-# test needs another workflow's tools are installed there: n.proof D26, D27, D33 and
-# n.firmware D12 by app.yml's app job (Flutter, the server under test, the Omi simulator),
+# test needs another workflow's tools are installed there: n.proof D26, D27, D33,
+# n.firmware D12 and n.app_device D9 by app.yml's app job (Flutter, the server under test,
+# the Omi simulator),
 # n.proof D31 by probes.yml's in-use job (MinIO).
 
 on:
@@ -30,6 +31,7 @@ jobs:
           - {demon: n.ops-D1, scenario: TestA01}
           - {demon: n.api-D2, scenario: TestA01}
           - {demon: n.ops-D3, scenario: TestA20}
+          - {demon: n.ops-D61, scenario: TestA20}
           - {demon: n.ops-D28, scenario: TestA01}
           - {demon: n.ops-D29, scenario: TestA01}
           - {demon: n.ops-D30, scenario: TestA01}
