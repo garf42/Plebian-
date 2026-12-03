@@ -1221,6 +1221,7 @@ Decisions taken by default. Reviewed in batch at phase boundaries, never mid-bui
   TP-07's "three lines of it hold the loop's words" is read as three lines of one landing (WakeLines), so a landing that arrives split can part a loop's lit lines and light nothing: MR-2 is restated to that (the second part lights a loop only on WakeLines of its own lines), driven by tests/underlay TestSplitLanding and TestPermuteDay (n.underlay D16-D21). The sentence also reads as three lines of what has been heard since the loop opened. Better approach in one sentence: count a loop's lit lines across landings since it opened, so no split parts them.
   Assumed: Three lines of one landing. Reversible: yes.
   Blocks: nothing a test names; a question answered across two short stretches wakes nothing.
+  Extended (2026-12-03): a landing is one heard row (Land takes one row id; n.audio's stretch and n.feeds' message, entry and entry come due each land one row a call), so the split that happens is one stretch arriving as two rows. Cut between lines it parts a loop's lit lines like any split: tests/underlay TestSplitLanding has nine lines as one row light A, B and C, the same lines cut into two rows light A, then B, and C (two lit lines and one) in neither. Cut inside a line, the halves are two lines, each scored on its own words, so the line can stop lighting in both: cut inside A's third line, only B lights.
 
 - G230 — node: n.underlay — volatility: medium — last_reviewed: phase-5
   A landing is scored on the heard body earlier arrivals left: their uses, and the rules the grammar induced from them in arrival order (one day landed in two orders: heard totals 15064 and 15069, labels 2312 and 2308, per-word uses and pages equal). So which loops a landing lights, near the line, depends on arrival order; MR-1 is restated to what holds (rows, pages and per-word uses; each landing's turns in the fixture's two orders). Better approach in one sentence: score each landing against the body as of its rows' wall time.
@@ -1241,3 +1242,28 @@ Decisions taken by default. Reviewed in batch at phase boundaries, never mid-bui
   n.ops D61's red on the runners is unseen: its job in demons run 47042973061 (10c8a4e) was cancelled at the job's 40-minute limit while the runner's apt-get hung, before the demon was installed. Its red was seen in a plebian-sysd:22.04 box (n.ops D61's negative_check), and D62 and D63, the same scenario's other demons, went red in that run. demons.yml runs on a push that changes tests/demons or the workflow.
   Assumed: The box red holds on the runners. Reversible: yes.
   Blocks: nothing.
+
+- G234 — node: n.loop — volatility: medium — last_reviewed: phase-5
+  Whether a reading's signals taught its step is kept on its call (calls.taught, migration 16: 0 nothing, 1 n counted it, 2 k credited it), not worked out from the store: a turn records heard rows in view only when a landing opened it, the turn whose move read a job's result is recorded nowhere, outcomes has no index on the call, and a model call that errors after the settle leaves an outcome and no move. The redo reads that record whatever the call's state (done, failed, interrupted). The record moves 0 to 1 and 1 to 2 once each by structure: no path settles or redoes one call twice, so mutants dropping either move pass tests/loop as equivalent.
+  Assumed: One column on calls is the record. Reversible: yes.
+  Blocks: nothing.
+
+- G235 — node: n.loop — volatility: medium — last_reviewed: phase-5
+  A held repeat's redo reaches the call it held only when that call was sent since the owner's last message (redos reads the calls of that window): a repeat held against a failed job's call sent before then redoes nothing (no redo outcome, no k), as before the held repeat was handled. Better approach in one sentence: follow a held repeat to the call it held by the hold's own record, whenever that call was sent.
+  Assumed: The call a repeat held was sent since the owner's last message. Reversible: yes.
+  Blocks: nothing a test names; a failed job redone on the owner's word after a held repeat credits nothing.
+
+- G236 — node: n.loop — volatility: medium — last_reviewed: phase-5
+  A reading's settle cost grows with its distinct words and not with the signals table: every word of a result is a signal (TP-07 names "its exit code and words"), written once for its step and once across all steps. Measured 2026-12-03 on local amd64 with shared cores, by the fixer and again by the skeptic: a sub-agent's raw output of tools.MaxOutput (1 MiB) of varied text held about 133,000 distinct words and wrote about 266,000 signal rows; its settle turn read 1.4M to 2.1M pages in 6 to 7 s against tables of 0, 1,000 and 1,000,000 rows, its redo turn about 1.34M pages in 3 s at every size. tests/loop TestSettleFlat measures a reading of a few words, settled and then redone, each turn whole against one walk of a 1,000,000-row table. No cap on words is specified and none is built.
+  Assumed: Every word of a reading is a signal, whatever the reading's size. Reversible: yes.
+  Blocks: nothing; a sub-agent reading at the output cap costs seconds off the reply path's settle.
+
+- G237 — node: n.recall — volatility: medium — last_reviewed: phase-5
+  What followed counts a call as worked when its state is done or its draft ran; a mutant reading it as any state but failed (so held, interrupted, sealed and released calls count as worked) passes tests/loop and tests/recall. n.loop guarantees only the state it writes, done or failed, at the settle; no test pins how n.recall reads the others.
+  Assumed: The other states are read as not worked. Reversible: yes.
+  Blocks: nothing.
+
+- G238 — node: n.underlay — volatility: medium — last_reviewed: phase-5
+  A landing is not one transaction: the store's one connection serves the grammar's own statements, so paging a row, scoring it, recording its decoy and its words' uses are separate writes. A landing that fails or is cut part-way leaves the row as far as it got (unpaged, or paged without its score, decoy record and uses), no caller lands a row again (audio.go and feeds/land.go land the row AddHeard just made, once), and Land's look-up passes over a row with any page. A row whose lines hold no words is paged and records no decoy (it scored 0 before the look-up was added). Better approach in one sentence: land inside one transaction the grammar's statements share, and land again at start any heard row without its landing's last write.
+  Assumed: A landing runs to its end. Reversible: yes.
+  Blocks: nothing a test names; a row cut part-way is found by the lamp when paged, wakes nothing and leaves its words uncounted.

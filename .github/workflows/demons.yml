@@ -60,6 +60,7 @@ jobs:
           - {demon: n.store-D7, scenario: TestBucketBlobs, dir: tests/store}
           - {demon: n.store-D7, scenario: TestA18}
           - {demon: n.loop-D19, scenario: TestLoopReadsItsModelsB, dir: tests/assemble}
+          - {demon: n.underlay-D20, scenario: TestDecoyLineFromClosedLoops, dir: tests/underlay}
           - {demon: n.ops-D60, scenario: TestA01}
           - {demon: n.proof-D41, scenario: TestA17}
           - {demon: n.proof-D41, scenario: TestA20}

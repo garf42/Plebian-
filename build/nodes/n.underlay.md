@@ -13,7 +13,7 @@ spec: TP-01 (underlay lamp), TP-02 step 8 (lookup), TP-03 (`heard`), TP-07 (hear
 [BINDING] origin: specified
 - out: heard rows (one per stretch, message or entry; exact; hashed; pointing to the original); landings (one heard row each) naming the loops and kept orders each lit; lookup results as row ids; tap pointer rows; per-source counts, medians and frequencies
 - a landing opens at most one turn however much it holds, and none when it lights nothing
-- a landing is one heard row (Land takes one row id; n.audio's stretch, n.feeds' message, entry and entry come due each land as a row of their own, through server/audio/audio.go and server/feeds/land.go, wired in server/cmd/plebian/main.go), and a row lands once: landed again, its lines already paged (one look-up on fragments(heard)), it pages, uses, records and opens nothing
+- a landing is one heard row (Land takes one row id; n.audio's stretch, n.feeds' message, entry and entry come due each land as a row of their own, through server/audio/audio.go and server/feeds/land.go, wired in server/cmd/plebian/main.go), and a row lands once: landed again, its lines already paged (one look-up on fragments(heard)), it pages, uses, records and opens nothing; a row whose lines hold no words is paged, scores nothing and records no decoy
 - a heard line lights a loop only as one of three lines of a landing (WakeLines), each lit by the loop's words past the underlay lamp's line (TP-01: 14 bits with one word past 10), together past the decoy line of TP-07 (where closed loops light about once in WakeDecoyEvery, read off the landings' own decoy record; the lamp's line on three lines until that record holds ColdStart landings over a WakeDecoyEvery); background talk sharing common words lights nothing
 - nothing heard settles a line, closes a loop, gives an order or counts as a re-tell
 - lookup returns ids; the rows it found are quoted for that request only and never copied into the stack; given a message's row id, lookup puts that message's attachments, as files, in the tools' outside folder, and its reading lists what it put there; the body stays a heard row and is never put out
@@ -113,7 +113,7 @@ fixtures: `tests/underlay/` scripted moments (two spoken answers, an overheard g
   status: killed
 - D20: a loop scoring 0 (fewer than WakeLines lit lines) lights when the decoy line is 0, as it is once most decoys of the record light nothing, so every open loop lights on any landing
   kill_test: tests/underlay/decoy_test.go TestDecoyLineFromClosedLoops
-  negative_check: seen red (2026-12-03, local amd64 go test on wf/r8-underlay-fix, Land lighting on `score(l) >= line` alone, as 6b0a7e0 did) — decoy_test.go:139: with every decoy of eight days at 0, a landing ["the game was good" "okay great" "coffee later" "yeah"] opened 1 turns, want 0: fewer than 3 lit lines wake nothing whatever the line
+  negative_check: seen red (2026-12-03, local amd64 go test on wf/r8-underlay-fix, Land lighting on `score(l) >= line` alone, as 6b0a7e0 did) — decoy_test.go:139: with every decoy of eight days at 0, a landing ["the game was good" "okay great" "coffee later" "yeah"] opened 1 turns, want 0: fewer than 3 lit lines wake nothing whatever the line; again with tests/demons/n.underlay-D20.patch installed (2026-12-03, local amd64, the row demons.yml runs) at decoy_test.go:144, the same words
   status: killed
 - D21: a loop's lit lines are counted across landings (every heard line, or each loop's lit lines carried from landing to landing), so lines parted between landings wake it
   kill_test: tests/underlay/split_test.go TestSplitLanding, TestPermuteDay
@@ -137,3 +137,4 @@ fixtures: `tests/underlay/` scripted moments (two spoken answers, an overheard g
 - G005 — calendar feed refresh delay
 - G229 — three lit lines are counted within one landing
 - G230 — a landing is scored in arrival order
+- G238 — a landing is not one transaction; a row cut part-way is not landed again

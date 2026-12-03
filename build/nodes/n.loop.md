@@ -473,3 +473,6 @@ fixtures: scripted fixture provider (`tests/fixtures/model`) and the acceptance 
 - G225 — a non-zero exit is failure until a signal has the cold start's readings
 - G226 — the model reads before the inbound is written (TP-02 step order)
 - G232 — a word's count across all steps fails a new step's exit-0 reading
+- G234 — whether a reading taught its step is kept on its call (calls.taught)
+- G235 — a held repeat's redo reaches only a call sent since the owner's last message
+- G236 — a reading's settle cost grows with its distinct words; no cap

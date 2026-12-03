@@ -263,7 +263,7 @@ func (u *U) Land(ctx context.Context, id int64) error {
 		return err
 	}
 	if len(syms) == 0 {
-		return nil // no words, so nothing to light or record; nor a page to mark it landed
+		return nil // its lines are paged and hold no words: nothing to light, score or record
 	}
 	defer u.uses(ctx, id, syms)
 	rows := map[int64]bool{id: true}
