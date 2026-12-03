@@ -89,7 +89,7 @@ func init() {
 			c.Check("backed_up", st.key != "" && strings.HasPrefix(st.status, "last backup"), "key given %v; backups card %q", st.key != "", st.status)
 			c.Check("backup_command_drilled", regexp.MustCompile(`(?m)^backup: last backup \S+$`).MatchString(st.command) && regexp.MustCompile(`(?m)^restore drill: ok \S+: [1-9]\d* turns: \d+ heard: page \d{4}-\d\d-\d\d$`).MatchString(st.command), "plebian backup printed:\n%s", st.command)
 			c.Check("restored", st.restoreRan && st.restoreErr == "", "restore ran %v: %s", st.restoreRan, st.restoreErr)
-			c.Check("page_byte_identical", len(st.pageA) > 0 && bytes.Equal(st.pageA, st.pageB), "restored page differs:\n%s\n%s", st.pageA, st.pageB)
+			c.Check("page_byte_identical", bytes.Contains(st.pageA, []byte("Wednesday, by the culvert.")) && bytes.Equal(st.pageA, st.pageB), "the page holding the reply, restored, differs:\n%s\n%s", st.pageA, st.pageB)
 			turns, _ := st.replay["turns"].(float64)
 			c.Check("restored_turns_rebuild", st.replay["ok"] == true && turns >= 1, "replay on the restored root: %v", st.replay)
 		},

@@ -56,6 +56,10 @@ jobs:
           - {demon: n.store-D7, scenario: TestBucketBlobs, dir: tests/store}
           - {demon: n.store-D7, scenario: TestA18}
           - {demon: n.loop-D19, scenario: TestLoopReadsItsModelsB, dir: tests/assemble}
+          - {demon: n.ops-D60, scenario: TestA01}
+          - {demon: n.proof-D41, scenario: TestA17}
+          - {demon: n.proof-D41, scenario: TestA20}
+          - {demon: n.proof-D42, scenario: TestA02}
     runs-on: ubuntu-22.04
     timeout-minutes: 40
     steps:
