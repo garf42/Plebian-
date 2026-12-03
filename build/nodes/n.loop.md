@@ -52,7 +52,7 @@ fixtures: scripted fixture provider (`tests/fixtures/model`) and the acceptance 
   negative_check: seen red (re-run 2026-11-27) — standing_test.go:34: standing is raised in [../../server/loop/coretools.go ../../server/loop/standing.go]
   status: killed
 - D4: an interrupted send is retried after restart
-  kill_test: tests/loop/interrupt_test.go TestInterruptedNotRerun (and A16 in acceptance)
+  kill_test: tests/loop/interrupt_test.go TestInterruptedNotRerun (and tests/acceptance TestA16)
   negative_check: seen red (re-run 2026-11-27) — interrupt_test.go:61: the interrupted call ran 2 times
   status: killed
 - D5: a draft is re-composed from the latest context when approved
@@ -88,7 +88,7 @@ fixtures: scripted fixture provider (`tests/fixtures/model`) and the acceptance 
   negative_check: seen red (2026-12-01) — jobs_test.go:216: the interrupted job ran 2 times
   status: killed
 - D13: a step with standing holds the exchange through its stop window
-  kill_test: tests/loop/jobs_test.go TestStopWindowDoesNotBlock (and A14 in acceptance)
+  kill_test: tests/loop/jobs_test.go TestStopWindowDoesNotBlock (and tests/acceptance TestA14)
   negative_check: seen red (2026-12-01, the window waited inline) — jobs_test.go:238: the stop window held the loop
   status: killed
 - D14: a tool whose readings run longer than the median line, or that has none yet, puts its output into the request whole
@@ -96,7 +96,7 @@ fixtures: scripted fixture provider (`tests/fixtures/model`) and the acceptance 
   negative_check: seen red (2026-12-01, the threshold never fires) — threshold_test.go:43: not read by a sub-agent: first logs false, first status (none yet) false, logs again (long) false
   status: killed
 - D15: the owner handing the browser wheel back opens no turn, or opens one in which the owner's hand counts as a word to go out on
-  kill_test: tests/browser/handback_test.go TestHandBackHeard; tests/loop/wheel_test.go TestWheelTurn (and A12 in acceptance)
+  kill_test: tests/browser/handback_test.go TestHandBackHeard; tests/loop/wheel_test.go TestWheelTurn (and tests/acceptance TestA12)
   negative_check: seen red (2026-12-01) — hand-back unheard: handback_test.go:63: hand-backs heard: 0 before the owner held the wheel, 0 after; the wheel as a word to go out on: wheel_test.go:33: the wheel's turn (opener "wheel"): fetches run 1, local changes run 0, drafts 1; the page's outside mark left out: wheel_test.go:33: the wheel's turn (opener "wheel"): fetches run 0, local changes run 1, drafts 1
   status: killed
 - D16: the stand-in model is shown more than the one word

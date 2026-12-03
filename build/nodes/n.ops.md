@@ -39,7 +39,7 @@ fixtures: scenarios A01, A17, A18, A20; probe `tests/probes/backup`; TestOwnerPa
   negative_check: seen red (2026-11-27, demons run 45982484950) — writes_only_root_accounts_linger: install wrote outside its root: [/etc/systemd/system/plebian.service]
   status: killed
 - D2: backs up the store file without its write-ahead log, so a restore loses the last turns
-  kill_test: tests/ops/backup_test.go TestRestoreHoldsEveryTurn (and A17 in acceptance)
+  kill_test: tests/ops/backup_test.go TestRestoreHoldsEveryTurn (and tests/acceptance TestA17)
   negative_check: seen red (re-run 2026-11-27) — backup_test.go:92: the restored store holds 0 of 30 sealed turns
   status: killed
 - D3: deploys without replaying
@@ -59,7 +59,7 @@ fixtures: scenarios A01, A17, A18, A20; probe `tests/probes/backup`; TestOwnerPa
   negative_check: seen red (2026-12-01, artifact of b12895f in the plebian-sysd:22.04 container) — owner_test.go:124: install over the root left the server as it was (MainPID 2121, then 2121)
   status: killed
 - D7: install needs the box's tzdata for `--tz`, so a box without it installs in no named zone
-  kill_test: acceptance A01–A03 on a box without tzdata (the plebian-sysd:22.04 systemd container, Ubuntu 22.04 minimal)
+  kill_test: tests/acceptance TestA01, TestA02, TestA03 on a box without tzdata (the plebian-sysd:22.04 systemd container, Ubuntu 22.04 minimal)
   negative_check: seen red (2026-12-01, artifact of b12895f in that container) — harness.go:169: plebian: --tz: unknown time zone America/Chicago
   status: killed
 - D8: takes the sign-in link from tsnet's log text, where only Tailscale's own URL carries "login" (or only https ones), so a Headscale's link, or any other control server's, is never shown and install waits with nothing to open

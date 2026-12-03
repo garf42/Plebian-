@@ -512,13 +512,16 @@ def kill_texts(nodes_dir):
     return out
 
 
-def check_kill_test_names(nodes_dir, repo, assertion_ids, errors):
+def check_kill_test_names(nodes_dir, repo, assertions, errors):
     """Every test and path a kill_test names exists: a Go Test* func in the _test.go file or
     package directory named before it (else in any _test.go), a quoted test name in a file
-    under app/, an assertion id of the scenario it follows, a repository path (a demon's
-    patch under tests/demons among them). A kill test that names nothing kills nothing: the
-    TP nodes named pseudo-paths such as tests/store/test_rebuild_hash that only mapped by
-    convention to a Go func (n.proof D38)."""
+    under app/, an assertion id of the scenario it follows (every word after an A## is one:
+    assertions holds (scenario, id) pairs, '*' for a helper's site any scenario reaches), a
+    repository path (a demon's patch under tests/demons among them). A kill test that names
+    nothing kills nothing: the TP nodes named pseudo-paths such as tests/store/test_rebuild_hash
+    that only mapped by convention to a Go func (n.proof D38); an id checked only when it held
+    an underscore, against every scenario's, let "A20 deploye" and "A17
+    uninstall_ends_every_process" through (n.proof D43)."""
     go = {}
     for d in ("server", "tests", "firmware"):
         for p in (repo / d).rglob("*_test.go"):
@@ -550,8 +553,8 @@ def check_kill_test_names(nodes_dir, repo, assertion_ids, errors):
                 errors.append(f'{nid}/{where}: its kill_test names "{q[:60]}", which no file under app/ holds')
         for sc, ids in SCENARIO_IDS.findall(text):
             for a in re.split(r",\s*", ids):
-                if "_" in a and a not in assertion_ids:
-                    errors.append(f"{nid}/{where}: its kill_test names {sc} {a}, which no assertion of tests/acceptance or the app halves is")
+                if (sc, a) not in assertions and ("*", a) not in assertions:
+                    errors.append(f"{nid}/{where}: its kill_test names {sc} {a}, which no assertion of {sc} in tests/acceptance or the app halves is")
 
 
 # --- driver ------------------------------------------------------------------
@@ -628,7 +631,7 @@ def main(argv):
     fr = first_red_module(root)
     check_clause_kill_tests(nodes_dir, {a for _, a, _ in fr.sites()} if fr else set(), errors, warnings)
     check_kill_test_names(nodes_dir, root.resolve().parent,
-                          {a for _, a, _ in fr.sites() | fr.dart_sites()} if fr else set(), errors)
+                          {(sc, a) for sc, a, _ in fr.sites() | fr.dart_sites()} if fr else set(), errors)
 
     if not (root / "seams.jsonl").exists():
         errors.append("seams.jsonl missing — every integration defect lives on an edge")
