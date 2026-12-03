@@ -1,8 +1,8 @@
 diff --git a/server/loop/loop.go b/server/loop/loop.go
-index 2824cc9..0e5c8c5 100644
+index 7313312..c904c95 100644
 --- a/server/loop/loop.go
 +++ b/server/loop/loop.go
-@@ -381,7 +381,7 @@ func (l *Loop) Routes(ctx context.Context) ([]models.Route, error) {
+@@ -418,7 +418,7 @@ func (l *Loop) Routes(ctx context.Context) ([]models.Route, error) {
  func (l *Loop) budget(ctx context.Context, rt models.Route) int {
  	b := l.P.BudgetStart
  	var v int
@@ -10,4 +10,4 @@ index 2824cc9..0e5c8c5 100644
 +	if err := l.S.DB.QueryRowContext(ctx, `SELECT MIN(b) FROM budget`).Scan(&v); err == nil && v > 0 {
  		b = v
  	}
- 	if lim := l.Counter.ContextLimit(rt.Model); lim > 0 && b > lim {
+ 	// B never passes the context limit (AG-02), less the room the model's replies take, so
