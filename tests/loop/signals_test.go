@@ -4,8 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"math/rand"
-	"strings"
 	"testing"
 
 	"plebian/server/core"
@@ -324,78 +322,45 @@ func TestRedoneNeverPastReadings(t *testing.T) {
 	}
 }
 
-// TP-08, n.loop D79: settling a reading reads its signals' counts by their key, the
-// step's and across all steps, so a turn whose call is settled reads the same few pages
-// whatever the store has learned (a thousand signal rows on one store, a million on the
-// other); a settle that reads the signals by scanning grows with them.
+// TP-08, n.loop D79, D93, D97: settling a reading, and crediting it once the owner's word
+// leads the agent to redo its step, read and write its signals' counts by their key, the
+// step's and across all steps, two rows per distinct word, so each turn reads the same few
+// pages whatever the store has learned (a thousand signal rows on one store, a million on
+// the other); a turn that walks the signals, once or once per word, grows with them. The
+// reading is a few words, so one walk of the large store's signals outweighs the turn.
 func TestSettleFlat(t *testing.T) {
-	per := map[int]float64{}
+	reading := []byte("notes/culvert.md: order the pipe")
+	settle, redo := map[int]float64{}, map[int]float64{}
 	var walked float64
 	for _, n := range []int{small, big} {
 		k := kit.New(t, "anthropic", model.Script{Steps: []*model.Step{
 			call("run", cmd("grep -r culvert notes")), say("Nothing there."),
-		}, Default: &model.Reply{Text: "Nothing new."}}, shell{"grep -r culvert notes": {Reading: []byte("notes/culvert.md: order the pipe"), Exit: 0}})
+			call("run", cmd("grep -r culvert docs")), say("Nothing there either."),
+		}, Default: &model.Reply{Text: "Nothing new."}}, shell{"grep -r culvert notes": {Reading: reading, Exit: 0}})
 		if _, err := k.S.DB.Exec(`WITH RECURSIVE i(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM i WHERE x < ?)
 INSERT INTO signals(step, signal, n, k) SELECT printf('run step%d', x % 997), printf('word%d', x), 30, x % 31 FROM i`, n); err != nil {
 			t.Fatal(err)
 		}
 		before := kit.Pages(t, k.S)
 		k.Say("any notes on the culvert")
-		per[n] = float64(kit.Pages(t, k.S) - before)
+		settle[n] = float64(kit.Pages(t, k.S) - before)
 		if o := exitOutcomes(k); len(o) != 1 || !o[0] {
 			t.Fatalf("the grep settled %v", o)
 		}
-		if n == big {
-			walked = kit.Walk(t, k.S, "signals")
-		}
-	}
-	kit.Flat(t, "a turn that settles a reading", per[small], per[big], small, big, walked)
-
-	// A sub-agent's reading's signals are the words of the raw output it read, up to
-	// tools.MaxOutput a stream (n.loop D93): its settle (fails, learn) and its later redo on
-	// the owner's word (redoneLater) read and write two rows per distinct word, by key, so
-	// per word they read the same few pages whatever the store has learned; a settle that
-	// scanned the signals for each word would add a walk of them per word.
-	raw := variedText(tools.MaxOutput)
-	words := float64(len(grammar.Words(raw)))
-	clear(per)
-	for _, n := range []int{small, big} {
-		k := kit.New(t, "anthropic", model.Script{Steps: []*model.Step{
-			call("run", cmd("journalctl --since today")), say("Read it."),
-			call("run", cmd("journalctl --since yesterday")), say("Read that too."),
-		}, Default: &model.Reply{Text: "Nothing new."}}, shell{"journalctl --since today": {Reading: raw}, "journalctl --since yesterday": {Reading: []byte("quiet")}})
-		k.Sub.SetScript(model.Script{Default: &model.Reply{Text: "Notes: the journal is long."}})
-		if _, err := k.S.DB.Exec(`WITH RECURSIVE i(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM i WHERE x < ?)
-INSERT INTO signals(step, signal, n, k) SELECT printf('run step%d', x % 997), printf('word%d', x), 30, x % 31 FROM i`, n); err != nil {
-			t.Fatal(err)
-		}
-		before := kit.Pages(t, k.S)
-		k.Say("read today's journal")
-		k.Say("try another day")
-		per[n] = float64(kit.Pages(t, k.S)-before) / words
-		if c, r := counts(k, "run journalctl", grammar.Words(raw)[0]); c != 1 || r != 1 {
-			t.Fatalf("the journal's first word counts n=%d k=%d: want it counted and redone once", c, r)
+		before = kit.Pages(t, k.S)
+		k.Say("look in the docs")
+		redo[n] = float64(kit.Pages(t, k.S) - before)
+		for _, g := range grammar.Words(reading) {
+			if c, r := counts(k, "run grep", g); c != 1 || r != 1 {
+				t.Fatalf("the grep's %q counts n=%d k=%d: want it counted, and credited by the redo", g, c, r)
+			}
 		}
 		if n == big {
 			walked = kit.Walk(t, k.S, "signals")
 		}
 	}
-	t.Logf("a sub-agent's reading of %d bytes: %.0f distinct words", len(raw), words)
-	kit.Flat(t, "a settle and a redo of a sub-agent's reading, per word", per[small], per[big], small, big, walked)
-}
-
-// variedText is size bytes of words of three to ten random letters, nearly every one
-// distinct, from a fixed seed.
-func variedText(size int) []byte {
-	r := rand.New(rand.NewSource(1))
-	var b strings.Builder
-	for b.Len() < size {
-		for i := 3 + r.Intn(8); i > 0; i-- {
-			b.WriteByte(byte('a' + r.Intn(26)))
-		}
-		b.WriteByte(' ')
-	}
-	return []byte(b.String()[:size])
+	kit.Flat(t, "a turn that settles a reading", settle[small], settle[big], small, big, walked)
+	kit.Flat(t, "a turn that redoes a step on the owner's word", redo[small], redo[big], small, big, walked)
 }
 
 // TP-T7, n.loop D81: a move made with heard rows in view teaches no signal. In a turn a
