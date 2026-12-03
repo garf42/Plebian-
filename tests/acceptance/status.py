@@ -5,8 +5,8 @@ release's notes give each scenario that state (n.proof D49).
   status.py show RUN_ID
       each scenario's state on amd64 and arm64, from the SUMMARY line compare_runs.py
       prints in server.yml's gate jobs "server (amd64)" and "server (arm64)" (gh api, REST);
-      exit 1 when either has none (server.yml's status job reads its own run so on every
-      push, with the runner's token, as release.yml reads a cited run)
+      exit 1 when either has none (server.yml's status job reads its own run so once both
+      gate jobs have succeeded, with the runner's token, as release.yml reads a cited run)
   status.py check README [--run RUN_ID] [--notes release/<tag>.md] [--sha SHA]
       exit 1, one DISAGREE line each, when:
       - the Status table gives a scenario a state (its State cell's first word: pass, fail

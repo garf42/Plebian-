@@ -172,7 +172,7 @@ func (a *Server) heardIn(ctx context.Context, start, end time.Time) ([]HeardOut,
 // heardAll is every heard row by its newest reading alone, as search reads them. It reads
 // every row by its nature, so the rows the newer readings cover are listed once (a walk of
 // heard_covers) rather than probed once per row: on a million rows, every second a newer
-// reading, the list reads 1.01M pages where the probes read 4.01M (measured, G250).
+// reading, the list reads 1.01M pages where the probes read 4.01M (measured, G255).
 func (a *Server) heardAll(ctx context.Context) ([]HeardOut, error) {
 	return a.heardWhere(ctx, `at >= ? AND at < ? AND id NOT IN (SELECT covers FROM heard WHERE covers IS NOT NULL) ORDER BY at, id`, bound(time.Unix(0, 0)), bound(time.Unix(1<<40, 0)))
 }

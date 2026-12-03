@@ -284,7 +284,8 @@ jobs:
             pi.log
             pi-journal.log
 
-  # The release's read of a run, driven on every push with the runner's own token: status.py
+  # The release's read of a run, driven with the runner's own token in every run whose gate
+  # jobs succeeded (needs: server; a red or cancelled gate skips it): status.py
   # must find this run's gate jobs and read each one's SUMMARY from its log, as release.yml
   # reads the cited run before it builds anything. That read was first made on a runner by a
   # release's own ask, and failed there with its reason unsaid.
