@@ -42,8 +42,8 @@ fixtures: `tests/store/` (synthetic sheets with known bytes); probe `tests/probe
   negative_check: seen red (re-run 2026-11-27) — store_test.go:149: turn 200 (of 200 reported sealed) lost after kill -9: sql: no rows in result set
   status: killed
 - D4: the newest fragments holding a symbol are found by sorting every fragment that ever held it (no (symbol, fragment) index)
-  kill_test: tests/recall/flat_test.go TestTP16FlatPerTurn
-  negative_check: seen red (2026-12-01, migration 10 keeping the (symbol) index alone, on a copy of the million-turn store TP-T16 wrote with its index swapped the same way) — the big store lived its recent history at about 12 s a turn (52 of 1,000 turns in 10 min, 999,052 to 999,053 in 30 s, against all 1,000 in 81 s without the demon); stopped at 23 min, the goroutine dump held the loop in recall.(*R).Cover's newest-fragments query reading pages; the test's limit would have expired first
+  kill_test: tests/store/flat_test.go TestHoldersFlat; tests/recall/flat_test.go TestTP16FlatPerTurn
+  negative_check: seen red (2026-12-03, local amd64 go test on wf/r8-underlay, migration 10 keeping the (symbol) index alone: its CREATE INDEX fragment_symbols_symbol_fragment and DROP INDEX fragment_symbols_symbol removed) — flat_test.go:324: laying a line read 12076903.0 pages at 1000000, past 12480.0 (6240.0 at 1000, times ln 1000000 / ln 1000), in 19 s; without the demon 175.0 and 226.0 pages (bound 350.0). TP-T16 with the same demon (2026-12-01, a copy of its million-turn store) never printed a failure: stopped at 23 min, about 12 s a turn against 81 s for all 1,000 without it, the goroutine dump in recall.(*R).Cover's newest-fragments query
   status: killed
 - D5: a label's pair (its retired twin) is found by scanning every symbol
   kill_test: tests/recall/flat_test.go TestTP16FlatPerTurn

@@ -301,7 +301,8 @@ func (u *U) Land(ctx context.Context, ids ...int64) error {
 		return err
 	}
 	// A loop's score in this landing: what its lit lines carry, when they are WakeLines
-	// lines or more (fewer can never wake it), else 0.
+	// lines or more, else 0; a score of 0 lights nothing whatever the line, which is 0 when
+	// most decoys light nothing.
 	score := func(l loop) float64 {
 		hs := u.light(ctx, []byte(l.text), rows, true)
 		lines := map[[2]int64]bool{}
@@ -318,7 +319,7 @@ func (u *U) Land(ctx context.Context, ids ...int64) error {
 	line := u.wakeLine(ctx)
 	var lit []string
 	for _, l := range ls {
-		if score(l) >= line {
+		if s := score(l); s > 0 && s >= line {
 			lit = append(lit, fmt.Sprintf("%s %d", l.kind, l.id))
 		}
 	}
