@@ -209,3 +209,4 @@ fixtures: `tests/assemble/` (TP-04 drawing at turn 48: 6K / 4.4K / 6.7K / 4.8K /
 ## open gaps
 - G001 — default parameters are conventions awaiting refit
 - G106 — an opening whose owner's words alone pass B goes out past B, within the ceiling
+- G218 — at most 8 lit lines per beam, a count no source gives

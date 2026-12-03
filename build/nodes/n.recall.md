@@ -245,3 +245,4 @@ reference: a naive implementation (every sum taken over every use, every cover r
 ## open gaps
 - G001 — default parameters are conventions awaiting refit
 - G002 — Remembers on a real year-long thread
+- G217 — a lit line's newest whole copy is found by a walk no span bounds
