@@ -605,8 +605,15 @@ func reinstall(h *H, st *a01) {
 	// /proc, and userdel counts it (run as root, this test is the holder's parent).
 	held := make(chan struct{})
 	go func() { holder.Wait(); close(held) }()
-	t.Cleanup(func() { sudo("pkill", "-KILL", "-U", u.Uid).Run(); <-held })
-	st.held = Until(10*time.Second, func() bool { return exec.Command("pgrep", "-U", u.Uid, "-x", "sleep").Run() == nil })
+	t.Cleanup(func() { killReal(u.Uid); <-held })
+	st.held = Until(10*time.Second, func() bool {
+		for _, p := range procs() {
+			if p.ruid == u.Uid && p.name == "sleep" {
+				return true
+			}
+		}
+		return false
+	})
 	if out, err := sudo(filepath.Join(again.Root, "bin", "plebian"), "uninstall", "--root", again.Root).CombinedOutput(); err != nil {
 		st.inUseUninstall = strings.TrimSpace(string(out))
 		t.Logf("uninstall with a process run as the server's account: %v %s", err, out)
@@ -616,7 +623,7 @@ func reinstall(h *H, st *a01) {
 			st.inUseLeft = append(st.inUseLeft, a)
 		}
 	}
-	sudo("pkill", "-KILL", "-U", u.Uid).Run()
+	killReal(u.Uid)
 	// What an uninstall whose userdel failed leaves: the root removed, the accounts and their
 	// services still there.
 	// An install refused over accounts the uninstall above left is that uninstall's failure.
@@ -629,10 +636,57 @@ func reinstall(h *H, st *a01) {
 		next.T = t
 		st.afterUnfinished = next.Do("GET", "/v1/version", nil, nil, false) == 200
 	}
-	out, _ := exec.Command("ps", "-eo", "args").Output()
-	for _, ln := range strings.Split(string(out), "\n") {
-		if strings.Contains(ln, left.Root+"/") {
-			st.oldLeft = append(st.oldLeft, strings.TrimSpace(ln))
+	for _, p := range procs() {
+		if strings.Contains(p.args, left.Root+"/") {
+			st.oldLeft = append(st.oldLeft, p.args)
+		}
+	}
+}
+
+// proc is a running process as /proc shows it: its real uid and name (status), and its
+// command line (cmdline, its NULs as spaces).
+type proc struct {
+	pid        int
+	ruid, name string
+	args       string
+}
+
+// procs reads /proc itself, as uninstall does (server/ops killUID): a box need not carry
+// procps, and a bare Debian carries no pgrep, pkill or ps (CI run 47028965015, both pi jobs:
+// the holder was never seen running).
+func procs() []proc {
+	var ps []proc
+	ents, _ := os.ReadDir("/proc")
+	for _, e := range ents {
+		pid, err := strconv.Atoi(e.Name())
+		if err != nil {
+			continue
+		}
+		b, err := os.ReadFile(filepath.Join("/proc", e.Name(), "status"))
+		if err != nil {
+			continue // ended since the listing
+		}
+		p := proc{pid: pid}
+		for _, ln := range strings.Split(string(b), "\n") {
+			switch f := strings.Fields(ln); {
+			case len(f) >= 2 && f[0] == "Name:":
+				p.name = f[1]
+			case len(f) >= 2 && f[0] == "Uid:":
+				p.ruid = f[1]
+			}
+		}
+		c, _ := os.ReadFile(filepath.Join("/proc", e.Name(), "cmdline"))
+		p.args = strings.TrimSpace(strings.ReplaceAll(string(c), "\x00", " "))
+		ps = append(ps, p)
+	}
+	return ps
+}
+
+// killReal kills every process whose real uid is uid, through the shell's own kill.
+func killReal(uid string) {
+	for _, p := range procs() {
+		if p.ruid == uid {
+			sudo("sh", "-c", "kill -KILL "+strconv.Itoa(p.pid)).Run()
 		}
 	}
 }

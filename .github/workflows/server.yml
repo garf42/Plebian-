@@ -122,7 +122,7 @@ jobs:
       matrix:
         runner: [ubuntu-22.04, ubuntu-22.04-arm]
         # Shards run in parallel; each run is a separate process on its own runner.
-        shard: ['TestA0[1-4]|TestA1[013-5]|TestManifest|TestVersionIsCommitUnderTest|TestCheckStamps|TestSitesReachEveryAssertion|TestAttempt|TestTreeReadsPastSkippedFile|TestAddedKeepsToWhatTheBoxLacks|TestAddedRunsWithAptsHooks|TestAddedUnitRecords|TestPackageStateIsNotInstalls', 'TestA0[5-9]|TestA16|TestA18', 'TestA12|TestA17|TestA19|TestA20|TestNonVacuity']
+        shard: ['TestA0[1-4]|TestA1[013-5]|TestManifest|TestVersionIsCommitUnderTest|TestCheckStamps|TestSitesReachEveryAssertion|TestAttempt|TestTreeReadsPastSkippedFile|TestAddedKeepsToWhatTheBoxLacks|TestAddedRunsWithAptsHooks|TestAddedUnitRecords|TestPackageStateIsNotInstalls|TestProcsReadProc', 'TestA0[5-9]|TestA16|TestA18', 'TestA12|TestA17|TestA19|TestA20|TestNonVacuity']
         run: [1, 2]
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 70
@@ -270,7 +270,7 @@ jobs:
         run: |
           docker exec -e PLEBIAN_ARTIFACT=/dist/plebian-linux-arm64.tar.gz -e PLEBIAN_COMMIT="$GITHUB_SHA" -e FIXTURE_BIN=/dist/fixture \
             -e PLEBIAN_SPEECH_FROM=/speech -e PLEBIAN_BROWSER_FROM=/browser -w / pi \
-            /acceptance.test -test.run '^(TestOwnerPath|TestTailnetPath|TestA01|TestA02|TestA03)$' -test.v -test.timeout 50m 2>&1 | tee pi.log; exit ${PIPESTATUS[0]}
+            /acceptance.test -test.run '^(TestOwnerPath|TestTailnetPath|TestA01|TestA02|TestA03|TestProcsReadProc)$' -test.v -test.timeout 50m 2>&1 | tee pi.log; exit ${PIPESTATUS[0]}
       - name: The box's journal
         if: always()
         run: docker exec pi journalctl --no-pager -o short-iso > pi-journal.log 2>&1 || true
