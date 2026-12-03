@@ -127,7 +127,8 @@ func TestFirstSightingCounts(t *testing.T) {
 
 // TP-02 steps 3–5: once a label's second sighting forms it, the fragment of its first
 // sighting holds it on the (symbol, fragment) index, as every fragment indexed since does;
-// each fragment of that turn is respelled when a label first seen in it forms.
+// each fragment of that turn holding a label first seen there is respelled when the label
+// forms, and a fragment of that turn holding none of their text is left as it was (G187).
 func TestFirstSightingHoldsItsLabel(t *testing.T) {
 	s, g := open(t)
 	lines := []string{"the north gate code is 4417", "bring the long ladder"}
@@ -150,6 +151,52 @@ func TestFirstSightingHoldsItsLabel(t *testing.T) {
 				t.Fatalf("told again, %q forms label %q, but the line it was first seen in (turn %d) does not hold it", line, g.Expansion(sym), first)
 			}
 		}
+	}
+
+	// Only the fragments holding a label first seen there are respelled: a fragment of the
+	// first sighting's turn whose text holds none of them gains nothing, not even a label
+	// formed elsewhere since over its own words.
+	s, g = open(t)
+	first = seal(t, s, g, sheet(core.Owner, lines[0]+"\n"+lines[1]))
+	frag := func(i int) (id int64) {
+		s.DB.QueryRow(`SELECT id FROM fragments WHERE turn=? ORDER BY id LIMIT 1 OFFSET ?`, first, i).Scan(&id)
+		return id
+	}
+	seal(t, s, g, sheet(core.Agent, "the long ladder is here"))
+	seal(t, s, g, sheet(core.Agent, "the long ladder is there"))
+	before := held(`SELECT symbol FROM fragment_symbols WHERE fragment=?`, frag(1))
+	ids, _ := g.Segment(ctx, []byte(lines[1]))
+	var since []string // labels the ladder line's words spell into now that it does not hold
+	for _, id := range ids {
+		var tree []int64
+		g.Tree(id, func(x int64, _ bool) { tree = append(tree, x) })
+		for _, x := range tree {
+			if l, _, _ := g.Node(x); l != 0 && !slices.Contains(before, x) {
+				since = append(since, string(g.Expansion(x)))
+			}
+		}
+	}
+	if len(since) == 0 {
+		t.Fatalf("no label formed since turn %d over %q's words: the case shows nothing", first, lines[1])
+	}
+	n := seal(t, s, g, sheet(core.Agent, "the north gate is shut"))
+	var formed []string // labels first seen in turn first, formed now
+	for _, sym := range held(`SELECT fs.symbol FROM fragment_symbols fs JOIN fragments f ON f.id=fs.fragment WHERE f.turn=?`, n) {
+		if l, _, _ := g.Node(sym); l != 0 && slices.Contains(held(`SELECT symbol FROM fragment_symbols WHERE fragment=?`, frag(0)), sym) && !bytes.Contains([]byte(lines[1]), g.Expansion(sym)) {
+			formed = append(formed, string(g.Expansion(sym)))
+		}
+	}
+	if len(formed) == 0 {
+		t.Fatalf("told again, %q formed no label held by the line it was first seen in (turn %d)", "the north gate is shut", first)
+	}
+	if after := held(`SELECT symbol FROM fragment_symbols WHERE fragment=?`, frag(1)); !slices.Equal(after, before) {
+		var gained []string
+		for _, x := range after {
+			if !slices.Contains(before, x) {
+				gained = append(gained, string(g.Expansion(x)))
+			}
+		}
+		t.Fatalf("labels %q first seen in turn %d formed; %q, in the same turn but holding none of their text, gained %q (formed since over its words: %q)", formed, first, lines[1], gained, since)
 	}
 }
 

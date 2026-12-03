@@ -10,6 +10,7 @@ import (
 	"go/token"
 	"math/rand"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"testing"
@@ -366,8 +367,8 @@ func TestRetellOneStepUpGrows(t *testing.T) {
 }
 
 // What a request showed is what it carries: every line its turn records as shown by the
-// spotlight is a lit line the request wrote, so a re-tell is never read as a miss of a
-// line the spotlight's cap left out.
+// spotlight is a line the request wrote (a lit line, or a line of the exchange one brought
+// back), so a re-tell is never read as a miss of a line the spotlight's cap left out.
 func TestShownIsWritten(t *testing.T) {
 	k := kit.New(t, "anthropic", model.Script{Default: &model.Reply{Text: "noted"}})
 	k.S.DB.Exec(`INSERT INTO budget(model, b) VALUES(?, 8000)`, k.Route.Model.ID)
@@ -393,9 +394,12 @@ func TestShownIsWritten(t *testing.T) {
 		var start, stop int
 		k.S.DB.QueryRow(`SELECT turn, start, stop FROM fragments WHERE id=?`, id).Scan(&tn, &start, &stop)
 		b, _ := k.S.TurnBytes(ctx, tn)
-		lit, _ := json.Marshal(fmt.Sprintf("turn=\"%d\">%s</lit>", tn, b[start:stop]))
-		if !bytes.Contains(last, lit[1:len(lit)-1]) {
-			t.Fatalf("turn %d records line %d as shown, but its request carries no such lit line", turn, id)
+		carried := false
+		for _, m := range regexp.MustCompile(fmt.Sprintf(`(?s)<(?:lit|line|call) [^>]*\bturn="%d"[^>]*>(.*?)</(?:lit|line|call)>`, tn)).FindAllStringSubmatch(lastSpotlight(last), -1) {
+			carried = carried || strings.Contains(m[1], string(b[start:stop]))
+		}
+		if !carried {
+			t.Fatalf("turn %d records line %d as shown, but its request carries no such line", turn, id)
 		}
 	}
 }

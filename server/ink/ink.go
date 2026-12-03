@@ -74,9 +74,6 @@ var rates = func() []float64 {
 	return out
 }()
 
-// Rates is the number of accumulators a label keeps.
-func Rates() int { return len(rates) }
-
 // weights are one use's share at each rate: Step × e^{du}/Γ(d); the slowest rate also
 // takes everything below it, ∫_{−∞}^{u₀} e^{du} du / Γ(d).
 func weights(d float64) []float64 { return weightsOn(us, Step, d) }

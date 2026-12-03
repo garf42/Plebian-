@@ -104,8 +104,11 @@ func (r *R) failedReading(ctx context.Context, opened, callTurn int64, callID st
 // that has one) is under the strike line, and that is rarer than the store's median
 // word, brings back the newest call that failed with it, next to its redline. An open
 // redline already rides the spotlight as an open loop, and a call in exclude is in view;
-// neither comes back. A word's calls are found among its newest Reach holders.
-func (r *R) Signatures(ctx context.Context, writing []byte, exclude map[int64]bool) []Recalled {
+// neither comes back. A word's calls are those reach takes from turn n, the turn being
+// assembled: calls in turns holding a redline, out of view; a struck word is rarer than
+// the median word, so they are those laid in a sleep pass's span and the newest one laid
+// before it, however old, whatever has repeated the word since.
+func (r *R) Signatures(ctx context.Context, writing []byte, n int64, exclude map[int64]bool) []Recalled {
 	median := r.medianWord(ctx)
 	var struck []int64
 	seen := map[int64]bool{}
@@ -127,28 +130,10 @@ func (r *R) Signatures(ctx context.Context, writing []byte, exclude map[int64]bo
 	var out []Recalled
 	back := map[int64]bool{}
 	for _, s := range struck {
-		rows, err := r.S.DB.QueryContext(ctx, `SELECT fs.fragment, fr.turn, fr.part, fr.kind FROM fragment_symbols fs JOIN fragments fr ON fr.id=fs.fragment
-			WHERE fs.symbol=? AND fr.turn IS NOT NULL ORDER BY fs.fragment DESC LIMIT ?`, s, Reach)
-		if err != nil {
-			continue
-		}
-		type held struct {
-			fragment, turn int64
-			part           int
-		}
-		var calls []held
-		for rows.Next() {
-			var h held
-			var kind string
-			if rows.Scan(&h.fragment, &h.turn, &h.part, &kind) == nil && kind == core.PartCall && !exclude[h.fragment] && !back[h.fragment] {
-				calls = append(calls, h)
-			}
-		}
-		rows.Close()
-		for _, h := range calls {
-			var failed int
-			if r.S.DB.QueryRowContext(ctx, `SELECT COUNT(*) FROM loops WHERE call_turn=? AND kind='redline'`, h.turn).Scan(&failed); failed == 0 {
-				continue // no call of its turn failed: its sheet is not rebuilt
+		// A call's sheet is rebuilt only when a call of its turn failed: reach takes no other.
+		for _, h := range r.reach(ctx, s, n, failedCall, exclude) {
+			if back[h.id] {
+				continue
 			}
 			sh, err := r.S.Turn(ctx, h.turn)
 			if err != nil || h.part >= len(sh.Parts) || sh.Parts[h.part].Kind != core.PartCall {
@@ -156,7 +141,7 @@ func (r *R) Signatures(ctx context.Context, writing []byte, exclude map[int64]bo
 			}
 			c := sh.Parts[h.part]
 			id, tool, _ := strings.Cut(c.Meta, " ")
-			rc := Recalled{Fragment: h.fragment, Turn: h.turn, Tool: tool, Call: c.Text}
+			rc := Recalled{Fragment: h.id, Turn: h.turn, Tool: tool, Call: c.Text}
 			var opened int64
 			var closed sql.NullInt64
 			if r.S.DB.QueryRowContext(ctx, `SELECT opened_turn, closed_turn FROM loops WHERE call_turn=? AND call_id=? AND kind='redline' ORDER BY id DESC LIMIT 1`, h.turn, id).Scan(&opened, &closed) != nil {
@@ -165,7 +150,7 @@ func (r *R) Signatures(ctx context.Context, writing []byte, exclude map[int64]bo
 			if closed.Valid {
 				rc.Closed = closed.Int64
 				if rc.ReadTurn, rc.Reading = r.failedReading(ctx, opened, h.turn, id); rc.Reading != nil {
-					back[h.fragment] = true
+					back[h.id] = true
 					out = append(out, rc)
 				}
 			}

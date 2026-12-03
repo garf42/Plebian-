@@ -98,15 +98,6 @@ func (r *R) inkOf(ctx context.Context, ws []word, body string, now float64, memo
 	return num / den
 }
 
-// InfoOf is a fragment's information: the sum over its words.
-func (r *R) InfoOf(ctx context.Context, text []byte, body string) float64 {
-	var s float64
-	for _, w := range r.words(ctx, text, body) {
-		s += w.info
-	}
-	return s
-}
-
 // Trust is τ for a call's wording: each word's Beta record (1+a)/(2+a+b), read from the
 // innermost symbol around it that has a record (labels formed later carry none), and
 // weighted by the word's ordinary-English information. The store's own frequencies move
@@ -407,18 +398,108 @@ func (r *R) ResampleCover(ctx context.Context) error {
 	return r.S.SetSetting(ctx, "cover_zero", strconv.FormatFloat(m, 'g', -1, 64))
 }
 
-// reached is a fragment a label reaches, with the columns the lamp and the cover read.
+// reached is a fragment a symbol reaches, with the columns the lamp, the cover, what
+// followed and the signature check read.
 type reached struct {
 	id, turn    int64
 	start, stop int
+	part        int
 	kind        string
 	light       float64
 }
 
-// Lit is a fragment the lamp lights.
+// takes is the earlier fragments a stage reads through reach: every line (the lamp), the
+// owner's or the agent's own lines (what followed matches a writer's words against that
+// writer's past words), or a call in a turn that holds a redline (the signature check
+// brings back a call that failed).
+type takes struct {
+	kind   string // a part kind; empty for every line
+	failed bool   // only a call whose turn holds a redline
+	// shielded: also the holder consolidated when the newest consolidated one was laid,
+	// for a stage that ranks by light (the lamp)
+	shielded bool
+}
+
+var (
+	anyLine    = takes{shielded: true}
+	failedCall = takes{kind: core.PartCall, failed: true}
+)
+
+// linesOf is what followed's take of a writer's past words: the parts it reads them from.
+func linesOf(w core.Writer) takes {
+	if w == core.Agent {
+		return takes{kind: core.PartAgent}
+	}
+	return takes{kind: core.PartOwner}
+}
+
+// reach is the earlier thread fragments a cue word reaches for the lamp, what followed
+// and the signature check (TP-01 λ, TP-04, TP-02 step 9), newest first off the (symbol,
+// fragment) index, among those laid before turn n, of the kind the stage takes, and out
+// of view. A word that holds more information than the store's median word (as the sleep
+// pass keeps it; 0 until the first pass) reaches every one laid fewer than SleepTurns
+// turns before n, a sleep pass's span, the most a line waits for one when the agent never
+// idles, and the newest one laid before it however old: the newest the sleep pass has
+// consolidated, which later lines no longer cover, so a fact small talk has darkened since
+// its latest telling still reads through its consolidated copy (a cue that pins a line
+// outweighs any age gap). A word as common as the median word or more pins nothing and
+// reaches only its newest. The span is counted in turns, never in passes run (TP-T15),
+// and any store older than it already fills the reach, a thousand turns old or a
+// million, so the reach does not grow with history (L0162, TP-T16). The lamp, which ranks
+// by light, also reaches every one in the turn of the newest laid a span before that one:
+// the newest turn the sleep pass had consolidated when the newest consolidated one was
+// laid, which lies over it, so no line laid since has darkened it, while the newest
+// consolidated one took its own span's covers first (a fact told again and talked over
+// before sleep reads through the telling before it, and a telling through its turn,
+// whose agent's echo is the word's newest holder). The walk between them passes at most a
+// span's holders. Only fragments the
+// stage takes are counted, so a line laid since that it does not read (the agent
+// restating the owner's words, a call or a reading holding them) never stands in for the
+// owner's line or the failed call behind it; holders in view (exclude) are stepped past,
+// at most what the request already shows. The median word is read here, so no stage can
+// bound the reach by another.
+// shortcut: past the span the walk passes every holder of another kind laid since the
+// newest one taken (a word the owner never wrote but readings hold walks all its
+// holders); index holders by (symbol, kind, fragment) once a store's walk shows in TP-T16.
+func (r *R) reach(ctx context.Context, sym, n int64, take takes, exclude map[int64]bool) []reached {
+	distinctive := r.Info(ctx, sym, grammar.Thread) > r.medianWord(ctx)
+	since := n - int64(r.P.SleepTurns) // a holder laid at or before it is consolidated
+	rows, err := r.S.DB.QueryContext(ctx, `SELECT fs.fragment, fr.turn, fr.start, fr.stop, fr.part, fr.light FROM fragment_symbols fs JOIN fragments fr ON fr.id=fs.fragment
+		WHERE fs.symbol=?1 AND fr.turn IS NOT NULL AND fr.turn < ?2 AND (?3 = '' OR fr.kind = ?3)
+		AND (NOT ?4 OR EXISTS (SELECT 1 FROM loops l WHERE l.call_turn=fr.turn AND l.kind='redline'))
+		ORDER BY fs.fragment DESC`, sym, n, take.kind, take.failed)
+	if err != nil {
+		return nil
+	}
+	defer rows.Close()
+	var out []reached
+	// Once the newest consolidated one is taken: the turn the turn it shields lies at or
+	// before, then that turn.
+	shielded, shield := false, int64(0)
+	for rows.Next() {
+		var c reached
+		if rows.Scan(&c.id, &c.turn, &c.start, &c.stop, &c.part, &c.light) != nil || exclude[c.id] || (shielded && c.turn > shield) {
+			continue
+		}
+		if shielded && len(out) > 0 && out[len(out)-1].turn <= shield && c.turn < out[len(out)-1].turn {
+			break // past the shielded turn
+		}
+		out = append(out, c)
+		if !distinctive || (c.turn <= since && !take.shielded) {
+			break
+		}
+		if c.turn <= since && !shielded {
+			shielded, shield = true, c.turn-int64(r.P.SleepTurns)
+		}
+	}
+	return out
+}
+
+// Lit is a fragment the lamp lights: its turn and the part of the turn it lies in.
 type Lit struct {
 	Fragment int64
 	Turn     int64
+	Part     int
 	Text     string
 	Lambda   float64
 	V        float64
@@ -463,17 +544,9 @@ func (r *R) Lamp(ctx context.Context, cue []byte, now float64, exclude map[int64
 	// Each reached fragment comes with the columns the lamp reads, in the query that finds it.
 	cands := map[int64]reached{}
 	for k := range reach {
-		rows, err := r.S.DB.QueryContext(ctx, `SELECT fs.fragment, fr.turn, fr.start, fr.stop, fr.light FROM fragment_symbols fs JOIN fragments fr ON fr.id=fs.fragment WHERE fs.symbol=? AND fr.turn IS NOT NULL ORDER BY fs.fragment DESC LIMIT ?`, k, Reach)
-		if err != nil {
-			continue
+		for _, c := range r.reach(ctx, k, int64(now), anyLine, exclude) {
+			cands[c.id] = c
 		}
-		for rows.Next() {
-			var c reached
-			if rows.Scan(&c.id, &c.turn, &c.start, &c.stop, &c.light) == nil && !exclude[c.id] {
-				cands[c.id] = c
-			}
-		}
-		rows.Close()
 	}
 	var out []Lit
 	for id, c := range cands {
@@ -500,7 +573,7 @@ func (r *R) Lamp(ctx context.Context, cue []byte, now float64, exclude map[int64
 		lr := found / den
 		lam := math.Pow(float64(N), lr)
 		v := r.inkOf(ctx, ws, grammar.Thread, now, memo) * light
-		out = append(out, Lit{Fragment: id, Turn: tn, Text: string(text), Lambda: lam, V: v})
+		out = append(out, Lit{Fragment: id, Turn: tn, Part: c.part, Text: string(text), Lambda: lam, V: v})
 	}
 	sort.Slice(out, func(i, j int) bool {
 		a, b := out[i].V*out[i].Lambda, out[j].V*out[j].Lambda

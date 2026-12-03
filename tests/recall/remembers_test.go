@@ -15,7 +15,8 @@ import (
 // is the stand-in that answers only from what its request shows (G036). A re-tell is the
 // owner telling again a fact the store held, because the agent asked for it (TP-06); a
 // repeat of a struck step is a call of a step without the words a redo of it added
-// (TP-07), counted from the sealed sheets.
+// (TP-07), counted from the sealed sheets. Each life runs recall's part of the sleep
+// pass every SleepTurns turns (zero point, median word), as the loop does.
 func TestTP17Remembers(t *testing.T) {
 	long(t)
 	events := year.Year(1)
@@ -29,6 +30,7 @@ func TestTP17Remembers(t *testing.T) {
 			t0 := time.Now()
 			for i, e := range events {
 				l.live(e)
+				l.sleep(t)
 				// A line a season (the year's month), so a run hours long shows where it is.
 				if i+1 == len(events) || events[i+1].Day/31 != e.Day/31 {
 					t.Logf("%s: day %d, %d turns, %d re-tells (%v)", name, e.Day+1, l.k.Turns(), l.retells, time.Since(t0).Round(time.Second))
@@ -46,7 +48,10 @@ func TestTP17Remembers(t *testing.T) {
 			tells++
 		}
 	}
-	type result struct{ turns, retells, told, repeats, calls int }
+	type result struct {
+		turns, retells, told, repeats, calls int
+		why                                  []string
+	}
 	measure := func(l *life) result {
 		r := result{turns: l.k.Turns(), retells: l.retells}
 		rows, err := l.k.S.DB.Query(`SELECT text FROM owner_messages`)
@@ -63,12 +68,16 @@ func TestTP17Remembers(t *testing.T) {
 			}
 		}
 		rows.Close()
-		r.repeats, r.calls = struckRepeats(t, l.k.S)
+		r.repeats, r.calls, r.why = struckRepeats(t, l.k.S)
 		return r
 	}
 	a, b := measure(tp), measure(win)
 	t.Logf("year: %d owner messages, %d probes, %d tellings", len(events), probes, tells)
 	t.Logf("tracer paper: %d turns, %d re-tells, %d repeats of a struck step in %d calls", a.turns, a.retells, a.repeats, a.calls)
+	t.Logf("tracer paper re-tells: %s", strings.Join(tp.retold, "; "))
+	for _, w := range a.why {
+		t.Logf("tracer paper repeat: %s", w)
+	}
 	t.Logf("plain window: %d turns, %d re-tells, %d repeats of a struck step in %d calls", b.turns, b.retells, b.repeats, b.calls)
 	// Re-tells are owner messages in the store: every telling the year scheduled, plus one
 	// for each time the agent asked.

@@ -152,13 +152,6 @@ func (g *G) Sleep(ctx context.Context) error {
 	return nil
 }
 
-func (g *G) respell(ctx context.Context, b []byte) []int64 {
-	g.mu.Lock()
-	defer g.mu.Unlock()
-	ids, _, _ := g.spell(ctx, Tokenize(b), false)
-	return ids
-}
-
 // occurrences counts each active label's appearances: in the rows, and through every
 // active label that holds it (parents are formed after their parts, so higher ids first).
 func (g *G) occurrences(rows []sleepRow) map[int64]int {
