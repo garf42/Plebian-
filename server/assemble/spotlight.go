@@ -10,6 +10,7 @@ import (
 
 	"plebian/server/core"
 	"plebian/server/grammar"
+	"plebian/server/recall"
 )
 
 // Heard lights heard lines past chance for a cue (n.underlay); it returns them quoted,
@@ -149,11 +150,13 @@ func (a *Assembler) Spotlight(ctx context.Context, model string, B int, cue Cue,
 	// already shows and a part the lit line stands for. What is shown is only what is written:
 	// what the request carries is what was in view.
 	type unit struct {
-		line, ex   string
-		ids, exIDs []int64
+		line string
+		ids  []int64
+		ex   recall.Exchange
+		text string // the lit line's text, which its exchange's words leave out
 	}
 	var units []unit
-	seen, opened := map[int64]bool{}, map[int64]bool{}
+	seen := map[int64]bool{}
 	for k, cue := range [][]byte{inbound, lastWords} {
 		if len(bytes.TrimSpace(cue)) == 0 {
 			continue
@@ -164,24 +167,10 @@ func (a *Assembler) Spotlight(ctx context.Context, model string, B int, cue Cue,
 			}
 			seen[l.Fragment] = true
 			ex := a.R.ExchangeOf(ctx, l, int64(now))
-			u := unit{line: fmt.Sprintf("<lit beam=\"%d\" turn=\"%d\">%s</lit>\n", k+1, l.Turn, l.Text), ids: []int64{l.Fragment}}
+			u := unit{line: fmt.Sprintf("<lit beam=\"%d\" turn=\"%d\">%s</lit>\n", k+1, l.Turn, l.Text), ids: []int64{l.Fragment}, ex: ex, text: l.Text}
 			if c := ex.Action; c != nil {
 				u.line += fmt.Sprintf("<call turn=\"%d\" tool=\"%s\">%s</call>\n", c.Turn, c.Tool, c.Text)
 				u.ids = append(u.ids, c.Fragments...)
-			}
-			if !opened[ex.Turn] {
-				opened[ex.Turn] = true
-				var lines strings.Builder
-				for _, w := range ex.Words {
-					if len(bytes.TrimSpace(w.Text)) == 0 || string(w.Text) == l.Text || allIn(w.Fragments, inView) {
-						continue
-					}
-					fmt.Fprintf(&lines, "<line turn=\"%d\" who=\"%s\">%s</line>\n", w.Turn, w.Kind, w.Text)
-					u.exIDs = append(u.exIDs, w.Fragments...)
-				}
-				if lines.Len() > 0 {
-					u.ex = fmt.Sprintf("<exchange turn=\"%d\">\n%s</exchange>\n", ex.Turn, lines.String())
-				}
 			}
 			units = append(units, u)
 		}
@@ -200,6 +189,7 @@ func (a *Assembler) Spotlight(ctx context.Context, model string, B int, cue Cue,
 	exBudget := third
 	litBudget := rest - heardBudget - exBudget - third/3
 	lused, eused := 0, 0
+	opened := map[int64]bool{} // exchanges written: each comes once
 	for _, u := range units {
 		n := a.Counter.CountText(model, []byte(u.line))
 		if lused+n > litBudget {
@@ -208,10 +198,27 @@ func (a *Assembler) Spotlight(ctx context.Context, model string, B int, cue Cue,
 		b.WriteString(u.line)
 		shown = append(shown, u.ids...)
 		lused += n
-		if m := a.Counter.CountText(model, []byte(u.ex)); u.ex != "" && eused+m <= exBudget {
-			b.WriteString(u.ex)
-			shown = append(shown, u.exIDs...)
+		if opened[u.ex.Turn] {
+			continue
+		}
+		var lines strings.Builder
+		var ids []int64
+		for _, w := range u.ex.Words {
+			if len(bytes.TrimSpace(w.Text)) == 0 || string(w.Text) == u.text || allIn(w.Fragments, inView) {
+				continue
+			}
+			fmt.Fprintf(&lines, "<line turn=\"%d\" who=\"%s\">%s</line>\n", w.Turn, w.Kind, w.Text)
+			ids = append(ids, w.Fragments...)
+		}
+		if lines.Len() == 0 {
+			continue
+		}
+		block := fmt.Sprintf("<exchange turn=\"%d\">\n%s</exchange>\n", u.ex.Turn, lines.String())
+		if m := a.Counter.CountText(model, []byte(block)); eused+m <= exBudget {
+			b.WriteString(block)
+			shown = append(shown, ids...)
 			eused += m
+			opened[u.ex.Turn] = true
 		}
 	}
 	if len(heardText) > 0 && a.Counter.CountText(model, heardText) <= heardBudget {
