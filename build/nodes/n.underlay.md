@@ -24,12 +24,12 @@ spec: TP-01 (underlay lamp), TP-02 step 8 (lookup), TP-03 (`heard`), TP-07 (hear
 ## oracle
 type: relational
 risk: semantic
-fixtures: `tests/underlay/` scripted moments (two spoken answers, an overheard go-ahead, someone else addressing the agent, near misses, background talk, a misheard number against a typed one, an oblique answer); MR-1…MR-3
+fixtures: `tests/underlay/` scripted moments (two spoken answers, an overheard go-ahead, someone else addressing the agent, near misses, background talk, a misheard number against a typed one, an oblique answer); MR-1…MR-3 (MR-1 and MR-2 in split_test.go)
 
 ## metamorphic relations
 [BINDING] origin: specified
-- MR-1: permute the arrival order of a day's landings ⇒ identical heard rows, pages and lit loops
-- MR-2: split one landing into two ⇒ the same loops lit, at most one turn each
+- MR-1: permute the arrival order of a day's landings ⇒ identical heard rows (bytes, wall times), pages (each row's lines: offsets, words, writer) and uses of each word once the day has landed; each landing is scored on the heard body the landings before it in arrival left (their uses, and the rules the grammar induced from them in that order), so the loops a landing lights stay the same only where its lit lines clear the lamp's and the wake's lines by more than that body moves them (kill_test: tests/underlay/split_test.go TestPermuteDay)
+- MR-2: split one landing into two parts landed in turn ⇒ the same heard rows, bytes, pages and uses of each word once both have landed; at most one turn each; the first part, scored on the body and the decoy line the whole was scored on, lights exactly the loops whose lines lit in the whole it holds WakeLines or more of, carrying the line, each scored to the bit as the whole scored those lines (a word is read in its 256 newest heard lines, which the whole's later rows can crowd past) (so a loop whose lit lines all lie in it stays lit, and it lights nothing the whole did not); a loop whose lit lines the split parts lights in the first part only if it holds WakeLines of them; the second part is scored on the body with the first's uses and against a decoy record holding the first's row, so it lights a loop only on WakeLines of its own lines holding the loop's words or stand-ins, and otherwise as that body sets; the decoy record gains a row per part that scored open loops (kill_test: tests/underlay/split_test.go TestSplitLanding)
 - MR-3: add background talk with none of a loop's rare words ⇒ no new turn
 
 ## demons
@@ -93,6 +93,22 @@ fixtures: `tests/underlay/` scripted moments (two spoken answers, an overheard g
 - D15: a landing scores one closed loop however many open loops it scored
   kill_test: tests/underlay/decoy_test.go TestDecoyLineFromClosedLoops
   negative_check: seen red (2026-12-03, local amd64 go test on wf/r7d-contracts, the verifier's `LIMIT ?` given 1) — decoy_test.go:140: with two loops open, the landing recorded 0.0, want 99.2: as many of the newest closed loops as open loops, the older worded as the lit loop
+  status: killed
+- D16: a landing opens a turn for each loop it lit, so the whole and each part of a split open as many turns as loops
+  kill_test: tests/underlay/split_test.go TestSplitLanding
+  negative_check: seen red (2026-12-03, local amd64 go test on wf/r8-underlay, Land calling Open once per lit loop) — split_test.go:122: the whole landing opened ["rows: 301 302\nlit: order 1" "rows: 301 302\nlit: order 2" "rows: 301 302\nlit: order 3"], want one turn lighting A, B and C
+  status: killed
+- D17: a landing records its uses before it is scored, so its own words count toward their own chance and a part is not scored on the body the whole was
+  kill_test: tests/underlay/split_test.go TestSplitLanding, TestPermuteDay
+  negative_check: seen red (2026-12-03, local amd64 go test on wf/r8-underlay, the deferred uses moved ahead of the scoring) — split_test.go:122: the whole landing opened [], want one turn lighting A, B and C; split_test.go:180: the day's landings lit ["" "" "" ""] in order, ["" "" "" ""] reversed; want A by the first, B by the third, in both
+  status: killed
+- D18: a landing numbers its rows' line fragments across the landing, so a row's pages depend on the rows it landed with
+  kill_test: tests/underlay/split_test.go TestSplitLanding
+  negative_check: seen red (2026-12-03, local amd64 go test on wf/r8-underlay, each row's parts shifted by the lines of the rows before it in the landing) — split_test.go:142: the split left other heard rows, pages or uses: the whole's second row paged 5 to 8, the split's 0 to 3
+  status: killed
+- D19: a row landing after a row of a later wall time is taken as already landed and its lines are never paged
+  kill_test: tests/underlay/split_test.go TestPermuteDay
+  negative_check: seen red (2026-12-03, local amd64 go test on wf/r8-underlay, Land skipping a row older than the newest paged row) — split_test.go:177: the day landed in another order left other heard rows, pages or uses: 12 pages in order, 2 reversed
   status: killed
 ## clauses
 - [BINDING] origin: specified — TP-07 heard wake: a landing lights an open loop or kept order when three of its lines (WakeLines) are each lit by the loop's words past the lamp's line (LampBits with one word past LampWordBits, stand-ins at half weight); WakeLines-1 lit lines wake nothing whatever they carry (kill_test: tests/underlay/standin_test.go TestStandInsReachTheWake)
