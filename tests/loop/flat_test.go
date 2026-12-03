@@ -1,6 +1,7 @@
 package loop_test
 
 import (
+	"context"
 	"fmt"
 	"testing"
 	"time"
@@ -126,6 +127,71 @@ func TestUsualGapRefit(t *testing.T) {
 			t.Fatalf("after the sleep pass (fit %q, want %d gaps of 10 s) the message 30 s old opened %d turns, want %d", fit, gaps, k.Turns(), want)
 		}
 	}
+	// Gaps of three sizes in unequal counts, written so the middle one written is not the
+	// median: ten of 5 s, ten of 40 s, then one of 12 s. Their median is 12 s; their mean
+	// (22 s), longest, shortest and middle-as-written (40 s) each differ from it.
+	k := kit.New(t, "anthropic", model.Script{Default: &model.Reply{Text: "Noted."}})
+	var gaps []time.Duration
+	for i := 0; i < 10; i++ {
+		gaps = append(gaps, 5*time.Second)
+	}
+	for i := 0; i < 10; i++ {
+		gaps = append(gaps, 40*time.Second)
+	}
+	gaps = append(gaps, 12*time.Second)
+	at := k.Clock.Now().Add(-48 * time.Hour)
+	for i, g := range gaps {
+		for j, t0 := range []time.Time{at, at.Add(g)} {
+			ts := t0.UTC().Format(time.RFC3339Nano)
+			if _, err := k.S.DB.Exec(`INSERT INTO owner_messages(device, client_msg_id, text, sent_at, received_at, turn) VALUES('kit', ?, 'how is the culvert', ?, ?, ?)`, fmt.Sprintf("burst-%d-%d", i, j), ts, ts, i+1); err != nil {
+				t.Fatal(err)
+			}
+		}
+		at = at.Add(time.Hour)
+	}
+	if err := k.L.SleepPass(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if fit, want := k.S.Setting(ctx, "usual_gap"), fmt.Sprintf("%d %d", len(gaps), int64(12*time.Second)); fit != want {
+		t.Fatalf("gaps of 5 s (10), 40 s (10) and 12 s (1) fit as %q, want their median: %q", fit, want)
+	}
+}
+
+// TP-08, n.loop D51 (third form): the running loop calls the sleep pass, the loop's own
+// refit of the usual gap first: a server that takes a turn and then stays idle SleepIdle
+// has the usual gap written, with no test calling the pass itself.
+func TestRunSleepsWhenIdle(t *testing.T) {
+	k := kit.New(t, "anthropic", model.Script{Default: &model.Reply{Text: "Noted."}})
+	answeredMessages(t, k, 2*core.Defaults.ColdStart)
+	k.Post("is the culvert holding")
+	k.Clock.Advance(2 * time.Minute)
+	rctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { k.L.Run(rctx); close(done) }()
+	defer func() { cancel(); <-done; k.L.Wait() }()
+	waitFor := func(what func() string, ok func() bool) {
+		for end := time.Now().Add(30 * time.Second); !ok(); time.Sleep(10 * time.Millisecond) {
+			if time.Now().After(end) {
+				t.Fatalf("the running loop: %s", what())
+			}
+		}
+	}
+	waitFor(func() string { return "took no turn" }, func() bool { return k.Turns() == 1 })
+	if fit := k.S.Setting(ctx, "usual_gap"); fit != "" {
+		t.Fatalf("the usual gap was refit (%q) before the loop was idle %v", fit, core.Defaults.SleepIdle)
+	}
+	// The turn's row is written before the exchange ends and marks the loop active, so the
+	// clock moves SleepIdle at a time until the pass has run, whenever the exchange ended.
+	want := fmt.Sprintf("%d %d", core.Defaults.ColdStart, int64(10*time.Second))
+	waitFor(func() string {
+		return fmt.Sprintf("idle %v at a time after its turn, the usual gap reads %q, want %q", core.Defaults.SleepIdle, k.S.Setting(ctx, "usual_gap"), want)
+	}, func() bool {
+		if k.S.Setting(ctx, "usual_gap") == want {
+			return true
+		}
+		k.Clock.Advance(core.Defaults.SleepIdle)
+		return false
+	})
 }
 
 // TP-08, n.loop D50: a standing step's stop window asks, as it wakes, whether the owner
