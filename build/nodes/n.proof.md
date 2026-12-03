@@ -412,5 +412,5 @@ fixtures: the manifest itself; CI history of `first_red`
 - G248 — the release's read of a run is driven on a runner by a job check.py does not hold
 - G251 — what round 9's fixes leave open: a timeout's red, the firmware job's keys, a name stdout cannot encode
 - G252 — GitHub's rule for the tag a release run may create is read from seven release runs, not its documentation
-- G256 — what round 11's repairs leave: the narrow reader is no YAML parser, DEMON_PREFIX is a copy, the firmware job is held by its name alone
+- G256 — what round 11's repairs leave: the narrow reader is no YAML parser, DEMON_PREFIX is a copy, the firmware job is held by its name alone, the walker reads only PROBE_PATH's form as a path
 - G258 — a negative_check's file and line are those of the tree its red was seen on; 245 of 561 have moved
