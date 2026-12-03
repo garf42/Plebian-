@@ -19,7 +19,9 @@ import (
 // all, the lowest) to it written with Z (the highest), so c from from's whole second to to's
 // whole second with Z is a range c's index serves holding exactly the kept times of those
 // seconds; within it, rtrim(c,'Z') sorts as text in time order and cuts inside the edge
-// seconds against the bound written without its Z. c is a column name, never a value.
+// seconds against the bound written without its Z. An exclusive to that is a whole second
+// takes none of its own second's kept times, so the range ends at it written without its Z,
+// below them all. c is a column name, never a value.
 func Within(c string, from, to time.Time, closed bool) (string, []any) {
 	bare := func(t time.Time) string { return strings.TrimSuffix(t.UTC().Format(time.RFC3339Nano), "Z") }
 	var q string
@@ -33,29 +35,41 @@ func Within(c string, from, to time.Time, closed bool) (string, []any) {
 		if closed {
 			op = "<="
 		}
+		hi := bare(to.Truncate(time.Second)) + "Z"
+		if !closed && to.Equal(to.Truncate(time.Second)) {
+			hi = bare(to)
+		}
 		q += " AND " + c + " <= ? AND rtrim(" + c + ",'Z') " + op + " ?"
-		args = append(args, bare(to.Truncate(time.Second))+"Z", bare(to))
+		args = append(args, hi, bare(to))
 	}
 	return q, args
 }
 
-// Find returns heard row ids matching all given filters. shortcut: scans rows in time
-// order and matches words by substring; the underlay lamp (TP-01) replaces the words
-// match with surprise scoring. Bounded, its rows come off heard_at as a range whatever the
-// source (the planner would take heard_source_tick for a source and walk all its rows).
+// Find returns heard row ids matching all given filters, in time order (rtrim(at,'Z'), as
+// Within), ties in id order. shortcut: scans rows and matches words by substring; the
+// underlay lamp (TP-01) replaces the words match with surprise scoring. Bounded on either
+// side, its rows come off heard_at as a range whatever the source (the planner would take
+// heard_source_tick for a source and walk all its rows); unbounded with a source, off
+// heard_source_tick (heard_at would walk every source's rows). shortcut: bounded on one
+// side only and given a source, it walks every source's rows past that bound, as no index
+// holds a source's rows in time order; an index on heard(source, at) would serve it.
+// A row a newer reading covers is left out by one probe of heard_covers per row taken, not
+// a read of every newer reading.
 func Find(ctx context.Context, s *store.Store, words, who, source string, from, to time.Time) ([]int64, error) {
 	span, at := Within("at", from, to, false)
 	q := `SELECT id FROM heard`
 	if span != "" {
 		q += ` INDEXED BY heard_at`
+	} else if source != "" {
+		q += ` INDEXED BY heard_source_tick`
 	}
-	q += ` WHERE id NOT IN (SELECT covers FROM heard WHERE covers IS NOT NULL)` + span
+	q += ` WHERE NOT EXISTS (SELECT 1 FROM heard c WHERE c.covers=heard.id)` + span
 	args := at
 	if source != "" {
 		q += ` AND source=?`
 		args = append(args, source)
 	}
-	rows, err := s.DB.QueryContext(ctx, q+` ORDER BY at, id`, args...)
+	rows, err := s.DB.QueryContext(ctx, q+` ORDER BY rtrim(at,'Z'), id`, args...)
 	if err != nil {
 		return nil, err
 	}
