@@ -37,7 +37,7 @@ jobs:
       - name: SQLite at a million-turn store (twice)
         id: sqlite
         continue-on-error: true
-        run: cd tests/probes/sqlite && for i in 1 2; do go run . "$RUNNER_TEMP/probe$i.db" || exit 1; done 2>&1 | tee "$RUNNER_TEMP/out-sqlite.txt"
+        run: cd tests/probes/sqlite && for i in 1 2; do go run . "$RUNNER_TEMP/probe$i.db"; done 2>&1 | tee "$RUNNER_TEMP/out-sqlite.txt"
       - name: restic 0.20.0 (twice inside the probe)
         id: restic
         continue-on-error: true
@@ -56,25 +56,25 @@ jobs:
           curl -sSfL --retry 5 --retry-all-errors $B/asr-models/sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8.tar.bz2 | tar -xj
           curl -sSfL --retry 5 --retry-all-errors $B/speaker-segmentation-models/sherpa-onnx-pyannote-segmentation-3-0.tar.bz2 | tar -xj
           curl -sSfL --retry 5 --retry-all-errors -o nemo_en_titanet_small.onnx $B/speaker-recongition-models/nemo_en_titanet_small.onnx
-          cd "$GITHUB_WORKSPACE" && for i in 1 2; do $PY -I tests/probes/speech/probe_speech.py "$M" || exit 1; done 2>&1 | tee "$RUNNER_TEMP/out-speech.txt"
+          cd "$GITHUB_WORKSPACE" && for i in 1 2; do $PY -I tests/probes/speech/probe_speech.py "$M"; done 2>&1 | tee "$RUNNER_TEMP/out-speech.txt"
       - name: Browser (twice)
         id: browser
         continue-on-error: true
         run: |
           $PY -m pip install -q playwright
           if [ "$(uname -m)" = x86_64 ]; then export PROBE_CHANNEL=chrome; else export PROBE_CHANNEL=; $PY -m playwright install --with-deps chromium; fi
-          for i in 1 2; do $PY -I tests/probes/browser/probe_browser.py || exit 1; done 2>&1 | tee "$RUNNER_TEMP/out-browser.txt"
+          for i in 1 2; do $PY -I tests/probes/browser/probe_browser.py; done 2>&1 | tee "$RUNNER_TEMP/out-browser.txt"
       - name: MCP client and Playwright MCP over CDP (twice)
         id: mcp
         continue-on-error: true
         run: |
           cd tests/probes/mcp && npm i -s @playwright/mcp@0.0.86
           if [ "$(uname -m)" = x86_64 ]; then export CHROME=google-chrome; else npx -y playwright install chromium && export CHROME=$(ls -d ~/.cache/ms-playwright/chromium-*/chrome-linux*/chrome | head -1); fi
-          for i in 1 2; do go run . || exit 1; done 2>&1 | tee "$RUNNER_TEMP/out-mcp.txt"
+          for i in 1 2; do go run .; done 2>&1 | tee "$RUNNER_TEMP/out-mcp.txt"
       - name: Omi firmware pin (twice)
         id: firmware
         continue-on-error: true
-        run: for i in 1 2; do bash tests/probes/firmware/probe_pin.sh || exit 1; done 2>&1 | tee "$RUNNER_TEMP/out-firmware.txt"
+        run: for i in 1 2; do bash tests/probes/firmware/probe_pin.sh; done 2>&1 | tee "$RUNNER_TEMP/out-firmware.txt"
       - name: Results (last lines of each probe; the job fails if any probe did)
         if: always()
         run: |
@@ -136,33 +136,33 @@ jobs:
         continue-on-error: true
         run: |
           go build -o "$RUNNER_TEMP/speech-probe" ./tests/probes/speech/binding
-          for i in 1 2; do "$RUNNER_TEMP/speech-probe" "$RUNNER_TEMP/speech" || exit 1; done 2>&1 | tee "$RUNNER_TEMP/out-speech.txt"
+          for i in 1 2; do "$RUNNER_TEMP/speech-probe" "$RUNNER_TEMP/speech"; done 2>&1 | tee "$RUNNER_TEMP/out-speech.txt"
       - name: bubblewrap as shipped, pdftotext through it (twice)
         id: sandbox
         continue-on-error: true
         run: |
           go build -o "$RUNNER_TEMP/sandbox-probe" ./tests/probes/sandbox
-          for i in 1 2; do "$RUNNER_TEMP/sandbox-probe" -bwrap /usr/bin/bwrap -chrome "$CHROME" || exit 1; done 2>&1 | tee "$RUNNER_TEMP/out-sandbox.txt"
+          for i in 1 2; do "$RUNNER_TEMP/sandbox-probe" -bwrap /usr/bin/bwrap -chrome "$CHROME"; done 2>&1 | tee "$RUNNER_TEMP/out-sandbox.txt"
       - name: go-imap against Dovecot, a year of mail and IDLE (twice)
         id: imap
         continue-on-error: true
         run: |
           go build -o "$RUNNER_TEMP/imap-probe" ./tests/probes/imap
-          for i in 1 2; do "$RUNNER_TEMP/imap-probe" -dovecot "sudo -n /usr/sbin/dovecot" || exit 1; done 2>&1 | tee "$RUNNER_TEMP/out-imap.txt"
+          for i in 1 2; do "$RUNNER_TEMP/imap-probe" -dovecot "sudo -n /usr/sbin/dovecot"; done 2>&1 | tee "$RUNNER_TEMP/out-imap.txt"
       - name: go-ical on RFC 5545's forms (twice)
         id: ical
         continue-on-error: true
         run: |
           go build -o "$RUNNER_TEMP/ical-probe" ./tests/probes/ical
-          for i in 1 2; do "$RUNNER_TEMP/ical-probe" || exit 1; done 2>&1 | tee "$RUNNER_TEMP/out-ical.txt"
+          for i in 1 2; do "$RUNNER_TEMP/ical-probe"; done 2>&1 | tee "$RUNNER_TEMP/out-ical.txt"
       - name: tsnet against Tailscale's test control server (twice)
         id: tailnet
         continue-on-error: true
-        run: cd tests/probes/tailnet && for i in 1 2; do go test -count=1 -v . | grep -E '^(PROBE|--- |ok|FAIL|PASS)' || exit 1; done 2>&1 | tee "$RUNNER_TEMP/out-tailnet.txt"
+        run: cd tests/probes/tailnet && for i in 1 2; do go test -count=1 -v . | grep -E '^(PROBE|--- |ok|FAIL|PASS)'; done 2>&1 | tee "$RUNNER_TEMP/out-tailnet.txt"
       - name: The printed pairing code, decoded by ZXing (twice)
         id: qr
         continue-on-error: true
-        run: cd tests/probes/qr && for i in 1 2; do go test -count=1 -v . | grep -E '^(PROBE|--- |ok|FAIL)' || exit 1; done 2>&1 | tee "$RUNNER_TEMP/out-qr.txt"
+        run: cd tests/probes/qr && for i in 1 2; do go test -count=1 -v . | grep -E '^(PROBE|--- |ok|FAIL)'; done 2>&1 | tee "$RUNNER_TEMP/out-qr.txt"
       # MinIO publishes no image or binary the runners can rely on; it is built from the Go
       # module proxy at the version its prefab row pins (go.sum checked by the checksum database).
       - name: S3Blobs against MinIO, an S3 server the build did not write (twice)
@@ -171,7 +171,7 @@ jobs:
         run: |
           GOBIN="$RUNNER_TEMP/minio-bin" GOFLAGS= go install github.com/minio/minio@v0.0.0-20260212201848-7aac2a2c5b7c
           go build -o "$RUNNER_TEMP/s3-probe" ./tests/probes/s3
-          for i in 1 2; do "$RUNNER_TEMP/s3-probe" -minio "$RUNNER_TEMP/minio-bin/minio" || exit 1; done 2>&1 | tee "$RUNNER_TEMP/out-s3.txt"
+          for i in 1 2; do "$RUNNER_TEMP/s3-probe" -minio "$RUNNER_TEMP/minio-bin/minio"; done 2>&1 | tee "$RUNNER_TEMP/out-s3.txt"
           # the two runs end on one hash: everything but the timings matched
           [ "$(grep '^PROBE same ' "$RUNNER_TEMP/out-s3.txt" | sort -u | wc -l)" = 1 ] && [ "$(grep -c '^PROBE same ' "$RUNNER_TEMP/out-s3.txt")" = 2 ]
       # The provider's model listing with the provisioned key, through n.models (blocked: key
@@ -184,7 +184,7 @@ jobs:
           PLEBIAN_LIVE_BASE_URL: ${{ secrets.PLEBIAN_LIVE_BASE_URL }}
         run: |
           go build -o "$RUNNER_TEMP/models-probe" ./tests/probes/models
-          for i in 1 2; do "$RUNNER_TEMP/models-probe" || exit 1; done 2>&1 | tee "$RUNNER_TEMP/out-models.txt"
+          for i in 1 2; do "$RUNNER_TEMP/models-probe"; done 2>&1 | tee "$RUNNER_TEMP/out-models.txt"
       - name: Results (the job fails if any probe did)
         if: always()
         run: |

@@ -91,6 +91,30 @@ jobs:
           SPEECH_DIR: ${{ runner.temp }}/speech
           RESTIC_BIN: ${{ runner.temp }}/restic
         run: cd app && flutter pub get && flutter analyze && TZ=UTC flutter test
+      # The app halves' own demons (n.proof D26 in the app, D27 in the Omi simulator, D33 in
+      # SeamChecks), each installed in turn: its kill test must fail, and its RESULT lines are
+      # the reds first_red.py reads from this job.
+      - name: Demons of the app halves (each must turn its kill test red)
+        if: steps.app.outputs.present == 'yes'
+        env:
+          PLEBIAN_BIN: ${{ runner.temp }}/plebian
+          FIXTURE_BIN: ${{ runner.temp }}/fixture
+          SPEECH_DIR: ${{ runner.temp }}/speech
+          RESTIC_BIN: ${{ runner.temp }}/restic
+        run: |
+          set +e
+          held=
+          red() { # red <demon> <fixture CLI> <test>: the test with the demon installed must fail
+            git apply "tests/demons/n.proof-$1.patch" || { held="$held $1(no longer applies)"; return; }
+            (cd app && FIXTURE_BIN="$2" TZ=UTC flutter test "$3"); r=$?
+            git apply -R "tests/demons/n.proof-$1.patch"
+            [ $r -ne 0 ] || held="$held $1"
+          }
+          red D26 "$FIXTURE_BIN" test/app_device/fixture_seam_test.dart
+          git apply tests/demons/n.proof-D27.patch && (cd tests/fixtures && go build -o "$RUNNER_TEMP/fixture-d27" ./cmd/fixture); git apply -R tests/demons/n.proof-D27.patch
+          (cd app && FIXTURE_BIN="$RUNNER_TEMP/fixture-d27" TZ=UTC flutter test test/app_device/fixture_seam_test.dart) && held="$held D27"
+          red D33 "$FIXTURE_BIN" test/app_device/seam_checks_test.dart
+          [ -z "$held" ] || { echo "demons whose kill test stayed green:$held"; exit 1; }
       - name: Every screen rendered with the app's face, for review (n.app oracle)
         if: steps.app.outputs.present == 'yes'
         run: cd app && mkdir -p build/screens && SHOTS="$PWD/build/screens" flutter test test/app/shots_test.dart
