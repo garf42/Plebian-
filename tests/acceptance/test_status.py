@@ -79,16 +79,24 @@ expect("a scenario given two rows", status.disagreements(RUN, BOTH, readme(TRUE)
        "A15: given 2 states in README.md ('pass', 'fail')")
 expect("a scenario on two lines of the notes", status.disagreements(RUN, BOTH, readme(TRUE), notes("A01–A20", "A19", fail="A15")),
        "A15: given 2 states in the notes ('pass', 'fail')", "A19: given 2 states in the notes ('pass', 'blocked')")
+expect("state words in lower case", status.disagreements(RUN, BOTH, readme(TRUE), notes("A01–A18, A20", "A19").replace("- Pass:", "- pass:")),
+       "A15: 'pass' in the notes")
+for form in ("* Pass:", "**Pass:**", "Pass:", "- Pass -"):
+    expect(f"notes stating scenarios as {form!r}", status.disagreements(RUN, BOTH, readme(TRUE),
+                                                                        notes("A01–A18, A20", "A19").replace("- Pass:", form).replace("- Blocked:", form.replace("Pass", "Blocked"))),
+           'the notes name a scenario in no line read as a state: "- Pass: "')
+expect("notes naming no scenario", status.disagreements(RUN, BOTH, readme(TRUE), "Plebian v0.0.6: the server and the APK. A100 and BA15 are no ids.\n"))
 
 
-def main(text, *args):
-    """status.main on README text, the run fetched as server run RUN of SHA."""
+def main(text, *args, notes=None):
+    """status.main on README text (and notes text, as --notes), the run fetched as server run RUN of SHA."""
     with tempfile.TemporaryDirectory() as d:
-        path = os.path.join(d, "README.md")
-        with open(path, "w", encoding="utf-8") as f:
-            f.write(text)
+        path, npath = os.path.join(d, "README.md"), os.path.join(d, "v0.0.5.md")
+        for p, t in ((path, text), (npath, notes or "")):
+            with open(p, "w", encoding="utf-8") as f:
+                f.write(t)
         with contextlib.redirect_stdout(io.StringIO()) as out:
-            code = status.main(["check", path, *args])
+            code = status.main(["check", path, *args] + (["--notes", npath] if notes is not None else []))
     return code, out.getvalue()
 
 
@@ -138,6 +146,9 @@ for name, got, want in [
 ]:
     if got[0] != want:
         fails.append(f"{name}: wanted exit {want}, got {got[0]}: {got[1]}")
+got = main(readme(TRUE), "--sha", SHA, notes=notes("A01–A18, A20", "A19"))
+if got[0] != 1 or "DISAGREE A15: 'pass' in the notes" not in got[1]:
+    fails.append(f"main: v0.0.5's notes with a README that agrees, --notes and --sha: wanted exit 1 naming A15, got {got[0]}: {got[1]}")
 expect("a Status paragraph citing two runs", status.disagreements(RUN, BOTH, readme(TRUE).replace("on 6b0a7e0:", "on 6b0a7e0, server run 47076226106:")),
        "cites server run 47031998770, 47076226106, not 47031998770")
 if status.summary('SUMMARY {"TestA15": "pass"}\n' + LOG) != S:

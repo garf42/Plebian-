@@ -13,10 +13,12 @@ release's notes give each scenario that state (n.proof D49).
       - an architecture's SUMMARY is missing from the run;
       - the Status paragraph cites a server run ("run N (server)", "server run N") other
         than RUN_ID, or none; without --run, RUN_ID is the one it cites;
-      - with --notes holding "- Pass:", "- Blocked:" or "- Fail:" lines (ids and ranges,
-        "A01–A18, A20"): the same for those lines (a scenario on two of them, or twice on
-        one, is a disagreement), and the notes must cite RUN_ID too; notes that state the
-        scenarios in prose alone, or a tag message, are not read;
+      - with --notes holding "- Pass:", "- Blocked:" or "- Fail:" lines (at the start of a
+        line, the state word in any case; ids and ranges, "A01–A18, A20"): the same for
+        those lines (a scenario on two of them, or twice on one, is a disagreement), and the
+        notes must cite RUN_ID too; notes naming a scenario (A01…) in no such line are
+        refused, so a state written in another form is never published unread; notes
+        naming none, or a tag message, are not read;
       - with --sha: the run is not a push run of server.yml whose head commit is SHA. The
         rule is exact: the run cited tested the very commit released (release.yml, on a
         release asked through release/next, whose commit carries the README and notes), so
@@ -31,7 +33,8 @@ import sys
 ARCHES = ("amd64", "arm64")
 STATES = ("pass", "fail", "blocked")
 SERVER_RUN = re.compile(r"\brun (\d+) \(server\)|\bserver run (\d+)")
-NOTE_LINE = re.compile(r"^- (Pass|Blocked|Fail): (.*)$", re.M)
+NOTE_LINE = re.compile(r"^- (Pass|Blocked|Fail): (.*)$", re.M | re.I)
+SCENARIO = re.compile(r"\bA\d\d\b")
 ID_RANGE = re.compile(r"\bA(\d\d)(?:\s*[–-]\s*A(\d\d))?")
 
 
@@ -127,6 +130,9 @@ def disagreements(run_id, summaries, readme, notes=None, run=None, sha=None):
     if c != {run_id}:
         out.append(f"README.md's Status paragraph cites server run {', '.join(sorted(c)) or 'none'}, not {run_id}")
     out += compare("README.md", rows, run_id, summaries)
+    if notes is not None and not NOTE_LINE.search(notes) and SCENARIO.search(notes):
+        out.append('the notes name a scenario in no line read as a state: "- Pass: ", "- Blocked: " or "- Fail: " '
+                   'at the start of a line, then its ids')
     if notes is not None and NOTE_LINE.search(notes):
         c = cited(notes)
         if c != {run_id}:
