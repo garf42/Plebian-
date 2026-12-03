@@ -15,6 +15,7 @@ spec: TP-03 (tables), TP-08, TP-T2, TP-T14, TP-T16 (what the reads before a repl
 - a consistent snapshot of the store can be taken while the server is serving, and restores to a store that passes the rebuild check
 - migrations are forward-only and versioned; sealed content is byte-identical across a migration
 - a blob read returns exactly the bytes written under its hash, from either backend
+- what only the box reads back (n.loop's replay record) is kept in Store.Kept, a blob directory of its own inside the originals' directory, never the bucket; a move of the originals to the bucket leaves it
 
 ## oracle
 type: derivable

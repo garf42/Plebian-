@@ -70,8 +70,9 @@ func opens(sh core.Sheet, prev *core.Sheet) bool {
 // ceiling's fold each leave the record as it is at the next seal, so nothing is read back
 // from when bands were rebuilt. An exchange's opening turn also keeps what no row of the
 // store holds (G086's remedy): its spotlight's bytes, the readings it filled to the line
-// (TP-08) and the tool band it carried, each a blob named by its sha, and the sha of the
-// request as built for the model that answered, its reply's room left out (MaxTokens 0).
+// (TP-08) and the tool band it carried, each a blob named by its sha in the store's kept
+// blobs (on the box, never the owner's bucket), and the sha of the request as built for
+// the model that answered, its reply's room left out (MaxTokens 0).
 type carried struct {
 	Deep   []byte `json:"deep"`
 	Recent []byte `json:"recent"`
@@ -105,11 +106,12 @@ func (c carried) record() string {
 // replays as in a turn sealed before the record was kept.
 func (l *Loop) carryingOpening(ctx context.Context, rt models.Route, start int, spot []byte, parts []core.Part) string {
 	c := l.carrying(ctx)
-	if l.S.Blobs == nil {
+	kept := l.S.Kept()
+	if kept == nil {
 		return c.record()
 	}
 	put := func(b []byte) string {
-		sha, err := l.S.Blobs.Put(ctx, b)
+		sha, err := kept.Put(ctx, b)
 		if err != nil {
 			l.Log.Printf("replay record: %v", err)
 			return ""
@@ -243,11 +245,12 @@ func (l *Loop) opening(ctx context.Context, n int64, model string, band []models
 		l.S.DB.QueryRowContext(ctx, `SELECT bytes FROM bands WHERE layer='deep' AND sha=? ORDER BY id DESC LIMIT 1`, c.Deep).Scan(&in.Deep)
 		l.S.DB.QueryRowContext(ctx, `SELECT bytes FROM bands WHERE layer='recent' AND sha=? ORDER BY id DESC LIMIT 1`, c.Recent).Scan(&in.Recent)
 		from = n - int64(c.Tail)
+		kept := l.S.Kept()
 		blob := func(what, sha string) ([]byte, error) {
-			if sha == "" || l.S.Blobs == nil {
+			if sha == "" || kept == nil {
 				return nil, nil
 			}
-			b, err := l.S.Blobs.Get(ctx, sha)
+			b, err := kept.Get(ctx, sha)
 			if err != nil {
 				return nil, fmt.Errorf("turn %d's %s: %w", n, what, err)
 			}
