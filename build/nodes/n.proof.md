@@ -233,3 +233,4 @@ fixtures: the manifest itself; CI history of `first_red`
 - G002 — Remembers on a real year-long thread
 - G220 — 65 of 128 sites hold undriven reds alone
 - G228 — A20 reads the box through iproute2, coreutils and getconf
+- G233 — n.ops D61's red on the runners is owed to the next demons run
