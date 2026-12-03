@@ -2,7 +2,7 @@
 """D49 (n.proof): the Status table or a release's notes never give a scenario a state the
 cited server run does not show, and the notes name a scenario on a state line alone. D53: a
 run whose gate jobs did not both conclude success is never cited for a release; a transient gh
-failure is tried again, a lasting one fails closed. Run: python3 -I tests/acceptance/test_status.py"""
+failure is tried again, waiting through time.sleep (D60), a lasting one fails closed. Run: python3 -I tests/acceptance/test_status.py"""
 import contextlib
 import io
 import json
@@ -10,6 +10,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import types
 from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -226,6 +227,21 @@ with tempfile.TemporaryDirectory() as d:
         tries = int((Path(d) / "n").read_text())
         if (got, tries, waits) != want:
             fails.append(f"gh: a GET failing {fails_first} times: wanted {want} (result, tries, waits), got {(got, tries, waits)}")
+    # Called as fetch calls it, no sleep given: it waits through time.sleep, here a stand-in, every
+    # wait doubling to the last (D60).
+    (Path(d) / "fails").write_text(str(status.RETRIES + 1))
+    (Path(d) / "n").unlink(missing_ok=True)
+    waits, real_time = [], status.time
+    status.time = types.SimpleNamespace(sleep=waits.append)
+    try:
+        got = status.gh("x/y")
+    except subprocess.CalledProcessError as e:
+        got = type(e).__name__
+    finally:
+        status.time = real_time
+    if (got, waits) != ("CalledProcessError", [1, 2, 4, 8, 16]):
+        fails.append(f"gh: a GET failing {status.RETRIES + 1} times, no sleep given: wanted ('CalledProcessError', [1, 2, 4, 8, 16]) "
+                     f"(result, waits through time.sleep), got {(got, waits)}")
     os.environ["PATH"] = path
 
 # A gh that refuses to print a body holding terminal escape sequences names the flag that lets

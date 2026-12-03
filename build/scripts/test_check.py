@@ -160,6 +160,7 @@ for name, text, want in (
         ("gate with env", SERVER.replace(GATE_IF, "        env:\n          BASH_ENV: /tmp/exit0\n" + GATE_IF), "has `env`"),
         ("job with env", SERVER.replace(JOB, JOB + "    env:\n      BASH_ENV: /tmp/exit0\n"), "has `env`"),
         ("job with timeout-minutes", SERVER.replace(JOB, JOB + "    timeout-minutes: 0\n"), "timeout-minutes"),
+        ("job with container", SERVER.replace(JOB, JOB + "    container: busybox\n"), "has `container`"),
         ("job with continue-on-error after its steps", SERVER + "    continue-on-error: true\n", "has `continue-on-error`"),
         ("not there", None, "server.yml cannot be read")):
     if text is not None and text == SERVER and name != "as it stands":
@@ -172,6 +173,44 @@ for name, text, want in (
         check.check_release_gate(Path(d), gate_errors)
     if (want is None) != (not gate_errors) or (want and not any(want in e for e in gate_errors)):
         bad.append(f"server.yml {name}: wanted {want or 'nothing'}, said {gate_errors}")
+# D62: demons.yml's demon job runs the kill test green without the demon before installing it,
+# so a red with the demon is the demon's. Mutants of the real file.
+DEMONS = (Path(__file__).resolve().parents[2] / ".github" / "workflows" / "demons.yml").read_text()
+CONTROL = "      - name: The kill test without the demon (must pass, or a red with it proves nothing)\n        run: " + check.KILL_PASS + "\n"
+INSTALL = '      - name: Install the demon\n        run: git apply "tests/demons/${{ matrix.demon }}.patch" && git diff --stat\n'
+RED = "      - name: The kill test with the demon (must fail)\n        run: " + check.KILL_FAIL + "\n"
+for name, text, want in (
+        ("as it stands", DEMONS, None),
+        ("control removed", DEMONS.replace(CONTROL, ""), "before the demon's install"),
+        ("control after the install", DEMONS.replace(CONTROL, "").replace(INSTALL, INSTALL + CONTROL), "before the demon's install"),
+        ("control after the red", DEMONS.replace(CONTROL, "").replace(RED, RED + CONTROL), "before the demon's install"),
+        ("control || true", DEMONS.replace(CONTROL, CONTROL[:-1] + " || true\n"), "before the demon's install"),
+        ("control with continue-on-error", DEMONS.replace(CONTROL, CONTROL + "        continue-on-error: true\n"), "before the demon's install"),
+        ("control with if: false", DEMONS.replace(CONTROL, CONTROL + "        if: false\n"), "before the demon's install"),
+        ("control continued on a second line", DEMONS.replace(CONTROL, CONTROL + "          true\n"), "before the demon's install"),
+        ("demon installed in an earlier step", DEMONS.replace("      - name: Host packages\n        run: ", '      - name: Host packages\n        run: git apply "tests/demons/${{ matrix.demon }}.patch"; '), "before the demon's install"),
+        ("red removed", DEMONS.replace(RED, ""), "after the demon's install"),
+        ("red before the install", DEMONS.replace(RED, "").replace(INSTALL, RED + INSTALL), "after the demon's install"),
+        ("job with continue-on-error", DEMONS.replace("    timeout-minutes: 40\n", "    timeout-minutes: 40\n    continue-on-error: true\n", 1), "continue-on-error"),
+        # D66, D67: a job `if:` skips every row; defaults or a shell that runs nothing, BASH_ENV,
+        # or the demon installed by `patch` before the control: each could pass the job unread.
+        ("job with if: false", DEMONS.replace("    timeout-minutes: 40\n", "    timeout-minutes: 40\n    if: false\n", 1), "the demon job has `if`"),
+        ("workflow with defaults", DEMONS.replace("\njobs:\n", "\ndefaults:\n  run:\n    shell: true {0}\njobs:\n", 1), "the workflow has `defaults`"),
+        ("job with defaults", DEMONS.replace("    timeout-minutes: 40\n", "    timeout-minutes: 40\n    defaults:\n      run:\n        shell: \"true {0}\"\n", 1), "the demon job has `defaults`"),
+        ("job env with BASH_ENV", DEMONS.replace("      DEMON: ", "      BASH_ENV: tests/demons/exit0\n      DEMON: ", 1), "env has `BASH_ENV`"),
+        ("a step with shell", DEMONS.replace("      - name: Host packages\n", "      - name: Host packages\n        shell: true {0}\n", 1), "has `shell`"),
+        ("demon installed by patch in an earlier step", DEMONS.replace("      - name: Host packages\n        run: ", '      - name: Host packages\n        run: patch -p1 < "tests/demons/${{ matrix.demon }}.patch"; '), "before the demon's install"),
+        ("not there", None, "demons.yml cannot be read")):
+    if text is not None and text == DEMONS and name != "as it stands":
+        bad.append(f"demons.yml {name}: the mutant changed nothing")
+    with tempfile.TemporaryDirectory() as d:
+        (Path(d) / ".github" / "workflows").mkdir(parents=True)
+        if text is not None:
+            (Path(d) / ".github" / "workflows" / "demons.yml").write_text(text)
+        ctl_errors = []
+        check.check_demons_control(Path(d), ctl_errors)
+    if (want is None) != (not ctl_errors) or (want and not any(want in e for e in ctl_errors)):
+        bad.append(f"demons.yml {name}: wanted {want or 'nothing'}, said {ctl_errors}")
 # D54: check.py's main runs check_release_gate on this repository, or its red reaches no one.
 import contextlib
 import io
@@ -182,6 +221,14 @@ with contextlib.redirect_stdout(out):
 check.check_release_gate = real
 if said != [Path(__file__).resolve().parents[2]] or "FAIL  gate checked" not in out.getvalue():
     bad.append(f"check.py's main: wanted check_release_gate run on this repository, said {said}")
+# D62: and check_demons_control.
+said, out = [], io.StringIO()
+real, check.check_demons_control = check.check_demons_control, lambda repo, errors: (said.append(repo), errors.append("control checked"))
+with contextlib.redirect_stdout(out):
+    check.main(["check.py", str(Path(__file__).resolve().parents[1])])
+check.check_demons_control = real
+if said != [Path(__file__).resolve().parents[2]] or "FAIL  control checked" not in out.getvalue():
+    bad.append(f"check.py's main: wanted check_demons_control run on this repository, said {said}")
 if bad:
     sys.exit("test_check.py: " + "\n".join(bad))
 print("ok")

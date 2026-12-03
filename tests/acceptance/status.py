@@ -51,7 +51,8 @@ ID_RANGE = re.compile(r"\bA(\d\d)(?:\s*[–-]\s*A(\d\d))?")
 
 
 # A failed GET is tried again as release.yml's downloads are (curl --retry 5: five more tries,
-# waiting 1 s and doubling); after the last, its CalledProcessError stands.
+# waiting 1 s and doubling); after the last, its CalledProcessError stands. sleep None: time.sleep,
+# looked up at the call, so a test stands in for it (D60).
 RETRIES = 5
 # A gh that guards its output (cli/cli pkg/cmd/api: a body that is not JSON and holds terminal
 # escape sequences is refused) names this flag in its refusal, and with it copies the body as
@@ -61,7 +62,7 @@ RETRIES = 5
 ESCAPES = "--allow-escape-sequences"
 
 
-def gh(path, sleep=time.sleep):
+def gh(path, sleep=None):
     cmd, i = ["gh", "api", path], 0
     while True:
         try:
@@ -72,7 +73,7 @@ def gh(path, sleep=time.sleep):
                 continue
             if i == RETRIES:
                 raise
-            sleep(2 ** i)
+            (sleep or time.sleep)(2 ** i)
             i += 1
 
 
