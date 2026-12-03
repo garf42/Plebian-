@@ -298,14 +298,13 @@ func (n *Node) land(ctx context.Context, segs []seg, frames [][]byte, fs int, st
 		return err
 	}
 	at := wall(segs[0].start).UTC().Format(time.RFC3339Nano)
-	end := wall(segs[len(segs)-1].end).UTC().Format(time.RFC3339Nano)
+	last := wall(segs[len(segs)-1].end)
+	end := last.UTC().Format(time.RFC3339Nano)
 	id, err := n.S.AddHeard(ctx, store.HeardRow{Source: "talk", At: at, End: end, Bytes: row.Bytes(), Blob: sha, Ext: sha, Landed: n.Clock.Now().UTC().Format(time.RFC3339Nano)})
 	if err != nil {
 		return err
 	}
-	// The ribbon's minutes stay as they were; they are kept with the stretch.
-	n.S.DB.ExecContext(ctx, `UPDATE speech SET stretch=? WHERE minute >= ? AND minute <= ? AND stretch IS NULL`, id, start.Truncate(time.Minute).UTC().Format(time.RFC3339), end)
-	n.S.DB.ExecContext(ctx, `UPDATE taps SET stretch=? WHERE stretch IS NULL AND at >= ? AND at <= ?`, id, start.UTC().Format(time.RFC3339Nano), end)
+	Resolve(ctx, n.S, id, start, last)
 	n.S.Emit(ctx, n.Clock.Now().UTC().Format(time.RFC3339Nano), "heard", map[string]any{"id": fmt.Sprint(id), "source": "talk", "at": at, "end": end, "lines": row.Lines, "settled": false, "blob": sha}, 0)
 	for _, vid := range voiceOf {
 		if err := n.counted(ctx, vid); err != nil {
@@ -316,6 +315,15 @@ func (n *Node) land(ctx context.Context, segs []seg, frames [][]byte, fs int, st
 		n.Land(ctx, id)
 	}
 	return nil
+}
+
+// Resolve keeps stretch id with the ribbon's minutes and the taps from start to end; the
+// minutes stay as they were. Minutes are whole and written alike, so they compare with the
+// minutes of start and end; taps are kept times of any width (underlay.Sortable).
+func Resolve(ctx context.Context, s *store.Store, id int64, start, end time.Time) {
+	minute := func(t time.Time) string { return t.Truncate(time.Minute).UTC().Format(time.RFC3339) }
+	s.DB.ExecContext(ctx, `UPDATE speech SET stretch=? WHERE minute >= ? AND minute <= ? AND stretch IS NULL`, id, minute(start), minute(end))
+	s.DB.ExecContext(ctx, `UPDATE taps SET stretch=? WHERE stretch IS NULL AND rtrim(at,'Z') >= ? AND rtrim(at,'Z') <= ?`, id, underlay.Sortable(start), underlay.Sortable(end))
 }
 
 func cosine(a, b []float32) float64 {

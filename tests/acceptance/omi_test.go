@@ -421,7 +421,7 @@ func init() {
 		Assert: func(h *H, c *C) {
 			c.Check("fact_heard", s9.rowAt != "" && s9.speaker != "", "no heard line held the fact")
 			c.Check("answered", len(s9.reply) == 1 && strings.HasPrefix(s9.reply[0], "Wednesday"), "agent replied %q", s9.reply)
-			c.Check("who_and_when_in_view", s9.quoted != "" && strings.Contains(s9.quoted, s9.speaker+" · "+s9.rowAt), "the request quoted %q; the line is %s at %s", s9.quoted, s9.speaker, s9.rowAt)
+			c.Check("who_and_when_in_view", s9.quoted != "" && s9.rowAt != "" && s9.speaker != "" && strings.Contains(s9.quoted, s9.speaker+" · "+s9.rowAt), "the request quoted %q; the line is %s at %s", s9.quoted, s9.speaker, s9.rowAt)
 		},
 	})
 }

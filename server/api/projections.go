@@ -50,6 +50,12 @@ func DayRange(date string, loc *time.Location) (time.Time, time.Time, error) {
 
 func rfc(t time.Time) string { return t.UTC().Format(time.RFC3339Nano) }
 
+// bound writes a page's cut for comparing with kept times as text. Times are kept as RFC
+// 3339 with trailing zeros dropped, so the cut written that way ("…T10:00:00Z") sorts after
+// the times in its own second ("…T10:00:00.52Z"); with every one of RFC3339Nano's nine
+// digits it sorts before them and after the second before. Cuts are whole seconds.
+func bound(t time.Time) string { return t.UTC().Format("2006-01-02T15:04:05.000000000Z07:00") }
+
 type eventOut struct {
 	ID   string          `json:"id"`
 	At   string          `json:"at"`
@@ -154,7 +160,7 @@ type HeardOut struct {
 }
 
 func (a *Server) heardIn(ctx context.Context, start, end time.Time) ([]HeardOut, error) {
-	return a.heardWhere(ctx, `at >= ? AND at < ? AND id NOT IN (SELECT covers FROM heard WHERE covers IS NOT NULL) ORDER BY at, id`, rfc(start), rfc(end))
+	return a.heardWhere(ctx, `at >= ? AND at < ? AND id NOT IN (SELECT covers FROM heard WHERE covers IS NOT NULL) ORDER BY at, id`, bound(start), bound(end))
 }
 
 func (a *Server) heardWhere(ctx context.Context, where string, args ...any) ([]HeardOut, error) {
@@ -234,7 +240,7 @@ func (a *Server) page(ctx context.Context, date string) (map[string]any, error) 
 	if err != nil {
 		return nil, err
 	}
-	thread, err := a.threadEvents(ctx, `at >= ? AND at < ?`, rfc(start), rfc(end))
+	thread, err := a.threadEvents(ctx, `at >= ? AND at < ?`, bound(start), bound(end))
 	if err != nil {
 		return nil, err
 	}
@@ -242,13 +248,13 @@ func (a *Server) page(ctx context.Context, date string) (map[string]any, error) 
 	if err != nil {
 		return nil, err
 	}
-	taps, err := a.tapsWhere(ctx, `at >= ? AND at < ? ORDER BY at`, rfc(start), rfc(end))
+	taps, err := a.tapsWhere(ctx, `at >= ? AND at < ? ORDER BY at`, bound(start), bound(end))
 	if err != nil {
 		return nil, err
 	}
 	hours := make([]map[string]any, 24)
 	secs := make([]float64, 24)
-	rows, err := a.S.DB.QueryContext(ctx, `SELECT minute, seconds FROM speech WHERE minute >= ? AND minute < ?`, rfc(start), rfc(end))
+	rows, err := a.S.DB.QueryContext(ctx, `SELECT minute, seconds FROM speech WHERE minute >= ? AND minute < ?`, bound(start), bound(end))
 	if err == nil {
 		for rows.Next() {
 			var m string
@@ -277,7 +283,7 @@ func (a *Server) page(ctx context.Context, date string) (map[string]any, error) 
 
 // entry is the night's read lines stamped that day (n.loop writes them as entry events).
 func (a *Server) entry(ctx context.Context, start, end time.Time) ([]map[string]any, error) {
-	rows, err := a.S.DB.QueryContext(ctx, `SELECT id, body FROM events WHERE type='entry' AND at >= ? AND at < ? ORDER BY id`, rfc(start), rfc(end))
+	rows, err := a.S.DB.QueryContext(ctx, `SELECT id, body FROM events WHERE type='entry' AND at >= ? AND at < ? ORDER BY id`, bound(start), bound(end))
 	if err != nil {
 		return nil, err
 	}

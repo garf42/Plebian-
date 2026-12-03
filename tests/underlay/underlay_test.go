@@ -192,11 +192,44 @@ func TestHeardWritesNoUse(t *testing.T) {
 func TestLookupAcrossLines(t *testing.T) {
 	e := open(t)
 	id := e.hear(t, "so about that gravel delivery", "I can bring it wednesday")
-	got, err := underlay.Find(ctx, e.s, "gravel wednesday", "", "", "", "")
+	got, err := underlay.Find(ctx, e.s, "gravel wednesday", "", "", time.Time{}, time.Time{})
 	if err != nil || len(got) != 1 || got[0] != id {
 		t.Fatalf("lookup for words split across a stretch's lines found %v (%v)", got, err)
 	}
-	if got, _ := underlay.Find(ctx, e.s, "gravel wednesday", "voice 1", "", "", ""); len(got) != 0 {
+	if got, _ := underlay.Find(ctx, e.s, "gravel wednesday", "voice 1", "", time.Time{}, time.Time{}); len(got) != 0 {
 		t.Fatalf("lookup by one speaker matched words only the other said: %v", got)
 	}
+}
+
+// lookup's bounds take a row made in the bound's own second as the time it is: from a
+// whole second finds it, to that second leaves it out, though its kept time is longer
+// (A09's stretch began at 2026-12-03T10:00:00.038Z).
+func TestLookupBoundsAtTheirSecond(t *testing.T) {
+	e := open(t)
+	at := "2026-12-03T10:00:00.038Z"
+	r := underlay.Row{Source: "talk", Lines: []underlay.Line{{Speaker: "voice 1", At: at, Text: "I can bring it wednesday"}}}
+	id, err := e.s.AddHeard(ctx, store.HeardRow{Source: "talk", At: at, End: at, Bytes: r.Bytes(), Landed: at})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sec := time.Date(2026, 12, 3, 10, 0, 0, 0, time.UTC)
+	from, _ := underlay.Find(ctx, e.s, "wednesday", "", "", sec, time.Time{})
+	to, _ := underlay.Find(ctx, e.s, "wednesday", "", "", time.Time{}, sec)
+	if len(from) != 1 || len(to) != 0 {
+		t.Fatalf("a row at %s: lookup from %s found %v, want [%d]; to %s found %v, want none", at, sec.Format(time.RFC3339), from, id, sec.Format(time.RFC3339), to)
+	}
+	// The model writes the bounds: an RFC 3339 time in any zone is that time, and anything
+	// else is refused, never compared as text.
+	for _, x := range loop.CoreTools(e.s, nil, nil) {
+		if x.Def().Name != "lookup" {
+			continue
+		}
+		cut, _ := x.Run(ctx, json.RawMessage(`{"words":"wednesday","from":"2026-12-03T11:00:00+01:00"}`))
+		bad, _ := x.Run(ctx, json.RawMessage(`{"words":"wednesday","to":"Wednesday"}`))
+		if ids := underlay.IDs(cut.Reading); len(ids) != 1 || bad.Exit != 2 {
+			t.Fatalf("lookup from 11:00 at +01:00 (10:00Z) read %q, want row %d; to \"Wednesday\" exited %d (%q), want 2", cut.Reading, id, bad.Exit, bad.Reading)
+		}
+		return
+	}
+	t.Fatal("no lookup tool")
 }
