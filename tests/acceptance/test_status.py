@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """D49 (n.proof): the Status table or a release's notes never give a scenario a state the
 cited server run does not show, and the notes name a scenario on a state line alone. D53: a
-run whose gate jobs did not both conclude success is never cited for a release. Run: python3 -I tests/acceptance/test_status.py"""
+run whose gate jobs did not both conclude success is never cited for a release; a transient gh
+failure is tried again, a lasting one fails closed. Run: python3 -I tests/acceptance/test_status.py"""
 import contextlib
 import io
 import json
@@ -9,6 +10,7 @@ import os
 import subprocess
 import sys
 import tempfile
+from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import status  # noqa: E402
@@ -192,6 +194,28 @@ if got[0].get("gate") != dict(GATE, **{"server (arm64)": None}):
 expect("fetch: a gate job not yet concluded", status.disagreements(RUN, got[1], readme(dict(TRUE, A03="fail")), None, got[0], SHA),
        "gate job server (arm64) concluded None, not success")
 status.gh = real_gh
+
+# gh tries a failed GET again, RETRIES more times (release.yml's curl --retry 5), waiting 1 s
+# and doubling; after the last failure its error stands as before. A stand-in gh on PATH fails
+# its first calls, counted in a file.
+with tempfile.TemporaryDirectory() as d:
+    (Path(d) / "gh").write_text(f"#!/bin/sh\nn=$(cat {d}/n 2>/dev/null || echo 0); echo $((n + 1)) > {d}/n\n"
+                                f"[ \"$n\" -ge \"$(cat {d}/fails)\" ] && echo \"$2\" && exit 0\necho flake >&2; exit 1\n")
+    os.chmod(Path(d) / "gh", 0o755)
+    path = os.environ["PATH"]
+    os.environ["PATH"] = d + os.pathsep + path
+    for fails_first, want in ((2, (b"x/y\n", 3, [1, 2])), (status.RETRIES + 1, ("CalledProcessError", status.RETRIES + 1, [1, 2, 4, 8, 16]))):
+        (Path(d) / "fails").write_text(str(fails_first))
+        (Path(d) / "n").unlink(missing_ok=True)
+        waits = []
+        try:
+            got = status.gh("x/y", sleep=waits.append)
+        except subprocess.CalledProcessError as e:
+            got = type(e).__name__ if e.cmd == ["gh", "api", "x/y"] else e
+        tries = int((Path(d) / "n").read_text())
+        if (got, tries, waits) != want:
+            fails.append(f"gh: a GET failing {fails_first} times: wanted {want} (result, tries, waits), got {(got, tries, waits)}")
+    os.environ["PATH"] = path
 
 status.fetch = lambda run_id: (PUSH, BOTH) if run_id == RUN else (_ for _ in ()).throw(AssertionError(run_id))
 for name, got, want in [

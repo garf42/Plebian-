@@ -35,6 +35,7 @@ import json
 import re
 import subprocess
 import sys
+import time
 
 ARCHES = ("amd64", "arm64")
 STATES = ("pass", "fail", "blocked")
@@ -47,8 +48,19 @@ SCENARIO = re.compile(r"\bA\d\d\b")
 ID_RANGE = re.compile(r"\bA(\d\d)(?:\s*[–-]\s*A(\d\d))?")
 
 
-def gh(path):
-    return subprocess.run(["gh", "api", path], capture_output=True, check=True).stdout
+# A failed GET is tried again as release.yml's downloads are (curl --retry 5: five more tries,
+# waiting 1 s and doubling); after the last, its CalledProcessError stands.
+RETRIES = 5
+
+
+def gh(path, sleep=time.sleep):
+    for i in range(RETRIES + 1):
+        try:
+            return subprocess.run(["gh", "api", path], capture_output=True, check=True).stdout
+        except subprocess.CalledProcessError:
+            if i == RETRIES:
+                raise
+            sleep(2 ** i)
 
 
 def fetch(run_id):

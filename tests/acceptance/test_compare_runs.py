@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """D3 (n.proof): a scenario that passes in one run and fails in the other fails the gate;
 it never passes on a retry. D50: a test about the proof itself, red or skipped, fails the
-release gate, and so does one a shard runs that printed no result in either run (D52). Run: python3 -I tests/acceptance/test_compare_runs.py"""
+release gate, and so does one a shard runs that printed no result in either run (D52), and so
+does a disagreement of the two runs the comparator printed (D55). Run: python3 -I tests/acceptance/test_compare_runs.py"""
 import contextlib
 import io
 import json
@@ -64,8 +65,9 @@ if compare_runs.gate(RUN, EXPECTED + ["TestSitesKeyedBySite"]) != ["TestSitesKey
              f"{compare_runs.gate(RUN, EXPECTED + ['TestSitesKeyedBySite'])}")
 
 
-def gate_on(workflow, files, summary):
-    """check_gate on a repository built here (server.yml None: not there) and a results file."""
+def gate_on(workflow, files, summary, results=None):
+    """check_gate on a repository built here (server.yml None: not there) and a results file
+    (results: its whole text, else a line and summary's SUMMARY line)."""
     with tempfile.TemporaryDirectory() as d:
         repo = Path(d)
         if workflow is not None:
@@ -77,7 +79,7 @@ def gate_on(workflow, files, summary):
                 (repo / "tests" / "acceptance" / name).mkdir()
                 continue
             (repo / "tests" / "acceptance" / name).write_text("package acceptance\n\n" + "".join(f"func {t}(t *testing.T) {{}}\n" for t in tests))
-        (repo / "results.txt").write_text("TestA01 pass\nSUMMARY " + json.dumps(summary) + "\n")
+        (repo / "results.txt").write_text(results if results is not None else "TestA01 pass\nSUMMARY " + json.dumps(summary) + "\n")
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
             code = compare_runs.check_gate(repo / "results.txt", repo)
@@ -105,6 +107,26 @@ for name, args, want in [
     got = gate_on(*args)
     if got[0] != want[0] or not got[1].startswith(want[1]):
         sys.exit(f"test_compare_runs.py: {name}: wanted {want}, got {got}")
+# D55: the runs' disagreement is the gate's red, read from the results the comparator printed,
+# so it fails the job whatever the exit of the step that printed them (server run 47093546755's
+# arm64 job: TestA09 run1=FAIL run2=PASS, its gate green, the job failed only on that step's exit).
+BOTH = "".join(f"=== RUN   {t}\n--- PASS: {t} (1.00s)\n" for t in ALL)
+for name, a, b, want in [
+    ("runs that disagree on A05", BOTH + FAIL, BOTH + PASS, (1, "gate: red: the two runs disagree: assertion A05/words_heard: run1=False run2=True")),
+    ("runs whose assertions agree, TestA05 failing in one", BOTH + FAIL, BOTH + FAIL.replace("--- FAIL", "--- PASS"),
+     (1, "gate: red: the two runs disagree: TestA05: run1=FAIL run2=PASS")),
+    ("runs that agree, A05 red in both", BOTH + FAIL, BOTH + FAIL, (0, "gate: green")),
+]:
+    with tempfile.TemporaryDirectory() as d:
+        pa, pb = os.path.join(d, "1.log"), os.path.join(d, "2.log")
+        open(pa, "w").write(a)
+        open(pb, "w").write(b)
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            compare_runs.main(pa, pb)
+    got = gate_on(WF, FILES, None, out.getvalue())
+    if got[0] != want[0] or not got[1].startswith(want[1]):
+        sys.exit(f"test_compare_runs.py: {name}: wanted {want}, got {got}")
 # The gate as server.yml runs it, from another working directory: it reads this repository's
 # server.yml and tests, found from the script's own path.
 ROOT = Path(__file__).resolve().parents[2]
@@ -122,4 +144,4 @@ SUB = ("=== RUN   TestNonVacuity\n=== RUN   TestNonVacuity/A20\n    rest_test.go
 code, s = run(SUB, SUB)
 if s.get("TestNonVacuity") != "fail" or compare_runs.gate({**RUN, **s}, EXPECTED) != ["TestNonVacuity"]:
     sys.exit(f"test_compare_runs.py: a parent FAIL followed by its subtest's PASS came out {s.get('TestNonVacuity')!r}, gate red on {compare_runs.gate({**RUN, **s}, EXPECTED)}")
-print("ok: one passing run of two fails the scenario; a test of the proof red, skipped or absent fails the gate; a subtest's result is not its parent's")
+print("ok: one passing run of two fails the scenario; a test of the proof red, skipped or absent fails the gate, and so does the runs' disagreement; a subtest's result is not its parent's")
