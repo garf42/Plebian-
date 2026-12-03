@@ -1,10 +1,12 @@
 name: demons
 
 # Each acceptance-level demon is a patch in tests/demons/<node>-<D>.patch. The job builds
-# the release artifact with the demon installed and runs the scenario that is its kill
-# test (in tests/acceptance, or the module dir a row names); the job passes only when that
-# test fails, and prints the assertions that went red (the line recorded in the node's
-# negative_check, and a first_red for tests/acceptance/first_red.py). The demons whose kill
+# the release artifact and runs the scenario that is its kill test (in tests/acceptance, or
+# the module dir a row names) twice on one runner, through tests/demons/kill.sh: without the
+# demon, where the test must run and pass, then with the demon installed, where it must fail,
+# so a red is the demon's and not one the runner shows without it (n.proof D62); it prints
+# the assertions that went red (the line recorded in the node's negative_check, and a
+# first_red for tests/acceptance/first_red.py). The demons whose kill
 # test needs another workflow's tools are installed there: n.proof D26, D27, D33,
 # n.firmware D12 and n.app_device D9 by app.yml's app job (Flutter, the server under test,
 # the Omi simulator),
@@ -67,6 +69,10 @@ jobs:
           - {demon: n.proof-D42, scenario: TestA02}
     runs-on: ubuntu-22.04
     timeout-minutes: 40
+    env:
+      DEMON: ${{ matrix.demon }}
+      KILL_TEST: ${{ matrix.scenario }}
+      KILL_DIR: ${{ matrix.dir || 'tests/acceptance' }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
@@ -99,37 +105,12 @@ jobs:
           curl -sSfL --retry 5 --retry-all-errors -o restic.SHA256SUMS "https://github.com/restic/restic/releases/download/v${rv}/SHA256SUMS"
           grep " restic_${rv}_linux_${ra}.bz2\$" restic.SHA256SUMS | sha256sum -c -
           bunzip2 -c "restic_${rv}_linux_${ra}.bz2" > restic && chmod 755 restic
+      - name: The kill test without the demon (must pass, or a red with it proves nothing)
+        run: tests/demons/kill.sh pass
       - name: Install the demon
         run: git apply "tests/demons/${{ matrix.demon }}.patch" && git diff --stat
-      - name: Release artifact with the demon
-        run: |
-          mkdir -p dist/plebian/bin dist/plebian/lib
-          (cd tests/fixtures && go build -o "$GITHUB_WORKSPACE/dist/fixture" ./cmd/fixture)
-          CGO_ENABLED=1 go build -trimpath -ldflags "-s -w -X plebian/server/api.Commit=${GITHUB_SHA} -X plebian/server/api.Version=demon -extldflags '-Wl,-rpath,\$ORIGIN/../lib'" -o dist/plebian/bin/plebian ./server/cmd/plebian
-          cp "$(go env GOMODCACHE)"/github.com/k2-fsa/sherpa-onnx-go-linux@*/lib/$(uname -m)-unknown-linux-gnu/*.so dist/plebian/lib/
-          chmod 644 dist/plebian/lib/*.so
-          cp /usr/bin/bwrap dist/plebian/bin/bwrap
-          cp "$RUNNER_TEMP/restic" dist/plebian/bin/restic
-          cp LICENSE NOTICE.md dist/plebian/
-          tar -C dist -czf dist/plebian-linux-amd64.tar.gz plebian
-          (cd dist && sha256sum plebian-linux-amd64.tar.gz > plebian-linux-amd64.tar.gz.sha256)
-      - name: The kill test, expected red
-        env:
-          PLEBIAN_ARTIFACT: ${{ github.workspace }}/dist/plebian-linux-amd64.tar.gz
-          PLEBIAN_COMMIT: ${{ github.sha }}
-          FIXTURE_BIN: ${{ github.workspace }}/dist/fixture
-          PLEBIAN_SPEECH_FROM: ${{ runner.temp }}/speech
-        run: |
-          set +e
-          cd "${{ matrix.dir || 'tests/acceptance' }}" || exit 1
-          go test -count=1 -v -timeout 35m -run '^${{ matrix.scenario }}$' ./... > "$GITHUB_WORKSPACE/run.log" 2>&1
-          code=$?
-          cd "$GITHUB_WORKSPACE"
-          echo "## ${{ matrix.demon }} → ${{ matrix.scenario }}" >> "$GITHUB_STEP_SUMMARY"
-          grep '"pass":false' run.log | tee -a "$GITHUB_STEP_SUMMARY"
-          grep -E '^\s+([a-z_]+|\w+_test\.go:[0-9]+): ' run.log | head -20
-          if [ $code -eq 0 ]; then echo "the kill test passed with the demon installed"; exit 1; fi
-          echo "red, as it must be (exit $code)"
+      - name: The kill test with the demon (must fail)
+        run: tests/demons/kill.sh fail
 
   # Demons whose kill test is firmware/build.sh: the job passes only when build.sh refuses the
   # tree with the demon installed at its commit check or its cmp (the oracle's copies against

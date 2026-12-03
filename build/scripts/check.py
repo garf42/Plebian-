@@ -454,6 +454,43 @@ def check_release_gate(repo, errors):
         errors.append(f"server.yml's server job has no step whose run is `{GATE_RUN}` alone, under `if: always()` alone (n.proof D54)")
 
 
+KILL_PASS, KILL_FAIL = "tests/demons/kill.sh pass", "tests/demons/kill.sh fail"
+
+
+def check_demons_control(repo, errors):
+    """demons.yml's demon job runs its kill test green without the demon before the demon is
+    installed, so a red with it is the demon's (n.proof D62): a step whose run is KILL_PASS
+    alone comes before every step that holds `git apply`, a step whose run is KILL_FAIL alone
+    comes after one, those two steps hold only a name and their run, and nothing in the job
+    holds continue-on-error, nor the job an `if:`, that could let a red control by. Read as
+    check_release_gate reads server.yml: the job at two spaces, steps as '- ' at six."""
+    try:
+        text = (Path(repo) / ".github" / "workflows" / "demons.yml").read_text()
+    except OSError as e:
+        errors.append(f"demons.yml cannot be read: {e} (n.proof D62)")
+        return
+    job = re.search(r"^  demon:\n((?:(?: {4}.*|[ \t]*)\n)*)", text, re.M)
+    body = job.group(1) if job else ""
+    m = re.search(r"^    steps:[ \t]*\n", body, re.M)
+    kinds = []
+    for step in re.split(r"^      - ", body[m.end():] if m else "", flags=re.M)[1:]:
+        lines = ("        " + step).split("\n")
+        keys = yaml_keys(lines, 8)
+        runs = [v for k, v in keys if k == "run"]
+        alone = sorted(k for k, _ in keys) == ["name", "run"] and all(
+            not ln.strip(" \t") or len(ln) - len(ln.lstrip(" ")) == 8 for ln in lines)
+        kinds.append("pass" if alone and runs == [KILL_PASS] else "fail" if alone and runs == [KILL_FAIL]
+                     else "apply" if "git apply" in step else "")
+    first_apply = kinds.index("apply") if "apply" in kinds else len(kinds)
+    if "pass" not in kinds[:first_apply]:
+        errors.append(f"demons.yml's demon job has no step `run: {KILL_PASS}` alone before the demon's install: "
+                      "a red with the demon would prove nothing (n.proof D62)")
+    if "fail" not in kinds[first_apply:]:
+        errors.append(f"demons.yml's demon job has no step `run: {KILL_FAIL}` alone after the demon's install (n.proof D62)")
+    if re.search(r"^\s*[\"']?continue-on-error[\"']?\s*:|^    if\s*:", body, re.M):
+        errors.append("demons.yml's demon job holds continue-on-error or a job `if:`, which can let a red control by (n.proof D62)")
+
+
 def check_gaps(path, phase, declared, errors, warnings):
     if not path.exists():
         warnings.append("gaps.md missing — agents have nowhere to escalate")
@@ -744,6 +781,7 @@ def main(argv):
     check_acceptance_runs(root.resolve().parent, errors)
     check_release_sha(root.resolve().parent, errors)
     check_release_gate(root.resolve().parent, errors)
+    check_demons_control(root.resolve().parent, errors)
     check_gaps(root / "gaps.md", phase, declared, errors, warnings)
     check_ledger(load_jsonl(root / "ledger.jsonl", errors), clause_ids, errors, warnings)
     check_first_red(root, errors)
