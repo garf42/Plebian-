@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
 """D3 (n.proof): a scenario that passes in one run and fails in the other fails the gate;
 it never passes on a retry. D50: a test about the proof itself, red or skipped, fails the
-release gate. Run: python3 -I tests/acceptance/test_compare_runs.py"""
+release gate, and so does one a shard runs that printed no result in either run (D52). Run: python3 -I tests/acceptance/test_compare_runs.py"""
 import contextlib
 import io
 import json
 import os
 import sys
 import tempfile
+from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import compare_runs  # noqa: E402
@@ -39,22 +40,65 @@ if code != 0 or s.get("TestA05") != "pass":
 # The SUMMARY of server run 47076226106, amd64 and arm64 alike: A15 red, A19 blocked, every
 # test of the proof pass.
 RUN = json.loads('{"TestA01": "pass", "TestA02": "pass", "TestA03": "pass", "TestA04": "pass", "TestA05": "pass", "TestA06": "pass", "TestA07": "pass", "TestA08": "pass", "TestA09": "pass", "TestA10": "pass", "TestA11": "pass", "TestA12": "pass", "TestA13": "pass", "TestA14": "pass", "TestA15": "fail", "TestA16": "pass", "TestA17": "pass", "TestA18": "pass", "TestA19": "blocked", "TestA20": "pass", "TestAddedKeepsToWhatTheBoxLacks": "pass", "TestAddedRunsWithAptsHooks": "pass", "TestAddedUnitRecords": "pass", "TestAttempt": "pass", "TestCheckStamps": "pass", "TestManifest": "pass", "TestNonVacuity": "pass", "TestPackageStateIsNotInstalls": "pass", "TestProcsReadProc": "pass", "TestSitesReachEveryAssertion": "pass", "TestTreeReadsPastSkippedFile": "pass", "TestVersionIsCommitUnderTest": "pass"}')
-if compare_runs.gate(RUN):
-    sys.exit(f"test_compare_runs.py: run 47076226106 (A15 red, A19 blocked, the proof's tests pass) fails the gate on {compare_runs.gate(RUN)}")
+EXPECTED = sorted(RUN)  # the tests its shards ran
+if compare_runs.gate(RUN, EXPECTED):
+    sys.exit(f"test_compare_runs.py: run 47076226106 (A15 red, A19 blocked, the proof's tests pass) fails the gate on {compare_runs.gate(RUN, EXPECTED)}")
 # Only TestA and two digits is a scenario: TestAttempt and TestAdded* are tests of the proof.
 for t, state in (("TestReadsTheOwnersFiles", "blocked"), ("TestManifest", "fail"), ("TestA02", "blocked"),
                  ("TestAttempt", "fail"), ("TestAddedUnitRecords", "fail")):
-    if compare_runs.gate({**RUN, t: state}) != [t]:
-        sys.exit(f"test_compare_runs.py: run 47076226106 with {t} {state} fails the gate on {compare_runs.gate({**RUN, t: state})}, not [{t!r}]")
-missing = dict(RUN)
-del missing["TestA01"]
-if compare_runs.gate(missing) != ["TestA01"]:
-    sys.exit(f"test_compare_runs.py: a SUMMARY without TestA01 fails the gate on {compare_runs.gate(missing)}")
+    if compare_runs.gate({**RUN, t: state}, EXPECTED) != [t]:
+        sys.exit(f"test_compare_runs.py: run 47076226106 with {t} {state} fails the gate on {compare_runs.gate({**RUN, t: state}, EXPECTED)}, not [{t!r}]")
+# D52: a test a shard runs that printed no result in either run (an earlier test of its shard
+# panicked or hit -timeout, its run.log missing) is red; a scenario but A01–A03 absent is not.
+for t, want in (("TestA01", ["TestA01"]), ("TestManifest", ["TestManifest"]), ("TestA05", []), ("TestA15", [])):
+    missing = {k: v for k, v in RUN.items() if k != t}
+    if compare_runs.gate(missing, EXPECTED) != want:
+        sys.exit(f"test_compare_runs.py: a SUMMARY without {t} fails the gate on {compare_runs.gate(missing, EXPECTED)}, not {want}")
+if compare_runs.gate(RUN, EXPECTED + ["TestSitesKeyedBySite"]) != ["TestSitesKeyedBySite"]:
+    sys.exit(f"test_compare_runs.py: TestSitesKeyedBySite, which a shard runs, absent from the SUMMARY, fails the gate on "
+             f"{compare_runs.gate(RUN, EXPECTED + ['TestSitesKeyedBySite'])}")
+
+
+def gate_on(workflow, files, summary):
+    """check_gate on a repository built here (server.yml None: not there) and a results file."""
+    with tempfile.TemporaryDirectory() as d:
+        repo = Path(d)
+        if workflow is not None:
+            (repo / ".github" / "workflows").mkdir(parents=True)
+            (repo / ".github" / "workflows" / "server.yml").write_text(workflow)
+        (repo / "tests" / "acceptance").mkdir(parents=True)
+        for name, tests in files.items():
+            (repo / "tests" / "acceptance" / name).write_text("package acceptance\n\n" + "".join(f"func {t}(t *testing.T) {{}}\n" for t in tests))
+        (repo / "results.txt").write_text("TestA01 pass\nSUMMARY " + json.dumps(summary) + "\n")
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            code = compare_runs.check_gate(repo / "results.txt", repo)
+    return code, out.getvalue().strip()
+
+
+# The shards as server.yml writes them; TestOwnerPath is the pi job's (-test.run), never in a
+# SUMMARY; TestSitesKeyed is matched by a shard only in part; TestMain is no test.
+WF = ("jobs:\n  acceptance:\n    strategy:\n      matrix:\n        shard: ['TestA0[1-3]|TestManifest|TestSites', 'TestA05']\n"
+      "  pi:\n    steps:\n      - run: /acceptance.test -test.run '^(TestOwnerPath|TestA01)$' -test.v\n")
+FILES = {"a_test.go": ["TestA01", "TestA02", "TestA03", "TestA05", "TestManifest", "TestMain"],
+         "s_test.go": ["TestSites", "TestSitesKeyed", "TestOwnerPath"]}
+ALL = {t: "pass" for t in ("TestA01", "TestA02", "TestA03", "TestManifest", "TestSites")}
+for name, args, want in [
+    ("every test a shard runs pass", (WF, FILES, ALL), (0, "gate: green")),
+    ("a test of the proof absent from the SUMMARY", (WF, FILES, {k: v for k, v in ALL.items() if k != "TestSites"}), (1, "gate: red TestSites=None")),
+    ("server.yml not there", (None, FILES, ALL), (1, "gate: red: what the shards run cannot be read")),
+    ("no shard matching a test", (WF.replace("TestA0[1-3]|TestManifest|TestSites", "TestNone").replace("'TestA05'", "'TestA5'"), FILES, ALL),
+     (1, "gate: red: no shard of server.yml matches a test of tests/acceptance")),
+    ("no test file", (WF, {}, ALL), (1, "gate: red: no shard of server.yml matches a test of tests/acceptance")),
+]:
+    got = gate_on(*args)
+    if got[0] != want[0] or not got[1].startswith(want[1]):
+        sys.exit(f"test_compare_runs.py: {name}: wanted {want}, got {got}")
 # go test -v prints a parent's result line before its subtests' lines, indented: the parent's
 # FAIL is its state, never its last subtest's PASS (n.proof D50).
 SUB = ("=== RUN   TestNonVacuity\n=== RUN   TestNonVacuity/A20\n    rest_test.go:40: A20 passes on an empty store\n"
        "--- FAIL: TestNonVacuity (1.50s)\n    --- PASS: TestNonVacuity/A20 (1.49s)\nFAIL\n")
 code, s = run(SUB, SUB)
-if s.get("TestNonVacuity") != "fail" or compare_runs.gate({**RUN, **s}) != ["TestNonVacuity"]:
-    sys.exit(f"test_compare_runs.py: a parent FAIL followed by its subtest's PASS came out {s.get('TestNonVacuity')!r}, gate red on {compare_runs.gate({**RUN, **s})}")
-print("ok: one passing run of two fails the scenario; a test of the proof red or skipped fails the gate; a subtest's result is not its parent's")
+if s.get("TestNonVacuity") != "fail" or compare_runs.gate({**RUN, **s}, EXPECTED) != ["TestNonVacuity"]:
+    sys.exit(f"test_compare_runs.py: a parent FAIL followed by its subtest's PASS came out {s.get('TestNonVacuity')!r}, gate red on {compare_runs.gate({**RUN, **s}, EXPECTED)}")
+print("ok: one passing run of two fails the scenario; a test of the proof red, skipped or absent fails the gate; a subtest's result is not its parent's")

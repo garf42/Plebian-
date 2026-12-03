@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """D49 (n.proof): the Status table or a release's notes never give a scenario a state the
-cited server run does not show. Run: python3 -I tests/acceptance/test_status.py"""
+cited server run does not show, and the notes name a scenario on a state line alone. D53: a
+run whose gate jobs did not both conclude success is never cited for a release. Run: python3 -I tests/acceptance/test_status.py"""
 import contextlib
 import io
 import json
@@ -28,12 +29,13 @@ def readme(states, run=RUN):
 
 def notes(pass_, blocked, run=RUN, fail=""):
     return (f"Plebian v0.0.5, from commit 4f018ff (server run {run}, gate green).\n\n- Pass: {pass_}.\n"
-            f"- A05 and A06 pass on both halves.\n- Blocked: {blocked} (no live model key in CI).\n" + (f"- Fail: {fail}.\n" if fail else ""))
+            f"- The app halves pass on both architectures.\n- Blocked: {blocked} (no live model key in CI).\n" + (f"- Fail: {fail}.\n" if fail else ""))
 
 
 S = status.summary(LOG)
 SERVER = ".github/workflows/server.yml"
-PUSH = {"head_sha": SHA, "path": SERVER, "event": "push"}
+GATE = {"server (amd64)": "success", "server (arm64)": "success"}
+PUSH = {"head_sha": SHA, "path": SERVER, "event": "push", "gate": GATE}
 BOTH = {"amd64": S, "arm64": S}
 TRUE = {k: v + (" (server half)" if k == "A05" else "") for k, v in V005.items()}
 PUBLISHED = dict(TRUE, A15="pass")
@@ -84,7 +86,23 @@ expect("state words in lower case", status.disagreements(RUN, BOTH, readme(TRUE)
 for form in ("* Pass:", "**Pass:**", "Pass:", "- Pass -"):
     expect(f"notes stating scenarios as {form!r}", status.disagreements(RUN, BOTH, readme(TRUE),
                                                                         notes("A01–A18, A20", "A19").replace("- Pass:", form).replace("- Blocked:", form.replace("Pass", "Blocked"))),
-           'the notes name a scenario in no line read as a state: "- Pass: "')
+           'A01: in the notes outside a state line', 'A19: in the notes outside a state line')
+# v0.0.2–v0.0.5's notes: a bullet stating scenarios beside the state lines (D49).
+expect("a scenario's state outside the state lines", status.disagreements(RUN, BOTH, readme(TRUE), notes("A01–A14, A16–A18, A20", "A19", fail="A15")
+                                                                          + "\n## New since v0.0.4\n- A15 passes now.\n- A05 and A06 pass on both halves: the app's.\n"),
+       "A15: in the notes outside a state line", "A05: in the notes outside a state line", "A06: in the notes outside a state line")
+expect("a scenario id in the notes' first line", status.disagreements(RUN, BOTH, readme(TRUE), "Plebian, A03 fixed.\n" + notes("A01–A14, A16–A18, A20", "A19", fail="A15")),
+       "A03: in the notes outside a state line")
+expect("state lines in any case, read whole", status.disagreements(RUN, BOTH, readme(TRUE), notes("A01–A14, A16–A18, A20", "A19", fail="A15")
+                                                                   .replace("- Pass:", "- PASS:").replace("- Fail:", "- fail:")))
+# D53: the cited run's Release gate red (a test of the proof, or A01 failing and the table
+# saying so) on either architecture refuses the release; without --sha it is not read.
+for job, c in (("server (arm64)", "failure"), ("server (amd64)", "cancelled"), ("server (amd64)", None)):
+    expect(f"a run whose gate job {job} concluded {c}", status.disagreements(RUN, BOTH, readme(TRUE), None, dict(PUSH, gate=dict(GATE, **{job: c})), SHA),
+           f"server run 47031998770's gate job {job} concluded {c}, not success")
+expect("a run with no gate jobs", status.disagreements(RUN, BOTH, readme(TRUE), None, dict(PUSH, gate={}), SHA),
+       "gate job server (amd64) concluded None", "gate job server (arm64) concluded None")
+expect("a red gate without --sha", status.disagreements(RUN, BOTH, readme(TRUE), None, dict(PUSH, gate=dict(GATE, **{"server (arm64)": "failure"}))))
 expect("notes naming no scenario", status.disagreements(RUN, BOTH, readme(TRUE), "Plebian v0.0.6: the server and the APK. A100 and BA15 are no ids.\n"))
 
 
@@ -103,18 +121,19 @@ def main(text, *args, notes=None):
 # fetch, gh answering from canned bodies: the run, its jobs (filter=all adds the first attempt's,
 # which passed A03 on arm64), and each job's log by id; arm64 alone shows A03 fail.
 ARM = dict(V005, A03="fail")
-JOBS = [{"id": 11, "name": "plan"}, {"id": 12, "name": "server (amd64)"}, {"id": 13, "name": "server (arm64)"}, {"id": 14, "name": "gate"}]
-OLD = [{"id": 2, "name": "server (amd64)"}, {"id": 3, "name": "server (arm64)"}]
+JOBS = [{"id": 11, "name": "plan", "conclusion": "success"}, {"id": 12, "name": "server (amd64)", "conclusion": "success"},
+        {"id": 13, "name": "server (arm64)", "conclusion": "success"}, {"id": 14, "name": "gate", "conclusion": "success"}]
+OLD = [{"id": 2, "name": "server (amd64)", "conclusion": "failure"}, {"id": 3, "name": "server (arm64)", "conclusion": "failure"}]
 
 
 def log(states):
     return "SUMMARY " + json.dumps({f"Test{k}": v for k, v in states.items()}) + "\n"
 
 
-def canned(failing=()):
+def canned(failing=(), jobs_latest=JOBS):
     base = f"repos/{{owner}}/{{repo}}/actions/runs/{RUN}"
-    bodies = {base: json.dumps(PUSH)}
-    for f, jobs in (("latest", JOBS), ("all", JOBS + OLD)):
+    bodies = {base: json.dumps({k: v for k, v in PUSH.items() if k != "gate"})}
+    for f, jobs in (("latest", jobs_latest), ("all", jobs_latest + OLD)):
         bodies[f"{base}/jobs?filter={f}&per_page=100&page=1"] = json.dumps({"total_count": len(jobs), "jobs": jobs})
     for i, states in ((12, V005), (13, ARM), (2, V005), (3, V005)):
         bodies[f"repos/{{owner}}/{{repo}}/actions/jobs/{i}/logs"] = log(states)
@@ -136,6 +155,12 @@ got = status.fetch(RUN)
 if got[1]["arm64"] is not None or got[1]["amd64"] != S:
     fails.append(f"fetch: a log that cannot be fetched read as a summary: {got}")
 expect("fetch: an architecture's log not fetched", status.disagreements(RUN, got[1], readme(TRUE), None, got[0], SHA), "no SUMMARY for arm64")
+status.gh = canned(jobs_latest=[dict(j, conclusion="failure") if j["id"] == 13 else j for j in JOBS])
+got = status.fetch(RUN)
+if got[0].get("gate") != dict(GATE, **{"server (arm64)": "failure"}):
+    fails.append(f"fetch: the latest attempt's arm64 gate job concluded failure, read as {got[0].get('gate')}")
+expect("fetch: a gate job red", status.disagreements(RUN, got[1], readme(dict(TRUE, A03="fail")), None, got[0], SHA),
+       "gate job server (arm64) concluded failure, not success")
 status.gh = real_gh
 
 status.fetch = lambda run_id: (PUSH, BOTH) if run_id == RUN else (_ for _ in ()).throw(AssertionError(run_id))

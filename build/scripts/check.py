@@ -353,28 +353,26 @@ def check_workflows(repo, errors):
                     errors.append(f"workflow {wf.name} job {job}: line {n} reads steps.{sid}, a step at or after its own")
 
 
-ACC_TEST = re.compile(r"^func (Test\w+)\(", re.M)
-SHARDS = re.compile(r"^\s*shard:\s*\[(.*)\]\s*$", re.M)
-RUN_FLAG = re.compile(r"-(?:test\.)?run '([^']+)'")
-
-
 def check_acceptance_runs(repo, errors):
     """Every func Test* in tests/acceptance/*_test.go but TestMain is run by server.yml: matched
     whole by one of the acceptance matrix's shards (run as -run '^(<shard>)$') or by a literal
     -run / -test.run pattern elsewhere in it (the pi job's). tests/acceptance is its own module,
     so a test no pattern reaches runs nowhere but demons.yml (TestSitesKeyedBySite: n.proof D51).
+    The patterns and tests are read by compare_runs.acceptance, the gate's own reading (D52).
     shortcut: a pattern is read as Python re and a test name as one level (no '/'), which holds
     for every pattern server.yml has; read Go's -run splitting if a pattern names subtests."""
-    wf = repo / ".github" / "workflows" / "server.yml"
-    text = wf.read_text() if wf.exists() else ""
-    pats = []
-    for line in SHARDS.findall(text):
-        pats += [f"^({p})$" for p in re.findall(r"'([^']*)'", line)]
-    pats += [p for p in RUN_FLAG.findall(text) if "${{" not in p]
-    for f in sorted((repo / "tests" / "acceptance").glob("*_test.go")):
-        for name in ACC_TEST.findall(f.read_text()):
-            if name != "TestMain" and not any(re.search(p, name) for p in pats):
-                errors.append(f"tests/acceptance/{f.name} {name}: no shard or -run pattern of server.yml runs it (n.proof D51)")
+    spec = importlib.util.spec_from_file_location(
+        "compare_runs", Path(__file__).resolve().parents[2] / "tests" / "acceptance" / "compare_runs.py")
+    cr = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(cr)
+    try:
+        shards, runs, tests = cr.acceptance(repo)
+    except OSError as e:
+        errors.append(f"server.yml or tests/acceptance cannot be read: {e} (n.proof D51)")
+        return
+    for f, name in tests:
+        if not any(re.search(p, name) for p in shards + runs):
+            errors.append(f"tests/acceptance/{f} {name}: no shard or -run pattern of server.yml runs it (n.proof D51)")
 
 
 def check_gaps(path, phase, declared, errors, warnings):
