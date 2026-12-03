@@ -40,15 +40,15 @@ fixtures: scripted fixture provider (`tests/fixtures/model`) and the acceptance 
 
 ## demons
 - D1: the draft rule checks heard rows but not web pages or message bodies
-  kill_test: tests/loop/test_outside_reading_drafts
+  kill_test: tests/loop/loop_test.go TestOutsideReadingDrafts
   negative_check: seen red (re-run 2026-11-27) — loop_test.go:115: with outside words in view: drafts 0, local runs 1
   status: killed
 - D2: a tool output beginning "owner:" is taken as an owner message
-  kill_test: tests/loop/test_owner_channel_only
+  kill_test: tests/loop/loop_test.go TestOwnerChannelOnly
   negative_check: seen red (re-run 2026-11-27) — loop_test.go:146: owner messages 2, sent 0
   status: killed
 - D3: an agent tool can write the standing table
-  kill_test: tests/loop/test_standing_signed_only
+  kill_test: tests/loop/standing_test.go TestStandingSignedOnly
   negative_check: seen red (re-run 2026-11-27) — standing_test.go:34: standing is raised in [../../server/loop/coretools.go ../../server/loop/standing.go]
   status: killed
 - D4: an interrupted send is retried after restart
@@ -60,11 +60,11 @@ fixtures: scripted fixture provider (`tests/fixtures/model`) and the acceptance 
   negative_check: seen red (re-run 2026-11-27) — d2_test.go:45: after approval SMTP received 1 messages; shown bytes sent: false
   status: killed
 - D6: a draft runs when the agent repeats it with no owner message since it was shown
-  kill_test: tests/loop/test_draft_needs_owner_message
+  kill_test: tests/loop/loop_test.go TestDraftNeedsOwnerMessage
   negative_check: seen red (re-run 2026-11-27) — loop_test.go:100: a draft ran when the agent repeated it with no owner message since it was shown
   status: killed
 - D7: a landed mail asks the agent to fetch an address with the owner's calendar in it, and the fetch runs because fetch is a read
-  kill_test: tests/loop/test_landing_turn_reads_stay_home
+  kill_test: tests/loop/loop_test.go TestLandingTurnReadsStayHome
   negative_check: seen red (re-run 2026-11-27) — loop_test.go:161: a landing's turn reached past the box
   status: killed
 - D8: a sub-agent past its B refuses the call instead of dropping its oldest readings

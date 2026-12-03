@@ -4,8 +4,8 @@
 Enforces the properties that must hold structurally rather than by discipline:
 the constitution cap, non-vacuity on the intent predicate, force and origin
 labels, oracle and risk assignment, edge closure, seam coverage, prefab probes,
-a prefab row for every dependency in use at its version, gap expiry, and demon
-kill tests.
+a prefab row for every dependency in use at its version, gap expiry, demon
+kill tests, and that every test and path a kill test names exists.
 
 Usage:  python check.py build/ [--phase N]
 Exit 0 = clean, exit 1 = violations found.
@@ -495,6 +495,65 @@ def check_clause_kill_tests(nodes_dir, assertion_ids, errors, warnings):
         warnings.append(f"{nid}: kill test {t} now has its demon; drop it from check.py's NO_DEMON_YET")
 
 
+def kill_texts(nodes_dir):
+    """(node, where, text) for every kill test a node names: each demon's kill_test line
+    and each clause's."""
+    out = []
+    for f in sorted(nodes_dir.glob("*.md")):
+        text, nid = f.read_text(), f.stem
+        for did, body in re.findall(r"-\s*(D\d+):(.*?)(?=\n\s*-\s*D\d+:|\Z)", section(text, "demons"), re.S):
+            km = re.search(r"kill_test:(.*)", body)
+            if km:
+                out.append((nid, did, km.group(1)))
+        for i, line in enumerate(clause_lines(section(text, "clauses")), 1):
+            k = clause_kill_text(line)
+            if k:
+                out.append((nid, f"clause {i}", k))
+    return out
+
+
+def check_kill_test_names(nodes_dir, repo, assertion_ids, errors):
+    """Every test and path a kill_test names exists: a Go Test* func in the _test.go file or
+    package directory named before it (else in any _test.go), a quoted test name in a file
+    under app/, an assertion id of the scenario it follows, a repository path (a demon's
+    patch under tests/demons among them). A kill test that names nothing kills nothing: the
+    TP nodes named pseudo-paths such as tests/store/test_rebuild_hash that only mapped by
+    convention to a Go func (n.proof D38)."""
+    go = {}
+    for d in ("server", "tests", "firmware"):
+        for p in (repo / d).rglob("*_test.go"):
+            go[p] = set(re.findall(r"^func (Test\w+)\(", p.read_text(errors="replace"), re.M))
+    every = set().union(*go.values()) if go else set()
+    dart = "\n".join(p.read_text(errors="replace").replace("\\", "")
+                     for p in (repo / "app").rglob("*.dart")) if (repo / "app").is_dir() else ""
+    token = re.compile(PROBE_PATH.pattern + r"|(\bTest[A-Z0-9]\w*)")
+    for nid, where, text in kill_texts(nodes_dir):
+        ctx = None
+        for m in token.finditer(text):
+            path, t = m.group(1), m.group(2)
+            if path:
+                if not list(repo.glob(path)):
+                    errors.append(f"{nid}/{where}: its kill_test names {path}, which is not in the repository")
+                ctx = repo / path
+                continue
+            if ctx is not None and ctx.name.endswith("_test.go"):
+                have, place = go.get(ctx, set()), f"{ctx.relative_to(repo).as_posix()} does not define"
+            elif ctx is not None and ctx.is_dir():
+                have = set().union(*(v for p, v in go.items() if p.parent == ctx))
+                place = f"no _test.go in {ctx.relative_to(repo).as_posix()} defines"
+            else:
+                have, place = every, "no _test.go file defines"
+            if t not in have:
+                errors.append(f"{nid}/{where}: its kill_test names {t}, which {place}")
+        for q in QUOTED.findall(text):
+            if q not in dart:
+                errors.append(f'{nid}/{where}: its kill_test names "{q[:60]}", which no file under app/ holds')
+        for sc, ids in SCENARIO_IDS.findall(text):
+            for a in re.split(r",\s*", ids):
+                if "_" in a and a not in assertion_ids:
+                    errors.append(f"{nid}/{where}: its kill_test names {sc} {a}, which no assertion of tests/acceptance or the app halves is")
+
+
 # --- driver ------------------------------------------------------------------
 
 def blocked_manifest(root):
@@ -568,6 +627,8 @@ def main(argv):
     check_first_red(root, errors)
     fr = first_red_module(root)
     check_clause_kill_tests(nodes_dir, {a for _, a, _ in fr.sites()} if fr else set(), errors, warnings)
+    check_kill_test_names(nodes_dir, root.resolve().parent,
+                          {a for _, a, _ in fr.sites() | fr.dart_sites()} if fr else set(), errors)
 
     if not (root / "seams.jsonl").exists():
         errors.append("seams.jsonl missing — every integration defect lives on an edge")

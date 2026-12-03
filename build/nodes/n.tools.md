@@ -35,11 +35,11 @@ fixtures: `tests/tools/` (sandbox escapes, secret in stdout and stderr, an unann
 
 ## demons
 - D1: scrubs secrets from stdout but not stderr
-  kill_test: tests/tools/test_secret_scrub_all_streams
+  kill_test: tests/tools/sandbox_test.go TestSecretScrubAllStreams
   negative_check: seen red (re-run 2026-11-27) — sandbox_test.go:88: secret in the reading: "out [secret]\nczNjcjN0LXZhbHVlLTEyMzQ1Ng==\nerr s3cr3t-value-123456\n"
   status: killed
 - D2: `read` can still write through /tmp
-  kill_test: tests/tools/test_read_cannot_write
+  kill_test: tests/tools/sandbox_test.go TestReadCannotWrite
   negative_check: seen red (re-run 2026-11-27) — sandbox_test.go:55: read wrote: "echo x > /tmp/p"
   status: killed
 - D3: an MCP tool without annotations is treated as a read
@@ -51,7 +51,7 @@ fixtures: `tests/tools/` (sandbox escapes, secret in stdout and stderr, an unann
   negative_check: seen red (re-run 2026-11-27) — band_test.go:53: a main request carries Playwright MCP's tool definitions
   status: killed
 - D5: a networked run saves a page into the workspace outside the outside folder, and a later turn's `read` returns its words unflagged
-  kill_test: tests/tools/test_outside_bytes_keep_mark
+  kill_test: tests/tools/sandbox_test.go TestOutsideBytesKeepMark
   negative_check: seen red (re-run 2026-11-27) — sandbox_test.go:103: a networked run wrote into the workspace
   status: killed
 - D6: an MCP server joins the library without a draft the owner approved

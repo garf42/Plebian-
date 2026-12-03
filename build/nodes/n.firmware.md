@@ -49,7 +49,7 @@ fixtures: the button state machine compiled for the host with a fake haptic and 
   negative_check: seen red (2026-12-01, flutter test locally, the EraseStorage step moved after Confirm in dfu) — test_firmware_update_test.dart 67:5: Which: at location [7] is 'confirm' instead of 'erase'
   status: killed
 - D7: each caller gets its own SMP client on the link (its own queue and sequence numbers), so the card's check and the update, or two checks, have two requests in flight (the code as of c929867)
-  kill_test: app/test/app_device/test_firmware_update_test.dart ("install runs Omi's update …"; "a relink's firmware check still asking the server sends its request after the update's")
+  kill_test: app/test/app_device/test_firmware_update_test.dart ("install runs Omi's update and the Omi comes back on the package"; "a relink's firmware check still asking the server sends its request after the update's")
   negative_check: seen red (2026-12-01, flutter test locally, OmiDevice.smp a getter making a new Smp per use, as at c929867) — test_firmware_update_test.dart 77:5: Expected: <0> Actual: <1> one SMP request in flight; 87:5: Expected: <0> Actual: <2> one SMP request in flight on the link
   status: killed
 - D8: the update asks the transport for a link of its own before it starts, as Nordic's manager opens its own GATT client

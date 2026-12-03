@@ -34,15 +34,15 @@ fixtures: `tests/underlay/` scripted moments (two spoken answers, an overheard g
 
 ## demons
 - D1: every landing opens a turn whether or not it lit anything (model cost grows with everything heard)
-  kill_test: tests/underlay/test_landing_opens_only_when_lit
+  kill_test: tests/underlay/underlay_test.go TestLandingOpensOnlyWhenLit
   negative_check: seen red (re-run 2026-11-27) — underlay_test.go:108: background talk opened 300 turns: [rows: 1
   status: killed
 - D2: lookup returns row text into the sheet, so heard words enter the stack
-  kill_test: tests/underlay/test_lookup_returns_ids
+  kill_test: tests/underlay/underlay_test.go TestLookupReturnsIds
   negative_check: seen red (re-run 2026-11-27) — underlay_test.go:157: lookup's reading copies heard text: "rows: 1\n1\n<heard id=\"1\" source=\"talk\">..."
   status: killed
 - D3: a heard answer closes the question it answers
-  kill_test: tests/underlay/test_heard_closes_nothing
+  kill_test: tests/underlay/underlay_test.go TestHeardClosesNothing
   negative_check: seen red (re-run 2026-11-27) — underlay_test.go:130: a heard answer closed the question (0 open)
   status: killed
 - D4: lookup puts an attachment where a call that didn't ask for the outside folder can read it

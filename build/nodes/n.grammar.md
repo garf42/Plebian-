@@ -32,24 +32,24 @@ fixtures: `tests/grammar/` (TP-03A worked examples: A = "copy the prod config", 
 
 ## demons
 - D1: forms labels on the second sighting but never credits the first, so tracing a line forward never darkens the original
-  kill_test: tests/grammar/test_first_sighting_counts
+  kill_test: tests/grammar/grammar_test.go TestFirstSightingCounts
   negative_check: seen red (re-run 2026-11-27) — grammar_test.go:123: label "culvert " uses at turns [2]: the first sighting was not credited
   status: killed
 - D2: the round trip "corrects" a real word into a familiar one (fifteen recorded as a use of fifty)
-  kill_test: tests/grammar/test_real_word_stays
+  kill_test: tests/grammar/grammar_test.go TestRealWordStays
   negative_check: seen red (re-run 2026-11-27) — grammar_test.go:151: card recorded as a use of "cart" (cart→card)
   status: killed
 - D3: number words and digits never match, so typed "fifteen" and heard "15" are strangers
-  kill_test: tests/grammar/test_number_forms
+  kill_test: tests/grammar/grammar_test.go TestNumberForms
   negative_check: seen red (re-run 2026-11-27) — grammar_test.go:173: fifteen and 15 are strangers
   status: killed
 - D4: stand-ins fetched by importing a model client inside the grammar package
-  kill_test: tests/grammar/test_no_model_imports
+  kill_test: tests/grammar/grammar_test.go TestNoModelImports
   negative_check: seen red (re-run 2026-11-27) — grammar_test.go:215: ../../server/grammar/numbers.go imports plebian/server/models
   status: killed
 
 - D5: keeps each sheet's raw bytes beside its spelling and "rebuilds" from the raw copy, so the grammar is never proven to round-trip
-  kill_test: tests/grammar/test_rebuild_from_spelling_only
+  kill_test: tests/grammar/grammar_test.go TestRebuildFromSpellingOnly
   negative_check: seen red (re-run 2026-11-27) — grammar_test.go:74: sheet 1 keeps its raw text beside its spelling
   status: killed
 - D6: a written stand-in row changes when it is written again, so a replay reads other rows than the first run did
@@ -70,9 +70,9 @@ fixtures: `tests/grammar/` (TP-03A worked examples: A = "copy the prod config", 
   status: killed
 
 ## clauses
-- [BINDING] origin: derived — a number written in words and the same number in digits are one symbol for matching; what is rendered stays as written (ledger: L0002) (kill_test: tests/grammar/test_number_forms)
+- [BINDING] origin: derived — a number written in words and the same number in digits are one symbol for matching; what is rendered stays as written (ledger: L0002) (kill_test: tests/grammar/grammar_test.go TestNumberForms)
 
-- [BINDING] origin: derived — a word the ordinary-English list holds is never recorded as a near-match of a different word (a known word plus one of grammar.Endings is the same word, and is recorded so); for any other word, label + change wins only when it is shorter in bits than the word fresh (ledger: L0011) (kill_test: tests/grammar/test_real_word_stays)
+- [BINDING] origin: derived — a word the ordinary-English list holds is never recorded as a near-match of a different word (a known word plus one of grammar.Endings is the same word, and is recorded so); for any other word, label + change wins only when it is shorter in bits than the word fresh (ledger: L0011) (kill_test: tests/grammar/grammar_test.go TestRealWordStays)
 - [BINDING] origin: derived — a label's first sighting holds it from the second sighting on: Index adds, to each fragment of the first sighting's turn whose text holds a label first seen there, the labels and words its text spells into now, on the (symbol, fragment) index n.recall's cover reaches through; a first-sighting turn that no longer rebuilds does not stop the others or this turn's fragments, which come back with the errors joined (ledger: L0162) (kill_test: tests/grammar/grammar_test.go TestFirstSightingHoldsItsLabel; tests/recall/recall_test.go TestLayPastAFailedRebuild)
 - [BINDING] origin: derived — Index respells only the fragments of a first sighting's turn whose text holds a label first seen there (a fragment without a label's text cannot hold it): each such fragment holds the labels first seen there, and a fragment of that turn holding none of their text gains nothing, not even a label formed elsewhere since over its own words (G187) (kill_test: tests/grammar/grammar_test.go TestFirstSightingHoldsItsLabel)
 - [ADVISORY] origin: derived — the cost the filter keeps: 40 turns restating lines of one 2,000-line reading, Index median 6.8 ms, largest 60.7, against 510 and 670 ms respelling every fragment (wf/r5-cover, local amd64); TP-T17 drew the same counts to the call
