@@ -46,6 +46,7 @@ jobs:
           - {demon: n.loop-D19, scenario: TestA15}
           - {demon: n.proof-D14, scenario: TestCheckStamps}
           - {demon: n.proof-D16, scenario: TestAttempt}
+          - {demon: n.proof-D34, scenario: TestSitesKeyedBySite}
           - {demon: n.proof-D17, scenario: TestSignedRequests, dir: tests/fixtures/s3}
           - {demon: n.proof-D18, scenario: TestSigV4Suite, dir: tests/fixtures/s3}
           - {demon: n.store-D7, scenario: TestBucketBlobs, dir: tests/store}
