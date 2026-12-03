@@ -401,6 +401,11 @@ fixtures: scripted fixture provider (`tests/fixtures/model`) and the acceptance 
   negative_check: seen red (2026-12-03, go test -run TestRedoneSignalsFail ./tests/loop locally on wf/r8b-signals, fails returning learned of the first signal, the skeptic's mutant M14) — signals_test.go:176: run tar: settled [true] with 0 open redlines: want a failure and its redline
   status: killed
 
+- D93: crediting a redo reads the signals by a scan instead of their key, once per distinct word of the reading, so a sub-agent's reading of tools.MaxOutput bytes (133,116 distinct words) walks a store of a million signal rows a quarter of a million times
+  kill_test: tests/loop/signals_test.go TestSettleFlat
+  negative_check: seen red (2026-12-03, go test -timeout 65m -run '^TestSettleFlat$' ./tests/loop locally on wf/r8b-signals, redoneLater's UPDATE ... WHERE step||'' = ? AND signal=?) — panic: test timed out after 1h5m0s (the per-word bound never reached: the demon's walks outlast the run; without it the case takes about 20 s)
+  status: killed
+
 - D94: a redo credits k to the step's own row only, never to the counts across all steps, so a step with no readings of its own reads a signal redone everywhere as never redone
   kill_test: tests/loop/signals_test.go TestRedoneSignalsFail, TestStepOwnCountsDecide
   negative_check: seen red (2026-12-03, go test -run 'TestRedoneSignalsFail|TestStepOwn' ./tests/loop locally on wf/r8b-signals, redoneLater crediting []string{st}, the skeptic's mutant M13) — signals_test.go:176: run cargo: settled [true] with 0 open redlines: want a failure and its redline; signals_test.go:248: exit 2 counts n=60 k=0 across all steps, n=20 k=0 for run grep: want 60 and 40, 20 and 0
