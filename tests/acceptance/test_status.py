@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
-"""D48 (n.proof): the Status table or a release's notes never give a scenario a state the
+"""D49 (n.proof): the Status table or a release's notes never give a scenario a state the
 cited server run does not show. Run: python3 -I tests/acceptance/test_status.py"""
 import contextlib
 import io
+import json
 import os
+import subprocess
 import sys
 import tempfile
 
@@ -30,6 +32,8 @@ def notes(pass_, blocked, run=RUN, fail=""):
 
 
 S = status.summary(LOG)
+SERVER = ".github/workflows/server.yml"
+PUSH = {"head_sha": SHA, "path": SERVER, "event": "push"}
 BOTH = {"amd64": S, "arm64": S}
 TRUE = {k: v + (" (server half)" if k == "A05" else "") for k, v in V005.items()}
 PUBLISHED = dict(TRUE, A15="pass")
@@ -47,7 +51,7 @@ expect("v0.0.5's table", status.disagreements(RUN, BOTH, readme(PUBLISHED)), "A1
 expect("v0.0.5's notes", status.disagreements(RUN, BOTH, readme(TRUE), notes("A01–A18, A20", "A19")), "A15: 'pass' in the notes")
 expect("a matching table", status.disagreements(RUN, BOTH, readme(TRUE)))
 expect("matching notes and sha", status.disagreements(RUN, BOTH, readme(TRUE), notes("A01–A14, A16–A18, A20", "A19", fail="A15"),
-                                                      SHA, ".github/workflows/server.yml", SHA))
+                                                      PUSH, SHA))
 expect("a scenario red on one architecture", status.disagreements(RUN, {"amd64": S, "arm64": dict(S, A03="fail")}, readme(TRUE)),
        "A03: 'pass' in README.md; server run 47031998770 shows fail on arm64")
 expect("a cell that is no state", status.disagreements(RUN, BOTH, readme(dict(TRUE, A04="green"))), "A04: 'green' in README.md")
@@ -59,10 +63,18 @@ expect("notes citing another run", status.disagreements(RUN, BOTH, readme(TRUE),
        "the notes cite server run 1")
 expect("a scenario the notes leave out", status.disagreements(RUN, BOTH, readme(TRUE), notes("A01–A14, A16–A18, A20", "A19")),
        "A15: server run 47031998770 shows fail on amd64; no A15 in the notes")
-expect("a run of another commit", status.disagreements(RUN, BOTH, readme(TRUE), None, "0" * 40, ".github/workflows/server.yml", SHA),
+expect("a run of another commit", status.disagreements(RUN, BOTH, readme(TRUE), None, dict(PUSH, head_sha="0" * 40), SHA),
        f"tested {'0' * 40}, not {SHA}")
-expect("a run of another workflow", status.disagreements(RUN, BOTH, readme(TRUE), None, SHA, ".github/workflows/demons.yml", SHA),
+expect("a run of another workflow", status.disagreements(RUN, BOTH, readme(TRUE), None, dict(PUSH, path=".github/workflows/demons.yml"), SHA),
        "not of .github/workflows/server.yml")
+# Run 47076245284: server.yml on pull_request, head_sha b8e0289 (the PR head) beside push run
+# 47076226106 of the same head_sha; it tested refs/pull/N/merge, not b8e0289.
+B8E = "b8e0289e553a4c597d952efb865978910f4e4a21"
+expect("a pull_request run of the commit released", status.disagreements("47076245284", BOTH, readme(TRUE, run="47076245284"), None,
+                                                                          {"head_sha": B8E, "path": SERVER, "event": "pull_request"}, B8E),
+       "server run 47076245284 is a pull_request run, not a push run")
+expect("a state cell capitalised as the notes' lines are", status.disagreements(RUN, BOTH, readme(dict(TRUE, A01="Pass")),
+                                                                                notes("A01–A14, A16–A18, A20", "A19", fail="A15"), PUSH, SHA))
 expect("a scenario given two rows", status.disagreements(RUN, BOTH, readme(TRUE).replace("| A01 |", "| A15 | what it proves | pass |\n| A01 |", 1)),
        "A15: given 2 states in README.md ('pass', 'fail')")
 expect("a scenario on two lines of the notes", status.disagreements(RUN, BOTH, readme(TRUE), notes("A01–A20", "A19", fail="A15")),
@@ -80,7 +92,45 @@ def main(text, *args):
     return code, out.getvalue()
 
 
-status.fetch = lambda run_id: (SHA, ".github/workflows/server.yml", BOTH) if run_id == RUN else (_ for _ in ()).throw(AssertionError(run_id))
+# fetch, gh answering from canned bodies: the run, its jobs (filter=all adds the first attempt's,
+# which passed A03 on arm64), and each job's log by id; arm64 alone shows A03 fail.
+ARM = dict(V005, A03="fail")
+JOBS = [{"id": 11, "name": "plan"}, {"id": 12, "name": "server (amd64)"}, {"id": 13, "name": "server (arm64)"}, {"id": 14, "name": "gate"}]
+OLD = [{"id": 2, "name": "server (amd64)"}, {"id": 3, "name": "server (arm64)"}]
+
+
+def log(states):
+    return "SUMMARY " + json.dumps({f"Test{k}": v for k, v in states.items()}) + "\n"
+
+
+def canned(failing=()):
+    base = f"repos/{{owner}}/{{repo}}/actions/runs/{RUN}"
+    bodies = {base: json.dumps(PUSH)}
+    for f, jobs in (("latest", JOBS), ("all", JOBS + OLD)):
+        bodies[f"{base}/jobs?filter={f}&per_page=100&page=1"] = json.dumps({"total_count": len(jobs), "jobs": jobs})
+    for i, states in ((12, V005), (13, ARM), (2, V005), (3, V005)):
+        bodies[f"repos/{{owner}}/{{repo}}/actions/jobs/{i}/logs"] = log(states)
+
+    def gh(path):
+        if path not in bodies or any(path.endswith(f"/jobs/{i}/logs") for i in failing):
+            raise subprocess.CalledProcessError(1, ["gh", "api", path])
+        return bodies[path].encode()
+    return gh
+
+
+real_gh = status.gh
+status.gh = canned()
+got = status.fetch(RUN)
+if got != (PUSH, {"amd64": status.summary(log(V005)), "arm64": status.summary(log(ARM))}):
+    fails.append(f"fetch: wanted the run and amd64 A03 pass, arm64 A03 fail from the latest attempt's gate jobs, got {got}")
+status.gh = canned(failing=(13,))
+got = status.fetch(RUN)
+if got[1]["arm64"] is not None or got[1]["amd64"] != S:
+    fails.append(f"fetch: a log that cannot be fetched read as a summary: {got}")
+expect("fetch: an architecture's log not fetched", status.disagreements(RUN, got[1], readme(TRUE), None, got[0], SHA), "no SUMMARY for arm64")
+status.gh = real_gh
+
+status.fetch = lambda run_id: (PUSH, BOTH) if run_id == RUN else (_ for _ in ()).throw(AssertionError(run_id))
 for name, got, want in [
     ("main: a matching README, the commit released", main(readme(TRUE), "--sha", SHA), 0),
     ("main: the run tested another commit", main(readme(TRUE), "--sha", "0" * 40), 1),

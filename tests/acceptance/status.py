@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """The scenario states a server run shows, and whether README.md's Status table and a
-release's notes give each scenario that state (n.proof D48).
+release's notes give each scenario that state (n.proof D49).
 
   status.py show RUN_ID
       each scenario's state on amd64 and arm64, from the SUMMARY line compare_runs.py
@@ -17,11 +17,11 @@ release's notes give each scenario that state (n.proof D48).
         "A01–A18, A20"): the same for those lines (a scenario on two of them, or twice on
         one, is a disagreement), and the notes must cite RUN_ID too; notes that state the
         scenarios in prose alone, or a tag message, are not read;
-      - with --sha: the run is not a server.yml run whose head commit is SHA. The rule is
-        exact: the run cited tested the very commit released (release.yml), so a state is
-        never carried over from a run of another tree. A README cannot cite a run of the
-        commit that holds it, so a tag pushed by hand (README at the released commit) is
-        refused: a release is asked for by release/next in a later commit.
+      - with --sha: the run is not a push run of server.yml whose head commit is SHA. The
+        rule is exact: the run cited tested the very commit released (release.yml, on a
+        release asked through release/next, whose commit carries the README and notes), so
+        a state is never carried over from a run of another tree; a pull_request run has the
+        PR head as its head commit but tested refs/pull/N/merge, another tree.
 """
 import json
 import re
@@ -40,7 +40,8 @@ def gh(path):
 
 
 def fetch(run_id):
-    """The run's head sha, workflow path and {arch: summary or None}."""
+    """The run (its json: head_sha, path, event) and {arch: summary or None}; a log that
+    cannot be fetched gives None, which compare refuses."""
     run = json.loads(gh(f"repos/{{owner}}/{{repo}}/actions/runs/{run_id}"))
     jobs, page = [], 1
     while True:
@@ -57,7 +58,7 @@ def fetch(run_id):
                 summaries[arch] = summary(gh(f"repos/{{owner}}/{{repo}}/actions/jobs/{j['id']}/logs").decode("utf-8", "replace"))
             except subprocess.CalledProcessError:
                 pass
-    return run["head_sha"], run["path"], summaries
+    return run, summaries
 
 
 def summary(log):
@@ -118,7 +119,7 @@ def compare(where, rows, run_id, summaries):
     return out
 
 
-def disagreements(run_id, summaries, readme, notes=None, head_sha=None, path=None, sha=None):
+def disagreements(run_id, summaries, readme, notes=None, run=None, sha=None):
     run_id = str(run_id)
     sec, rows = table(readme)
     out = []
@@ -132,16 +133,18 @@ def disagreements(run_id, summaries, readme, notes=None, head_sha=None, path=Non
             out.append(f"the notes cite server run {', '.join(sorted(c)) or 'none'}, not {run_id}")
         out += compare("the notes", notes_rows(notes), run_id, summaries)
     if sha is not None:
-        if path != ".github/workflows/server.yml":
-            out.append(f"run {run_id} is a run of {path}, not of .github/workflows/server.yml")
-        if head_sha != sha:
-            out.append(f"server run {run_id} tested {head_sha}, not {sha}, the commit released")
+        if run["path"] != ".github/workflows/server.yml":
+            out.append(f"run {run_id} is a run of {run['path']}, not of .github/workflows/server.yml")
+        if run["event"] != "push":
+            out.append(f"server run {run_id} is a {run['event']} run, not a push run of the commit released")
+        if run["head_sha"] != sha:
+            out.append(f"server run {run_id} tested {run['head_sha']}, not {sha}, the commit released")
     return out
 
 
 def main(argv):
     if len(argv) == 2 and argv[0] == "show":
-        _, _, s = fetch(argv[1])
+        _, s = fetch(argv[1])
         for arch in ARCHES:
             print(f"{arch}: " + (" ".join(f"{k}={v}" for k, v in sorted(s[arch].items())) if s[arch] else "no SUMMARY"))
         return 0
@@ -158,13 +161,13 @@ def main(argv):
                 print(f"DISAGREE README.md's Status paragraph cites server run {', '.join(sorted(c)) or 'none'}, not one")
                 return 1
             run_id = c.pop()
-        head, path, s = fetch(run_id)
+        run, s = fetch(run_id)
         for arch in ARCHES:
             print(f"{arch}: " + (" ".join(f"{k}={v}" for k, v in sorted(s[arch].items())) if s[arch] else "no SUMMARY"))
-        bad = disagreements(run_id, s, readme, notes, head, path, opts.get("--sha"))
+        bad = disagreements(run_id, s, readme, notes, run, opts.get("--sha"))
         for d in bad:
             print("DISAGREE " + d)
-        print(f"status: server run {run_id} ({head[:7]}): " + ("disagrees" if bad else "agrees"))
+        print(f"status: server run {run_id} ({run['head_sha'][:7]}): " + ("disagrees" if bad else "agrees"))
         return 1 if bad else 0
     sys.exit(__doc__)
 
