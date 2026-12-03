@@ -657,7 +657,8 @@ func (l *Loop) spotlight(ctx context.Context, rt models.Route, parts []core.Part
 	var cue, last, landed []byte
 	for _, p := range parts {
 		if p.Kind == core.PartLanding {
-			// A landing's rows are quoted for its own turn, with who said each and when.
+			// A landing's row is quoted for its own turn, with who said each line and when
+			// (a landing a build before one-row landings queued may name several).
 			first, _, _ := strings.Cut(string(p.Text), "\n")
 			var ids []int64
 			for _, f := range strings.Fields(strings.TrimPrefix(first, "rows:")) {

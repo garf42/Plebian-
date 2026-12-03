@@ -557,6 +557,20 @@ def check_kill_test_names(nodes_dir, repo, assertions, errors):
                     errors.append(f"{nid}/{where}: its kill_test names {sc} {a}, which no assertion of {sc} in tests/acceptance or the app halves is")
 
 
+def check_seam_drivers(rows, repo, errors):
+    """Every Go test a seam's driver names exists (a trailing * names a family of them): a
+    seam driven by a test no file defines is driven by nothing, and its row still read
+    'driven' (n.store->n.grammar named TestSealVerify, a test no commit held; n.proof D46)."""
+    every = set()
+    for d in ("server", "tests", "firmware"):
+        for p in (repo / d).rglob("*_test.go"):
+            every |= set(re.findall(r"^func (Test\w+)\(", p.read_text(errors="replace"), re.M))
+    for r in rows:
+        for t in sorted(set(PROBE_TEST.findall(r.get("driver") or ""))):
+            if not (any(e.startswith(t[:-1]) for e in every) if t.endswith("*") else t in every):
+                errors.append(f"seam {r.get('seam', '?')}: its driver names {t}, which no _test.go file defines")
+
+
 # --- driver ------------------------------------------------------------------
 
 def blocked_manifest(root):
@@ -621,6 +635,7 @@ def main(argv):
                 errors.append(f"{nid}: assumes upstream '{up}', which has no node file")
 
     check_seams(load_jsonl(root / "seams.jsonl", errors), edges, errors, warnings)
+    check_seam_drivers(load_jsonl(root / "seams.jsonl", errors), root.resolve().parent, errors)
     check_prefabs(load_jsonl(root / "prefabs.jsonl", errors), declared, errors, warnings)
     check_prefab_coverage(load_jsonl(root / "prefabs.jsonl", errors), root.resolve().parent, errors)
     check_prefab_probes(load_jsonl(root / "prefabs.jsonl", errors), root.resolve().parent, errors)
