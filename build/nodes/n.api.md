@@ -83,6 +83,14 @@ fixtures: `tests/api/`; scenarios A02, A03, A14
   kill_test: tests/api/projection_test.go TestPageHoldsItsFirstSecond
   negative_check: seen red (2026-12-03, go test ./tests/api locally on 9a0662a, the page's bounds written by rfc() as before) — projection_test.go:42: page 2026-12-02 holds 1 heard rows and 1 taps made at 2026-12-03T10:00:00.52Z (its cut 2026-12-02T10:00:00Z), want 0; projection_test.go:42: page 2026-12-03 holds 0 heard rows and 0 taps made at 2026-12-03T10:00:00.52Z (its cut 2026-12-03T10:00:00Z), want 1
   status: killed
+- D14: a day page leaves out the rows newer readings cover by reading every newer reading (id NOT IN an uncorrelated list of covers), so a page with any heard row on it walks heard_covers whole, however old the store
+  kill_test: tests/api/page_flat_test.go TestPageHeardFlat
+  negative_check: seen red (2026-12-03, go test -overlay ./tests/api locally on baa2d34's tree with the fix, heardIn's filter the uncorrelated list as before) — page_flat_test.go:79: the day page read 1697.0 pages at 1000000, past 48.0 (24.0 at 1000, times ln 1000000 / ln 1000)
+  status: killed
+- D15: a day page shows a heard row beside the newer reading that covers it, so a voice named or a feed's edit shows twice
+  kill_test: tests/api/page_flat_test.go TestPageHeardFlat
+  negative_check: seen red (2026-12-03, go test -overlay ./tests/api locally, heardIn's filter dropped; with it dropped the whole unit step was green, no other test holding it) — page_flat_test.go:76: at 1000 rows the page of 2026-12-02 shows heard rows [1001 1002 1003], want [1002 1003] (the talk row 1001 is covered by its newer reading 1002)
+  status: killed
 
 ## clauses
 - [ADVISORY] origin: derived — Settings → Model's role choice and a deployed model switch from the brief (n.ops) are one call, api.SelectModel (ModelRoute, then SetRole): main takes the main route's place and the fallback stays; the brief's switch is api.ModelSwitcher (SelectModel with role main, then the loop's wake), which main.go hands the brief as it is and the test runs (D10); GET /v1/week passes each brief item through whole with the owner's last decision as its state, `link` (an approved change's hands-on link, which the archive opens with the open circle, n.ops D27) among its fields (D11) (kill_test: tests/ops/brief_test.go TestModelSwitchReplayedFirst; tests/api/app_data_test.go TestBriefDecisionsAreSigned)
@@ -93,8 +101,8 @@ fixtures: `tests/api/`; scenarios A02, A03, A14
 - [BINDING] origin: derived — the server keeps the app's last Omi report (POST /v1/omi/state, with the Omi's DIS model) with the state it means and when it came; Server.Omi gives it beside GET /v1/firmware's body (one shape, packageJSON) as the omi skill's live state, each null when there is none (kill_test: tests/api/omi_test.go TestOmiLiveState)
 - [BINDING] origin: derived — GET /v1/open is the open questions, the drafts waiting for the owner's word (read off drafts_waiting by name) and the kept orders, or 500 when any of those reads fails: never an empty list in a failure's place (D12) (kill_test: tests/api/app_data_test.go TestOpenFailsLoudly)
 - [BINDING] origin: derived — a page holds what was made from its cut, its first second included: the cut is compared with kept times as text written with all nine of RFC3339Nano's digits (bound()), which sorts before every time of its second and after the second before (D13) kill_test: tests/api/projection_test.go TestPageHoldsItsFirstSecond
+- [BINDING] origin: derived — a day page shows each heard row by its newest reading alone (a row a newer reading covers is not on it, the newer reading is) and reads the same pages however many rows, newer readings among them, the store holds: its rows come off heard's at index as a range, each probing heard_covers once (D14, D15); search, which reads every row, lists the covered rows once instead (kill_test: tests/api/page_flat_test.go TestPageHeardFlat)
 
 ## open gaps
 - G010 — license choice
 - G244 — kept times differ in width; compared as text they misorder within a second
-- G250 — the day page's covered-rows filter reads every newer reading on each page

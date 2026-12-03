@@ -1,0 +1,80 @@
+package api_test
+
+import (
+	"context"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"testing"
+	"time"
+
+	"plebian/server/api"
+	"plebian/server/grammar"
+	"plebian/server/store"
+	"plebian/server/underlay"
+	"plebian/tests/kit"
+)
+
+// D14, D15 (n.api): a day page shows what was heard in it, each row by its newest reading
+// alone: a row a newer reading covers is not on the page and the newer reading is. And
+// the page's read of what was heard takes the same pages however many rows were heard
+// before and after it (half of them a year away, half in the second before its cut and in
+// its end's own second, a thousand on one store, a million on the other), every second
+// row a newer reading of the one before (as naming a voice and a feed's edits make them):
+// it takes its rows off heard's at index as a range and probes the newer readings once per
+// row it takes. One that reads every newer reading to leave out the rows they cover
+// (NOT IN an uncorrelated list of covers) walks them all.
+func TestPageHeardFlat(t *testing.T) {
+	const small, large = 1000, 1000000
+	ctx := context.Background()
+	at := "2026-12-02T09:00:02.5Z"
+	per := map[int]float64{}
+	var walked float64
+	for _, held := range []int{small, large} {
+		dir := t.TempDir()
+		s, err := store.Open(filepath.Join(dir, "store.db"), store.DirBlobs{Dir: filepath.Join(dir, "blobs")})
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { s.Close() })
+		g, err := grammar.Open(ctx, s)
+		if err != nil {
+			t.Fatal(err)
+		}
+		s.SetSpeller(g)
+		if _, err := s.DB.Exec(`WITH RECURSIVE i(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM i WHERE x < ?)
+INSERT INTO heard(id, source, at, end_at, spelling, sha, landed_at, covers) SELECT x, 'talk', printf('%s.%09dZ', CASE x%4 WHEN 0 THEN '2025-12-01T00:00:00' WHEN 1 THEN '2027-12-01T00:00:00' WHEN 2 THEN '2026-12-02T03:59:59' ELSE '2026-12-03T04:00:00' END, x), '', x'', x'', '', CASE x%2 WHEN 0 THEN x-1 END FROM i`, held); err != nil {
+			t.Fatal(err)
+		}
+		add := func(source string, covers int64) string {
+			r := underlay.Row{Source: source, Lines: []underlay.Line{{Speaker: "voice 1", At: at, Text: "the gravel comes Wednesday"}}}
+			id, err := s.AddHeard(ctx, store.HeardRow{Source: source, At: at, End: at, Bytes: r.Bytes(), Covers: covers, Landed: at})
+			if err != nil {
+				t.Fatal(err)
+			}
+			return strconv.FormatInt(id, 10)
+		}
+		older := add("talk", 0)
+		o, _ := strconv.ParseInt(older, 10, 64)
+		newer := add("talk", o)
+		mail := add("mail", 0)
+		if held == large {
+			walked = kit.Walk(t, s, "heard")
+		}
+		a := &api.Server{S: s, Clock: kit.NewClock(time.Date(2026, 12, 3, 0, 0, 0, 0, time.UTC))}
+		before := kit.Pages(t, s)
+		p, err := a.Page(ctx, "2026-12-02")
+		per[held] = float64(kit.Pages(t, s) - before)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var ids []string
+		for _, h := range p["heard"].([]api.HeardOut) {
+			ids = append(ids, h.ID)
+		}
+		if want := []string{newer, mail}; !slices.Equal(ids, want) {
+			t.Fatalf("at %d rows the page of 2026-12-02 shows heard rows %v, want %v (the talk row %s is covered by its newer reading %s)", held, ids, want, older, newer)
+		}
+	}
+	kit.Flat(t, "the day page", per[small], per[large], small, large, walked)
+}
