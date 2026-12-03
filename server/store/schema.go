@@ -247,6 +247,12 @@ CREATE INDEX decoys_score ON decoys(score);`,
 	// counted it, 2 their k too, its step redone on the owner's word. k credits a reading
 	// only from 1, so k counts readings n counted, each once.
 	`ALTER TABLE calls ADD COLUMN taught INTEGER NOT NULL DEFAULT 0;`,
+	// 17: what the redo reads by key (TP-07, TP-08): the call a held repeat was held against
+	// (a held repeat ran nothing, so its redo is of that call, whenever it was sent), and a
+	// job by the call that became it, which settling a reading and crediting one look up.
+	`ALTER TABLE calls ADD COLUMN held_turn INTEGER;
+ALTER TABLE calls ADD COLUMN held_id TEXT;
+CREATE INDEX jobs_call ON jobs(turn, call_id);`,
 }
 
 func (s *Store) migrate() error {

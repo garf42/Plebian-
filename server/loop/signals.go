@@ -96,7 +96,12 @@ func (l *Loop) learn(ctx context.Context, read []settled) {
 	}
 	defer tx.Rollback()
 	for _, r := range read {
-		if !closedOne(tx.ExecContext(ctx, `UPDATE calls SET taught=1 WHERE turn=? AND call_id=? AND taught=0`, r.turn, r.id)) {
+		res, err := tx.ExecContext(ctx, `UPDATE calls SET taught=1 WHERE turn=? AND call_id=? AND taught=0`, r.turn, r.id)
+		if err != nil {
+			l.Log.Printf("signals: %v", err)
+			return
+		}
+		if !closedOne(res, nil) {
 			continue
 		}
 		for _, g := range r.sigs {
@@ -114,8 +119,9 @@ func (l *Loop) learn(ctx context.Context, read []settled) {
 	}
 }
 
-// redoneLater is TP-07's redo read for signals: the newest call of a step the agent sent
-// since the owner's last message, redone in the agent's next move after the owner's, had
+// redoneLater is TP-07's redo read for signals: the call redone in the agent's next move
+// after the owner's (the newest of its step the agent sent since the owner's last message,
+// or the call a held newest repeat was held against) had
 // its reading come before its step being redone, so its signals' k counts it. Only a
 // reading learn counted is credited, and once: its call's record moves from counted to
 // credited (calls.taught 1 to 2) in the transaction that adds to k, so k counts readings n
@@ -145,7 +151,11 @@ func (l *Loop) redoneLater(ctx context.Context, callTurn int64, id, st string) {
 		return
 	}
 	defer tx.Rollback()
-	if !closedOne(tx.ExecContext(ctx, `UPDATE calls SET taught=2 WHERE turn=? AND call_id=? AND taught=1`, callTurn, id)) {
+	res, err := tx.ExecContext(ctx, `UPDATE calls SET taught=2 WHERE turn=? AND call_id=? AND taught=1`, callTurn, id)
+	if err != nil {
+		l.Log.Printf("signals: %v", err)
+	}
+	if !closedOne(res, err) {
 		return
 	}
 	for _, g := range sigs {

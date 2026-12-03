@@ -380,3 +380,43 @@ func TestRedoneJobCreditsItsResult(t *testing.T) {
 		}
 	}
 }
+
+// TP-07 circuit breaker and tool results, n.loop D98: a held repeat's redo is of the call it
+// was held against whenever that call was sent. A probe becomes a job; the owner writes
+// again; the job then fails, the agent repeats its call word for word (held), and on the
+// owner's next word probes with other arguments: the redo settles the job's call, sent
+// before the owner's last message, and its exit 2 came before its step being redone.
+func TestHeldRepeatOfAJobRedoesItsCall(t *testing.T) {
+	b := newSlow("probe", tools.Read, false, "probe failed: port closed")
+	b.exit = 2
+	k := kit.New(t, "anthropic", model.Script{Steps: []*model.Step{
+		call("probe", `{"x":"port 8080"}`),
+		{Match: `job 1: still running`, Reply: &model.Reply{Text: "Probing."}},
+		{Match: `kind="landing"`, Reply: &model.Reply{Text: "Noted."}},
+		{Match: `keep going`, Reply: &model.Reply{Text: "Will do."}},
+		{Match: `job="1"`, Reply: &model.Reply{ToolCalls: []model.ToolCall{{Name: "probe", Input: json.RawMessage(`{"x":"port 8080"}`)}}}},
+		{Match: `held:`, Reply: &model.Reply{Text: "It failed again."}},
+		{Match: `the other port`, Reply: &model.Reply{ToolCalls: []model.ToolCall{{Name: "probe", Input: json.RawMessage(`{"x":"port 8081"}`)}}}},
+	}, Default: &model.Reply{Text: "Done."}}, b)
+	k.Post("probe the port")
+	k.Clock.Advance(2 * time.Minute)
+	go func() { <-b.started; k.L.Enqueue(ctx, "landing", "rows:\nlit: question 1") }()
+	k.Run()
+	k.Clock.Advance(2 * time.Minute)
+	k.Run()
+	k.Say("thanks, keep going")
+	close(b.release)
+	waitFor(t, func() bool { return jobState(k, "1") == "failed" })
+	k.Run()
+	var job, held string
+	k.S.DB.QueryRow(`SELECT call_id FROM calls WHERE job='1'`).Scan(&job)
+	k.S.DB.QueryRow(`SELECT call_id FROM calls WHERE state='held'`).Scan(&held)
+	if job == "" || held == "" {
+		t.Fatalf("the job's call %q and its repeat held %q: want both", job, held)
+	}
+	k.Say("try the other port")
+	_, r := counts(k, "probe port", "exit 2")
+	if c, ids := redos(k); c != 1 || ids[0] != job || r != 1 {
+		t.Fatalf("redos settled %v; exit 2 credited k=%d: want the job's call %s redone (not the held %s), k=1", ids, r, job, held)
+	}
+}

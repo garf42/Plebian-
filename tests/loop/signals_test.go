@@ -326,8 +326,10 @@ func TestRedoneNeverPastReadings(t *testing.T) {
 // leads the agent to redo its step, read and write its signals' counts by their key, the
 // step's and across all steps, two rows per distinct word, so each turn reads the same few
 // pages whatever the store has learned (a thousand signal rows on one store, a million on
-// the other); a turn that walks the signals, once or once per word, grows with them. The
-// reading is a few words, so one walk of the large store's signals outweighs the turn.
+// the other); a turn that walks the signals, once or once per word, grows with them. Each
+// also asks whether the reading's call became a job, by the call (jobs_call, n.loop D99),
+// so the jobs grow beside the signals. The reading is a few words, so one walk of either
+// on the large store outweighs the turn.
 func TestSettleFlat(t *testing.T) {
 	reading := []byte("notes/culvert.md: order the pipe")
 	settle, redo := map[int]float64{}, map[int]float64{}
@@ -339,6 +341,10 @@ func TestSettleFlat(t *testing.T) {
 		}, Default: &model.Reply{Text: "Nothing new."}}, shell{"grep -r culvert notes": {Reading: reading, Exit: 0}})
 		if _, err := k.S.DB.Exec(`WITH RECURSIVE i(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM i WHERE x < ?)
 INSERT INTO signals(step, signal, n, k) SELECT printf('run step%d', x % 997), printf('word%d', x), 30, x % 31 FROM i`, n); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := k.S.DB.Exec(`WITH RECURSIVE i(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM i WHERE x < ?)
+INSERT INTO jobs(id, turn, call_id, opener, state, result, exit_code) SELECT printf('past %d', x), 1000000000+x, 'call', 'owner', 'done', 'ok', 0 FROM i`, n); err != nil {
 			t.Fatal(err)
 		}
 		before := kit.Pages(t, k.S)
@@ -356,7 +362,7 @@ INSERT INTO signals(step, signal, n, k) SELECT printf('run step%d', x % 997), pr
 			}
 		}
 		if n == big {
-			walked = kit.Walk(t, k.S, "signals")
+			walked = kit.Walk(t, k.S, "signals", "jobs")
 		}
 	}
 	kit.Flat(t, "a turn that settles a reading", settle[small], settle[big], small, big, walked)

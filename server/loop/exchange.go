@@ -103,12 +103,13 @@ func (l *Loop) exchange(ctx context.Context, opener core.Opener, parts []core.Pa
 	// its job keeps this opener.
 	l.openedBy = opener
 	var lastFailed *core.Part
+	var lastFailedTurn int64 // the turn that sealed it
 	var lastFailedHeld bool
 	// A job that failed opens this turn: repeating its call word for word is held once.
 	for _, p := range parts {
 		if f := strings.Fields(p.Meta); p.Kind == core.PartJob && len(f) > 1 && f[1] != "0" {
-			if _, c, ok := l.jobCall(ctx, f[0]); ok {
-				lastFailed = &c
+			if t, c, ok := l.jobCall(ctx, f[0]); ok {
+				lastFailed, lastFailedTurn = &c, t
 			}
 		}
 	}
@@ -265,8 +266,13 @@ func (l *Loop) exchange(ctx context.Context, opener core.Opener, parts []core.Pa
 			l.S.DB.ExecContext(ctx, `INSERT INTO calls(turn, call_id, tool, class, state) VALUES(?,?,?,?, 'sealed')`, n, id, name, string(l.Tools.ClassOf(name, c.Text)))
 			// Held once: a call repeating word for word the one whose failure it answers, while
 			// its wording is struck (TP-07 circuit breaker).
-			held := lastFailed != nil && !lastFailedHeld && sameCall(*lastFailed, c) && (l.R == nil || l.R.Struck(ctx, c.Text))
-			rd := l.runOrDraft(ctx, n, opener, ownerEvent, v, c, held)
+			var hold *against
+			if lastFailed != nil && !lastFailedHeld && sameCall(*lastFailed, c) && (l.R == nil || l.R.Struck(ctx, c.Text)) {
+				fid, _, _ := strings.Cut(lastFailed.Meta, " ")
+				hold = &against{lastFailedTurn, fid}
+			}
+			held := hold != nil
+			rd := l.runOrDraft(ctx, n, opener, ownerEvent, v, c, hold)
 			if held {
 				lastFailedHeld = true
 			} else {
@@ -275,7 +281,7 @@ func (l *Loop) exchange(ctx context.Context, opener core.Opener, parts []core.Pa
 			readings = append(readings, rd)
 			if f := strings.Fields(rd.Meta); len(f) > 1 && f[1] != "0" && f[1] != "-" {
 				cc := c
-				lastFailed = &cc
+				lastFailed, lastFailedTurn = &cc, n
 			} else if !held {
 				lastFailed = nil
 			}
@@ -849,13 +855,20 @@ func reading(at, id string, exit int, class tools.Class, outside, heard bool, te
 	return core.Part{Kind: core.PartReading, Writer: core.Tool, At: at, Meta: fmt.Sprintf("%s %d %s %s %s", id, exit, strings.ReplaceAll(string(class), " ", "_"), o, h), Text: text}
 }
 
-// runOrDraft applies the draft rule to one sealed call and returns its reading.
-func (l *Loop) runOrDraft(ctx context.Context, turn int64, opener core.Opener, ownerEvent int64, v view, c core.Part, held bool) core.Part {
+// against is the call a repeat is held against: the turn that sealed it and its id.
+type against struct {
+	turn int64
+	id   string
+}
+
+// runOrDraft applies the draft rule to one sealed call and returns its reading. A held
+// repeat's call keeps the call it was held against, which its redo is of (redos).
+func (l *Loop) runOrDraft(ctx context.Context, turn int64, opener core.Opener, ownerEvent int64, v view, c core.Part, held *against) core.Part {
 	id, name, _ := strings.Cut(c.Meta, " ")
 	class := l.Tools.ClassOf(name, c.Text)
 	at := l.now()
-	if held {
-		l.S.DB.ExecContext(ctx, `UPDATE calls SET state='held' WHERE turn=? AND call_id=?`, turn, id)
+	if held != nil {
+		l.S.DB.ExecContext(ctx, `UPDATE calls SET state='held', held_turn=?, held_id=? WHERE turn=? AND call_id=?`, held.turn, held.id, turn, id)
 		l.emit(ctx, "step", map[string]any{"tool": name, "summary": "held: the same call just failed", "state": "held"}, turn)
 		return reading(at, id, 1, class, false, false, []byte("held: this is the call that just failed, word for word; it did not run. Issued once more, it runs."))
 	}

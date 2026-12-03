@@ -113,7 +113,7 @@ fixtures: `tests/underlay/` scripted moments (two spoken answers, an overheard g
   status: killed
 - D20: a loop scoring 0 (fewer than WakeLines lit lines) lights when the decoy line is 0, as it is once most decoys of the record light nothing, so every open loop lights on any landing
   kill_test: tests/underlay/decoy_test.go TestDecoyLineFromClosedLoops
-  negative_check: seen red (2026-12-03, local amd64 go test on wf/r8-underlay-fix, Land lighting on `score(l) >= line` alone, as 6b0a7e0 did) — decoy_test.go:139: with every decoy of eight days at 0, a landing ["the game was good" "okay great" "coffee later" "yeah"] opened 1 turns, want 0: fewer than 3 lit lines wake nothing whatever the line; again with tests/demons/n.underlay-D20.patch installed (2026-12-03, local amd64, the row demons.yml runs) at decoy_test.go:144, the same words
+  negative_check: seen red (2026-12-03, local amd64 go test on wf/r8-underlay-fix, Land lighting on `score(l) >= line` alone, as 6b0a7e0 did) — decoy_test.go:139: with every decoy of eight days at 0, a landing ["the game was good" "okay great" "coffee later" "yeah"] opened 1 turns, want 0: fewer than 3 lit lines wake nothing whatever the line; again with tests/demons/n.underlay-D20.patch installed (2026-12-03, local amd64, the row demons.yml runs) at decoy_test.go:144, the same words, and on the runner (demons run 47067048566 on 4820be5), the same line
   status: killed
 - D21: a loop's lit lines are counted across landings (every heard line, or each loop's lit lines carried from landing to landing), so lines parted between landings wake it
   kill_test: tests/underlay/split_test.go TestSplitLanding, TestPermuteDay
