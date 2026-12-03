@@ -104,6 +104,28 @@ func TestHeldDraftReleased(t *testing.T) {
 	}
 }
 
+// TP-07, n.loop D48 (second form): a draft is released on the question pool's line, the
+// store's own fit once the pool has the cold start's samples, not the cold start's day: a
+// draft waiting past the longest any question has stayed open, though under a day, is
+// released as an unrelated owner message's exchange ends.
+func TestHeldDraftReleasedOnLearnedLine(t *testing.T) {
+	s := &sends{}
+	k := kit.New(t, "anthropic", model.Script{Steps: []*model.Step{
+		{Match: `post bob the invoice`, Reply: &model.Reply{ToolCalls: []model.ToolCall{{Name: "mail_send", Input: []byte(`{"to":"bob@example.test","body":"the culvert invoice"}`)}}}},
+		{Match: `drafted`, Reply: &model.Reply{Text: "Drafted."}},
+	}, Default: &model.Reply{Text: "Nothing new."}}, s)
+	line := 10 * time.Minute
+	if _, err := k.S.DB.Exec(`INSERT INTO settings(key, value) VALUES('loop_held question', ?)`, fmt.Sprintf("%d %d", k.L.P.ColdStart, int64(line))); err != nil {
+		t.Fatal(err)
+	}
+	k.Say("post bob the invoice for the culvert")
+	k.Clock.Advance(time.Hour)
+	k.Say("how are the fence posts holding up after all that rain this week")
+	if states := draftStates(k); len(states) != 1 || states[0] != "released" || len(s.sent()) != 0 {
+		t.Fatalf("a draft held an hour past the question pool's line of %v: drafts %v, sent %d", line, states, len(s.sent()))
+	}
+}
+
 // TP-07, n.loop D34: once a step has the cold start's samples of how long its loops
 // stayed open, a redline of that step is released past the longest of them; a step with
 // no such history still holds its redline a day.
