@@ -14,16 +14,22 @@ release's notes give each scenario that state (n.proof D49).
       - the Status paragraph cites a server run ("run N (server)", "server run N") other
         than RUN_ID, or none; without --run, RUN_ID is the one it cites;
       - with --notes holding "- Pass:", "- Blocked:" or "- Fail:" lines (at the start of a
-        line, the state word in any case; ids and ranges, "A01–A18, A20"): the same for
+        line, a line ending at "\n" alone, read from the file as written (no newline
+        translation, a UTF-8 BOM dropped), holding one state word and no other break, the
+        state word in any case; ids and ranges,
+        "A01–A18, A20", the dash en or hyphen): the same for
         those lines (a scenario on two of them, or twice on one, is a disagreement), and the
-        notes must cite RUN_ID too; notes naming a scenario (A01…) in no such line are
-        refused, so a state written in another form is never published unread; notes
-        naming none, or a tag message, are not read;
-      - with --sha: the run is not a push run of server.yml whose head commit is SHA. The
-        rule is exact: the run cited tested the very commit released (release.yml, on a
-        release asked through release/next, whose commit carries the README and notes), so
-        a state is never carried over from a run of another tree; a pull_request run has the
-        PR head as its head commit but tested refs/pull/N/merge, another tree.
+        notes must cite RUN_ID too; with --notes, a scenario id (A01…) on any other line is
+        refused, one DISAGREE each, so a state written anywhere else ("A15 passes now") is
+        never published unread; notes naming none, or a tag message, are not read;
+      - with --sha: the run is not a push run of server.yml whose head commit is SHA, or the
+        latest attempt of its gate jobs "server (amd64)" and "server (arm64)" did not both
+        conclude success (the Release gate red: a test of the proof, or A01–A03, not pass;
+        n.proof D53). The rule is exact: the run cited tested the very commit released
+        (release.yml, on a release asked through release/next, whose commit carries the
+        README and notes), so a state is never carried over from a run of another tree; a
+        pull_request run has the PR head as its head commit but tested
+        refs/pull/N/merge, another tree.
 """
 import json
 import re
@@ -33,7 +39,10 @@ import sys
 ARCHES = ("amd64", "arm64")
 STATES = ("pass", "fail", "blocked")
 SERVER_RUN = re.compile(r"\brun (\d+) \(server\)|\bserver run (\d+)")
-NOTE_LINE = re.compile(r"^- (Pass|Blocked|Fail): (.*)$", re.M | re.I)
+# One state per line: no second state word on it, and no break str.splitlines splits on but a
+# CR that ends it (CRLF), so "- Pass: A01, Fail: A15" or "- Pass: A01<U+2028>- Fail: A15" is no
+# state line and its ids are refused, never read under the first state (D49).
+NOTE_LINE = re.compile(r"- (Pass|Blocked|Fail): ((?:(?!(?:pass|blocked|fail):)[^\r\x0b\x0c\x1c-\x1e\x85\u2028\u2029])*)\r?", re.I)
 SCENARIO = re.compile(r"\bA\d\d\b")
 ID_RANGE = re.compile(r"\bA(\d\d)(?:\s*[–-]\s*A(\d\d))?")
 
@@ -43,8 +52,9 @@ def gh(path):
 
 
 def fetch(run_id):
-    """The run (its json: head_sha, path, event) and {arch: summary or None}; a log that
-    cannot be fetched gives None, which compare refuses."""
+    """The run (its json: head_sha, path, event; and gate: {job name: conclusion} of the
+    latest attempt's gate jobs) and {arch: summary or None}; a log that cannot be fetched
+    gives None, which compare refuses."""
     run = json.loads(gh(f"repos/{{owner}}/{{repo}}/actions/runs/{run_id}"))
     jobs, page = [], 1
     while True:
@@ -53,10 +63,11 @@ def fetch(run_id):
         if len(jobs) >= b["total_count"] or not b["jobs"]:
             break
         page += 1
-    summaries = {}
+    summaries, run["gate"] = {}, {}
     for arch in ARCHES:
         summaries[arch] = None
         for j in (j for j in jobs if j["name"] == f"server ({arch})"):
+            run["gate"][j["name"]] = j.get("conclusion")
             try:
                 summaries[arch] = summary(gh(f"repos/{{owner}}/{{repo}}/actions/jobs/{j['id']}/logs").decode("utf-8", "replace"))
             except subprocess.CalledProcessError:
@@ -88,13 +99,30 @@ def table(readme):
     return sec, rows
 
 
+def lines(notes):
+    """The notes' lines, split on "\n" alone (not on a lone CR, U+2028 or the others
+    str.splitlines splits on), read by state_lines and outside alike, so a line is a state
+    line for both or for neither (D49)."""
+    return notes.split("\n")
+
+
+def state_lines(notes):
+    return [m.groups() for m in map(NOTE_LINE.fullmatch, lines(notes)) if m]
+
+
 def notes_rows(notes):
     rows = {}
-    for state, ids in NOTE_LINE.findall(notes):
+    for state, ids in state_lines(notes):
         for a, b in ID_RANGE.findall(ids):
             for n in range(int(a), int(b or a) + 1):
                 rows.setdefault(f"A{n:02d}", []).append(state.lower())
     return rows
+
+
+def outside(notes):
+    """A scenario id on a line of the notes that is no state line, one disagreement each (D49)."""
+    return [f"{a}: in the notes outside a state line (\"- Pass: \", \"- Blocked: \" or \"- Fail: \"), in {line.strip()!r}"
+            for line in lines(notes) if not NOTE_LINE.fullmatch(line) for a in SCENARIO.findall(line)]
 
 
 def cited(text):
@@ -130,10 +158,9 @@ def disagreements(run_id, summaries, readme, notes=None, run=None, sha=None):
     if c != {run_id}:
         out.append(f"README.md's Status paragraph cites server run {', '.join(sorted(c)) or 'none'}, not {run_id}")
     out += compare("README.md", rows, run_id, summaries)
-    if notes is not None and not NOTE_LINE.search(notes) and SCENARIO.search(notes):
-        out.append('the notes name a scenario in no line read as a state: "- Pass: ", "- Blocked: " or "- Fail: " '
-                   'at the start of a line, then its ids')
-    if notes is not None and NOTE_LINE.search(notes):
+    if notes is not None:
+        out += outside(notes)
+    if notes is not None and state_lines(notes):
         c = cited(notes)
         if c != {run_id}:
             out.append(f"the notes cite server run {', '.join(sorted(c)) or 'none'}, not {run_id}")
@@ -145,6 +172,10 @@ def disagreements(run_id, summaries, readme, notes=None, run=None, sha=None):
             out.append(f"server run {run_id} is a {run['event']} run, not a push run of the commit released")
         if run["head_sha"] != sha:
             out.append(f"server run {run_id} tested {run['head_sha']}, not {sha}, the commit released")
+        for job in (f"server ({a})" for a in ARCHES):
+            c = run.get("gate", {}).get(job)
+            if c != "success":
+                out.append(f"server run {run_id}'s gate job {job} concluded {c}, not success")
     return out
 
 
@@ -159,7 +190,7 @@ def main(argv):
         if set(opts) - {"--run", "--notes", "--sha"}:
             sys.exit(__doc__)
         readme = open(argv[1], encoding="utf-8").read()
-        notes = open(opts["--notes"], encoding="utf-8").read() if "--notes" in opts else None
+        notes = open(opts["--notes"], encoding="utf-8-sig", newline="").read() if "--notes" in opts else None
         run_id = opts.get("--run")
         if run_id is None:
             c = cited(table(readme)[0])

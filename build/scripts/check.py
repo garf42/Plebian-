@@ -353,28 +353,105 @@ def check_workflows(repo, errors):
                     errors.append(f"workflow {wf.name} job {job}: line {n} reads steps.{sid}, a step at or after its own")
 
 
-ACC_TEST = re.compile(r"^func (Test\w+)\(", re.M)
-SHARDS = re.compile(r"^\s*shard:\s*\[(.*)\]\s*$", re.M)
-RUN_FLAG = re.compile(r"-(?:test\.)?run '([^']+)'")
-
-
 def check_acceptance_runs(repo, errors):
     """Every func Test* in tests/acceptance/*_test.go but TestMain is run by server.yml: matched
     whole by one of the acceptance matrix's shards (run as -run '^(<shard>)$') or by a literal
     -run / -test.run pattern elsewhere in it (the pi job's). tests/acceptance is its own module,
     so a test no pattern reaches runs nowhere but demons.yml (TestSitesKeyedBySite: n.proof D51).
+    The patterns and tests are read by compare_runs.acceptance, the gate's own reading (D52).
     shortcut: a pattern is read as Python re and a test name as one level (no '/'), which holds
     for every pattern server.yml has; read Go's -run splitting if a pattern names subtests."""
-    wf = repo / ".github" / "workflows" / "server.yml"
-    text = wf.read_text() if wf.exists() else ""
-    pats = []
-    for line in SHARDS.findall(text):
-        pats += [f"^({p})$" for p in re.findall(r"'([^']*)'", line)]
-    pats += [p for p in RUN_FLAG.findall(text) if "${{" not in p]
-    for f in sorted((repo / "tests" / "acceptance").glob("*_test.go")):
-        for name in ACC_TEST.findall(f.read_text()):
-            if name != "TestMain" and not any(re.search(p, name) for p in pats):
-                errors.append(f"tests/acceptance/{f.name} {name}: no shard or -run pattern of server.yml runs it (n.proof D51)")
+    spec = importlib.util.spec_from_file_location(
+        "compare_runs", Path(__file__).resolve().parents[2] / "tests" / "acceptance" / "compare_runs.py")
+    cr = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(cr)
+    try:
+        shards, runs, tests = cr.acceptance(repo)
+    except OSError as e:
+        errors.append(f"server.yml or tests/acceptance cannot be read: {e} (n.proof D51)")
+        return
+    for f, name in tests:
+        if not any(re.search(p, name) for p in shards + runs):
+            errors.append(f"tests/acceptance/{f} {name}: no shard or -run pattern of server.yml runs it (n.proof D51)")
+
+
+RELEASE_CHECK = re.compile(r'^\s*python3 -I tests/acceptance/status\.py check README\.md .*--sha "\$SHA"\s*$', re.M)
+
+
+def check_release_sha(repo, errors):
+    """release.yml runs status.py check README.md with --sha "$SHA", without which the
+    cited run's event, head commit and gate jobs' conclusions are never read (n.proof D53)."""
+    try:
+        text = (Path(repo) / ".github" / "workflows" / "release.yml").read_text()
+    except OSError as e:
+        errors.append(f"release.yml cannot be read: {e} (n.proof D53)")
+        return
+    if not RELEASE_CHECK.search(text):
+        errors.append('release.yml runs no `python3 -I tests/acceptance/status.py check README.md … --sha "$SHA"` (n.proof D53)')
+
+
+GATE_RUN = "python3 -I tests/acceptance/compare_runs.py gate results.txt"
+
+
+# The keys server.yml's workflow, server job and its steps hold, none of which lets a failing step
+# leave the job green (continue-on-error, shell, defaults, env, working-directory and
+# timeout-minutes can, so none of them is here) (n.proof D54).
+GATE_KEYS = {0: {"name", "on", "permissions", "concurrency", "jobs"},
+             4: {"needs", "if", "strategy", "runs-on", "steps"},
+             8: {"name", "uses", "with", "if", "run"}}
+
+
+def yaml_keys(lines, indent):
+    """(key, value) of each line at this indent that is no comment; a line that is no plain
+    `key: value` (a flow mapping, a quoted key) is (the line, None), so no allowed key matches.
+    Lines are split on "\n" alone (read_text has made CR and CRLF "\n", YAML's line breaks), so
+    a U+2028 or form feed never ends a line here that the workflow's reader reads on."""
+    out = []
+    for ln in lines:
+        if ln.strip(" \t") and not ln.lstrip().startswith("#") and len(ln) - len(ln.lstrip(" ")) == indent:
+            m = re.fullmatch(r" *([\w-]+):(?:[ \t]+(.*?))?[ \t]*", ln)
+            out.append((m.group(1), m.group(2) or "") if m else (ln.strip(), None))
+    return out
+
+
+def check_release_gate(repo, errors):
+    """server.yml's server job runs the Release gate so that its red fails the job: the job
+    runs under `if: always()`, a step of it is exactly `if: always()` and `run: GATE_RUN` (each
+    alone on its line at the step's indent, nothing continued below), and the workflow, the job
+    and its steps hold no key outside GATE_KEYS; '|| true', continue-on-error, a shell or
+    defaults that exit 0, `if: false`, or no gate step left the job green on a red gate, and
+    status.py --sha reads the job's success (n.proof D54). Read line by line, as
+    check_workflows reads: jobs at two spaces, their keys at four, steps as '- ' at six, a
+    step's keys at eight; only the lines after `steps:` up to the job's next key are steps."""
+    try:
+        text = (Path(repo) / ".github" / "workflows" / "server.yml").read_text()
+    except OSError as e:
+        errors.append(f"server.yml cannot be read: {e} (n.proof D54)")
+        return
+    job = re.search(r"^  server:\n((?:(?: {4}.*|[ \t]*)\n)*)", text, re.M)
+    body = job.group(1) if job else ""
+    m = re.search(r"^    steps:[ \t]*\n", body, re.M)
+    head, steps = (body[:m.start()], body[m.end():]) if m else (body, "")
+    rest = re.search(r"^ {0,4}[^ #\n]", steps, re.M)
+    if rest:
+        head, steps = head + steps[rest.start():], steps[:rest.start()]
+    job_keys = yaml_keys(head.split("\n"), 4)
+    found = [("the workflow", yaml_keys(text.split("\n"), 0), GATE_KEYS[0]), ("the server job", job_keys, GATE_KEYS[4])]
+    gate = False
+    for step in re.split(r"^      - ", steps, flags=re.M)[1:]:
+        lines = ("        " + step).split("\n")
+        keys = yaml_keys(lines, 8)
+        found.append((f"the server job's step `{lines[0].strip()}`", keys, GATE_KEYS[8]))
+        gate |= sorted(kv for kv in keys if kv[0] in ("if", "run")) == [("if", "always()"), ("run", GATE_RUN)] and all(
+            not ln.strip(" \t") or len(ln) - len(ln.lstrip(" ")) == 8 for ln in lines)
+    for where, keys, allowed in found:
+        for k, v in keys:
+            if k not in allowed:
+                errors.append(f"server.yml: {where} has `{k}`, which can leave a failing step's job green (n.proof D54)")
+    if [v for k, v in job_keys if k == "if"] != ["always()"]:
+        errors.append("server.yml's server job does not run under `if: always()` alone (n.proof D54)")
+    if not gate:
+        errors.append(f"server.yml's server job has no step whose run is `{GATE_RUN}` alone, under `if: always()` alone (n.proof D54)")
 
 
 def check_gaps(path, phase, declared, errors, warnings):
@@ -665,6 +742,8 @@ def main(argv):
     check_prefab_probes(load_jsonl(root / "prefabs.jsonl", errors), root.resolve().parent, errors)
     check_workflows(root.resolve().parent, errors)
     check_acceptance_runs(root.resolve().parent, errors)
+    check_release_sha(root.resolve().parent, errors)
+    check_release_gate(root.resolve().parent, errors)
     check_gaps(root / "gaps.md", phase, declared, errors, warnings)
     check_ledger(load_jsonl(root / "ledger.jsonl", errors), clause_ids, errors, warnings)
     check_first_red(root, errors)

@@ -7,6 +7,25 @@ gate holds (gate)."""
 import json
 import re
 import sys
+from pathlib import Path
+
+ACC_TEST = re.compile(r"^func (Test\w+)\(", re.M)
+SHARDS = re.compile(r"^\s*shard:\s*\[(.*)\]\s*$", re.M)
+RUN_FLAG = re.compile(r"-(?:test\.)?run '([^']+)'")
+
+
+def acceptance(repo):
+    """What server.yml runs of tests/acceptance, read from the repository at repo: the
+    acceptance matrix's shards (each as '^(<shard>)$', as the job runs it), its other literal
+    -run / -test.run patterns (the pi job's), and (file, test) for every func Test* in
+    tests/acceptance/*_test.go but TestMain. Raises OSError when server.yml or a test file
+    cannot be read. Read by build/scripts/check.py (n.proof D51) and by gate (D52)."""
+    text = (Path(repo) / ".github" / "workflows" / "server.yml").read_text()
+    shards = [f"^({p})$" for line in SHARDS.findall(text) for p in re.findall(r"'([^']*)'", line)]
+    runs = [p for p in RUN_FLAG.findall(text) if "${{" not in p]
+    tests = [(f.name, t) for f in sorted((Path(repo) / "tests" / "acceptance").glob("*_test.go"))
+             for t in ACC_TEST.findall(f.read_text()) if t != "TestMain"]
+    return shards, runs, tests
 
 
 def parse(path):
@@ -41,12 +60,33 @@ def parse(path):
 GATE = ("TestA01", "TestA02", "TestA03")
 
 
-def gate(summary):
+def gate(summary, expected):
     """What fails the release gate (n.proof D50): of A01–A03 and of every test that is not a
     scenario (TestA and two digits), a test about the proof itself, those not pass in both
-    runs; blocked (skipped) is not pass. Any other scenario's red is not a gate."""
-    return [t for t in sorted(set(summary) | set(GATE))
+    runs; blocked (skipped) is not pass. A test of the proof in expected (the tests a shard
+    runs) and absent from the SUMMARY, which printed no result in either run, is not pass
+    either (D52). Any other scenario's red or absence is not a gate."""
+    return [t for t in sorted(set(summary) | set(GATE) | set(expected))
             if (t in GATE or not re.fullmatch(r"TestA\d\d", t)) and summary.get(t) != "pass"]
+
+
+def check_gate(results, repo):
+    """compare_runs.py gate: exit 1 unless the gate holds on the SUMMARY line in results,
+    expecting every test a shard of repo's server.yml matches whole; it fails closed when
+    server.yml or the tests cannot be read or no shard matches a test (D52)."""
+    try:
+        shards, _, tests = acceptance(repo)
+    except OSError as e:
+        print(f"gate: red: what the shards run cannot be read: {e}")
+        return 1
+    expected = [t for _, t in tests if any(re.search(p, t) for p in shards)]
+    if not expected:
+        print("gate: red: no shard of server.yml matches a test of tests/acceptance")
+        return 1
+    s = json.loads([l for l in open(results, encoding="utf-8") if l.startswith("SUMMARY ")][0][8:])
+    bad = gate(s, expected)
+    print("gate:", "red " + " ".join(f"{t}={s.get(t)}" for t in bad) if bad else "green")
+    return 1 if bad else 0
 
 
 def main(a, b):
@@ -75,8 +115,5 @@ def main(a, b):
 
 if __name__ == "__main__":
     if sys.argv[1] == "gate":
-        s = json.loads([l for l in open(sys.argv[2], encoding="utf-8") if l.startswith("SUMMARY ")][0][8:])
-        bad = gate(s)
-        print("gate:", "red " + " ".join(f"{t}={s.get(t)}" for t in bad) if bad else "green")
-        sys.exit(1 if bad else 0)
+        sys.exit(check_gate(sys.argv[2], Path(__file__).resolve().parents[2]))
     sys.exit(main(sys.argv[1], sys.argv[2]))
