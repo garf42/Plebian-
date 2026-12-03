@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"embed"
 	"encoding/hex"
+	"fmt"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -85,35 +86,56 @@ func source(name string) *parsedFile {
 	return p
 }
 
-// stampAt is the stamp of the Check call with this id at the caller's line, skip frames up;
-// "" when it cannot be found, which first_red.py counts for no assertion.
-func stampAt(skip int, id string) string {
+// siteAt is the site key and stamp of the Check call with this id at the caller's line,
+// skip frames up; "" for both when it cannot be found, which first_red.py counts for no
+// assertion.
+func siteAt(skip int, id string) (string, string) {
 	_, file, line, ok := runtime.Caller(skip + 1)
 	if !ok {
-		return ""
+		return "", ""
 	}
-	return source(filepath.Base(file)).stamp(id, line)
+	return source(filepath.Base(file)).site(id, line)
+}
+
+// site is the key and stamp of the Check call with this id whose text spans line.
+func (p *parsedFile) site(id string, line int) (string, string) {
+	if p.file == nil {
+		return "", ""
+	}
+	for call, cid := range CheckCalls(p.src, p.fset, p.file) {
+		if cid == id && p.fset.Position(call.Pos()).Line <= line && line <= p.fset.Position(call.End()).Line {
+			return SiteKey(p.fset, call), Stamp(p.src, call, p.fset)
+		}
+	}
+	return "", ""
 }
 
 // stamp is the stamp of the Check call with this id whose text spans line.
 func (p *parsedFile) stamp(id string, line int) string {
-	if p.file == nil {
-		return ""
-	}
-	for call, cid := range CheckCalls(p.src, p.fset, p.file) {
-		if cid == id && p.fset.Position(call.Pos()).Line <= line && line <= p.fset.Position(call.End()).Line {
-			return Stamp(p.src, call, p.fset)
-		}
-	}
-	return ""
+	_, st := p.site(id, line)
+	return st
 }
 
-// Sites is every c.Check site a scenario's Assert reaches, stamp → assertion id: the calls in
-// the Assert of the Scenario its register call holds, and in each package function or method
-// that code hands its *C to, transitively (assertA04, assertA05). The harness's own
+// SiteKey names one c.Check call by where it is written: file:line:column of its Check
+// (first_red.py sites prints the same), so two calls whose predicates read alike, in a
+// scenario and in a helper, are two sites (n.proof D34). C.Seen and Sites both key by it.
+func SiteKey(fset *token.FileSet, call *ast.CallExpr) string {
+	pos := fset.Position(call.Fun.(*ast.SelectorExpr).Sel.Pos())
+	return fmt.Sprintf("%s:%d:%d", filepath.Base(pos.Filename), pos.Line, pos.Column)
+}
+
+// Site is one c.Check call: its assertion id and the stamp of its predicate.
+type Site struct{ ID, Stamp string }
+
+// Sites is every c.Check site a scenario's Assert reaches, by SiteKey: the calls in the
+// Assert of the Scenario its register call holds, and in each package function or method
+// that code hands its *C to by name, transitively (assertA04, assertA05). The harness's own
 // VersionIsCommit, which Run calls and no Assert does, is not among them. Undriven fails
-// while any of them goes unevaluated on an empty store.
-func Sites(id string) map[string]string {
+// while any of them goes unevaluated on an empty store; TestSitesReachEveryAssertion fails
+// while a site first_red.py finds is reached by none (a helper called through a value).
+func Sites(id string) map[string]Site { return sitesIn(sources, id) }
+
+func sitesIn(fsys fs.FS, id string) map[string]Site {
 	type body struct {
 		p    *parsedFile
 		node ast.Node
@@ -121,10 +143,14 @@ func Sites(id string) map[string]string {
 	}
 	decls := map[string][]body{} // functions and methods taking a *C, by name
 	var queue []body
-	names, _ := fs.Glob(sources, "*.go")
+	names, _ := fs.Glob(fsys, "*.go")
 	for _, name := range names {
-		p := source(name)
-		if p.file == nil {
+		src, err := fs.ReadFile(fsys, name)
+		if err != nil {
+			continue
+		}
+		p := &parsedFile{src: src, fset: token.NewFileSet()}
+		if p.file, _ = parser.ParseFile(p.fset, name, src, 0); p.file == nil {
 			continue
 		}
 		for _, d := range p.file.Decls {
@@ -139,7 +165,7 @@ func Sites(id string) map[string]string {
 			return true
 		})
 	}
-	out, done := map[string]string{}, map[ast.Node]bool{}
+	out, done := map[string]Site{}, map[ast.Node]bool{}
 	for len(queue) > 0 {
 		b := queue[0]
 		queue = queue[1:]
@@ -148,7 +174,7 @@ func Sites(id string) map[string]string {
 		}
 		done[b.node] = true
 		for call, aid := range CheckCalls(b.p.src, b.p.fset, b.node) {
-			out[Stamp(b.p.src, call, b.p.fset)] = aid
+			out[SiteKey(b.p.fset, call)] = Site{aid, Stamp(b.p.src, call, b.p.fset)}
 		}
 		ast.Inspect(b.node, func(n ast.Node) bool {
 			call, ok := n.(*ast.CallExpr)

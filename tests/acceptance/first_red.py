@@ -15,7 +15,7 @@ nothing and check.py names it.
   first_red.py add LOG... --where TEXT   a local run's go test -v or flutter test output
   first_red.py missing                   assertions with no first_red; exit 1 if any
   first_red.py stamps                    every Go site's id and stamp (TestCheckStamps reads it)
-  first_red.py sites                     every Go site's scenario ('*' for a helper's), id and stamp
+  first_red.py sites                     every Go site's scenario ('*' for a helper's), id, stamp, place
   first_red.py dart                      writes app/test/support/seam_stamps.dart
 
 An assertion is a c.Check("<id>", ...) site in this directory's Go sources, or a
@@ -160,10 +160,17 @@ def stamp(predicate):
 def sites(files=None):
     """(scenario or '*', assertion id, stamp) for every c.Check site in the sources, or in
     files ({name: text})."""
+    return {r[:3] for r in placed(files)}
+
+
+def placed(files=None):
+    """sites() with each site's place, file:line:column of its Check (byte column, as Go's
+    token.Position and stamp.go's SiteKey count it), so sites whose predicates read alike
+    are told apart (n.proof D34)."""
     out = set()
     if files is None:
         files = {p.name: p.read_text() for p in sorted(HERE.glob("*.go"))}
-    for s in files.values():
+    for name, s in files.items():
         blocks = []
         for m in re.finditer(r"register\(Scenario\{", s):
             i, depth = m.end(), 1
@@ -174,11 +181,14 @@ def sites(files=None):
             blocks.append((m.start(), i, sid.group(1)))
         for m in re.finditer(r'\.Check(\()"([^"]+)"', s):
             owner = [b[2] for b in blocks if b[0] <= m.start() < b[1]]
-            out.add((owner[0] if owner else "*", m.group(2), stamp(call_args(s, m.start(1))[1])))
+            k = m.start() + 1  # the C of Check
+            ls = s.rfind("\n", 0, k) + 1
+            at = f"{name}:{s.count(chr(10), 0, k) + 1}:{len(s[ls:k].encode()) + 1}"
+            out.add((owner[0] if owner else "*", m.group(2), stamp(call_args(s, m.start(1))[1]), at))
     return out
 
 
-DART_CHECK = re.compile(r"\bcheck(\()\s*'(A\d\d)',\s*'([a-z0-9_]+)',")
+DART_CHECK = re.compile(r"""\bcheck(\()\s*(['"])(A\d\d)\2,\s*(['"])([a-z0-9_]+)\4,""")
 
 
 def dart_sites(text=None):
@@ -186,7 +196,7 @@ def dart_sites(text=None):
     in the app's A05/A06 halves, the stamp computed from the predicate as for a c.Check call."""
     if text is None:
         text = SEAM.read_text() if SEAM.exists() else ""
-    return {(m.group(2), m.group(3), stamp(call_args(text, m.start(1))[2])) for m in DART_CHECK.finditer(text)}
+    return {(m.group(3), m.group(5), stamp(call_args(text, m.start(1))[2])) for m in DART_CHECK.finditer(text)}
 
 
 def dart_stamps(text=None):
@@ -219,8 +229,8 @@ def main(argv):
             print(line)
         return 0
     if cmd == "sites":
-        for sc, a, st in sorted(sites()):
-            print(sc, a, st)
+        for sc, a, st, at in sorted(placed()):
+            print(sc, a, st, at)
         return 0
     if cmd == "dart":
         SEAM_STAMPS.write_text(dart_stamps())

@@ -67,9 +67,9 @@ func Undriven(t *testing.T, id string) {
 		t.Fatalf("%s: %v hold on an empty store", id, c.Passed)
 	}
 	var unseen []string
-	for stamp, aid := range sites {
-		if !c.Seen[stamp] {
-			unseen = append(unseen, aid+"@"+stamp)
+	for key, site := range sites {
+		if !c.Seen[key] {
+			unseen = append(unseen, site.ID+"@"+site.Stamp)
 		}
 	}
 	if len(unseen) > 0 {
