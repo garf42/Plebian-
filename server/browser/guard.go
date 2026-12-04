@@ -354,7 +354,9 @@ func (g *Guard) Settle(ctx context.Context) {
 }
 
 // raise drafts a group no open action adds to any more (Step and Settle moved past it
-// under the lock), so the draft shows every request it will ever release. A group that
+// under the lock), so the draft shows every request it will ever release. Step and
+// Settle come from the one browse task a Box runs at a time (Browse.Run), so no two
+// raises overlap and a group is raised once, as one draft. A group that
 // cannot be drafted is failed in the page: held with no draft, nothing could release it.
 func (g *Guard) raise(ctx context.Context, group int64) {
 	g.mu.Lock()

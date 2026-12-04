@@ -43,7 +43,7 @@ type Box struct {
 	session *mcp.ClientSession
 	work    string // Playwright MCP's working directory while the browser is open
 	live    *Live
-	busy    int // browse tasks running
+	busy    int // browse tasks running: at most one (Browse.Run)
 	viewers int // live views open
 }
 
@@ -208,7 +208,13 @@ func (bw Browse) Run(ctx context.Context, in json.RawMessage) (tools.Result, err
 	if err != nil {
 		return tools.Result{Reading: []byte(err.Error()), Exit: 1}, nil
 	}
+	// One task at a time: two would share the guard's one open action (Step, Settle) and
+	// Playwright MCP's one page, so the second is refused (G011).
 	bw.B.mu.Lock()
+	if bw.B.busy > 0 {
+		bw.B.mu.Unlock()
+		return tools.Result{Reading: []byte("another browse task is running in the box's browser: one runs at a time, so this one is refused until it ends"), Exit: 1}, nil
+	}
 	bw.B.busy++
 	bw.B.mu.Unlock()
 	defer func() {
