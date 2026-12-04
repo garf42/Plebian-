@@ -181,13 +181,16 @@ func (l *Loop) exchange(ctx context.Context, opener core.Opener, parts []core.Pa
 		}
 		if err != nil {
 			l.emit(ctx, "step", map[string]any{"tool": "model", "summary": err.Error(), "state": "failed"}, 0)
-			if errors.Is(err, errCeiling) {
-				// Words that alone pass the ceiling are neither cut (TP-08) nor sent (TP-T4),
-				// and no later pass makes them fit: the owner's messages of this opening are
-				// taken at turn 0 (no turn is numbered 0), kept as received, so the turn fails
-				// once and the next message is answered. Past round 0 ownerIDs is empty.
+			if errors.Is(err, errCeiling) && len(ownerIDs) > 0 && l.alone(ctx, routes, parts) {
+				// Words that alone pass every route's ceiling are neither cut (TP-08) nor sent
+				// (TP-T4), and no later pass makes them fit: the owner's messages of this opening
+				// are taken at turn 0 (no turn is numbered 0), kept as received, so the turn
+				// fails once and the next message is answered. Past round 0 ownerIDs is empty.
+				// Any other failure leaves them untaken, asked again at the next pass.
 				for _, id := range ownerIDs {
-					l.S.DB.ExecContext(ctx, `UPDATE owner_messages SET turn=0 WHERE id=?`, id)
+					if _, err := l.S.DB.ExecContext(ctx, `UPDATE owner_messages SET turn=0 WHERE id=?`, id); err != nil {
+						l.Log.Printf("owner message %d past the ceiling, left untaken: %v", id, err)
+					}
 				}
 			}
 			return err
@@ -350,15 +353,16 @@ func (l *Loop) inView(start int, opener core.Opener, parts []core.Part) view {
 // call assembles the request for each route in order and sends it within the retry
 // window; past it, the next route takes the turn, re-assembled within its own budget.
 func (l *Loop) call(ctx context.Context, routes []models.Route, start int, spots [][]byte, thinking map[int][]models.Block, parts []core.Part) (models.Response, models.Route, error) {
-	var lastErr error
-	ceilingHit, retried := false, -1 // retried: the route asked again once
-	counted := 0                     // the model's own count of the request it refused
+	errs := make([]error, len(routes)) // each route's last failure,
+	past := make([]bool, len(routes))  // and whether it was past the route's own ceiling
+	retried := -1                      // the route asked again once
+	counted := 0                       // the model's own count of the request it refused
 	for i := 0; i < len(routes); i++ {
 		rt := routes[i]
 		req := l.build(ctx, rt, start, spots, thinking, parts)
 		n, err := l.Counter.Count(ctx, &rt.Provider, req)
 		if err != nil {
-			lastErr = err
+			errs[i], past[i] = err, false
 			continue
 		}
 		if retried == i {
@@ -368,8 +372,7 @@ func (l *Loop) call(ctx context.Context, routes []models.Route, start int, spots
 		// limit leaves after the request, within the model's output cap, and the ceiling a
 		// request may reach leaves at least the room the model's replies take.
 		if ceiling := l.Counter.Ceiling(rt.Model, l.P.BudgetCeiling); n > ceiling {
-			lastErr = fmt.Errorf("request of %d tokens passes the ceiling %d", n, ceiling)
-			ceilingHit = true
+			errs[i], past[i] = fmt.Errorf("request of %d tokens passes the ceiling %d", n, ceiling), true
 			continue
 		}
 		req.MaxTokens = l.Counter.MaxTokens(rt.Model, n, l.P.BudgetCeiling)
@@ -377,7 +380,7 @@ func (l *Loop) call(ctx context.Context, routes []models.Route, start int, spots
 		l.lastN = n
 		resp, err := models.SendWithin(ctx, &rt.Provider, req, l.window(ctx), l.Clock, nil)
 		if err != nil {
-			lastErr = err
+			errs[i], past[i] = err, false
 			// A refusal that names the model's limit, its own count or its output cap is
 			// learned, and the same route is asked again under what it taught.
 			var me *models.Error
@@ -396,14 +399,40 @@ func (l *Loop) call(ctx context.Context, routes []models.Route, start int, spots
 		l.S.SetSetting(ctx, "counter", string(l.Counter.MarshalState()))
 		return resp, rt, nil
 	}
-	if ceilingHit {
-		lastErr = fmt.Errorf("%w: %v", errCeiling, lastErr)
+	// A route that failed otherwise names the failure (an outage is no ceiling); past the
+	// first route's own ceiling it is errCeiling.
+	var err error
+	for i, e := range errs {
+		if e != nil && (err == nil || !past[i]) {
+			err = e
+		}
 	}
-	return models.Response{}, models.Route{}, lastErr
+	if past[0] {
+		err = fmt.Errorf("%w: %v", errCeiling, err)
+	}
+	return models.Response{}, models.Route{}, err
 }
 
-// errCeiling is a request no route could take within its ceiling.
+// errCeiling is a request the first route refused past its own ceiling, which a fold for
+// that route (ceiling) may bring within it; a route that failed otherwise names its failure.
 var errCeiling = errors.New("past the ceiling")
+
+// alone reports whether the inbound on its own passes every route's ceiling: the tool list,
+// the system rules and the inbound as filled to the line, with no strata, tail or spotlight.
+// Only then can no fold, fill or later pass bring the request within one (TP-08: the
+// owner's words are never cut); past it only by what came before, it waits for a route.
+func (l *Loop) alone(ctx context.Context, routes []models.Route, parts []core.Part) bool {
+	if c, ok := l.cuts[l.tailFrom+int64(len(l.tail))]; ok {
+		parts = c
+	}
+	for _, rt := range routes {
+		n, err := l.Counter.Count(ctx, &rt.Provider, assemble.Build(assemble.Input{Model: rt.Model.ID, Tools: l.Tools.Band(), Inbound: parts}, l.P))
+		if err != nil || n <= l.Counter.Ceiling(rt.Model, l.P.BudgetCeiling) {
+			return false
+		}
+	}
+	return true
+}
 
 // foldOnOpen folds the tail into recent strata as an exchange opens, when the request
 // would pass B; the newest sheet never folds (TP-05). Within an exchange nothing folds

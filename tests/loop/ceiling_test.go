@@ -3,7 +3,9 @@ package loop_test
 import (
 	"encoding/json"
 	"fmt"
+	"net/http"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -118,5 +120,93 @@ func TestRefusedMessageAnsweredByNoTurn(t *testing.T) {
 	fmt.Sscan(k.S.Setting(ctx, "usual_gap"), &gaps)
 	if gaps != 0 {
 		t.Fatalf("the usual gap read %d gaps, want 0: no two messages were gathered into one turn", gaps)
+	}
+}
+
+// smallRoute is the kit's route with a context of 15K (TestExchangeAtCeilingFolds): a request
+// holding words of four times as many bytes passes its ceiling at the fixture's 4 bytes a token.
+func smallRoute(k *kit.Kit) models.Route {
+	rt := k.Route
+	rt.Model.Context = 15000
+	return rt
+}
+
+func setRoutes(k *kit.Kit, rs ...models.Route) {
+	b, _ := json.Marshal(rs)
+	k.S.SetSetting(ctx, "routes", string(b))
+}
+
+// takenAt reads the turn an owner message was taken at (nil: untaken).
+func takenAt(k *kit.Kit, text string) *int64 {
+	var turn *int64
+	k.S.DB.QueryRow(`SELECT turn FROM owner_messages WHERE text=?`, text).Scan(&turn)
+	return turn
+}
+
+// D106 (n.loop), AG-02 fallback: a message the first route could take, refused past a
+// smaller fallback's ceiling while the first route is down, is no message past the ceiling:
+// the step names the outage, the message stays untaken, and it is answered once the first
+// route is back.
+func TestOutageWithSmallFallbackKeepsMessage(t *testing.T) {
+	var down atomic.Bool
+	wrap := func(h http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if down.Load() && r.Method == "POST" && r.URL.Path == "/anthropic/v1/messages" {
+				http.Error(w, `{"type":"error","error":{"type":"api_error","message":"down"}}`, http.StatusServiceUnavailable)
+				return
+			}
+			h.ServeHTTP(w, r)
+		})
+	}
+	k := kit.NewIn(t, t.TempDir(), "anthropic", model.Script{Default: &model.Reply{Text: "noted"}}, wrap)
+	setRoutes(k, k.Route, smallRoute(k))
+	words := gateLog(4 * 15000) // within the first route's ceiling, past the fallback's
+	down.Store(true)
+	k.Post(words)
+	k.Clock.Advance(2 * time.Minute)
+	err := k.L.Step(ctx)
+	if err == nil || strings.Contains(err.Error(), "past the ceiling") || !strings.Contains(err.Error(), "503") {
+		t.Errorf("the first route down, the fallback past its ceiling: the turn ended %v, want the outage", err)
+	}
+	if turn := takenAt(k, words); turn != nil {
+		t.Fatalf("during the first route's outage the owner's message was taken at turn %d", *turn)
+	}
+	down.Store(false)
+	k.L.Wake()
+	k.Clock.Advance(time.Minute)
+	if err := k.L.Step(ctx); err != nil {
+		t.Fatalf("the first route back: %v", err)
+	}
+	if turn := takenAt(k, words); turn == nil || *turn == 0 || k.Turns() != 1 {
+		t.Fatalf("the first route back: the owner's message taken at %v, %d turns sealed; want answered by turn 1", turn, k.Turns())
+	}
+}
+
+// D107 (n.loop), TP-05, G106: an opening past the ceiling because of the newest sheet,
+// which never folds, while the owner's new words alone fit it, takes nothing at turn 0: the
+// messages stay untaken and kept, and a route that can take the opening answers them.
+func TestNewestSheetPastCeilingKeepsMessages(t *testing.T) {
+	k := kit.New(t, "anthropic", model.Script{Default: &model.Reply{Text: "noted"}})
+	k.Say(gateLog(4 * 15000)) // answered within the kit's ceiling: the newest sheet
+	if k.Turns() != 1 {
+		t.Fatalf("the first message: %d turns sealed, want 1", k.Turns())
+	}
+	setRoutes(k, smallRoute(k)) // the newest sheet alone passes this route's ceiling
+	for _, m := range []string{"is the north gate open", "hello?"} {
+		refuse(t, k, m)
+		if turn := takenAt(k, m); turn != nil {
+			t.Fatalf("%q, whose words alone fit the ceiling, was taken at turn %d behind a newest sheet past it", m, *turn)
+		}
+	}
+	setRoutes(k, k.Route)
+	k.L.Wake()
+	k.Clock.Advance(time.Minute)
+	if err := k.L.Step(ctx); err != nil {
+		t.Fatalf("a route that can take the opening: %v", err)
+	}
+	for _, m := range []string{"is the north gate open", "hello?"} {
+		if turn := takenAt(k, m); turn == nil || *turn != 2 {
+			t.Fatalf("a route that can take the opening: %q taken at %v, want turn 2", m, turn)
+		}
 	}
 }
