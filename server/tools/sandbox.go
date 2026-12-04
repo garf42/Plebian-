@@ -310,12 +310,38 @@ func (r *Runner) put(files map[string][]byte) Done {
 		if err := root.MkdirAll(filepath.Dir(rel), 0o700); err != nil {
 			return Done{Exit: 1, Error: err.Error()}
 		}
-		if err := root.WriteFile(rel, files[n], 0o600); err != nil {
+		if err := putFile(root, rel, files[n]); err != nil {
 			return Done{Exit: 1, Error: err.Error()}
 		}
 		fmt.Fprintf(&out, "outside/%s\n", rel)
 	}
 	return Done{Stdout: out.Bytes()}
+}
+
+// putFile writes a regular file only. A call that opened the outside folder can leave
+// something else at a name a put will take (lookup's outside/<row>/<name> is predictable):
+// a FIFO, opened to write, blocks until a reader comes, and the runner's put with it. So the
+// name is opened without blocking (O_NONBLOCK: a FIFO with no reader fails at once, ENXIO)
+// and without truncating, and what was opened is looked at before a byte is written: the
+// check and the write are on one open file, so no second call can swap the name between.
+func putFile(root *os.Root, rel string, b []byte) error {
+	f, err := root.OpenFile(rel, os.O_WRONLY|os.O_CREATE|syscall.O_NONBLOCK, 0o600)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	if st, err := f.Stat(); err != nil {
+		return err
+	} else if !st.Mode().IsRegular() {
+		return fmt.Errorf("refused path %s: not a regular file (%v)", rel, st.Mode().Type())
+	}
+	if err := f.Truncate(0); err != nil {
+		return err
+	}
+	if _, err := f.Write(b); err != nil {
+		return err
+	}
+	return f.Close()
 }
 
 // MaxOutput bounds a reading kept from one stream (the rest is cut and marked).

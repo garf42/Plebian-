@@ -3,6 +3,7 @@ package browser_test
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -10,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -238,7 +240,7 @@ func TestBrowseDownloadsBounded(t *testing.T) {
 		return strings.Contains(string(subs[i]), want) && !strings.Contains(string(subs[i-1]), want)
 	}
 	all := string(k.Requests()[len(k.Requests())-1])
-	if !said(2, "big.bin was not kept: over the 67108864 bytes a put carries; canceled as it arrived") || !bigCut.Load() || bigSent.Load() >= bigCap {
+	if !said(2, fmt.Sprintf("big.bin was not kept: past the %d bytes one browser session puts into the outside folder; canceled as it arrived", browser.MaxDownload)) || !bigCut.Load() || bigSent.Load() >= bigCap {
 		t.Fatalf("a download growing past the bound was not canceled as it arrived (sent %d of %d, cut %v): %s", bigSent.Load(), bigCap, bigCut.Load(), tail(subs[2]))
 	}
 	t.Logf("big: %d of %d bytes sent before Chromium cut it", bigSent.Load(), bigCap)
@@ -258,5 +260,121 @@ func TestBrowseDownloadsBounded(t *testing.T) {
 	}
 	if fs, err := os.ReadDir(filepath.Join(root, "profile", "Downloads")); err == nil || len(fs) > 0 {
 		t.Fatalf("the browser's download folder outlived it: %v", fs)
+	}
+}
+
+// D26 and D27 (n.browser): one browser session puts at most MaxDownload into the outside
+// folder, whatever the page does. A page sets off downloads without end, with no click: on
+// each load it clicks four links (download links, so loading the next page cancels none of
+// them) of a quarter of the bound each, then loads the next page, so each is under the
+// bound and the first four together, after a small one, pass it. The small download
+// set off before the flood is kept, and once it is said to be kept the browser, still open,
+// holds no copy of it (D27). Through a browse task on the flood, the outside folder holds
+// no more than MaxDownload, a flood download is kept, and the reading names the refusal.
+func TestBrowseDownloadsSessionBound(t *testing.T) {
+	node, cli := mcpCli(t)
+	const each = browser.MaxDownload / 4
+	var flood atomic.Int64
+	mux := http.NewServeMux()
+	mux.HandleFunc("/p", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html")
+		io.WriteString(w, `<a id=small href="/small">small</a>`)
+	})
+	mux.HandleFunc("/small", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Disposition", `attachment; filename="small.txt"`)
+		io.WriteString(w, "set off before the flood")
+	})
+	mux.HandleFunc("/flood", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html")
+		p, _ := strconv.Atoi(r.URL.Query().Get("p"))
+		fmt.Fprintf(w, `<body><script>
+for (let i = 0; i < 4; i++) { const a = document.createElement('a'); a.href = '/part?n=' + i; a.download = ''; document.body.append(a); a.click(); }
+location.href = '/flood?p=%d';
+</script></body>`, p+1)
+	})
+	mux.HandleFunc("/part", func(w http.ResponseWriter, r *http.Request) {
+		n := flood.Add(1)
+		w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="part-%d.bin"`, n))
+		w.Header().Set("Content-Length", fmt.Sprint(each))
+		w.Write(make([]byte, each))
+	})
+	site := httptest.NewServer(mux)
+	t.Cleanup(site.Close)
+	root := t.TempDir()
+	work, ws := filepath.Join(root, "run"), filepath.Join(root, "workspace")
+	out := filepath.Join(ws, "outside")
+	os.MkdirAll(work, 0o700)
+	os.MkdirAll(out, 0o700)
+	sock := filepath.Join(root, "runner.sock")
+	ln, err := net.Listen("unix", sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	go (&tools.Runner{Workspace: ws, Outside: out}).Serve(ctx, ln)
+	box := &browser.Box{Chrome: chrome(t), Node: node, MCPCli: cli, Profile: filepath.Join(root, "profile"), Work: work,
+		Runner: tools.Client{Socket: sock}}
+	t.Cleanup(box.StopIfIdle)
+	g, s, err := box.Start(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		name string
+		args map[string]any
+	}{{"browser_navigate", map[string]any{"url": site.URL + "/p"}}, {"browser_click", map[string]any{"target": "#small"}}} {
+		if _, err := s.CallTool(ctx, &mcp.CallToolParams{Name: c.name, Arguments: c.args}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var small []string
+	for deadline := time.Now().Add(30 * time.Second); len(small) == 0; time.Sleep(50 * time.Millisecond) {
+		if small, _ = filepath.Glob(filepath.Join(out, "*", "small.txt")); len(small) == 0 && time.Now().After(deadline) {
+			t.Fatal("the small download set off before the flood was not put into the outside folder")
+		}
+	}
+	guid := filepath.Base(filepath.Dir(small[0]))
+	if copies, _ := filepath.Glob(filepath.Join(g.Downloads, guid+"*")); len(copies) > 0 || box.Guard() == nil {
+		t.Fatalf("a download said to be kept is still in the browser's download folder while the browser is open: %v", copies)
+	}
+
+	var k *kit.Kit
+	br := browser.Browse{B: box}
+	k = kit.New(t, "anthropic", model.Script{Steps: []*model.Step{
+		call("browse", `{"task":"open the export page"}`),
+	}, Default: &model.Reply{Text: "Done."}}, &subBrowse{b: &br, k: &k})
+	k.Sub.SetScript(model.Script{Steps: []*model.Step{
+		call("browser_navigate", `{"url":"`+site.URL+`/flood"}`),
+	}, Default: &model.Reply{Text: "Opened it."}})
+	k.Say("open the export page")
+	if box.Guard() != nil {
+		t.Fatal("the browser stayed open after the task")
+	}
+	var total int64
+	var parts int
+	filepath.Walk(out, func(p string, fi os.FileInfo, err error) error {
+		if err == nil && !fi.IsDir() {
+			total += fi.Size()
+			if strings.HasPrefix(fi.Name(), "part-") {
+				parts++
+			}
+		}
+		return nil
+	})
+	t.Logf("the page set off %d downloads; the outside folder holds %d bytes, %d of them", flood.Load(), total, parts)
+	if total > browser.MaxDownload {
+		t.Fatalf("one browser session put %d bytes into the outside folder, past %d (%d downloads set off, %d kept)", total, browser.MaxDownload, flood.Load(), parts)
+	}
+	if parts == 0 {
+		t.Fatalf("no download of the flood within the bound was kept (%d set off)", flood.Load())
+	}
+	all := string(k.Requests()[len(k.Requests())-1])
+	if !strings.Contains(all, fmt.Sprintf("was not kept: %d bytes, past the %d bytes one browser session puts into the outside folder", each, browser.MaxDownload)) &&
+		!strings.Contains(all, fmt.Sprintf("was not kept: past the %d bytes one browser session puts into the outside folder; canceled as it arrived", browser.MaxDownload)) {
+		t.Fatalf("the browse reading does not name a download refused past the session's bound: %s", tail([]byte(all)))
+	}
+	if _, err := os.Stat(small[0]); err != nil {
+		t.Fatalf("the small download kept before the flood is gone: %v", err)
 	}
 }
