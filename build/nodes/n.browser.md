@@ -104,8 +104,8 @@ fixtures: `tests/browser/` fixture sites (form POST, fetch POST, XHR PUT, DELETE
   negative_check: seen red (2026-12-04, whole-tree copy, no setDownloadBehavior at a page's attach) — download_test.go:96: step 5's reading names no file in the outside folder for the statement under a name that tries to leave
   status: killed
 - D20: the browser's own copy of a download outlives the browser (the guard's folder in the profile not removed at close)
-  kill_test: tests/browser/download_test.go TestBrowseDownloadsIntoOutside
-  negative_check: seen red (2026-12-04, whole-tree copy, StopIfIdle not removing the guard's Downloads folder) — download_test.go:123: a download's bytes remain outside the outside folder: /tmp/r15-dl/TestBrowseDownloadsIntoOutside974751273/001/profile/Downloads/23178aa3-bf5b-405b-9030-40d6c686135e
+  kill_test: tests/browser/download_test.go TestBrowseDownloadsBounded
+  negative_check: seen red (2026-12-04, whole-tree copy of 0dda19a, StopIfIdle not removing the guard's Downloads folder) — download_test.go:262: the browser's download folder outlived it: []; TestBrowseDownloadsIntoOutside, where it was first seen red (download_test.go:123, a download's bytes remain outside the outside folder), passes with it since a download's copy is removed once read (D27): its walk finds no bytes in the folder left behind
   status: killed
 - D21: a download's events, each handled on its own goroutine (cdp.go read), are heard out of order (its end, then the inProgress that preceded it, then its beginning) and the late inProgress overwrites the end, so the download is never put and every later step waits for it
   kill_test: server/browser/download_test.go TestDownloadEventsInAnyOrder

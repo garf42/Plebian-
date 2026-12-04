@@ -156,7 +156,7 @@ type Job struct {
 	Library bool `json:"library,omitempty"`
 	// Ship, with Library, lays these skills (paths under library/skills: the server's own
 	// copy of the release's) into the library before it is read, each replacing the folder
-	// of its name.
+	// of its name; a lay that fails answers exit 1, its error, and the read all the same.
 	Ship map[string][]byte `json:"ship,omitempty"`
 }
 
@@ -165,7 +165,7 @@ type Done struct {
 	Stdout  []byte `json:"stdout"`
 	Stderr  []byte `json:"stderr"`
 	Exit    int    `json:"exit"`
-	Sandbox string `json:"sandbox"` // always "bubblewrap": on a host that refuses user namespaces the step fails with bwrap's error and nothing runs (G007)
+	Sandbox string `json:"sandbox"` // "bubblewrap" for a command, which runs only inside it (on a host that refuses user namespaces the step fails with bwrap's error and nothing runs, G007); empty for a put or a library read, which the runner does itself
 	Error   string `json:"error,omitempty"`
 }
 
@@ -221,11 +221,12 @@ func (r *Runner) Run(ctx context.Context, j Job) Done {
 		return r.put(j.Put)
 	}
 	if j.Library {
+		var d Done
 		if err := ship(r.Workspace, j.Ship); err != nil {
-			return Done{Exit: 1, Error: err.Error()}
+			d.Exit, d.Error = 1, err.Error() // the read still answers; the lay is tried again at the next one
 		}
-		b, _ := json.Marshal(ReadLibrary(r.Workspace))
-		return Done{Stdout: b}
+		d.Stdout, _ = json.Marshal(ReadLibrary(r.Workspace))
+		return d
 	}
 	if j.Timeout <= 0 {
 		j.Timeout = 10 * time.Minute

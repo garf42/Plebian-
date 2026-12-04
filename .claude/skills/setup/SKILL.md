@@ -81,6 +81,7 @@ Run these and stop at the first hard failure, saying what the box lacks.
 - Give the owner the APK's link, with the repository and tag filled in: `https://github.com/$repo/releases/download/$tag/plebian.apk`. A release whose APK build failed carries none; then give the newest release that has one: `curl -fsSL "https://api.github.com/repos/$repo/releases" | python3 -c 'import json,sys; print(next(a["browser_download_url"] for r in json.load(sys.stdin) for a in r["assets"] if a["name"]=="plebian.apk"))'`.
   - From a computer, the repository's Releases page, `https://github.com/$repo/releases`, is shorter to type on the phone: `plebian.apk` is under the newest release that carries it.
 - `phone.apk`: they open it in the phone's browser, allow installs from the browser when Android asks, install it and open Plebian. Ask what it shows: an unpaired app shows only **Pair** and its **Code** field.
+  - Android refuses the install over a v0.0.x app ("App not installed", or a package conflict): the APK is signed with the release's key from v0.1.0, and v0.0.x with a debug key. They remove the Plebian app from the phone, install the APK again, and pair again (`phone.pair`); the conversation and everything heard are on the box.
 
 ## 4. Pair the phone
 
