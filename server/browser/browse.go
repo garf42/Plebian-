@@ -82,20 +82,22 @@ func (b *Box) Start(ctx context.Context) (*Guard, *mcp.ClientSession, error) {
 	return g, s, nil
 }
 
-// Up reports the browser running. While it is, a networked tool run is refused: the
-// sandbox shares the host network, and DevTools listens on its loopback (G016).
-func (b *Box) Up() bool { b.mu.Lock(); defer b.mu.Unlock(); return b.chrome != nil }
+// Drop hears that no draft waiting on the owner carries browser_send for this held
+// draft any longer (n.loop, Loop.Unheld): what the guard holds for it is failed unsent,
+// and the browser closes if nothing else needs it (G011).
+func (b *Box) Drop(ctx context.Context, held int64) {
+	if g := b.Guard(); g != nil {
+		g.Drop(ctx, held)
+	}
+	b.StopIfIdle()
+}
 
-// held reports requests the guard still holds for a draft.
+// held reports requests the guard still holds for a draft that waits on the owner: only
+// a draft's group keeps the browser open (one no draft names dies with the browser).
 func (g *Guard) held() bool {
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	for _, hs := range g.groups {
-		if len(hs) > 0 {
-			return true
-		}
-	}
-	return false
+	return len(g.byDraft) > 0
 }
 
 // StopIfIdle closes the browser when nothing needs it: no task running, no live view,
@@ -203,8 +205,14 @@ func (bw Browse) Run(ctx context.Context, in json.RawMessage) (tools.Result, err
 	if err != nil {
 		return tools.Result{Reading: []byte(err.Error()), Exit: 1, Outside: true}, nil
 	}
+	// The band is all the sub-agent can call (sub.Agent runs no name outside it). A tool
+	// Playwright MCP names unsafe runs code in its own Node process (browser_run_code_unsafe:
+	// "RCE-equivalent"), as the server user and outside the guard, so it is never in the band.
 	var band []models.Tool
 	for _, t := range lt.Tools {
+		if strings.HasSuffix(t.Name, "_unsafe") {
+			continue
+		}
 		schema, _ := json.Marshal(t.InputSchema)
 		band = append(band, models.Tool{Name: t.Name, Description: t.Description, Schema: schema})
 	}

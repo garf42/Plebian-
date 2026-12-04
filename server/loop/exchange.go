@@ -1038,6 +1038,7 @@ func (l *Loop) settleDraft(ctx context.Context, id int64, state string, how sett
 		return false
 	}
 	l.emit(ctx, "draft", map[string]any{"draft_id": id, "state": state}, turn)
+	l.unheld(ctx, id)
 	return true
 }
 
@@ -1094,13 +1095,16 @@ func (l *Loop) makeDraft(ctx context.Context, turn int64, id, name string, class
 	// The repeat that is drafted again supersedes the earlier waiting draft of the same call:
 	// closed unsettled, and its new state sent, as the release sends released (G202).
 	// The same call is read as matchingDraft reads it: canonically, however the model spaced it.
+	var superseded []int64
 	for _, d := range l.waitingDrafts(ctx, name, input) {
 		if closedOne(l.S.DB.ExecContext(ctx, `UPDATE drafts SET state='superseded' WHERE id=? AND state='waiting'`, d.id)) {
 			l.emit(ctx, "draft", map[string]any{"draft_id": d.id, "state": "superseded"}, turn)
+			superseded = append(superseded, d.id)
 		}
 	}
 	res, err := l.S.DB.ExecContext(ctx, `INSERT INTO drafts(turn, call_id, step, tool, call, payload, shown, state, shown_at) VALUES(?,?,?,?,?,?,?, 'waiting', ?)`,
 		turn, id, step(name, input), name, input, payload, shown, at)
+	l.unheld(ctx, superseded...) // after the repeat is recorded: it carries what they held
 	if err != nil {
 		return reading(at, id, 1, class, false, false, []byte("draft not recorded: "+err.Error()))
 	}

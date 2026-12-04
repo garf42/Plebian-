@@ -59,6 +59,26 @@ fixtures: `tests/browser/` fixture sites (form POST, fetch POST, XHR PUT, DELETE
   kill_test: tests/browser/signin_test.go TestSignInThrowaway
   negative_check: seen red (2026-12-01, the sign-in's view served as the agent's page) — signin_test.go:161: D8: ending the sign-in was heard as 1 hand-back(s) of the agent's page
   status: killed
+- D9: a held draft the owner turns down keeps its group in the guard, so the browser never closes (StopIfIdle waits on any held group) and, through the loopback gate, every networked job is refused until the server restarts (G011, G016)
+  kill_test: tests/browser/unheld_test.go TestTurnedDownHeldDraftClosesBrowser
+  negative_check: seen red (2026-12-04, whole-tree copy, settleDraft not calling Loop.Unheld) — unheld_test.go:87: the browser stayed open after the owner turned the held draft down
+  status: killed
+- D10: the agent's repeat of browser_send, drafted again, supersedes the first draft and the browser drops the held requests the repeat still carries
+  kill_test: tests/browser/unheld_test.go TestRepeatedHeldDraftKeepsItsRequests
+  negative_check: seen red (2026-12-04, whole-tree copy, Unheld called as each draft is superseded, before the repeat is recorded) — unheld_test.go:141: the agent repeated the held draft's call: drafts ["1 superseded {\"held\":1}" "2 waiting {\"held\":1}"], dropped [1]
+  status: killed
+- D11: the browse sub-agent's band takes every tool Playwright MCP lists, browser_run_code_unsafe included, which runs code in Playwright MCP's own Node process as the server user, outside the guard
+  kill_test: tests/browser/band_test.go TestBrowseBandHoldsNoUnsafeTool
+  negative_check: seen red (2026-12-04, whole-tree copy, the band unfiltered) — band_test.go:95: the browse sub-agent's band holds browser_run_code_unsafe
+  status: killed
+- D12: the guard holds a request no open agent action set off (the page's own, after the task settled or while only the live view shows it): it joins an already raised draft and is released with it unshown, or forms a group no draft names, which kept the browser, and the loopback gate, held until a restart
+  kill_test: tests/browser/guard_test.go TestLateRequestNotReleasedUnshown; tests/browser/unheld_test.go TestTurnedDownHeldDraftClosesBrowser
+  negative_check: seen red (2026-12-04, whole-tree copy, Guard.paused holding whether or not an action is open) — guard_test.go:308: the page's POST after the draft was raised: pending; unheld_test.go:76: the page's POST after the task settled: pending
+  status: killed
+- D13: a group the guard cannot raise as a draft (its turn stopped, so the draft could not be recorded) stays held with no draft to release or drop it
+  kill_test: tests/browser/guard_test.go TestUndraftableGroupFailed
+  negative_check: seen red (2026-12-04, whole-tree copy, raise returning on a Draft error and leaving the group held) — guard_test.go:342: waited 10s: the undraftable order failed in the page
+  status: killed
 
 ## clauses
 - [ADVISORY] origin: derived — probe: a paused POST reached the fixture zero times while held and exactly once, byte-identical, after release; owner input through CDP Input events on the same page worked; cookies read back (prefab: Chromium via CDP)
@@ -66,6 +86,11 @@ fixtures: `tests/browser/` fixture sites (form POST, fetch POST, XHR PUT, DELETE
 - [ADVISORY] origin: derived — a sign-in page's cookies are read at each of its navigations and responses: a response sets its cookies even when its navigation never commits (the fake's Messages config answers protobuf JSON, which headless Chromium does not show as a page). Kill test: TestSignInThrowaway
 - [ADVISORY] origin: derived — the guard publishes a page target's session only after resuming it (Runtime.runIfWaitingForDebugger); a page driven before that answers "Not attached to an active page", and a screencast of a page mid-navigation does too, so a sign-in page is shown once loaded. Kill test: TestSignInThrowaway
 - [ADVISORY] origin: derived — a sign-in's live view holds the wheel for the owner from the start (the agent waits) and the guard holds nothing in its context; the cookies are handed over before the context is disposed, and the hand-over returns at once (the pairing runs on without the view). Kill test: TestSignInThrowaway
+
+- [BINDING] origin: derived — once no waiting draft carries browser_send {"held": n} (turned down, failed, released past its line; a repeat drafted again carries it on), n.loop says so (Loop.Unheld) and the browser fails n's held requests in the page, unsent, forgets them and closes if no task or live view needs it; only a group a draft names keeps the browser open (kill_test: tests/browser/unheld_test.go TestTurnedDownHeldDraftClosesBrowser, TestRepeatedHeldDraftKeepsItsRequests)
+- [BINDING] origin: derived — a draft is shown whole: the guard holds a request only while an agent action is open (from its Step to the next Step or to Settle), so a raised group takes nothing more; a request no open action holds, and a group that cannot be raised as a draft, is failed in the page (BlockedByClient), unsent and undrafted (kill_test: tests/browser/guard_test.go TestLateRequestNotReleasedUnshown, TestUndraftableGroupFailed; tests/browser/unheld_test.go TestTurnedDownHeldDraftClosesBrowser)
+- [BINDING] origin: derived — the browse sub-agent's band holds no tool Playwright MCP names unsafe (browser_run_code_unsafe runs code in its Node process, "RCE-equivalent" in its own description), and sub.Agent runs no name outside its band (kill_test: tests/browser/band_test.go TestBrowseBandHoldsNoUnsafeTool)
+- [ADVISORY] origin: derived — browser.Launch takes the browser's side of the loopback gate (tools.Loopback, n.tools) before Chromium starts and lets it go once Chromium has exited; Box.Start, the live view and the sign-in are refused while a networked sandbox job runs. Kill tests: n.tools D16, D17
 
 ## open gaps
 - G011 — how long a held request survives

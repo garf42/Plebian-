@@ -54,6 +54,10 @@ type Loop struct {
 	// Budget moves each model's B as exchanges open (TP-06); without it B stays where the
 	// budget table holds it.
 	Budget *budget.Controller
+	// Unheld hears that no draft waiting on the owner carries browser_send {"held": n}
+	// any longer (declined, failed, superseded with no repeat, released past its line):
+	// the browser drops what it holds for n (n.browser, Box.Drop; G011).
+	Unheld func(ctx context.Context, held int64)
 
 	lastActive   time.Time
 	sleptAt      int64
