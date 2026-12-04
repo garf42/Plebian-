@@ -184,3 +184,4 @@ fixtures: `tests/tools/` (sandbox escapes, secret in stdout and stderr, an unann
 - G082 — no path for the owner to set a named secret (AG-03); kept open: neither the handoff nor the prototype has one
 - G265 — the stop sweep's 50 µs step and twice-a-run window are picked
 - G266 — the tools' HTTP transport takes no proxy: a proxy would dial where the DevTools check cannot see
+- G271 — a folder renamed while the library is read can be listed under both names; the swap test skips where RENAME_EXCHANGE is refused
