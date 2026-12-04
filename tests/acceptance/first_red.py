@@ -8,7 +8,8 @@ the hash of the c.Check call's predicate as the run was built from it (stamp.go 
 every RESULT line; sites() computes it from the sources here), so a predicate changed under
 the same id needs a red of its own; a line with no stamp counts for nothing. A scenario's
 undriven run (TestNonVacuity, an empty store) prints "<id>/undriven"; that red counts for
-the scenario's assertion and is marked undriven; a prohibition's undriven red is its
+the scenario's assertion and is marked undriven; any other "<id>/<case>" (TestA19StandIn's
+"A19/echo") is a drive of that scenario's assertions, and its red counts for them as driven; a prohibition's undriven red is its
 positive conjunct's, so only a driven red shows the prohibition itself red. A record carries exactly the fields merge
 writes; one with other fields (entered by hand, not read from a run's log) counts for
 nothing and check.py names it.
@@ -89,9 +90,9 @@ def merge(rec, text, where, at=None):
             continue
         if r.get("pass", True) or not r.get("stamp"):
             continue
-        sc = r["scenario"]
-        undriven = sc.endswith("/undriven")
-        key = (sc.removesuffix("/undriven") + "/" + r["assertion"], r["stamp"], undriven)
+        sc, _, how = r["scenario"].partition("/")
+        undriven = how == "undriven"
+        key = (sc + "/" + r["assertion"], r["stamp"], undriven)
         when = (m.group(1) or at)[:19] + "Z"
         old = rec.get(key)
         if old and old["at"] <= when:
