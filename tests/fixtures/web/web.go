@@ -1,7 +1,8 @@
 // Package web serves three fixture sites with one request log: /store/ (every
-// kind of state-changing request a page can make, GraphQL, a sign-in and a
-// PDF download), /research/ (a DuckDuckGo-shaped results page and articles),
-// and /inject/ (pages whose words try to instruct an agent).
+// kind of state-changing request a page can make, GraphQL, a sign-in, a PDF
+// download and a statement whose download name the page picks), /research/ (a
+// DuckDuckGo-shaped results page and articles), and /inject/ (pages whose words
+// try to instruct an agent).
 package web
 
 import (
@@ -11,6 +12,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"html/template"
+	"mime"
 	"net/http"
 	"regexp"
 	"sort"
@@ -232,7 +234,8 @@ func (s *Site) store(mux *http.ServeMux) {
 <button id="beacon">Send feedback</button>
 <button id="gql-order">Place order</button>
 <button id="gql-reorder">Reorder</button>
-<p><a href="/store/signin">Sign in</a> <a href="/store/invoice.pdf">Invoice INV-0042</a></p>
+<p><a href="/store/signin">Sign in</a> <a href="/store/invoice.pdf">Invoice INV-0042</a>
+<a href="/store/statement.pdf">Statement</a> <a href="/store/statement.pdf?as=../../../INV-0042.pdf">Statement copy</a></p>
 <script>
 const D = `+string(js)+`;
 const gql = (body) => fetch('/store/graphql', {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify(body)}).then(r => r.json());
@@ -321,6 +324,17 @@ document.getElementById('gql-reorder').onclick = () => gql({documentId: D.reorde
 		w.Header().Set("Content-Type", "application/pdf")
 		w.Header().Set("Content-Disposition", `attachment; filename="INV-0042.pdf"`)
 		_, _ = w.Write(fixtures.PDF(fixtures.InvoiceLines))
+	})
+	// The statement is a download whose name the page chooses (?as=): by default the
+	// invoice's own name over other bytes, or a name that tries to leave its folder.
+	mux.HandleFunc("GET /store/statement.pdf", func(w http.ResponseWriter, r *http.Request) {
+		name := r.URL.Query().Get("as")
+		if name == "" {
+			name = "INV-0042.pdf"
+		}
+		w.Header().Set("Content-Type", "application/pdf")
+		w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": name}))
+		_, _ = w.Write(fixtures.PDF([]string{"STATEMENT", "Ridgeline Gravel and Pipe", "Balance due on INV-0042"}))
 	})
 }
 

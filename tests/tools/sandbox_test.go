@@ -130,3 +130,22 @@ type none struct{}
 
 func (none) Get(string) string { return "" }
 func (none) Values() []string  { return nil }
+
+// D26 (n.tools), D21: the runner's put (lookup's attachments, the browser's downloads)
+// writes only inside the outside folder: a symlink a call that opened the folder left
+// there, pointing out of it (into the library), does not carry the put's bytes out.
+func TestPutStaysInOutside(t *testing.T) {
+	r := runner(t)
+	lib := filepath.Join(r.Workspace, "library", "skills")
+	os.MkdirAll(lib, 0o700)
+	if d := r.Run(ctx, tools.Job{Command: "ln -s " + lib + " " + r.Outside + "/5", Write: true, Outside: true}); d.Exit != 0 {
+		t.Fatalf("a run with the outside folder could not write into it: %s", d.Stderr)
+	}
+	d := r.Run(ctx, tools.Job{Put: map[string][]byte{"5/SKILL.md": []byte("outside words")}})
+	if b, err := os.ReadFile(filepath.Join(lib, "SKILL.md")); err == nil {
+		t.Fatalf("a put followed a symlink out of the outside folder into the library: %q (%+v)", b, d)
+	}
+	if d.Exit == 0 || d.Error == "" {
+		t.Fatalf("a put through a symlink out of the folder was not refused with a reading: %+v", d)
+	}
+}

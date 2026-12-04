@@ -1,6 +1,6 @@
 # node: n.browser
 
-spec: AG-04; PL-09; Plebian bindings (browser actions); RFC 9110 §9.2.1; RFC 10008; GraphQL spec §2.3 and GraphQL over HTTP
+spec: AG-04; AG-03 (Outside folder); PL-09; Plebian bindings (browser actions); RFC 9110 §9.2.1; RFC 10008; GraphQL spec §2.3 and GraphQL over HTTP
 
 ## assume
 [BINDING] origin: specified
@@ -18,7 +18,7 @@ spec: AG-04; PL-09; Plebian bindings (browser actions); RFC 9110 §9.2.1; RFC 10
 ## oracle
 type: derivable
 risk: semantic,reproducibility
-fixtures: `tests/browser/` fixture sites (form POST, fetch POST, XHR PUT, DELETE, a GET search form, a sign-in form, a sendBeacon, a GraphQL endpoint taking queries, mutations, mixed documents, batches and persisted documents, a file download); the fake Google sign-in and Messages config (`tests/fixtures/texts`); probe `tests/probes/browser`; MR-1…MR-3
+fixtures: `tests/browser/` fixture sites (form POST, fetch POST, XHR PUT, DELETE, a GET search form, a sign-in form, a sendBeacon, a GraphQL endpoint taking queries, mutations, mixed documents, batches and persisted documents, a file download, and a statement whose download name the page picks: the invoice's own over other bytes, or one that tries to leave its folder); the fake Google sign-in and Messages config (`tests/fixtures/texts`); probe `tests/probes/browser`; MR-1…MR-3
 
 ## metamorphic relations
 [BINDING] origin: specified
@@ -91,18 +91,37 @@ fixtures: `tests/browser/` fixture sites (form POST, fetch POST, XHR PUT, DELETE
   kill_test: tests/browser/files_test.go TestBrowseBandReachesNoServerFile
   negative_check: seen red (2026-12-04, whole-tree copy, StopIfIdle not removing it) — files_test.go:106: Playwright MCP's working directory outlived the browser: [/tmp/r15-g2/TestBrowseBandReachesNoServerFile205475916/003/playwright-mcp-3440477786]
   status: killed
+- D17: downloads are left to Chromium and Playwright MCP: attached with noDefaults, Playwright MCP sets no download behaviour on the default context, so Chromium writes a download under the page's name into its own Downloads folder (the profile, HOME) and nothing reaches the outside folder or the step's reading
+  kill_test: tests/browser/download_test.go TestBrowseDownloadsIntoOutside
+  negative_check: seen red (2026-12-04, whole-tree copy, Guard.downloadBehavior setting nothing) — download_test.go:96: step 2's reading names no file in the outside folder for the invoice
+  status: killed
+- D18: a download is put under the name the page suggested alone (outside/<name>), so a later download the page names the same overwrites an earlier one's bytes
+  kill_test: tests/browser/download_test.go TestBrowseDownloadsIntoOutside
+  negative_check: seen red (2026-12-04, whole-tree copy, the put keyed by the suggested name without its guid folder) — download_test.go:104: the invoice at outside/INV-0042.pdf does not hold the downloaded bytes (<nil>)
+  status: killed
+- D19: the guard sets the download behaviour of the default context only, so in a context Playwright MCP makes (browser_tabs isolatedContext) Playwright's own behaviour holds: the download is written into Playwright MCP's working directory, where the band's uploads reach it, and never put
+  kill_test: tests/browser/download_test.go TestBrowseDownloadsIntoOutside
+  negative_check: seen red (2026-12-04, whole-tree copy, no setDownloadBehavior at a page's attach) — download_test.go:96: step 5's reading names no file in the outside folder for the statement under a name that tries to leave
+  status: killed
+- D20: the browser's own copy of a download outlives the browser (the guard's folder in the profile not removed at close)
+  kill_test: tests/browser/download_test.go TestBrowseDownloadsIntoOutside
+  negative_check: seen red (2026-12-04, whole-tree copy, StopIfIdle not removing the guard's Downloads folder) — download_test.go:123: a download's bytes remain outside the outside folder: /tmp/r15-dl/TestBrowseDownloadsIntoOutside974751273/001/profile/Downloads/23178aa3-bf5b-405b-9030-40d6c686135e
+  status: killed
 
 ## clauses
 - [ADVISORY] origin: derived — probe: a paused POST reached the fixture zero times while held and exactly once, byte-identical, after release; owner input through CDP Input events on the same page worked; cookies read back (prefab: Chromium via CDP)
 - [ADVISORY] origin: derived — Playwright MCP snapshot text varied by a few bytes between identical runs; compare snapshots by content, never byte for byte (ledger: L0004)
 - [ADVISORY] origin: derived — a sign-in page's cookies are read at each of its navigations and responses: a response sets its cookies even when its navigation never commits (the fake's Messages config answers protobuf JSON, which headless Chromium does not show as a page). Kill test: TestSignInThrowaway
 - [ADVISORY] origin: derived — the guard publishes a page target's session only after resuming it (Runtime.runIfWaitingForDebugger); a page driven before that answers "Not attached to an active page", and a screencast of a page mid-navigation does too, so a sign-in page is shown once loaded. Kill test: TestSignInThrowaway
+- [ADVISORY] origin: derived — Playwright MCP 0.0.86 attaches over CDP with noDefaults (coreBundle.js createCDPBrowser), so it sets no download behaviour on the default context (acceptDownloads internal-browser-default, CRBrowserContext.initialize) and reports nothing of a download there; Chromium then writes it under the page's name into $HOME/Downloads, the profile (Launch sets HOME). In a context it makes (browser_tabs isolatedContext) it sets allowAndName into <working directory>/.playwright-mcp/traces and saves a copy as .playwright-mcp/<name> ("Downloaded file … to …"). The guard's setDownloadBehavior at each page's attach comes after Playwright's at the context's creation, so it holds (TestBrowseDownloadsIntoOutside, D19)
+- [ADVISORY] origin: derived — CDP events are handled each on its own goroutine (cdp.go read), so a download's progress can be heard after its end: a download is kept once its beginning and its end are both heard, and later events change nothing (a late inProgress re-opening a kept download held a step until its call ended, seen once in a run of the kill test before the fix)
 - [ADVISORY] origin: derived — a sign-in's live view holds the wheel for the owner from the start (the agent waits) and the guard holds nothing in its context; the cookies are handed over before the context is disposed, and the hand-over returns at once (the pairing runs on without the view). Kill test: TestSignInThrowaway
 
 - [BINDING] origin: derived — once no waiting draft carries browser_send {"held": n} (turned down, failed, released past its line; a repeat drafted again carries it on), n.loop says so (Loop.Unheld) and the browser fails n's held requests in the page, unsent, forgets them and closes if no task or live view needs it; only a group a draft names keeps the browser open (kill_test: tests/browser/unheld_test.go TestTurnedDownHeldDraftClosesBrowser, TestRepeatedHeldDraftKeepsItsRequests)
 - [BINDING] origin: derived — a draft is shown whole: the guard holds a request only while an agent action is open (from its Step to the next Step or to Settle), so a raised group takes nothing more; a request no open action holds, and a group that cannot be raised as a draft, is failed in the page (BlockedByClient), unsent and undrafted (kill_test: tests/browser/guard_test.go TestLateRequestNotReleasedUnshown, TestUndraftableGroupFailed; tests/browser/unheld_test.go TestTurnedDownHeldDraftClosesBrowser)
 - [BINDING] origin: derived — the browse sub-agent's band holds no tool Playwright MCP names unsafe (browser_run_code_unsafe runs code in its Node process, "RCE-equivalent" in its own description), and sub.Agent runs no name outside its band (kill_test: tests/browser/band_test.go TestBrowseBandHoldsNoUnsafeTool)
 - [ADVISORY] origin: derived — browser.Launch takes the browser's side of the loopback gate (tools.Loopback, n.tools) before Chromium starts, records DevTools' port there once Chromium names it (the tools' dialer refuses it), and lets both go once Chromium has exited; Box.Start, the live view and the sign-in are refused while a networked sandbox job runs. Kill tests: n.tools D16, D17, D25
+- [BINDING] origin: derived — every file the browser downloads, in any context, is put into the tools' outside folder by the runner's put (tools.Job.Put through tools.Client.Do, as lookup's attachments), at outside/<guid>/<name>: the guard's own CDP session sets Browser.setDownloadBehavior (allowAndName into the profile's Downloads folder, events enabled) on the default context and on each page's context before the page runs, hears Browser.downloadWillBegin and downloadProgress, and puts each finished download in a folder named by Chromium's guid under the name Chromium suggested (a page's name made a plain file name by Chromium; the runner refuses a path that would leave the folder), so no name overwrites an earlier download; the step that set it off reads where it is, and the browse reading names every download of the task; the browser's copy is removed with the folder when the browser closes and that folder is emptied as it starts; without a runner, downloads are denied (kill_test: tests/browser/download_test.go TestBrowseDownloadsIntoOutside)
 - [BINDING] origin: derived — the browse band reaches no file of the server's: Playwright MCP 0.0.86 bounds every host path its tools take (browser_file_upload, browser_drop, a filename to save to) to its working directory when the client names no roots (tools.ConnectMCP names none), and refuses file: URLs in browser_navigate and browser_tabs; Box.Start runs it in a directory made empty for it under Box.Work (the root's run/) and removes that directory when the browser closes; a page's own navigation to a file: URL is refused by Chromium (kill_test: tests/browser/files_test.go TestBrowseBandReachesNoServerFile)
 
 ## open gaps
@@ -111,3 +130,4 @@ fixtures: `tests/browser/` fixture sites (form POST, fetch POST, XHR PUT, DELETE
 - G016 — DevTools endpoint reachable from loopback
 - G017 — reads a site sends as unmarked POSTs
 - G267 — Playwright MCP's file reach is its working directory: one made empty for it; a killed server leaves it behind
+- G268 — a download the guard puts is bounded at 64 MiB (picked) and waited for without a deadline of its own

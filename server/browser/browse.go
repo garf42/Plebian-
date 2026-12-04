@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -29,7 +30,9 @@ type Box struct {
 	// directory when the client names no roots, as ConnectMCP names none; the directory
 	// is made empty for it and removed when the browser closes, so the server's own
 	// working directory (its home, under its systemd user unit) is out of its reach.
-	Work    string
+	Work string
+	// Runner is the tools' runner: every download is put into its outside folder (AG-03).
+	Runner  tools.Client
 	Draft   func(ctx context.Context, group int64, reqs []Request) (int64, error)
 	SignIns map[string]SignIn // sign-ins the owner can open in the live view, by name
 	// HandBack hears the owner's turn at the wheel end, with the page as it stands, when
@@ -76,7 +79,15 @@ func (b *Box) Start(ctx context.Context) (*Guard, *mcp.ClientSession, error) {
 		c.Close()
 		return nil, nil, err
 	}
-	g := &Guard{C: x, Draft: b.Draft}
+	// Chromium's own download folder under its HOME (Launch sets it to the profile, which
+	// only the server user reads): emptied at each start of what a killed server left.
+	dl := filepath.Join(b.Profile, "Downloads")
+	os.RemoveAll(dl)
+	if err := os.MkdirAll(dl, 0o700); err != nil {
+		c.Close()
+		return nil, nil, err
+	}
+	g := &Guard{C: x, Draft: b.Draft, Downloads: dl, Runner: b.Runner}
 	if err := g.Watch(ctx); err != nil {
 		c.Close()
 		return nil, nil, err
@@ -130,6 +141,7 @@ func (b *Box) StopIfIdle() {
 	b.guard.C.Close()
 	b.chrome.Close()
 	os.RemoveAll(b.work)
+	os.RemoveAll(b.guard.Downloads)
 	b.chrome, b.guard, b.session, b.live, b.work = nil, nil, nil, nil, ""
 }
 
@@ -233,6 +245,7 @@ func (bw Browse) Run(ctx context.Context, in json.RawMessage) (tools.Result, err
 		schema, _ := json.Marshal(t.InputSchema)
 		band = append(band, models.Tool{Name: t.Name, Description: t.Description, Schema: schema})
 	}
+	var dls []string // every download the task set off, put or said not to be
 	agent := sub.Agent{System: browseSystem, Tools: band, Model: bw.Model,
 		Call: func(ctx context.Context, name string, input json.RawMessage) (string, bool) {
 			// While the owner holds the wheel the agent waits (nothing it does goes out unheld).
@@ -247,14 +260,21 @@ func (bw Browse) Run(ctx context.Context, in json.RawMessage) (tools.Result, err
 			var args map[string]any
 			json.Unmarshal(input, &args)
 			res, err := s.CallTool(ctx, &mcp.CallToolParams{Name: name, Arguments: args})
+			// The step's downloads, each already in the outside folder: where to read it.
+			step := g.Downloaded(ctx)
+			dls = append(dls, step...)
+			got := strings.Join(step, "\n")
 			if err != nil {
-				return err.Error(), true
+				return strings.TrimSpace(err.Error() + "\n" + got), true
 			}
 			text := ""
 			for _, c := range res.Content {
 				if tc, ok := c.(*mcp.TextContent); ok {
 					text += tc.Text
 				}
+			}
+			if got != "" {
+				text += "\n### Downloads\n" + got
 			}
 			return text, res.IsError
 		}}
@@ -264,6 +284,7 @@ func (bw Browse) Run(ctx context.Context, in json.RawMessage) (tools.Result, err
 		said = append(said, res.Summary)
 	}
 	g.Settle(ctx)
+	said = append(append(said, dls...), g.Downloaded(ctx)...)
 	for _, id := range g.TakeRaised() {
 		said = append(said, fmt.Sprintf("held for the owner's word: draft %d (browser_send {\"held\": %d} sends it once the owner says so)", id, id))
 	}
