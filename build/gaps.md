@@ -7,7 +7,7 @@ Decisions taken by default. Reviewed in batch at phase boundaries, never mid-bui
   Assumed: implemented exactly as specified, each as a named parameter the sleep pass can refit once the store has its own history. Reversible: yes (named parameters; replay shows any effect).
   Blocks: refit of each parameter on n.assemble, n.recall, n.grammar, n.underlay, n.loop.
   Amended (2026-12-03): TP-07's decoy line is built, so the heard wake's line is no longer among the conventions awaiting refit. Each landing that scores open loops records the best score of as many of the newest closed loops (migration 14, decoys). The line is the record's k-th best score, k its span over WakeDecoyEvery. The lamp's line LampBits x WakeLines stands in until the record holds ColdStart records and k is at least 1, and the line never falls below it (n.underlay D8 to D11; n.store D13).
-  Amended (2026-12-04): Two of the cold start's priors give way to fits from the store's own history once those hold ColdStart samples. The first is the usual gap, which the sleep pass refits as the upper median of one sample per answered owner message (the gap to the owner's next message when that came before the answer existed, else 0; server/loop/loop.go refitGap, usualGap). The owner's time to answer, which paces the feeds, the stop window, the leads and the retry window, stays the cold start's minute (Loop.window; G272). The second is the loop held a day, which gives way, per pool, to the longest any loop of that pool has stayed open, sampled as each loop closes (server/loop/loops.go heldLine). Every other convention is a field of core.Params with its value in core.Defaults (server/core/params.go), and nothing refits it. The median line stays the 5-word prior wherever it is read (server/loop, server/assemble, server/recall). The 5% deadband is held twice, as core.Params.Deadband (server/assemble/strata.go) and as ink.Deadband (server/ink/ink.go, the ink kernel's tolerance and DCap). Nothing ties one to the other, so a refit of one leaves the other at 0.05.
+  Amended (2026-12-04): Two of the cold start's priors give way to fits from the store's own history once those hold ColdStart samples. The first is the usual gap, which the sleep pass refits as the upper median of one sample per answered owner message (the gap to the owner's next message when that came before the answer existed, else 0; server/loop/loop.go refitGap, usualGap). The owner's time to answer, which paces the feeds, the stop window, the leads and the retry window, stays the cold start's minute (Loop.window; G278). The second is the loop held a day, which gives way, per pool, to the longest any loop of that pool has stayed open, sampled as each loop closes (server/loop/loops.go heldLine). Every other convention is a field of core.Params with its value in core.Defaults (server/core/params.go), and nothing refits it. The median line stays the 5-word prior wherever it is read (server/loop, server/assemble, server/recall). The 5% deadband is held twice, as core.Params.Deadband (server/assemble/strata.go) and as ink.Deadband (server/ink/ink.go, the ink kernel's tolerance and DCap). Nothing ties one to the other, so a refit of one leaves the other at 0.05.
 
 - G002 — node: n.recall — volatility: low — last_reviewed: phase-0
   TP-T17 (Remembers) is specified against a real year-long thread, which won't exist for a year.
@@ -1488,42 +1488,42 @@ Decisions taken by default. Reviewed in batch at phase boundaries, never mid-bui
   Assumed: a skill listed under two names for one exchange misleads no turn (both are the agent's own bytes, and `use` reads the folder as it stands when called); the CI runners' temporary folders take RENAME_EXCHANGE (ext4). Reversible: yes (a listing checked again after the opens; the unit step run with -json and its skips counted).
   Blocks: nothing.
 
-- G272 — node: n.loop — volatility: medium — last_reviewed: phase-5
+- G278 — node: n.loop — volatility: medium — last_reviewed: phase-5
   TP-08's sleep pass refits "the owner's usual time to answer the agent", and the Parameter schedule's "Stop window · lead" row says "Fit by the sleep pass". That fit is not built. Loop.window and Loop.Usual return the cold start's prior, core.Defaults.UsualGap (one minute), for every owner and every store. It feeds a standing step's stop window, a kept order's lead, the models' retry window, the calendar fetch's pacing and due window, mail's and texts' retries and the ops brief's poll; none of them reads the usual gap's fit, which can learn 0 (G197). The calendar's due window uses the prior's minute where the "Stop window · lead" row says a calendar entry comes due at the reminder set on it until the fit exists (server/feeds/calendar.go). No kill test holds the models' retry window apart from the whole window reading the fit (n.loop D110).
   Assumed: the prior until the fit is built; the fit would be the median gap from an agent reply's turn to the owner's next message, past ColdStart samples, in a settings row the sleep pass writes. Reversible: yes.
   Blocks: TP-08's refit of the owner's time to answer, on n.loop, n.models, n.feeds and n.ops.
 
-- G273 — node: n.app — volatility: medium — last_reviewed: phase-5
+- G279 — node: n.app — volatility: medium — last_reviewed: phase-5
   On the dock the level the Omi sends is the firmware's own: the last level read off the dock, held, or after a start on the dock the charging curve's reading of the voltage under charge (omi@2fd0a9d omi/firmware/omi/src/battery.c battery_soc_policy). Neither is the charge left (issue 3: 100, then 66, for a nearly flat pendant). The Omi page reads `live · charging` and draws no Battery row while the Omi charges; Battery returns with the first level off the dock. Not taken: the number beside charging, or in half ink as a secondary value.
   Assumed: no level while charging. Reversible: yes (app/lib/ui/admin.dart OmiPane's battery line).
   Blocks: nothing.
 
-- G274 — node: n.app — volatility: medium — last_reviewed: phase-5
-  Omi's app raises its low-battery alert for any level below 20%, charging or not (omi@2fd0a9d app/lib/providers/device_provider.dart initiateBleBatteryListener). Plebian skips levels sent while the Omi charges, since on the dock the level is the firmware's held one (G273): such a level neither tells nor lets the next drop tell.
+- G280 — node: n.app — volatility: medium — last_reviewed: phase-5
+  Omi's app raises its low-battery alert for any level below 20%, charging or not (omi@2fd0a9d app/lib/providers/device_provider.dart initiateBleBatteryListener). Plebian skips levels sent while the Omi charges, since on the dock the level is the firmware's held one (G279): such a level neither tells nor lets the next drop tell.
   Assumed: skip while charging. Reversible: yes (the battery listener in app/lib/link.dart attachOmi).
   Blocks: nothing.
 
-- G275 — node: n.app — volatility: low — last_reviewed: phase-5
+- G281 — node: n.app — volatility: low — last_reviewed: phase-5
   The link reports `charging` as null whenever no link is up, not the last status read, so an Omi out of range is never shown or read as charging.
   Assumed: nothing is known of an Omi that is not linked. Reversible: yes (postOmiState).
   Blocks: nothing.
 
-- G276 — node: n.app_device — volatility: medium — last_reviewed: phase-5
+- G282 — node: n.app_device — volatility: medium — last_reviewed: phase-5
   The Omi simulator (tests/fixtures/omi) serves no settings service, so every seam driver and the emulator run carry `charging: null`. The charging path is held by in-memory transport tests alone (test_omi_report_test, test_battery_low_test, test_firmware_update_test; MemTransport answers a subscribe to 19B10013 with the status, as the firmware's handler does) and the page's widget test.
   Assumed: MemTransport's read and notify of 19B10013 stand for the firmware's. Reversible: yes (the simulator serving 19B10013: READ, NOTIFY on a change and on subscribe, with a control endpoint).
   Blocks: the charging status across the real server and the emulator, on n.app_device and n.app.
 
-- G277 — node: n.app_device — volatility: medium — last_reviewed: phase-5
+- G283 — node: n.app_device — volatility: medium — last_reviewed: phase-5
   Whether the owner's Omi firmware serves the charging status (19B10013) and has battery_soc_policy is not verified: firmware 3.0.24 (omi@2fd0a9d) and Omi's app at f2f8bbc4 were read, the owner's pendant runs an earlier revision. A firmware without the characteristic reports null and the page reads as before. The firmware notifies the status from its CCC changed handler (transport.c:700-707), so the link reads it at every link; whether a subscribe that leaves the CCC unchanged (a bonded reconnect) is notified is not verified on a pendant, and the read covers it either way. The vendored 3.0.24 battery_guard.h says one reading below 3500 mV used to power the pendant off, even on the charger.
   Assumed: a null status is tolerated everywhere it is read. Reversible: yes (with Plebian's link released, the box's bluetoothctl or a phone's BLE scanner lists 19b10013 under 19b10010).
   Blocks: nothing.
 
-- G278 — node: n.app — volatility: medium — last_reviewed: phase-5
+- G284 — node: n.app — volatility: medium — last_reviewed: phase-5
   On the owner's phone the stage's shadows cannot be seen (issue 3). At the tuned light the conventions and PL-05 settle (hour 5.25, latitude 1, live clock and day cycle off, glass opacity 0, shadow colour 40%: twilight) a shadow adds a tint with no luminance, most of it then drawn toward the scotopic grey, on a floor at about 8% luminance: an OKLab difference of 0.002 to 0.008 by the build's port of Light.at and the shader's last lines, under the 0.02 taken as just noticeable. The design's reference runs its day cycle by default (docs/design/reference/App.dc.html, cycleDay), so its daylight tints show for half of each cycle; the same port gives 0.022 to 0.024 at hour 7 and 0.024 to 0.026 at noon where the rays cross a slab along its width or several stacked slabs (a 362 px path), 0.009 to 0.012 at noon through one slab's height (76 px), and at most 0.019 at hour 18. Which light the app uses (a fixed hour checked for shadows that show, the day's cycle, or the live clock) is the owner's choice; the tuned values are unchanged. A shadow shader that cannot load is now reported and the floor stays plain (n.app D29); no GPU has run the shader in the build (G067, G069), so a pipeline the phone's GPU refuses is not ruled out.
   Assumed: the conventions' tuned light until the owner chooses. Reversible: yes (app/lib/ui/kit.dart's light values).
   Blocks: shadows that show on a phone.
 
-- G279 — node: n.api — volatility: low — last_reviewed: phase-5
+- G285 — node: n.api — volatility: low — last_reviewed: phase-5
   GET /v1/setup's Omi card status reads "connected, battery N%" from the kept report whatever its charging status (server/api/setup.go Cards): the dock's held level while the Omi charges, and "battery -1%" before a level is read. No app screen draws that status; a reader of the setup cards (the agent's onboarding) sees it.
   Assumed: the Omi page and the omi skill's live state are where the battery is read. Reversible: yes (the card's status built as the Omi page's is).
   Blocks: nothing.

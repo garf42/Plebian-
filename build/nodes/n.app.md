@@ -195,7 +195,7 @@ fixtures: the seam drivers (app/test/seams) on the host and Flutter integration 
 ## open gaps
 - G009 — Android developer verification registration
 - G223 — the phone's three plugins are met by no test on a device
-- G273 — no battery level is drawn while the Omi charges: the dock's level is the firmware's held one
-- G274 — a low level sent while the Omi charges raises no notification, where Omi's app would
-- G275 — the charging status is null with no link up
-- G278 — the stage's shadows cannot be seen at the tuned light on a phone; which light the app uses is the owner's choice
+- G279 — no battery level is drawn while the Omi charges: the dock's level is the firmware's held one
+- G280 — a low level sent while the Omi charges raises no notification, where Omi's app would
+- G281 — the charging status is null with no link up
+- G284 — the stage's shadows cannot be seen at the tuned light on a phone; which light the app uses is the owner's choice

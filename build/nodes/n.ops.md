@@ -283,4 +283,4 @@ fixtures: scenarios A01, A17, A18, A20; probe `tests/probes/backup`; TestOwnerPa
 - G219 — the update replay finds the day's first turn by reading every turn's time
 - G227 — a rollback leaves files only the failed candidate carried
 - G261 — an account's user manager starts the box's globally enabled user units beside Plebian's
-- G272 — the owner's time to answer is not fitted: the stop window, leads, the retry window and the feeds' pacing use the cold start's minute
+- G278 — the owner's time to answer is not fitted: the stop window, leads, the retry window and the feeds' pacing use the cold start's minute

@@ -186,4 +186,4 @@ fixtures: fixture IMAP/SMTP server, which can rebuild a mailbox under a new UIDV
 - G005 — calendar feed refresh delay
 - G006 — unofficial texts protocol
 - G015 — Google sign-in in the agent's browser
-- G272 — the owner's time to answer is not fitted: the stop window, leads, the retry window and the feeds' pacing use the cold start's minute
+- G278 — the owner's time to answer is not fitted: the stop window, leads, the retry window and the feeds' pacing use the cold start's minute

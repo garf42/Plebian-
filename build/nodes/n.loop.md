@@ -545,4 +545,4 @@ fixtures: scripted fixture provider (`tests/fixtures/model`) and the acceptance 
 - G244 — kept times differ in width; compared as text they misorder within a second
 - G263 — an owner message whose words alone pass every route's ceiling is taken at turn 0, answered by no turn
 - G264 — an opening past the ceiling only by the newest sheet waits untaken for a larger route
-- G272 — the owner's time to answer is not fitted: the stop window, leads, the retry window and the feeds' pacing use the cold start's minute
+- G278 — the owner's time to answer is not fitted: the stop window, leads, the retry window and the feeds' pacing use the cold start's minute
