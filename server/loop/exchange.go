@@ -181,6 +181,15 @@ func (l *Loop) exchange(ctx context.Context, opener core.Opener, parts []core.Pa
 		}
 		if err != nil {
 			l.emit(ctx, "step", map[string]any{"tool": "model", "summary": err.Error(), "state": "failed"}, 0)
+			if errors.Is(err, errCeiling) {
+				// Words that alone pass the ceiling are neither cut (TP-08) nor sent (TP-T4),
+				// and no later pass makes them fit: the owner's messages of this opening are
+				// taken at turn 0 (no turn is numbered 0), kept as received, so the turn fails
+				// once and the next message is answered. Past round 0 ownerIDs is empty.
+				for _, id := range ownerIDs {
+					l.S.DB.ExecContext(ctx, `UPDATE owner_messages SET turn=0 WHERE id=?`, id)
+				}
+			}
 			return err
 		}
 		out := outputParts(resp, l.now())

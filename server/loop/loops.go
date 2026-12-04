@@ -182,8 +182,8 @@ func (l *Loop) release(ctx context.Context, asked bool, kept []int64) {
 func (l *Loop) ownerBefore(ctx context.Context) int64 {
 	var t int64
 	// Messages are taken in the order received, so the newest taken one comes off the
-	// primary key, past the few still waiting.
-	l.S.DB.QueryRowContext(ctx, `SELECT turn FROM owner_messages WHERE turn IS NOT NULL ORDER BY id DESC LIMIT 1`).Scan(&t)
+	// primary key, past the few still waiting and those refused past the ceiling (turn 0).
+	l.S.DB.QueryRowContext(ctx, `SELECT turn FROM owner_messages WHERE turn > 0 ORDER BY id DESC LIMIT 1`).Scan(&t)
 	return t
 }
 
