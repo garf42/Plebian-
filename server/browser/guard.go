@@ -29,17 +29,17 @@ type Chrome struct {
 
 // Launch starts Chromium on a persistent profile, DevTools on a free loopback port. It
 // takes the browser's side of the loopback gate first (tools.Loopback, G016), refused
-// while a sandbox job with the host's network runs, and lets it go once Chromium has
-// exited.
+// while a sandbox job with the host's network runs, records the DevTools port there once
+// Chromium names it, and lets both go once Chromium has exited.
 func Launch(ctx context.Context, bin, profile string) (*Chrome, error) {
-	release, err := tools.Loopback.Browser()
+	hold, err := tools.Loopback.Browser()
 	if err != nil {
 		return nil, err
 	}
 	started := false
 	defer func() {
 		if !started {
-			release()
+			hold.Release()
 		}
 	}()
 	if err := os.MkdirAll(profile, 0o700); err != nil {
@@ -73,7 +73,7 @@ func Launch(ctx context.Context, bin, profile string) (*Chrome, error) {
 	// is DevTools surely closed and the gate let go.
 	started = true
 	exited := make(chan struct{})
-	go func() { cmd.Wait(); close(exited); release() }()
+	go func() { cmd.Wait(); close(exited); hold.Release() }()
 	for i := 0; i < 300; i++ {
 		select {
 		case <-exited:
@@ -84,6 +84,7 @@ func Launch(ctx context.Context, bin, profile string) (*Chrome, error) {
 		if err == nil {
 			lines := strings.Split(strings.TrimSpace(string(b)), "\n")
 			if len(lines) == 2 {
+				hold.Listening(lines[0]) // the tools' dialer refuses it from here (tools.Transport)
 				said.stop()
 				return &Chrome{cmd: cmd, exited: exited, Port: lines[0], WS: "ws://127.0.0.1:" + lines[0] + lines[1]}, nil
 			}

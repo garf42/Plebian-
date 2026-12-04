@@ -95,7 +95,7 @@ func TestNetworkedJobsRefusedWhileBrowserOpen(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(release)
+	t.Cleanup(release.Release)
 	run := tools.Shell{Write: true, Runner: c, Secrets: none{}}
 	res, err := run.Run(bg, json.RawMessage(`{"command":"curl http://127.0.0.1:9222/json/list","network":true}`))
 	if err != nil || res.Exit == 0 || !strings.Contains(string(res.Reading), "browser is open") {
@@ -113,7 +113,7 @@ func TestNetworkedJobsRefusedWhileBrowserOpen(t *testing.T) {
 	if res, err := run.Run(bg, json.RawMessage(`{"command":"true"}`)); err != nil || string(res.Reading) != "ran" {
 		t.Fatalf("a run without the network with the browser open: %v %q", err, res.Reading)
 	}
-	release()
+	release.Release()
 	if res, err := use.Run(bg, json.RawMessage(`{"name":"tides","network":true}`)); err != nil || string(res.Reading) != "ran" || f.networked() != 1 {
 		t.Fatalf("a networked library script with the browser closed: %v %q", err, res.Reading)
 	}
@@ -258,7 +258,7 @@ func TestStoppedJobHoldsGateUntilGone(t *testing.T) {
 	}
 	kit.Until(t, 10*time.Second, "the job's shell running", alive)
 	if r, err := tools.Loopback.Browser(); err == nil {
-		r()
+		r.Release()
 		t.Fatal("the browser took the gate while a networked job ran")
 	}
 	cancel()
@@ -277,7 +277,7 @@ func TestStoppedJobHoldsGateUntilGone(t *testing.T) {
 	if err != nil {
 		t.Fatalf("the job is gone, the browser still refused: %v", err)
 	}
-	rel()
+	rel.Release()
 }
 
 // D19 (n.tools): a job stopped at any instant of its start, before bwrap has written its
@@ -320,7 +320,7 @@ func TestJobStoppedInItsStartReturns(t *testing.T) {
 		if err != nil {
 			t.Fatalf("a job stopped %v into its start returned, the gate still held: %v", off, err)
 		}
-		rel()
+		rel.Release()
 	}
 	ps, _ := filepath.Glob("/proc/[0-9]*/cmdline")
 	for _, p := range ps {

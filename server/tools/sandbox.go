@@ -37,17 +37,22 @@ import (
 var Loopback = &Gate{}
 
 // ErrBrowserOpen refuses a networked job while the browser holds the gate; ErrNetworked
-// refuses the browser while a networked job does.
+// refuses the browser while a networked job does; ErrDevTools refuses a connection the
+// tools' dialer (Transport) would open to the browser's DevTools.
 var (
 	ErrBrowserOpen = errors.New("the box's browser is open (a task, the live view or a held request) and its DevTools listens on the loopback a networked run would share: a networked run is refused until the browser closes")
 	ErrNetworked   = errors.New("a sandbox run with the network is running (a run, a library script or the mechanic) and shares the loopback DevTools would listen on: the browser is refused until it ends")
+	ErrDevTools    = errors.New("the box's browser's DevTools listens on this loopback port (or its port is not yet known): the connection is refused")
 )
 
 // Gate is mutual exclusion between networked jobs and browsers; each side may be held
-// any number of times at once.
+// any number of times at once. It also knows each open browser's DevTools port, which
+// the tools' dialer refuses on loopback (Dial).
 type Gate struct {
 	mu             sync.Mutex
 	jobs, browsers int
+	unnamed        int            // browsers whose DevTools port is not yet known
+	devtools       map[string]int // DevTools ports of open browsers
 }
 
 // Job takes the networked jobs' side; release lets it go (once, however often called).
@@ -58,23 +63,81 @@ func (g *Gate) Job() (release func(), err error) {
 		return nil, ErrBrowserOpen
 	}
 	g.jobs++
-	return g.once(&g.jobs), nil
+	var o sync.Once
+	return func() { o.Do(func() { g.mu.Lock(); g.jobs--; g.mu.Unlock() }) }, nil
 }
 
-// Browser takes the browser's side; release lets it go (once).
-func (g *Gate) Browser() (release func(), err error) {
+// Browser takes the browser's side. The hold names its DevTools port once known
+// (Listening) and lets go of the side and the port together (Release).
+func (g *Gate) Browser() (*BrowserHold, error) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	if g.jobs > 0 {
 		return nil, ErrNetworked
 	}
 	g.browsers++
-	return g.once(&g.browsers), nil
+	g.unnamed++
+	return &BrowserHold{g: g}, nil
 }
 
-func (g *Gate) once(n *int) func() {
-	var o sync.Once
-	return func() { o.Do(func() { g.mu.Lock(); *n--; g.mu.Unlock() }) }
+// BrowserHold is one browser's side of the gate.
+type BrowserHold struct {
+	g          *Gate
+	port       string
+	named, let bool
+}
+
+// Listening records the browser's DevTools port (once; after Release it does nothing).
+func (h *BrowserHold) Listening(port string) {
+	h.g.mu.Lock()
+	defer h.g.mu.Unlock()
+	if h.named || h.let {
+		return
+	}
+	if h.g.devtools == nil {
+		h.g.devtools = map[string]int{}
+	}
+	h.named, h.port = true, port
+	h.g.unnamed--
+	h.g.devtools[port]++
+}
+
+// Release lets the side go, and the port with it (once, however often called).
+func (h *BrowserHold) Release() {
+	h.g.mu.Lock()
+	defer h.g.mu.Unlock()
+	if h.let {
+		return
+	}
+	h.let = true
+	h.g.browsers--
+	if !h.named {
+		h.g.unnamed--
+	} else if h.g.devtools[h.port]--; h.g.devtools[h.port] == 0 {
+		delete(h.g.devtools, h.port)
+	}
+}
+
+// Dial is the connect-time check of the tools' dialer (Transport), on the address the
+// name resolved to: a loopback address, or the unspecified one Linux connects to
+// loopback, is refused on a DevTools port of an open browser, and on every port while a
+// browser's port is not yet known. Redirects and names that resolve to loopback come
+// through here too; other loopback ports (fixtures, a local MCP server) are not refused.
+func (g *Gate) Dial(network, address string, _ syscall.RawConn) error {
+	host, port, err := net.SplitHostPort(address)
+	if err != nil {
+		return err
+	}
+	ip := net.ParseIP(host)
+	if ip == nil || !(ip.IsLoopback() || ip.IsUnspecified()) {
+		return nil
+	}
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.unnamed > 0 || g.devtools[port] > 0 {
+		return ErrDevTools
+	}
+	return nil
 }
 
 // Job is one command handed to the runner over its socket.

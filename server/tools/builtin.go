@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"strings"
@@ -332,5 +333,18 @@ func Results(page []byte, base string) []SearchResult {
 	return out
 }
 
-// HTTPClient is the client fetch and search use.
-func HTTPClient() *http.Client { return &http.Client{Timeout: 60 * time.Second} }
+// Transport carries every HTTP request the agent's input steers: fetch, search and the
+// owner's MCP servers (and the calendar feed, which shares the program's client). Its
+// dialer is net/http's DefaultTransport's (30 s to connect, 30 s keep-alive) with the
+// loopback gate's check at connect time (Loopback.Dial), so no redirect and no name
+// that resolves to loopback reaches the browser's DevTools (G016). It names no proxy: a
+// proxy from the environment would dial on its behalf, where the check sees nothing.
+var Transport http.RoundTripper = func() *http.Transport {
+	t := http.DefaultTransport.(*http.Transport).Clone()
+	t.Proxy = nil
+	t.DialContext = (&net.Dialer{Timeout: 30 * time.Second, KeepAlive: 30 * time.Second, Control: Loopback.Dial}).DialContext
+	return t
+}()
+
+// HTTPClient is the client fetch, search and the owner's MCP servers use.
+func HTTPClient() *http.Client { return &http.Client{Timeout: 60 * time.Second, Transport: Transport} }

@@ -395,7 +395,7 @@ func serve(args []string) error {
 	if m, _ := filepath.Glob(r.P("browser", "chromium", "*", "chrome")); len(m) > 0 {
 		chrome = m[0]
 	}
-	box := &browser.Box{Chrome: chrome, Node: r.P("browser", "node", "bin", "node"), Profile: r.P("browser", "profile"),
+	box := &browser.Box{Chrome: chrome, Node: r.P("browser", "node", "bin", "node"), Profile: r.P("browser", "profile"), Work: r.Run(),
 		MCPCli: r.P("browser", "mcp", "node_modules", "@playwright", "mcp", "cli.js"),
 		// The texts link's Google sign-in, by the owner in the live view (AG-04).
 		SignIns: map[string]browser.SignIn{"texts": {URL: signIn, Cookies: signInCookies, Required: signInRequired, Open: gm.SigningIn,
