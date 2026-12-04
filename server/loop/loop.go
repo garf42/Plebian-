@@ -389,7 +389,7 @@ func (l *Loop) refitGap(ctx context.Context) error {
 		if err != nil {
 			t = time.Time{}
 		}
-		if turn.Valid && turn == prevTurn && !prev.IsZero() && t.After(prev) {
+		if turn.Valid && turn.Int64 > 0 && turn == prevTurn && !prev.IsZero() && t.After(prev) { // turn 0: refused past the ceiling, no turn
 			gaps = append(gaps, t.Sub(prev))
 		}
 		prevTurn, prev = turn, t
