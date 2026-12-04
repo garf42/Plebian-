@@ -405,10 +405,32 @@ class Link {
     return true;
   }
 
-  /// Reports the Omi; the server answers with the state it keeps, which goes on [events] as an
+  Future<void>? _omiReport; // the report in flight
+  bool _omiAgain = false; // one more was asked for while it was
+
+  /// Reports the Omi, one report in flight at a time: one asked for meanwhile goes when that
+  /// one is answered and carries the Omi's state then, so the server keeps and the app shows
+  /// the last state reported, whatever order two answers would have come back in.
+  Future<void> postOmiState() {
+    _omiAgain = _omiReport != null;
+    return _omiReport ??= _reports();
+  }
+
+  Future<void> _reports() async {
+    try {
+      do {
+        _omiAgain = false;
+        await _report();
+      } while (_omiAgain);
+    } finally {
+      _omiReport = null;
+    }
+  }
+
+  /// One report; the server answers with the state it keeps, which goes on [events] as an
   /// omi event: the server adds no event for a report that changes nothing, and an app started
   /// afresh resumes the stream after its last event.
-  Future<void> postOmiState() async {
+  Future<void> _report() async {
     final d = omi;
     if (d == null) return;
     try {

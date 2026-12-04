@@ -511,6 +511,9 @@ func (a *Server) omiState(w http.ResponseWriter, r *http.Request, dev string) {
 		}
 	}
 	// The kept state answers, so the app has it whether or not this report changed anything.
+	// shortcut: the kept state is compared and written (audio OmiState) and read back here as
+	// separate steps, so two reports at once can each be answered with the other's; the app
+	// sends one at a time (link.dart postOmiState). One transaction if a second reporter appears.
 	var kept any
 	json.Unmarshal([]byte(a.S.Setting(r.Context(), "omi_state")), &kept)
 	writeJSON(w, kept)

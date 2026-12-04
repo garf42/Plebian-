@@ -1,9 +1,11 @@
-// n.app D19, D34, D36, D37 and n.app_device D10 kill tests: the app's report of the Omi (POST
+// n.app D19, D34, D35, D36, D37, D38 and n.app_device D10 kill tests: the app's report of the Omi (POST
 // /v1/omi/state), which the server keeps as the Omi's live state for the agent's omi skill,
 // carries what the Omi says of itself at the link: its model and firmware revision, its
 // battery, its charging status, and the link's state; the server's answer, the state it keeps,
 // is the app's Omi state.
+import 'dart:async';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:plebian/device/omi_protocol.dart';
@@ -93,4 +95,39 @@ void main() {
     expect(m.revision, greaterThan(rev), reason: 'a level that moved is drawn');
     expect(m.omiState, containsPair('battery', 40));
   });
+
+  test('a report asked for while one is in flight goes once that one is answered (the last answer is the last state)', () async {
+    final api = _Held();
+    final m = await model(api);
+    final t = MemTransport(battery: 41)..onStorage = (_) {};
+    await m.link.attachOmi(t);
+    addTearDown(m.link.close);
+    await pumpEventQueue();
+    final held = api.hold = Completer<void>();
+    t.notify(batteryLevel, [40]); // a live report, its answer held on the way back
+    await pumpEventQueue();
+    t.setConnected(false); // the link drops while it is in flight
+    await pumpEventQueue();
+    held.complete();
+    await pumpEventQueue();
+    expect((api.sent('/v1/omi/state').last.body as Map)['connected'], isFalse, reason: 'the Omi out of range is the last report');
+    expect(m.omiState, containsPair('state', 'out_of_range'), reason: 'a live answer that came back late is not the Omi\'s state');
+  });
+}
+
+/// A server whose answer to the next Omi report waits for [hold]; reports after it are
+/// answered at once.
+class _Held extends FakeApi {
+  Completer<void>? hold;
+
+  @override
+  Future<dynamic> send(String method, String path, {Object? json, Uint8List? raw, Map<String, String> headers = const {}}) async {
+    final h = path == '/v1/omi/state' ? hold : null;
+    final answer = await super.send(method, path, json: json, raw: raw, headers: headers);
+    if (h != null) {
+      hold = null;
+      await h.future;
+    }
+    return answer;
+  }
 }
