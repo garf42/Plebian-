@@ -232,6 +232,9 @@ func TestPutWritesOnlyRegularFiles(t *testing.T) {
 // as each exchange opens and Client.Do with it. A link inside the folder is not followed
 // either: a skill is listed once, by its own folder. The rest is listed. The wait is
 // bounded as the gate's tests bound theirs, 10 s.
+// D30 (n.tools): nor is a link at the skills or scripts folder to a folder inside the
+// library (os.Root follows a final link that stays inside its root, whatever O_NOFOLLOW
+// its caller passes): what it leads to is not listed.
 func TestLibraryReadsOnlyRegularFiles(t *testing.T) {
 	for _, c := range []struct{ what, cmd, rest, not string }{
 		{"a FIFO at a skill's SKILL.md", "mkdir -p library/skills/x && mkfifo library/skills/x/SKILL.md", "Print the day's tide table.", ""},
@@ -239,6 +242,8 @@ func TestLibraryReadsOnlyRegularFiles(t *testing.T) {
 		{"a FIFO at the skills folder", "rm -rf library/skills && mkfifo library/skills", "Print the day's tide table.", ""},
 		{"a FIFO at the scripts folder", "rm -rf library/scripts && mkfifo library/scripts", "Read a PDF invoice's total.", ""},
 		{"links inside the library", "mkdir -p library/skills/b && ln -s ../invoices/SKILL.md library/skills/b/SKILL.md && ln -s invoices library/skills/c && ln -s tides library/scripts/t", "Print the day's tide table.", `"name":"t"`},
+		{"a link at the skills folder to a folder inside the library", "rm -rf library/skills && mkdir -p library/other/via && printf -- '---\\nname: via\\ndescription: Via a link.\\n---\\n' > library/other/via/SKILL.md && ln -s other library/skills", "Print the day's tide table.", `"name":"via"`},
+		{"a link at the scripts folder to a folder inside the library", "mkdir -p library/more && printf '#!/bin/sh\\n# Via a link.\\n' > library/more/v && chmod 755 library/more/v && rm -rf library/scripts && ln -s more library/scripts", "Read a PDF invoice's total.", `"name":"v"`},
 	} {
 		r := runner(t)
 		lib := filepath.Join(r.Workspace, "library")
