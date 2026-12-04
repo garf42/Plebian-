@@ -151,6 +151,7 @@ Map<String, Object?> fixtures({bool empty = false}) => {
               'id': id,
               'status': empty ? '' : 'connected',
               'required': req,
+              if (id == 'texts') 'sign_in': true,
               if (id == 'model' && !empty) ...{
                 'roles': {'main': 'm1'},
                 'models': [{'provider_id': 'p1', 'id': 'm1', 'context': 200000}, {'provider_id': 'p1', 'id': 'm2', 'context': 100000}],

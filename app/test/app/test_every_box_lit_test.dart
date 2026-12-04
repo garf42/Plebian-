@@ -1,7 +1,8 @@
 // n.app D6 kill test: a box drawn flat, outside the light. On every screen,
 // every glass box on view is a tower in the shadow pass (unless it floats or
 // sits inside another box), and every box and slab on view carries the light
-// through its walls that the scene's towers and lamp give it.
+// through its walls that the scene's towers and lamp give it. A shader that
+// cannot load leaves the floor plain and says so in the log.
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:plebian/ui/light.dart';
@@ -73,4 +74,14 @@ void main() {
       }
     });
   }
+
+  testWidgets('a shadow shader that cannot load is reported, not swallowed; the floor stays plain', (t) async {
+    final reported = <FlutterErrorDetails>[];
+    final was = FlutterError.onError;
+    FlutterError.onError = reported.add;
+    await t.runAsync(() => Stage.load('shaders/missing.frag'));
+    FlutterError.onError = was;
+    expect(reported, hasLength(1));
+    expect(Stage.program, isNull);
+  });
 }

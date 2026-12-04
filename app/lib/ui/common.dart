@@ -258,13 +258,22 @@ class NavPill extends StatelessWidget {
                     Act(label: S.menu, expanded: open, onTap: m.toggleNav, shape: const RoundedRectangleBorder(),
                         child: ConstrainedBox(constraints: const BoxConstraints(minHeight: G.nav), child: Center(child: head))),
                   if (open && m != null) ...[
-                    // Spaced evenly; at a raised font size each label scales down to fit.
+                    // Spaced evenly across the width, every label at its size; at a raised
+                    // font size the row, not each label, scales down to fit.
                     Expanded(
                       child: Padding(
                         padding: const EdgeInsets.only(left: G.margin),
-                        child: Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-                          for (final (i, name) in pages.indexed) Flexible(child: FittedBox(fit: BoxFit.scaleDown, child: _NavItem(i, name))),
-                        ]),
+                        child: LayoutBuilder(
+                          builder: (_, row) => FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: ConstrainedBox(
+                              constraints: BoxConstraints(minWidth: row.maxWidth),
+                              child: Row(mainAxisSize: MainAxisSize.min, mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+                                for (final (i, name) in pages.indexed) _NavItem(i, name),
+                              ]),
+                            ),
+                          ),
+                        ),
                       ),
                     ),
                   ],

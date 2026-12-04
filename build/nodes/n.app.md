@@ -116,6 +116,30 @@ fixtures: the seam drivers (app/test/seams) on the host and Flutter integration 
   kill_test: app/test/app_device/test_battery_low_test.dart ("a drop below 20% notifies once; only a level above the line lets the next drop notify"; "an Omi attached in place of one that told its drop tells its own")
   negative_check: seen red (2026-12-02, flutter test on the host against `fixture omi`) — the told flag not checked: Expected: [19, 18] / Actual: [19, 15, 19, 19, 18]; the flag never cleared above the line: Expected: [19, 18] / Actual: [19]; seen red again (2026-12-02, the same two, against the link with the flag held per attached Omi) — the same two lines; seen red (2026-12-02, flutter test on the host against two `fixture omi`, the told flag a field of Link as it stood at 89f4366) — "an Omi attached in place of one that told its drop tells its own": Expected: [12, 14] / Actual: [12] (the second Omi's drop is its own)
   status: killed
+- D24: a pushed page built without the model: Scope sat in MaterialApp's home, below the navigator, so a day, the heard day, a cart, the archive and the browser's live view (the Google sign-in too) threw on AppModel.of while mounting and the release build drew Flutter's grey ErrorWidget in their place; the tests' host() put Scope above MaterialApp, so no widget test saw it
+  kill_test: app/test/app/test_pushed_pages_test.dart (every pushed page opened through its control under PlebianApp, as main.dart runs it)
+  negative_check: seen red (2026-12-04, flutter test on the host, Scope back in home around the first page, as it stood at 8feba97) — all four cases, test_pushed_pages_test.dart:57: Expected: null / Actual: _TypeError:<Null check operator used on a null value>
+  status: killed
+- D25: a sent message drawn twice when the event stream's echo reaches the app before the POST's answer, or before the answer to a retry of a POST whose answer was lost (the server answers a replay with no echo): the answer added the message to the awaiting list after the echo had come, nothing removed it, and the unstamped copy stayed below everything for as long as the process lived; while the POST waited, the queued item was drawn beside its echo
+  kill_test: app/test/app/test_one_message_once_test.dart
+  negative_check: seen red (2026-12-04, flutter test on the host, model.dart as it stood at 8feba97) — the test's first version: test_one_message_once_test.dart:53 and :75 (both orders): Expected: empty / Actual: [(5276b11636476b8020e9b45b39346dad, first, null, null)]; the test as it stands: test_one_message_once_test.dart:52 and :72: Expected: exactly one matching candidate / Actual: Found 2 widgets … Which: is too many; seen red (2026-12-04, the same, only the sent listener's echoed check kept, pending not filtered) — test_one_message_once_test.dart:52: Found 2 widgets (echoed, while its POST waits on the answer)
+  status: killed
+- D26: one nav label drawn smaller than the others: each label sat in its own fifth of the open pill and scaled down alone when wider (JOURNAL on every phone, TASKS with its dot), where the conventions space LAB labels evenly across the width
+  kill_test: app/test/app/screens_test.dart ("the open nav's labels are drawn at one size, the row scaled as one", at text scale 1 and 2); the 'Nav open' screen in app/test/support/screens.dart puts the open pill under MR-1 and MR-2
+  negative_check: seen red (2026-12-04, flutter test on the host, the per-label Flexible and FittedBox as at 8feba97) — screens_test.dart:253: Expected: 9.0 (±0.01) / Actual: <5.424970951239299> (Journal at text scale 1.0)
+  status: killed
+- D27: the Google circle drawn on a box without the browser, so the sign-in it opens cannot open
+  kill_test: app/test/app/test_texts_sign_in_test.dart ("a box without its browser offers no Google sign-in, and takes the cookies")
+  negative_check: seen red (2026-12-04, flutter test on the host, the circle drawn whatever the card says) — test_texts_sign_in_test.dart:82: Expected: no matching candidates / Actual: Found 1 widget … Which: means one was found but none were expected
+  status: killed
+- D28: the live view's socket ending while its page is disposed pops the navigator from a deactivated element (a sign-in left before the server answered)
+  kill_test: app/test/app/test_texts_sign_in_test.dart ("leaving the sign-in before the server answers closes it quietly")
+  negative_check: seen red (2026-12-04, flutter test on the host, the page's subscription not cancelled before the socket closes) — test_texts_sign_in_test.dart:94: Looking up a deactivated widget's ancestor is unsafe.
+  status: killed
+- D29: a shadow shader that cannot load swallowed without a word, so the floor is drawn plain and nothing in the log says why
+  kill_test: app/test/app/test_every_box_lit_test.dart ("a shadow shader that cannot load is reported, not swallowed; the floor stays plain")
+  negative_check: seen red (2026-12-04, flutter test on the host, Stage.load's catch (_) {} as at 8feba97) — test_every_box_lit_test.dart:84: Expected: an object with length of <1> / Actual: [] Which: has length of <0>
+  status: killed
 
 ## clauses
 - [BINDING] origin: derived — every call the screens form goes, as formed, to the server built from the same commit and is taken; every endpoint API.md names is called and nothing else is (D11) kill_test: app/test/seams/test_app_to_api_test.dart
@@ -125,6 +149,11 @@ fixtures: the seam drivers (app/test/seams) on the host and Flutter integration 
 - [BINDING] origin: derived — the device key is made once in the Android Keystore and read after (biometric_signature 13.3.0 getKeyInfo, which reads without a prompt), so a re-pair or a second caller registers the key the phone signs with; a key the system invalidated (a fingerprint enrolled since) is made again, since it can sign nothing (D13) (kill_test: app/test/app/test_device_key_once_test.dart)
 - [BINDING] origin: derived — a draft is drawn open only while it waits: DraftState names every state the server writes to a draft or sends on a draft event (waiting, ran, failed, declined, superseded, released, read from server/'s source in the test, which fails on any write or event of a draft state it cannot read) and no other, draftState switches over it exhaustively, released and superseded are a closed clear square read Dropped (never ran, turned down by no one), and a state the build does not name is a closed clear square with no word (D20, D21) (kill_test: app/test/app/test_draft_states_test.dart)
 - [BINDING] origin: derived — the background link raises one phone notification (Omi; Battery and the level, nothing else) when a level the linked Omi sends is below Omi's app's 20% line (omi@2fd0a9d app/lib/providers/device_provider.dart), and another for that Omi only after a level above it; 20% itself does neither; an Omi attached in its place has its own; tapping it opens the Omi page (D22, D23) (kill_test: app/test/app_device/test_battery_low_test.dart)
+- [BINDING] origin: derived — the app has one root (main.dart root), which the tests' host() builds too: what pairing needs, the model and the stage sit above the navigator in MaterialApp's builder, so every pushed page has the model as the first page does (D24) (kill_test: app/test/app/test_pushed_pages_test.dart)
+- [BINDING] origin: derived — an owner message is drawn once, whatever order its echo, its answer, a retry or a reconnect come in: pending is the messages sent or queued less those whose client_msg_id the thread holds as an owner message (API.md: the echo carries it), and an answer to a message already echoed waits on nothing (D25) (kill_test: app/test/app/test_one_message_once_test.dart)
+- [BINDING] origin: derived — the open nav's labels keep LAB's size and share the width evenly, as the reference's space-between row; at a raised font size the row scales down as one (G056) (D26) (kill_test: app/test/app/screens_test.dart)
+- [BINDING] origin: derived — Texts draws the Google circle only when the texts card's sign_in is true (API.md GET /v1/setup); the pasted-cookies field is always there (G015) (D27) (kill_test: app/test/app/test_texts_sign_in_test.dart)
+- [BINDING] origin: derived — a shadow shader that cannot load is reported through FlutterError.reportError and the floor stays plain (D29) (kill_test: app/test/app/test_every_box_lit_test.dart)
 
 ## open gaps
 - G009 — Android developer verification registration

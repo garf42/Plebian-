@@ -241,6 +241,21 @@ void main() {
     expect(m.tab, 2);
   });
 
+  testWidgets("the open nav's labels are drawn at one size, the row scaled as one", (t) async {
+    for (final scale in const [1.0, 2.0]) {
+      phone(t, textScale: scale);
+      final m = await model(FakeApi()); // its open tasks put their dot after TASKS
+      m.toggleNav();
+      await t.pumpWidget(host(m, const Shell()));
+      await t.pumpAndSettle();
+      double h(String label) => t.getRect(find.descendant(of: find.byType(NavPill), matching: find.text(label.toUpperCase()))).height;
+      for (final label in const [S.journal, S.tasks, S.omi]) {
+        expect(h(label), moreOrLessEquals(h(S.chat), epsilon: .01), reason: '$label at text scale $scale');
+      }
+      await t.pumpWidget(const SizedBox());
+    }
+  });
+
   for (final MapEntry(key: name, value: (screen, prep)) in screens.entries) {
     testWidgets('MR-1 $name: the same store renders the same tree', (t) async {
       phone(t);
