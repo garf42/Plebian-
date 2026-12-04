@@ -3,6 +3,7 @@ package browser
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -31,13 +32,10 @@ func TestDownloadEventsInAnyOrder(t *testing.T) {
 	}
 }
 
-// D28 (n.browser): a download Chromium ended as completed, within the bound, is put
-// whatever a later cancel (the task's end) says: its completed heard while the cancel is in
-// flight, and heard only after Chromium answered the cancel (it answers a cancel of a
-// completed download with no event, so its completed is the only end there is). The
-// DevTools end answers Browser.cancelDownload when the test says; the runner's put is real.
-func TestCompletedDownloadBeatsLateCancel(t *testing.T) {
-	asked, answer := make(chan struct{}), make(chan bool, 2)
+// devtoolsGuard is a Guard on a fake DevTools end that answers every call ok, calling
+// onCancel first for a Browser.cancelDownload, and on a real runner's put. It sends no
+// event: the test says what Chromium heard.
+func devtoolsGuard(t *testing.T, onCancel func()) (*Guard, string) {
 	devtools := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		c, err := websocket.Accept(w, r, nil)
 		if err != nil {
@@ -52,8 +50,7 @@ func TestCompletedDownloadBeatsLateCancel(t *testing.T) {
 			var f frame
 			json.Unmarshal(b, &f)
 			if f.Method == "Browser.cancelDownload" {
-				asked <- struct{}{}
-				<-answer
+				onCancel()
 			}
 			out, _ := json.Marshal(frame{ID: f.ID, Result: json.RawMessage(`{}`)})
 			c.Write(context.Background(), websocket.MessageText, out)
@@ -77,8 +74,18 @@ func TestCompletedDownloadBeatsLateCancel(t *testing.T) {
 	ctx, stop := context.WithCancel(context.Background())
 	t.Cleanup(stop)
 	go (&tools.Runner{Workspace: ws, Outside: filepath.Join(ws, "outside")}).Serve(ctx, ln)
-	g := &Guard{C: x, dls: map[string]*download{}, settled: make(chan struct{}), ctxs: map[string]bool{"": true},
-		Downloads: dl, Runner: tools.Client{Socket: sock}}
+	return &Guard{C: x, dls: map[string]*download{}, settled: make(chan struct{}), ctxs: map[string]bool{"": true},
+		Downloads: dl, Runner: tools.Client{Socket: sock}}, dl
+}
+
+// D28 (n.browser): a download Chromium ended as completed, within the bound, is put
+// whatever a later cancel (the task's end) says: its completed heard while the cancel is in
+// flight, and heard only after Chromium answered the cancel (it answers a cancel of a
+// completed download with no event, so its completed is the only end there is). The
+// DevTools end answers Browser.cancelDownload when the test says; the runner's put is real.
+func TestCompletedDownloadBeatsLateCancel(t *testing.T) {
+	asked, answer := make(chan struct{}), make(chan bool, 2)
+	g, dl := devtoolsGuard(t, func() { asked <- struct{}{}; <-answer })
 
 	for _, c := range []struct {
 		guid, when string
@@ -103,5 +110,37 @@ func TestCompletedDownloadBeatsLateCancel(t *testing.T) {
 		if len(kept) != 1 || !strings.HasPrefix(kept[0], "downloaded statement-"+c.guid+".pdf into the outside folder") {
 			t.Errorf("a download Chromium completed, heard %s, was not put: %q", c.when, kept)
 		}
+	}
+}
+
+// D30 (n.browser): a download the guard canceled holds its bytes in the session's sum until
+// Chromium says it ended, and grows there as it is heard to: Chromium answers a cancel
+// before it stops writing, and one it answers ok without performing writes on. So while
+// it is still heard arriving, the sum stays past the bound and the next download is
+// canceled too; its canceled end gives its bytes back.
+func TestCanceledDownloadCountsUntilItEnds(t *testing.T) {
+	g, _ := devtoolsGuard(t, func() {})
+	for _, guid := range []string{"g3", "g4"} {
+		g.began(json.RawMessage(`{"guid":"` + guid + `","suggestedFilename":"` + guid + `.bin"}`))
+	}
+	g.progressed(json.RawMessage(fmt.Sprintf(`{"guid":"g3","state":"inProgress","receivedBytes":%d,"totalBytes":0}`, MaxDownload+1)))
+	g.progressed(json.RawMessage(fmt.Sprintf(`{"guid":"g3","state":"inProgress","receivedBytes":%d,"totalBytes":0}`, MaxDownload+2)))
+	g.progressed(json.RawMessage(`{"guid":"g4","state":"inProgress","receivedBytes":1,"totalBytes":1}`))
+	g.mu.Lock()
+	used, why4 := g.used, g.dls["g4"].why
+	g.mu.Unlock()
+	if used != MaxDownload+3 || why4 == "" {
+		t.Fatalf("a canceled download still heard arriving is not counted: the sum %d (want %d), the next download canceled %q", used, MaxDownload+3, why4)
+	}
+	for _, guid := range []string{"g3", "g4"} {
+		g.progressed(json.RawMessage(`{"guid":"` + guid + `","state":"canceled","receivedBytes":0,"totalBytes":0}`))
+	}
+	if kept, _ := g.Downloaded(context.Background(), false); len(kept) != 2 {
+		t.Fatalf("two canceled downloads are not said: %q", kept)
+	}
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.used != 0 {
+		t.Fatalf("canceled downloads did not give their bytes back at their end: the sum %d", g.used)
 	}
 }

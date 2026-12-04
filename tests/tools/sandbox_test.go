@@ -224,3 +224,46 @@ func TestPutWritesOnlyRegularFiles(t *testing.T) {
 		t.Fatal("waited 10s: a put to a FIFO no reader holds to return (it blocks the runner's put)")
 	}
 }
+
+// D29 (n.tools): the library holds directories and regular files only, and a read never
+// opens, so never waits on, anything else. A run with write and without the outside folder
+// can leave a FIFO at a skill's SKILL.md, a script's name or the skills folder's; a read
+// that opened it would block until a writer came, and the runner's library read, Use.Refresh
+// as each exchange opens and Client.Do with it. A link inside the folder is not followed
+// either: a skill is listed once, by its own folder. The rest is listed. The wait is
+// bounded as the gate's tests bound theirs, 10 s.
+func TestLibraryReadsOnlyRegularFiles(t *testing.T) {
+	for _, c := range []struct{ what, cmd, rest, not string }{
+		{"a FIFO at a skill's SKILL.md", "mkdir -p library/skills/x && mkfifo library/skills/x/SKILL.md", "Print the day's tide table.", ""},
+		{"a FIFO at a script's name", "mkfifo -m 755 library/scripts/s", "Read a PDF invoice's total.", `"name":"s"`},
+		{"a FIFO at the skills folder", "rm -rf library/skills && mkfifo library/skills", "Print the day's tide table.", ""},
+		{"a FIFO at the scripts folder", "rm -rf library/scripts && mkfifo library/scripts", "Read a PDF invoice's total.", ""},
+		{"links inside the library", "mkdir -p library/skills/b && ln -s ../invoices/SKILL.md library/skills/b/SKILL.md && ln -s invoices library/skills/c && ln -s tides library/scripts/t", "Print the day's tide table.", `"name":"t"`},
+	} {
+		r := runner(t)
+		lib := filepath.Join(r.Workspace, "library")
+		os.MkdirAll(filepath.Join(lib, "skills", "invoices"), 0o755)
+		os.WriteFile(filepath.Join(lib, "skills", "invoices", "SKILL.md"), []byte("---\nname: invoices\ndescription: Read a PDF invoice's total.\n---\n"), 0o644)
+		os.MkdirAll(filepath.Join(lib, "scripts"), 0o755)
+		os.WriteFile(filepath.Join(lib, "scripts", "tides"), []byte("#!/bin/sh\n# Print the day's tide table.\n"), 0o755)
+		if d := r.Run(ctx, tools.Job{Command: c.cmd, Write: true}); d.Exit != 0 {
+			t.Fatalf("%s: a run with write could not leave it: %s %s", c.what, d.Stderr, d.Error)
+		}
+		done := make(chan tools.Done, 1)
+		go func() { done <- r.Run(ctx, tools.Job{Library: true}) }()
+		select {
+		case d := <-done:
+			if !bytes.Contains(d.Stdout, []byte(c.rest)) {
+				t.Errorf("%s hid the rest of the library: %s", c.what, d.Stdout)
+			}
+			if c.not != "" && bytes.Contains(d.Stdout, []byte(c.not)) {
+				t.Errorf("%s: a library read listed what is not a regular file at its name (%s): %s", c.what, c.not, d.Stdout)
+			}
+			if n := bytes.Count(d.Stdout, []byte(`"name":"invoices"`)); n > 1 {
+				t.Errorf("%s: a skill was listed %d times: %s", c.what, n, d.Stdout)
+			}
+		case <-time.After(10 * time.Second):
+			t.Errorf("waited 10s: a library read with %s to return (it blocks every library read)", c.what)
+		}
+	}
+}

@@ -81,7 +81,8 @@ func (g *Guard) began(p json.RawMessage) {
 // arriving counts toward the session's sum as its largest size heard (received, or the
 // total the site announced); one whose progress takes the sum past MaxDownload is canceled
 // as it arrives, so neither one download nor many hold more of the disk than Chromium
-// writes between two progress events past the bound.
+// writes between two progress events past the bound. A canceled one still heard arriving
+// is counted, not canceled again.
 func (g *Guard) progressed(p json.RawMessage) {
 	var e struct {
 		GUID, State               string
@@ -94,7 +95,7 @@ func (g *Guard) progressed(p json.RawMessage) {
 		}
 		g.mu.Lock()
 		d := g.download(e.GUID)
-		over := d.state == "" && d.why == "" && g.count(d, max(d.size, int64(max(e.ReceivedBytes, e.TotalBytes))))
+		over := d.state == "" && g.count(d, max(d.size, int64(max(e.ReceivedBytes, e.TotalBytes)))) && d.why == ""
 		g.mu.Unlock()
 		if over {
 			g.cancel(e.GUID, overBound+"; canceled as it arrived")
@@ -128,8 +129,9 @@ func (g *Guard) download(guid string) *download {
 }
 
 // cancel stops a download Chromium is still writing (Browser.cancelDownload, which takes the
-// download's browser context: each context the guard set is tried) and gives its bytes back
-// to the session's sum. Chromium ends a download it canceled with its canceled event, and
+// download's browser context: each context the guard set is tried). Its bytes stay in the
+// session's sum, growing as it is heard to, until its end (keep gives them back), since
+// Chromium answers before it stops writing. Chromium ends a download it canceled with its canceled event, and
 // answers a cancel of one it has already completed with no event (its completed is the
 // end), so the end is Chromium's to say; only when no context took the cancel is it
 // recorded ended here, so nothing waits for it.
@@ -141,7 +143,6 @@ func (g *Guard) cancel(guid, why string) {
 		return
 	}
 	d.why = why
-	g.count(d, 0)
 	var ctxs []string
 	for c := range g.ctxs {
 		ctxs = append(ctxs, c)

@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"net/http"
 	"os"
@@ -15,6 +16,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"syscall"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
@@ -108,10 +110,12 @@ type Catalog struct {
 }
 
 // ReadLibrary reads the library under a workspace (the runner does this, as the tools
-// user who owns the workspace). It reads through os.Root on the library folder, so a
-// symlink a run left there leading out of it (into the outside folder) is not read: that
-// entry is skipped and the rest is listed. The folder itself is read only when it is the
-// directory at its name, not a symlink a run put there.
+// user who owns the workspace). The library holds directories and regular files only, and
+// it is read through os.Root on the library folder: a symlink a run left there (out of the
+// folder, into the outside folder, or within it), a FIFO or anything else that is not a
+// regular file or a directory is skipped, never opened or waited on, and the rest is
+// listed. The folder itself is read only when it is the directory at its name, not a
+// symlink a run put there.
 func ReadLibrary(workspace string) Catalog {
 	var c Catalog
 	p := filepath.Join(workspace, LibraryDir)
@@ -123,42 +127,35 @@ func ReadLibrary(workspace string) Catalog {
 	if at, err := os.Lstat(p); err != nil || !sameDir(root, at) {
 		return c
 	}
-	lib := root.FS()
-	skills, _ := fs.ReadDir(lib, "skills")
+	skills, _ := readDir(root, "skills")
 	for _, d := range skills {
 		if !d.IsDir() {
 			continue
 		}
 		dir := path.Join("skills", d.Name())
-		b, err := fs.ReadFile(lib, path.Join(dir, "SKILL.md"))
+		f, err := openRegular(root, path.Join(dir, "SKILL.md"))
 		if err != nil {
 			continue
 		}
-		if len(b) > MaxOutput {
-			b = b[:MaxOutput]
-		}
+		b, _ := io.ReadAll(io.LimitReader(f, MaxOutput))
+		f.Close()
 		s := Skill{Name: d.Name(), Body: string(b)}
 		meta, _ := frontmatter(string(b))
 		if meta["name"] != "" {
 			s.Name = meta["name"]
 		}
 		s.Description = meta["description"]
-		fs.WalkDir(lib, dir, func(p string, e fs.DirEntry, err error) error {
-			if err == nil && !e.IsDir() {
-				s.Files = append(s.Files, path.Join(LibraryDir, p))
-			}
-			return nil
-		})
+		s.Files = regularFiles(root, dir)
 		c.Skills = append(c.Skills, s)
 	}
-	scripts, _ := fs.ReadDir(lib, "scripts")
+	scripts, _ := readDir(root, "scripts")
 	for _, d := range scripts {
 		fi, err := d.Info()
-		if err != nil || d.IsDir() || fi.Mode()&0o111 == 0 {
+		if err != nil || !fi.Mode().IsRegular() || fi.Mode()&0o111 == 0 {
 			continue
 		}
 		s := Script{Name: d.Name()}
-		if f, err := lib.Open(path.Join("scripts", d.Name())); err == nil {
+		if f, err := openRegular(root, path.Join("scripts", d.Name())); err == nil {
 			sc := bufio.NewScanner(f)
 			for i := 0; i < 5 && sc.Scan(); i++ {
 				if ln := sc.Text(); strings.HasPrefix(ln, "# ") {
@@ -171,6 +168,61 @@ func ReadLibrary(workspace string) Catalog {
 		c.Scripts = append(c.Scripts, s)
 	}
 	return c
+}
+
+// readDir lists a library directory, sorted by name, opening it only as a directory
+// (O_DIRECTORY, without blocking), so a FIFO or a symlink a run left at its name is refused
+// at once rather than opened and waited on.
+func readDir(root *os.Root, name string) ([]fs.DirEntry, error) {
+	f, err := root.OpenFile(name, os.O_RDONLY|syscall.O_DIRECTORY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	ds, err := f.ReadDir(-1)
+	sort.Slice(ds, func(i, j int) bool { return ds[i].Name() < ds[j].Name() })
+	return ds, err
+}
+
+// regularFiles lists the regular files under a skill's folder, as paths under the
+// workspace, descending only into directories (readDir).
+func regularFiles(root *os.Root, dir string) []string {
+	var out []string
+	ds, _ := readDir(root, dir)
+	for _, d := range ds {
+		p := path.Join(dir, d.Name())
+		switch {
+		case d.Type().IsRegular():
+			out = append(out, path.Join(LibraryDir, p))
+		case d.IsDir():
+			out = append(out, regularFiles(root, p)...)
+		}
+	}
+	return out
+}
+
+// openRegular opens a library file to read only when it is a regular file at its name: it
+// is opened without blocking (O_NONBLOCK: a FIFO a run left is not waited on) and the open
+// file must be the regular file an Lstat of the name saw, so a symlink, a FIFO, a device,
+// or a name swapped between the two, is refused. Reads go to the returned file, the one
+// checked.
+func openRegular(root *os.Root, name string) (*os.File, error) {
+	at, err := root.Lstat(name)
+	if err != nil {
+		return nil, err
+	}
+	if !at.Mode().IsRegular() {
+		return nil, fmt.Errorf("%s: not a regular file (%v)", name, at.Mode().Type())
+	}
+	f, err := root.OpenFile(name, os.O_RDONLY|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		return nil, err
+	}
+	if st, err := f.Stat(); err != nil || !st.Mode().IsRegular() || !os.SameFile(st, at) {
+		f.Close()
+		return nil, fmt.Errorf("%s: not the regular file at its name", name)
+	}
+	return f, nil
 }
 
 // sameDir reports whether the directory a root opened is the one at (an Lstat of its
