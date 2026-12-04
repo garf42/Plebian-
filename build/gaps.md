@@ -58,10 +58,11 @@ Decisions taken by default. Reviewed in batch at phase boundaries, never mid-bui
   Assumed: the repository is AGPL-3.0. The alternative (MIT core, texts as a separate AGPL process) is a contained change. Reversible: yes.
   Blocks: none until outside contributions arrive.
 
-- G011 — node: n.browser — volatility: medium — last_reviewed: phase-0
+- G011 — node: n.browser — volatility: medium — last_reviewed: phase-5
   How long a page keeps a held request before the site or browser gives up is unknown.
   Assumed: a draft whose request can no longer be sent fails visibly and the agent re-asks in the thread. Reversible: yes.
   Blocks: long-waiting drafts in A12.
+  Amended (2026-12-04): Built: the guard holds a request only while an agent action is open (from its Step to the next Step or to Settle), so a draft is raised whole and takes nothing more; a request no open action holds (the page's own after the task, or while only the live view shows the page) and a group that cannot be raised as a draft are failed in the page (BlockedByClient), unsent and undrafted (n.browser D12, D13). Guard.Release sends a draft's held requests once and fails the draft, saying the page can no longer send it, when Chromium refuses one; browser_send's failure is a failed outside call that opens a redline. Once no waiting draft carries browser_send {"held": n} (turned down, failed, released past the question pool's line; the agent's repeat drafted again carries it on), the loop calls Loop.Unheld and the browser fails n's held requests, forgets them and closes when no task or live view needs it; only a group a draft names keeps it open (Box.Drop; tests/browser/unheld_test.go, guard_test.go; n.browser D9, D10, D12, D13). Until then a held draft that was turned down kept the browser open until a restart (final audit at 7ecd1c7, issue 2). A late request of a task's last action, arriving after Settle, is failed, not drafted; two browse tasks at once share the one open action.
 
 - G012 — node: n.loop — volatility: low — last_reviewed: phase-0
   Which model sub-agents use by default.
@@ -569,6 +570,7 @@ Decisions taken by default. Reviewed in batch at phase boundaries, never mid-bui
   Assumed: as built (Loop.fit, Loop.ceiling). Reversible: yes.
   Blocks: n.assemble guarantee 'one that opens an exchange never exceeds B' in that one case.
   Amended (2026-12-03): the n.assemble guarantee names this as its one exception (an opening whose owner's and agent's words alone pass B goes out with them whole, its readings filled to the line, within the ceiling), held by tests/assemble/owner_words_test.go TestOwnerWordsPastBGoWhole with a tool reading in the tail (D36). It blocks nothing now.
+  Amended (2026-12-04): words that alone pass the ceiling are a third case. The ceiling is 200K, or the model's context limit, each less the reply's room; the API takes a message body up to 1 MiB, about 262K tokens at the fixture's four bytes a token. Loop.call refuses such a request on every route; it is not sent, nothing in it is cut, nothing is sealed, and the turn fails with the "model" step past the ceiling. When the inbound on its own (tool list, system rules, the inbound) passes every route's ceiling, the owner's messages are taken at turn 0, answered by no turn and kept as received (G263). When it is past only by what came before it, they wait untaken (G264). Held by tests/assemble/owner_words_test.go TestOwnerWordsPastCeilingRefused (n.assemble D44) and tests/loop/ceiling_test.go TestOwnerWordsPastCeilingFailOnce (n.loop D103). Within an exchange, words that still pass the ceiling after Loop.ceiling's fold and fill end the exchange the same way; that is read in code, with no test. It blocks nothing.
 
 - G107 — node: n.loop — volatility: medium — last_reviewed: phase-5
   TP-07's redo (an owner message leading the same step to rerun with other arguments) writes no outcome, so the CUSUM sees failures and in-view re-tells but no redos. The controller counts outcome rows of kind 'redo' once the ledger writes them.
@@ -1428,4 +1430,19 @@ Decisions taken by default. Reviewed in batch at phase boundaries, never mid-bui
 - G262 — node: n.proof — volatility: medium — last_reviewed: phase-5
   The app's A05 and A06 halves have no undriven pass of their own: their drive and their checks run in one function. n.proof D26 (the Omi never linked) is their nothing-happened run, and app.yml's demon step counts it killed when any test of its kill test fails, not when every check() site is red. A check() added later that holds with nothing happened is seen only by reading D26's RESULT lines (all 13 red on 63fb82b, n.proof D35). Better approach in one sentence: app.yml's D26 step requires every site in seam_stamps.dart red in its log.
   Assumed: the app halves change only in this build, whose D26 runs are read. Reversible: yes.
+  Blocks: nothing.
+
+- G263 — node: n.loop — volatility: low — last_reviewed: phase-5
+  The spec names no fate for a turn no model can be asked. An owner's messages whose inbound on its own (tool list, system rules, the inbound as filled to the line) passes every route's ceiling are taken at turn 0, answered by no turn; their rows are kept as received and the thread shows the failed "model" step. A message gathered with them in the same pause is taken with them. Loop.call names a route's failure other than the ceiling when one failed so; it is errCeiling only when the first route refused past its own ceiling, and any other failure leaves the messages untaken. The System health line that reads the newest failed model step shows this refusal as the model's last failure. Better approach in one sentence: the API refuses at the door a message whose words alone pass the largest route's ceiling, so the app shows it unsent rather than as a failed turn.
+  Assumed: as built (server/loop/exchange.go errCeiling branch with Loop.alone; ownerBefore and refitGap read turn > 0; n.loop D103 to D107). Reversible: yes.
+  Blocks: nothing.
+
+- G264 — node: n.loop — volatility: medium — last_reviewed: phase-5
+  An opening past every route's ceiling only by what came before it waits untaken, and each pass fails with the "model" step past the ceiling. What came before it is the newest sheet, which TP-02 step 6 and TP-05 say never folds and TP-08 says is never cut: a message of about 190K tokens the API accepted, then any reply. Every later message is gathered with the waiting ones, until a route that can take the opening answers them all in one turn. TP-T4 ("none exceeds the ceiling") and "the newest sheet never folds" cannot both hold here; nothing is dropped. Better approach in one sentence: at an opening that would pass the ceiling, read TP-T4's "folds what came before it" as taking the newest sheet too, as Loop.ceiling already does within an exchange (G106's reading).
+  Assumed: as built (Loop.alone false, so nothing is taken; tests/loop/ceiling_test.go TestNewestSheetPastCeilingKeepsMessages, n.loop D107). Reversible: yes.
+  Blocks: the agent answers nothing on that route until the owner picks a larger one.
+
+- G265 — node: n.tools — volatility: low — last_reviewed: phase-5
+  TestJobStoppedInItsStartReturns sweeps the stop across a job's start in 50 µs steps, from 0 to twice a whole `true` job's run on the box. The step and the factor are picked: the review's probe hung at stops of 1.2 ms and 1.6 ms, and the build box's at 200 µs, 350 µs, 450 µs and 1.2 ms, all inside one whole run and all hit by a 50 µs step.
+  Assumed: a finer step or a wider window would find no other hang. Reversible: yes.
   Blocks: nothing.

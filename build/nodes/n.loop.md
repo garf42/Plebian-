@@ -522,3 +522,5 @@ fixtures: scripted fixture provider (`tests/fixtures/model`) and the acceptance 
 - G240 — a redo's once-record and its charge are separate writes; a call redone before the record existed
 - G241 — demons.yml's kill step passes on any red (D63's red on a runner)
 - G244 — kept times differ in width; compared as text they misorder within a second
+- G263 — an owner message whose words alone pass every route's ceiling is taken at turn 0, answered by no turn
+- G264 — an opening past the ceiling only by the newest sheet waits untaken for a larger route

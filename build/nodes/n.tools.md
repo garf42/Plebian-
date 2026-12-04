@@ -124,3 +124,4 @@ fixtures: `tests/tools/` (sandbox escapes, secret in stdout and stderr, an unann
 - G013 — keyless search default
 - G016 — DevTools endpoint reachable from loopback
 - G082 — no path for the owner to set a named secret (AG-03); kept open: neither the handoff nor the prototype has one
+- G265 — the stop sweep's 50 µs step and twice-a-run window are picked
