@@ -16,6 +16,14 @@ class MemTransport implements DeviceTransport {
   /// Answers SMP write commands (an Omi's mcumgr server: mem_smp.dart).
   void Function(List<int> value)? onSmp;
   int codec, battery;
+
+  /// The charging status byte the Omi serves; null: a firmware without the characteristic.
+  int? charging;
+
+  /// A subscribe to the charging status is answered with it at once, inside the link's setup
+  /// (omi@2fd0a9d transport.c charging_status_ccc_config_changed_handler); false: a subscribe
+  /// the Omi does not answer.
+  bool chargingOnSubscribe = true;
   int deviceClockS = 0;
   final writes = <(String, List<int>)>[];
   final _state = StreamController<bool>.broadcast();
@@ -60,7 +68,10 @@ class MemTransport implements DeviceTransport {
   final subscribed = <String>[];
 
   @override
-  Future<void> subscribe(String service, String characteristic) async => subscribed.add(characteristic);
+  Future<void> subscribe(String service, String characteristic) async {
+    subscribed.add(characteristic);
+    if (characteristic == chargingStatus && charging != null && chargingOnSubscribe) notify(chargingStatus, [charging!]);
+  }
 
   @override
   Stream<List<int>> notifications(String characteristic) =>
@@ -82,6 +93,7 @@ class MemTransport implements DeviceTransport {
         modelNumber => model.codeUnits,
         audioCodec => [codec],
         batteryLevel => [battery],
+        chargingStatus when charging != null => [charging!],
         timeRead => u32le(deviceClockS),
         storageControl => storageList,
         _ => throw StateError('no characteristic $c'),

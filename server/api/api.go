@@ -461,14 +461,18 @@ func (a *Server) admin(w http.ResponseWriter, r *http.Request, dev string) {
 // model and firmware are the Omi's Device Information strings, GATT attribute values of at
 // most 512 octets (Bluetooth Core Vol 3 Part F 3.2.9), so at most 512 characters however the
 // app decoded them; the battery is the Battery Service's level, 0 to 100 percent (Zephyr's
-// bt_bas_set_battery_level refuses more), or -1 before the app has read one.
+// bt_bas_set_battery_level refuses more), or -1 before the app has read one. Charging is the
+// Omi's charging status characteristic (omi@2fd0a9d transport.c, one byte, 1 = charging) as
+// true or false, or null when none is known; json.RawMessage keeps an absent field apart from
+// a null one.
 type omiReport struct {
-	Connected     *bool   `json:"connected"`
-	Battery       *int    `json:"battery"`
-	Model         *string `json:"model"`
-	Firmware      *string `json:"firmware"`
-	ClockOffsetMs *int64  `json:"clock_offset_ms"`
-	WaitingFiles  *int    `json:"waiting_files"`
+	Connected     *bool           `json:"connected"`
+	Battery       *int            `json:"battery"`
+	Charging      json.RawMessage `json:"charging"`
+	Model         *string         `json:"model"`
+	Firmware      *string         `json:"firmware"`
+	ClockOffsetMs *int64          `json:"clock_offset_ms"`
+	WaitingFiles  *int            `json:"waiting_files"`
 }
 
 const gattMaxValue = 512
@@ -479,8 +483,10 @@ func readOmiReport(b []byte) error {
 		return err
 	}
 	switch {
-	case o.Connected == nil || o.Battery == nil || o.Model == nil || o.Firmware == nil || o.ClockOffsetMs == nil || o.WaitingFiles == nil:
+	case o.Connected == nil || o.Battery == nil || o.Charging == nil || o.Model == nil || o.Firmware == nil || o.ClockOffsetMs == nil || o.WaitingFiles == nil:
 		return errors.New("a field is missing")
+	case json.Unmarshal(o.Charging, new(*bool)) != nil:
+		return errors.New("charging is not true, false or null")
 	case *o.Battery < -1 || *o.Battery > 100 || *o.WaitingFiles < 0:
 		return errors.New("a count out of range")
 	case utf8.RuneCountInString(*o.Model) > gattMaxValue || utf8.RuneCountInString(*o.Firmware) > gattMaxValue:
@@ -504,7 +510,10 @@ func (a *Server) omiState(w http.ResponseWriter, r *http.Request, dev string) {
 			return
 		}
 	}
-	writeJSON(w, map[string]bool{"ok": true})
+	// The kept state answers, so the app has it whether or not this report changed anything.
+	var kept any
+	json.Unmarshal([]byte(a.S.Setting(r.Context(), "omi_state")), &kept)
+	writeJSON(w, kept)
 }
 
 func (a *Server) week(w http.ResponseWriter, r *http.Request, _ string) {

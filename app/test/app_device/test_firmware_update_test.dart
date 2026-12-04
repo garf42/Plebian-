@@ -105,6 +105,19 @@ void main() {
     expect(r.smp.asked, isEmpty);
   });
 
+  // n.firmware D13 kill test: Omi's app starts an update while the Omi charges at any level
+  // (omi@2fd0a9d app/lib/utils/firmware_update_battery.dart canStartFirmwareUpdate).
+  test('a charging Omi below the battery line updates', () async {
+    final r = await rig();
+    r.link.omi!
+      ..battery = firmwareMinBattery - 1
+      ..charging = true;
+    r.smp.asked.clear();
+    await r.link.installFirmware();
+    expect(r.smp.asked, isNotEmpty, reason: 'the update started on the charger');
+    expect(r.link.firmware, isNull, reason: 'and the Omi came back on the package');
+  });
+
   test('chunk sizes are the library\'s', () {
     // First packet: 8 header + map 2 + "data" 5 + "off" 4 + off 1 + "len" 4 + len 3 + "sha" 4 + 2 + 32.
     expect(chunkSize(2475, 0, 10000, 0), (2475 - 65 - 3) ~/ 4 * 4);

@@ -13,6 +13,7 @@ import (
 	"io"
 	"log"
 	"math"
+	"reflect"
 	"strings"
 	"sync"
 	"time"
@@ -595,9 +596,10 @@ func (n *Node) Live(ctx context.Context, codec int, next func() (Frame, error), 
 
 // OmiState keeps the app's report of the Omi, with the state it means and when it came
 // (what the agent's omi skill reads as the Omi's live state), and passes it to the app as
-// an event.
+// an event when it differs from the kept one but for its time: a linked Omi is reported at
+// every level it sends, every 5 s, changed or not, and only the kept time moves for those.
 func (n *Node) OmiState(ctx context.Context, body []byte) error {
-	var v map[string]any
+	var v, kept map[string]any
 	if err := json.Unmarshal(body, &v); err != nil {
 		return err
 	}
@@ -610,10 +612,15 @@ func (n *Node) OmiState(ctx context.Context, body []byte) error {
 	}
 	v["state"] = state
 	at := n.Clock.Now().UTC().Format(time.RFC3339Nano)
-	if _, err := n.S.Emit(ctx, at, "omi", v, 0); err != nil {
-		return err
+	if json.Unmarshal([]byte(n.S.Setting(ctx, "omi_state")), &kept) == nil {
+		delete(kept, "at")
+	}
+	if !reflect.DeepEqual(v, kept) {
+		if _, err := n.S.Emit(ctx, at, "omi", v, 0); err != nil {
+			return err
+		}
 	}
 	v["at"] = at
-	kept, _ := json.Marshal(v)
-	return n.S.SetSetting(ctx, "omi_state", string(kept))
+	b, _ := json.Marshal(v)
+	return n.S.SetSetting(ctx, "omi_state", string(b))
 }

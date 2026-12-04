@@ -312,8 +312,15 @@ class Link {
         await d.haptic(hapticShort);
       }))
       ..add(d.batteryLevels.listen((level) {
-        lowTold = _battery(level, lowTold);
-        unawaited(postOmiState());
+        // On the dock the level is the firmware's held one (battery.c battery_soc_policy), not the charge.
+        if (d.charging != true) lowTold = _battery(level, lowTold);
+        if (omiConnected) unawaited(postOmiState());
+      }))
+      // The Omi notifies its charging status on the subscribe, inside the link's setup
+      // (transport.c charging_status_ccc_config_changed_handler): what comes before the link is
+      // up goes in the report _link sends, never as an Omi out of range.
+      ..add(d.chargingChanges.listen((_) {
+        if (omiConnected) unawaited(postOmiState());
       }));
     try {
       await t.connect();
@@ -398,18 +405,23 @@ class Link {
     return true;
   }
 
+  /// Reports the Omi; the server answers with the state it keeps, which goes on [events] as an
+  /// omi event: the server adds no event for a report that changes nothing, and an app started
+  /// afresh resumes the stream after its last event.
   Future<void> postOmiState() async {
     final d = omi;
     if (d == null) return;
     try {
-      await api.send('POST', '/v1/omi/state', json: {
+      final kept = await api.send('POST', '/v1/omi/state', json: {
         'connected': omiConnected,
         'battery': d.battery,
+        'charging': omiConnected ? d.charging : null, // out of range nothing is known of it
         'model': d.model,
         'firmware': d.firmware,
         'clock_offset_ms': d.clockOffsetMs,
         'waiting_files': waitingFiles,
       });
+      _events.add({...kept as Json, 'type': 'omi'});
     } catch (_) {}
   }
 
@@ -484,7 +496,7 @@ class Link {
   /// its image list read afresh; only a running image with the package's hash counts.
   Future<void> installFirmware() async {
     final f = firmware, d = omi;
-    if (f == null || d == null || _installing || !omiConnected || !f.batteryAllows(d.battery)) return;
+    if (f == null || d == null || _installing || !omiConnected || !f.batteryAllows(d.battery, d.charging)) return;
     _installing = true;
     f
       ..failed = false
@@ -552,9 +564,9 @@ class FirmwareOffer {
   bool installing = false, failed = false;
   double progress = 0;
 
-  /// Omi's app starts an update only on a known battery at or above its threshold (or charging,
-  /// which this link does not read).
-  bool batteryAllows(int battery) => battery >= firmwareMinBattery;
+  /// Omi's app starts an update while the Omi charges, or on a known battery at or above its
+  /// threshold (firmware_update_battery.dart canStartFirmwareUpdate).
+  bool batteryAllows(int battery, bool? charging) => charging == true || battery >= firmwareMinBattery;
 
   static Uint8List _hex(String s) => Uint8List.fromList([for (var i = 0; i + 1 < s.length; i += 2) int.parse(s.substring(i, i + 2), radix: 16)]);
 }

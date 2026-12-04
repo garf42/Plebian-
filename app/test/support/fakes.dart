@@ -79,6 +79,7 @@ class FakeApi implements Api {
     if (down) throw const SocketException('down');
     calls.add(Call(method, path, raw ?? json, headers));
     if (path == '/v1/audio/files') return (onFile ?? (b) => {'sha256': sha256Hex(b)})(raw!);
+    if (path == '/v1/omi/state' && !routes.containsKey('$method $path')) return omiKept(json! as Json);
     final r = routes['$method $path'];
     return r == null ? {'ok': true} : jsonDecode(jsonEncode(r));
   }
@@ -99,6 +100,14 @@ class FakeApi implements Api {
 
   List<Call> sent(String path) => [for (final c in calls) if (c.path == path) c];
 }
+
+/// POST /v1/omi/state's answer as the server gives it (server/audio OmiState): the report kept
+/// with the state it means and when it came.
+Json omiKept(Json report) => {
+      ...report,
+      'state': report['connected'] != true ? 'out_of_range' : ((report['waiting_files'] as num) > 0 ? 'syncing' : 'live'),
+      'at': DateTime.now().toUtc().toIso8601String(),
+    };
 
 class FakeNotifier implements Notifier {
   final shown = <Json>[];
