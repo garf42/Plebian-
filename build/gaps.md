@@ -691,7 +691,8 @@ Decisions taken by default. Reviewed in batch at phase boundaries, never mid-bui
 
 - G127 — node: n.proof — volatility: low — last_reviewed: phase-5
   Every release-asset download in the workflows (restic, the speech models, the release's own fetches) retries 5 times on any error with curl's doubling backoff (about 31 s in all). The count is picked: GitHub's release CDN answered two demon jobs of one run with HTTP 618 at the same moment (demons run 46678055890), and an earlier demons job died at the speech models' fetch (run 46608388332); no published figure gives how long such an outage lasts.
-  Assumed: a release-CDN outage clears within half a minute. Reversible: yes (the flag in each workflow).
+  The APK builds (app.yml, release.yml) take the same figures for Maven Central: a runner with a cold Gradle cache was answered 429 on a plugin's pom, Flutter's own one retry after 100 ms was answered the same, and the app job failed at its APK step with every test before it green (app run 47264753804). The build is run again up to 5 times, waiting 1, 2, 4, 8 and 16 s, only when Flutter's output names a network error; any other failure ends the step at once.
+  Assumed: a release-CDN outage, or Maven Central's refusal of a runner, clears within half a minute. Reversible: yes (the flag in each workflow).
   Blocks: nothing.
 
 - G128 — node: n.ops — volatility: medium — last_reviewed: phase-5

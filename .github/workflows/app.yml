@@ -138,9 +138,18 @@ jobs:
         with:
           name: screens
           path: app/build/screens/*.png
+      # Maven Central answers a runner whose Gradle cache is cold with 429 at times, and Flutter
+      # tries once more after 100 ms (app run 47264753804). The build is tried again as the
+      # release-asset fetches are (G127): 5 times, doubling waits, on that network error alone.
       - name: Build the APK
         if: steps.app.outputs.present == 'yes'
-        run: cd app && flutter build apk --debug --dart-define=PLEBIAN_COMMIT="${GITHUB_SHA}"
+        run: |
+          cd app
+          n=0
+          until flutter build apk --debug --dart-define=PLEBIAN_COMMIT="${GITHUB_SHA}" 2>&1 | tee "$RUNNER_TEMP/apk.log"; [ "${PIPESTATUS[0]}" = 0 ]; do
+            grep -q 'Gradle threw an error while downloading artifacts from the network' "$RUNNER_TEMP/apk.log" && [ "$n" -lt 5 ] || exit 1
+            sleep $((1 << n)); n=$((n+1))
+          done
       - name: KVM for the emulator
         if: steps.app.outputs.present == 'yes'
         run: |
