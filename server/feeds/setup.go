@@ -59,6 +59,9 @@ type Setup struct {
 	Mail  *Mail
 	Cal   *Calendar
 	Texts *Texts
+	// SignIn reports whether the live view's Google sign-in can open (the browser
+	// is on the box); the texts card carries it.
+	SignIn func() bool
 }
 
 const maxBody = 1 << 20
@@ -154,7 +157,8 @@ func CookieMap(raw json.RawMessage) map[string]string {
 	return out
 }
 
-// Cards are the three feed cards' statuses: their last landing, or not connected.
+// Cards are the three feed cards' statuses: their last landing, or not connected;
+// the texts card also says whether its sign-in can open.
 func (s *Setup) Cards(ctx context.Context) []map[string]any {
 	var out []map[string]any
 	for _, c := range []struct {
@@ -173,5 +177,5 @@ func (s *Setup) Cards(ctx context.Context) []map[string]any {
 		}
 		out = append(out, map[string]any{"id": c.id, "status": status, "required": false})
 	}
-	return append(out, map[string]any{"id": "texts", "status": s.Texts.Status(ctx), "required": false})
+	return append(out, map[string]any{"id": "texts", "status": s.Texts.Status(ctx), "required": false, "sign_in": s.SignIn != nil && s.SignIn()})
 }

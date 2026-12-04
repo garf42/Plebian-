@@ -161,6 +161,7 @@ Optional, any time (PL-07). Plebian links to Google Messages as a linked device,
 
 - `texts.device-pairing`: on the phone, in Google Messages, their profile picture → **Device pairing**, on for the Google account they will sign in with. Ask what it shows.
 - `texts.sign-in`: in Plebian, **Settings** → **Feeds** → **Texts** → the check circle beside **Google** (Connect texts). The live view opens on Google's account chooser in the box's own browser, the wheel in their hand; they sign in. Ask whether Google let them in. Google saying the browser or app may not be secure fails this item (G015): go to `texts.cookies`.
+  - No check circle beside **Google**: the box has no browser (install said `browser not installed:`), so the sign-in cannot open. Fix the cause and run the same install again, or record this item failed and go to `texts.cookies`.
 - `texts.view-closes`: after the sign-in the view closes by itself within a few seconds, and the **Texts** row shows **Emoji** and one emoji. A view that stays open past Messages' page fails it (the row stays `signing in`).
 - `texts.emoji`: the phone shows a pairing request offering emojis; the one Plebian shows is among them; tapping it, the **Texts** row reads `connected`. Another emoji reads `wrong emoji` and they connect again.
   - The row's other words say why a pairing stopped: `timed out`, `phone not responding`, `no phone` (Device pairing off, or another account), `signed out`.

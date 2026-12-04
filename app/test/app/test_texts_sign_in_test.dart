@@ -2,10 +2,14 @@
 // The Google circle opens the live view on the sign-in's throwaway page with the wheel
 // already the owner's; when the server has the cookies it closes the view, the page
 // goes, and the feeds row shows the emoji the server reports. Pasted cookies post as
-// typed (G015).
+// typed (G015). A box without the browser offers no sign-in, only the cookies; a server
+// that does not say offers it.
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart' show SizedBox;
+import 'package:plebian/api.dart';
 import 'package:plebian/strings.dart';
 import 'package:plebian/ui/admin.dart';
 import 'package:plebian/ui/kit.dart';
@@ -64,4 +68,53 @@ void main() {
     await t.pumpAndSettle();
     expect(api.sent('/v1/setup/texts').single.body, {'cookies': 'SID=a; HSID=b'});
   });
+
+  // The Settings pane over a texts card whose sign_in is [can] (null: absent): the
+  // Google circle is drawn as [circle] says, the cookies field always.
+  Future<void> texts(WidgetTester t, bool? can, Matcher circle) async {
+    phone(t);
+    final routes = fixtures();
+    for (final c in (routes['GET /v1/setup'] as Map)['cards'] as List) {
+      if ((c as Map)['id'] == 'texts') can == null ? c.remove('sign_in') : c['sign_in'] = can;
+    }
+    final m = await model(FakeApi(routes));
+    screens['Settings, open']!.$2!(m);
+    await t.pumpWidget(host(m, screens['Settings, open']!.$1()));
+    await t.pumpAndSettle();
+    await expandAll(t);
+    expect(find.byWidgetPredicate((w) => w is Act && w.label == '${S.connect} ${S.texts.toLowerCase()}'), circle);
+    expect(find.byWidgetPredicate((w) => w is Field && w.label == S.cookies), findsOneWidget);
+  }
+
+  testWidgets('a box without its browser offers no Google sign-in, and takes the cookies', (t) => texts(t, false, findsNothing));
+
+  // A server from before the card said is one whose sign-in may open.
+  testWidgets('a texts card without sign_in still offers the Google sign-in', (t) => texts(t, null, findsOneWidget));
+
+  testWidgets('leaving the sign-in before the server answers closes it quietly', (t) async {
+    phone(t);
+    final api = _ClosingApi();
+    final m = await model(api);
+    await t.pumpWidget(host(m, const BrowserPage(signIn: 'texts')));
+    await t.pumpAndSettle();
+    await t.pumpWidget(host(m, const SizedBox()));
+    await t.pumpAndSettle();
+    expect(t.takeException(), isNull);
+  });
+}
+
+/// A live socket whose close ends its stream at once, as a socket still opening does.
+class _ClosingSock implements Sock {
+  final _in = StreamController<dynamic>(sync: true);
+  @override
+  Stream<dynamic> get messages => _in.stream;
+  @override
+  void add(Object data) {}
+  @override
+  Future<void> close() => _in.close();
+}
+
+class _ClosingApi extends FakeApi {
+  @override
+  Sock socket(String path, [Map<String, String>? query]) => path == '/v1/browser/live' ? _ClosingSock() : super.socket(path, query);
 }

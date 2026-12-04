@@ -486,7 +486,7 @@ func serve(args []string) error {
 	go mailFeed.Run(ctx)
 	go calFeed.Run(ctx)
 	go textsFeed.Run(ctx)
-	fs := &feeds.Setup{Mail: mailFeed, Cal: calFeed, Texts: textsFeed}
+	fs := &feeds.Setup{Mail: mailFeed, Cal: calFeed, Texts: textsFeed, SignIn: box.Installed}
 	bk := &ops.Backup{S: s, Root: r, Secrets: secrets, Clock: clk, Log: logger, Page: newestPage, Loc: func(ctx context.Context) *time.Location { return api.Location(ctx, s) }}
 	go bk.Run(ctx)
 	brief := &ops.Brief{S: s, Root: r, Clock: clk, Secrets: secrets, Runner: runner, HTTP: &http.Client{Timeout: 5 * time.Minute}, Repo: api.Source, Log: logger,

@@ -241,7 +241,9 @@ class SettingsPane extends StatelessWidget {
                       }()),
                   ]),
                   for (final id in const ['mail', 'calendar']) _SetupForm(id),
-                  const _SetupForm('texts', lead: [_GoogleSignIn()]),
+                  // The sign-in unless the server says it cannot open (no browser on the box,
+                  // API.md); a server that does not say is one from before it could.
+                  _SetupForm('texts', lead: [if (cards['texts']?['sign_in'] != false) const _GoogleSignIn()]),
                 ]),
             section('system', S.system, () {
               final disk = health['disk'] is Json ? health['disk'] as Json : null;
@@ -818,6 +820,7 @@ class BrowserPage extends StatefulWidget {
 
 class _BrowserPageState extends State<BrowserPage> {
   Sock? _sock;
+  StreamSubscription? _sub;
   Uint8List? _frame;
   Size? _size;
   late bool _held = widget.signIn != null;
@@ -828,7 +831,7 @@ class _BrowserPageState extends State<BrowserPage> {
     super.didChangeDependencies();
     if (_sock != null) return;
     final s = _sock = AppModel.of(context).api.socket('/v1/browser/live', widget.signIn == null ? null : {'sign_in': widget.signIn!});
-    s.messages.listen((f) {
+    _sub = s.messages.listen((f) {
       if (f is List<int> && mounted) {
         final b = Uint8List.fromList(f);
         setState(() {
@@ -844,6 +847,8 @@ class _BrowserPageState extends State<BrowserPage> {
   @override
   void dispose() {
     if (_held) _send({'type': 'give'});
+    // The page is going: the socket's end has nothing left to close.
+    _sub?.cancel();
     _sock?.close();
     _keys.dispose();
     super.dispose();

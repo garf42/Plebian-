@@ -10,12 +10,10 @@ import 'package:material_ui/material_ui.dart';
 import 'package:plebian/api.dart';
 import 'package:plebian/device/transport.dart';
 import 'package:plebian/link.dart';
+import 'package:plebian/main.dart';
 import 'package:plebian/model.dart';
 import 'package:plebian/services.dart';
-import 'package:plebian/ui/admin.dart';
-import 'package:plebian/ui/kit.dart';
 import 'package:plebian/ui/shape.dart';
-import 'package:plebian/ui/stage.dart';
 
 import 'fixtures.dart';
 import 'mem_transport.dart';
@@ -160,24 +158,9 @@ class NavLog extends NavigatorObserver {
   void didPop(Route route, Route? previousRoute) => events++;
 }
 
-/// The app as main.dart composes it: the stage under every page.
-Widget host(AppModel m, Widget screen, {NavLog? nav, Scene? scene}) {
-  final s = scene ?? Scene();
-  return Scope(
-    model: m,
-    child: Pairing(
-      vault: m.vault,
-      signer: m.signer,
-      child: MaterialApp(
-        theme: theme(),
-        debugShowCheckedModeBanner: false,
-        navigatorObservers: [?nav],
-        builder: (context, child) => Stage(scene: s, child: child!),
-        home: screen,
-      ),
-    ),
-  );
-}
+/// The app as main.dart composes it (its own root), paired, with [screen] first.
+Widget host(AppModel m, Widget screen, {NavLog? nav, Scene? scene}) =>
+    root(scene: scene ?? Scene(), model: m, vault: m.vault, signer: m.signer, home: screen, observers: [?nav]);
 
 /// A phone-sized screen at [textScale].
 void phone(WidgetTester t, {double textScale = 1}) {

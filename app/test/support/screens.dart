@@ -19,6 +19,7 @@ final omiLive = {
 
 final Map<String, Screen> screens = {
   'Chat': (() => const Shell(), null),
+  'Nav open': (() => const Shell(), (m) => m.toggleNav()),
   'Journal: days': (() => const Shell(), (m) => m.setTab(1)),
   'Journal: taps': (() => const Shell(), (m) => m
     ..setTab(1)
