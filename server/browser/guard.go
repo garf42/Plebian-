@@ -174,6 +174,11 @@ type Guard struct {
 	C *CDP
 	// Draft raises a group of held requests as a draft and returns its id.
 	Draft func(ctx context.Context, group int64, reqs []Request) (int64, error)
+	// Downloads is where Chromium writes every download, under its guid, until the guard
+	// has put it into the tools' outside folder through Runner (download.go); with either
+	// unset, downloads are denied.
+	Downloads string
+	Runner    tools.Client
 
 	mu      sync.Mutex
 	owner   bool  // the owner holds the wheel: nothing is held, nothing is recorded
@@ -188,6 +193,11 @@ type Guard struct {
 	owned   map[string]bool          // browser contexts that are the owner's alone: nothing held there
 	navs    map[string]chan struct{} // a sign-in page's session → it navigated or got a response
 	attach  chan struct{}            // closed and replaced on every attach
+	dls     map[string]*download     // downloads by guid, while the browser is open
+	kept    []string                 // what became of each download, until Downloaded
+	settled chan struct{}            // closed and replaced as each download is put
+	ctxs    map[string]bool          // browser contexts whose downloads come to the guard ("" the default)
+	putMu   sync.Mutex               // one download read and put at a time
 }
 
 // TakeRaised returns the drafts raised since it was last called.
@@ -207,7 +217,9 @@ func (g *Guard) Watch(ctx context.Context) error {
 		g.owned = map[string]bool{}
 	}
 	g.navs, g.attach = map[string]chan struct{}{}, make(chan struct{})
+	g.dls, g.settled, g.ctxs = map[string]*download{}, make(chan struct{}), map[string]bool{}
 	g.mu.Unlock()
+	g.watchDownloads()
 	g.C.On("Target.attachedToTarget", func(_ string, p json.RawMessage) {
 		var a struct {
 			SessionID  string `json:"sessionId"`
@@ -228,6 +240,11 @@ func (g *Guard) Watch(ctx context.Context) error {
 		// The owner's own context (a sign-in) is never guarded: no agent acts there.
 		if !owners && (a.TargetInfo.Type == "page" || a.TargetInfo.Type == "iframe" || strings.HasSuffix(a.TargetInfo.Type, "worker")) {
 			g.C.Call(c, a.SessionID, "Fetch.enable", map[string]any{"patterns": []map[string]any{{"urlPattern": "*", "requestStage": "Request"}}}, nil)
+		}
+		if a.TargetInfo.Type == "page" {
+			// Before the page runs: its context's downloads come to the guard, whatever
+			// behaviour Playwright set when it made the context.
+			g.downloadBehavior(c, a.TargetInfo.ContextID)
 		}
 		g.C.Call(c, a.SessionID, "Runtime.runIfWaitingForDebugger", nil, nil)
 		if a.TargetInfo.Type == "page" {
@@ -276,6 +293,7 @@ func (g *Guard) Watch(ctx context.Context) error {
 	if err := g.C.Call(ctx, "", "Fetch.enable", map[string]any{"patterns": []map[string]any{{"urlPattern": "*", "resourceType": "Ping", "requestStage": "Request"}}}, nil); err != nil {
 		return err
 	}
+	g.downloadBehavior(ctx, "") // the default context, whose first page opened before the guard
 	return g.C.Call(ctx, "", "Target.setAutoAttach", map[string]any{"autoAttach": true, "waitForDebuggerOnStart": true, "flatten": true}, nil)
 }
 

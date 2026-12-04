@@ -288,8 +288,14 @@ func (r *Runner) Run(ctx context.Context, j Job) Done {
 	return d
 }
 
-// put writes files into the outside folder only; a path that would leave it is refused.
+// put writes files into the outside folder only; a path that would leave it is refused,
+// and so is one through a symlink a call that opened the folder left there (os.Root).
 func (r *Runner) put(files map[string][]byte) Done {
+	root, err := os.OpenRoot(r.Outside)
+	if err != nil {
+		return Done{Exit: 1, Error: err.Error()}
+	}
+	defer root.Close()
 	names := make([]string, 0, len(files))
 	for n := range files {
 		names = append(names, n)
@@ -301,11 +307,10 @@ func (r *Runner) put(files map[string][]byte) Done {
 		if filepath.IsAbs(rel) || rel == "." || strings.HasPrefix(rel, "..") {
 			return Done{Exit: 2, Error: "refused path " + n}
 		}
-		p := filepath.Join(r.Outside, rel)
-		if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
+		if err := root.MkdirAll(filepath.Dir(rel), 0o700); err != nil {
 			return Done{Exit: 1, Error: err.Error()}
 		}
-		if err := os.WriteFile(p, files[n], 0o600); err != nil {
+		if err := root.WriteFile(rel, files[n], 0o600); err != nil {
 			return Done{Exit: 1, Error: err.Error()}
 		}
 		fmt.Fprintf(&out, "outside/%s\n", rel)

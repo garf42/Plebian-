@@ -33,7 +33,7 @@ func (m *scripted) Send(context.Context, models.Request) (models.Response, error
 
 func (m *scripted) called() int { m.mu.Lock(); defer m.mu.Unlock(); return m.calls }
 
-// D17 (n.browser), G011: two browse tasks at once share the guard, so one task's Settle
+// D25 (n.browser), G011: two browse tasks at once share the guard, so one task's Settle
 // and the other's Step both raise the same group and one action's requests become two
 // drafts. The interleaving is driven with channels: task A's Settle is inside Draft when
 // task B starts; Draft returns only once B has drafted too or has ended. A Box runs one
