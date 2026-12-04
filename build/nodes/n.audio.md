@@ -68,3 +68,4 @@ fixtures: synthetic two-voice conversations with known words and speakers (`test
 - G003 — Omi offline storage protocol by firmware version
 - G014 — similarity at which a voice is already named
 - G244 — kept times differ in width; compared as text they misorder within a second
+- G020 — speech gap has no prior of its own; not refit

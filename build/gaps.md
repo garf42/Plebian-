@@ -2,51 +2,56 @@
 
 Decisions taken by default. Reviewed in batch at phase boundaries, never mid-build.
 
-- G001 — node: n.assemble — volatility: medium — last_reviewed: phase-0
+- G001 — node: n.assemble — volatility: medium — last_reviewed: phase-5
   Tracer Paper rows marked Default are conventions, not derivations: strike line τ < 0.4, deadband 5%, spotlight cap ~10% of B split a third each, strata fill half with 40/60 deep/recent, sleep pass at 10 min idle or 500 turns, budget moves +8K / ×0.75 at most once per 20 outcomes with the CUSUM tuned to a 10-point rise at one false alarm per 1,000 outcomes, cold start at 20 samples with priors (median line 5 words; usual gap one minute, standing in for the owner's time to answer too; a loop held a day), the underlay lamp's 14 bits with one word past 10, stand-ins at half weight, a third shared for what followed and to close a failure, same season ±1 month, the clock's windows (90 minutes; a day and three hours), the heard wake's three lines and once in four days.
   Assumed: implemented exactly as specified, each as a named parameter the sleep pass can refit once the store has its own history. Reversible: yes (named parameters; replay shows any effect).
   Blocks: refit of each parameter on n.assemble, n.recall, n.grammar, n.underlay, n.loop.
   Amended (2026-12-03): TP-07's decoy line is built, so the heard wake's line is no longer among the conventions awaiting refit. Each landing that scores open loops records the best score of as many of the newest closed loops (migration 14, decoys). The line is the record's k-th best score, k its span over WakeDecoyEvery. The lamp's line LampBits x WakeLines stands in until the record holds ColdStart records and k is at least 1, and the line never falls below it (n.underlay D8 to D11; n.store D13).
+  Amended (2026-12-04): Two of the cold start's priors give way to fits from the store's own history once those hold ColdStart samples. The first is the usual gap, which the sleep pass refits as the median gap between consecutive owner messages within one turn (server/loop/loop.go refitGap, usualGap) and which paces the feeds as the owner's time to answer. The second is the loop held a day, which gives way, per pool, to the longest any loop of that pool has stayed open, sampled as each loop closes (server/loop/loops.go heldLine). Every other convention is a field of core.Params with its value in core.Defaults (server/core/params.go), and nothing refits it. The median line stays the 5-word prior wherever it is read (server/loop, server/assemble, server/recall). The 5% deadband is held twice, as core.Params.Deadband (server/assemble/strata.go) and as ink.Deadband (server/ink/ink.go, the ink kernel's tolerance and DCap). Nothing ties one to the other, so a refit of one leaves the other at 0.05.
 
 - G002 — node: n.recall — volatility: low — last_reviewed: phase-0
   TP-T17 (Remembers) is specified against a real year-long thread, which won't exist for a year.
   Assumed: a synthetic year (scripted restatements, re-tell probes, struck steps) stands in; the real-thread version is adjudicated by the owner after a year of use. Reversible: yes.
   Blocks: TP-T17 on n.recall; n.proof's year fixture.
 
-- G003 — node: n.app_device — volatility: medium — last_reviewed: phase-0
+- G003 — node: n.app_device — volatility: medium — last_reviewed: phase-5
   The Omi's offline storage protocol differs by firmware (a length list on the storage control characteristic; the multi-file commands 0x10 list, 0x11 read, 0x12 delete).
   Assumed: port both paths as Omi's app has them, choosing by what the device answers. Reversible: yes.
   Blocks: A06 on n.app_device.
+  Amended (2026-12-04): Omi's app has three offline-storage layouts, and the app ports all three (app/lib/device/omi_device.dart layout(); app/lib/device/omi_protocol.dart). The first is the ring buffer of firmware 3.0.20 and newer, chosen by the firmware revision the device information service reports: 0x10 info, 0x11 read, 0x12 advance, and 0x15 advance by ring id when the device's info lists that capability. The second is the multi-file commands (0x10 list, 0x11 read, 0x12 delete), chosen when the control characteristic's second field is at most 1000 (Omi's own line between a file count and a byte offset) and a 0x10 list answers. The third is the legacy length list, used otherwise. The pinned firmware, Omi_CV1_v3.0.24 (firmware/omi.pin, G004), is 3.0.20 or newer and takes the ring path. The simulator's older layouts rest on G037.
 
 - G004 — node: n.firmware — volatility: medium — last_reviewed: phase-5
   The owner's Omi model and firmware revision are unknown to the build. firmware/omi.pin names Omi's newest CV1 tag, Omi_CV1_v3.0.24 at 2fd0a9d (tests/probes/firmware/probe_pin.sh); its rollout share can't be read from here (Omi publishes at 1% and widens by editing the release body). The app offers the package only to an Omi whose DIS model and firmware revision equal the package's, and counts it installed only when the active image's hash equals the package's.
   Assumed: the newest Omi_CV1 tag is the consumer release; an Omi on another revision is offered nothing. Reversible: yes.
   Blocks: n.firmware.
 
-- G005 — node: n.feeds — volatility: medium — last_reviewed: phase-0
+- G005 — node: n.feeds — volatility: medium — last_reviewed: phase-5
   How long Google takes to reflect an edit in a secret iCal feed is unknown.
   Assumed: entries land when the feed shows them; the fetch cadence follows the owner's time to answer. Reversible: yes.
   Blocks: the calendar half of A10 and A13 (live use only; fixtures unaffected).
 
-- G006 — node: n.feeds — volatility: high — last_reviewed: phase-0
+- G006 — node: n.feeds — volatility: high — last_reviewed: phase-5
   The Google Messages linked-device protocol is unofficial and can break without notice.
   Assumed: the current libgm; the silence watch reports a dead link; the weekly sweep watches libgm releases. Reversible: yes.
   Blocks: the texts half of A10 (live use only).
 
-- G007 — node: n.tools — volatility: medium — last_reviewed: phase-0
+- G007 — node: n.tools — volatility: medium — last_reviewed: phase-5
   Whether bubblewrap, and Chromium's own sandbox, which needs the same user namespaces, run unprivileged on Raspberry Pi OS and the cloud images is unverified.
   Assumed: yes; if a host refuses user namespaces, tools still run as the tools user without namespaces, Chromium runs without its sandbox, and the install reports the weaker sandbox in This week. Reversible: yes.
   Blocks: the sandbox half of n.tools on arm64.
+  Amended (2026-12-04): Tools run only inside bubblewrap: a shell step on a host that refuses user namespaces fails with bwrap's error and runs nothing, and its Done.Sandbox is always "bubblewrap" (server/tools/sandbox.go Runner.Run); no run without namespaces is built. Chromium keeps its own sandbox except when the server runs as root, and nothing drops it when namespaces are refused (server/browser/guard.go Launch). Nothing reports a weaker sandbox in This week; the setup skill reads kernel.apparmor_restrict_unprivileged_userns at step 1 and says shell steps fail where it is 1 (.claude/skills/setup/SKILL.md; G071). The release's bwrap runs the Runner's command lines on amd64 and on ubuntu-22.04 and ubuntu-22.04-arm runners, and a turn's sandboxed step in the pi job's Debian 13 arm64 box (build/prefabs.jsonl, bubblewrap row; G070). On the owner's box (Raspberry Pi 5, Raspberry Pi OS trixie, 16K pages), the Claude Code session that installed v0.0.7 there reports first-run item box.sandbox as `sandbox ok` on 2026-12-03 (tests/probes/owner/first_run_checklist.md); it installed with --browser-from none, so Chromium's sandbox on the owner's box is unchecked.
 
-- G008 — node: n.ops — volatility: medium — last_reviewed: phase-0
+- G008 — node: n.ops — volatility: medium — last_reviewed: phase-5
   Custody of the APK release signing key.
   Assumed: the build generates a keystore and stores it as repository secrets with `gh` when permitted; otherwise releases are debug-signed and each app update needs a reinstall until the owner adds the secret. Reversible: yes.
   Blocks: in-place app updates in A20.
+  Amended (2026-12-04): The build generates no keystore and writes no repository secret. The release key is the owner's: a PKCS12 keystore generated and kept on the owner's box (alias plebian, RSA 4096, one password for store and key; certificate SHA-256 36:71:0D:15:F9:D8:97:D6:FB:DC:93:89:C8:2D:87:F2:54:4B:11:C7:DA:D3:52:C7:69:F2:38:2B:D8:D5:EE:1A), held since 2026-12-04 as the repository secrets PLEBIAN_APK_KEYSTORE (the keystore in base64) and PLEBIAN_APK_KEY_PASSWORD. The release workflow's apk job decodes the keystore secret when it is present and signs under the alias plebian with that one password, and with the debug config when it is absent (.github/workflows/release.yml apk job; app/android/app/build.gradle.kts). v0.0.1 to v0.0.7 were built before the secrets existed, so they are debug-signed, and the workflow keeps no debug keystore between runs. An APK signed by the release key does not install over a debug-signed one: a phone holding one of those releases uninstalls the app once before the first release-signed APK, and releases from then on install in place. Nothing in CI checks which certificate signed a release's APK.
 
-- G009 — node: n.ops — volatility: high — last_reviewed: phase-0
+- G009 — node: n.ops — volatility: high — last_reviewed: phase-5
   Android developer verification reaches all certified devices in 2027; unregistered APKs then need the advanced sideloading flow.
   Assumed: sideloading works as today through 2026; before enforcement the owner registers the package name and signing certificate (limited distribution). Reversible: yes.
   Blocks: app installs after enforcement.
+  Amended (2026-12-04): Unregistered sideloading moves to the advanced flow in four countries from 30 Sep 2026 and on all certified devices in 2027 (docs/plebian.md), so sideloading as before through 2026 holds only outside those four countries. The package is org.plebian.app (app/android/app/build.gradle.kts), and the release certificate to register with it exists since 2026-12-04: SHA-256 36:71:0D:15:F9:D8:97:D6:FB:DC:93:89:C8:2D:87:F2:54:4B:11:C7:DA:D3:52:C7:69:F2:38:2B:D8:D5:EE:1A, the owner's keystore held as the repository secret PLEBIAN_APK_KEYSTORE (G008). v0.0.1 to v0.0.7 are debug-signed, so a registration names the release certificate and covers releases built from 2026-12-04 on. No setup step or first-run item asks the owner to register the package name and certificate (.claude/skills/setup/SKILL.md, tests/probes/*/first_run_checklist.md).
 
 - G010 — node: n.api — volatility: low — last_reviewed: phase-0
   License. The texts library is AGPL-3.0 and links in-process.
@@ -63,15 +68,16 @@ Decisions taken by default. Reviewed in batch at phase boundaries, never mid-bui
   Assumed: the main model, until the owner picks another in Setup. Reversible: yes.
   Blocks: none.
 
-- G013 — node: n.tools — volatility: medium — last_reviewed: phase-0
+- G013 — node: n.tools — volatility: medium — last_reviewed: phase-5
   Which results page `search` reads when the owner has set none.
   Assumed: DuckDuckGo's plain-HTML results page (a GET needing no key, account or JavaScript); a bot wall there is a reading like any other, and the agent can search through `browse` instead. Reversible: yes (one setting).
   Blocks: live search with no results URL set (fixtures set their own).
 
-- G014 — node: n.audio — volatility: medium — last_reviewed: phase-0
+- G014 — node: n.audio — volatility: medium — last_reviewed: phase-5
   The similarity at which a voice's embedding counts as a voice already heard or named.
   Assumed: until two voices are named, the threshold sherpa-onnx's speaker-identification example uses; after that, the point where same-voice and different-voice similarities among named stretches err equally (equal error rate). Reversible: yes (one named parameter; a relabel is a newer reading).
   Blocks: live speaker labels on n.audio (fixtures use distinct synthetic voices).
+  Amended (2026-12-04): Built: MatchThreshold 0.6, the value the code takes from sherpa-onnx's speaker-identification examples, is the one threshold at which a stretch's embedding matches a voice in the voices table, named or not (server/audio/audio.go voice); no equal-error-rate fit among named stretches is built, so the threshold stays 0.6 however many voices are named. The speech binding probe's two synthetic voices fall either side of it: same-voice cosine 0.825 or more, cross-voice 0.212 or less (build/prefabs.jsonl, sherpa-onnx Go binding row; tests/probes/speech/binding).
 
 - G015 — node: n.browser — volatility: high — last_reviewed: phase-5
   Google blocks sign-in from browsers that provide automation (Google developers blog, Aug 2020), and the texts link needs a Google sign-in in Plebian's browser. Built: the sign-in runs in a throwaway context with no agent attached, the wheel the owner's from the start; the Texts row also takes the cookies of a session signed in elsewhere as a JSON object, a Cookie header or a cURL command (feeds.CookieMap). Whether Google accepts the sign-in in Plebian's browser is checked at first run (first-run items texts.sign-in and texts.cookies).
@@ -83,35 +89,39 @@ Decisions taken by default. Reviewed in batch at phase boundaries, never mid-bui
   Assumed: the server holds DevTools over `--remote-debugging-pipe` and relays it to Playwright MCP and the live view on a Unix socket only the server user can open; if Playwright MCP can attach only over TCP, the port stays on loopback and networked `run` calls get a network namespace without the host's loopback. Reversible: yes.
   Blocks: n.tools' guarantee that the browser profile is out of the tools user's reach, on n.browser and n.tools.
 
-- G017 — node: n.browser — volatility: medium — last_reviewed: phase-0
+- G017 — node: n.browser — volatility: medium — last_reviewed: phase-5
   Some sites read with POSTs whose bytes don't mark them as reads (a persisted GraphQL document sent only as an id, a search API that takes POST); such a read stalls on a held request.
   Assumed: held and drafted like any change, the body decoded in the draft so a search reads as a search; the owner's word lets it out, or the owner takes the wheel. Reversible: yes.
   Blocks: none (fixtures mark their reads).
+  Amended (2026-12-04): Built: a request goes out as a read when its method is safe (GET, HEAD, OPTIONS, TRACE, QUERY) or its body carries, in its own bytes, a GraphQL document selecting only queries (server/browser/graphql.go); a beacon (Ping, CSP report) is failed, neither sent nor drafted; while the owner holds the wheel every request goes out. Any other request, a persisted GraphQL id or a search API's POST among them, is held in the agent action's group and drafted as its method, URL, every header and its body bytes as the page sent them, with no further decoding (Request.Shown, server/browser/guard.go), and goes out by browser_send on the owner's word (server/browser/browse.go; n.browser D5).
 
-- G018 — node: n.loop — volatility: high — last_reviewed: phase-0
+- G018 — node: n.loop — volatility: high — last_reviewed: phase-5
   In a turn the owner opened, a page read along the way can steer a later outbound read to an address that carries words the turn holds: the Rule of Two's third leg, reached by reading.
   Assumed: accepted as the price of research, bounded by structure: browser and research sub-agents hold only their task and their own readings (never the memory bands or lookup), landing turns draft their outbound reads, and every outbound read is in the store byte for byte. Reversible: yes.
   Blocks: none.
+  Amended (2026-12-04): two of the three bounds are built, and the third holds only for the agent's own calls. The browse sub-agent holds only its task, Playwright MCP's tools and its own readings (server/browser/browse.go Browse.Run). The heard and output readers hold no tools (server/loop/sub.go readHeard, readOutput). There is no research sub-agent. A read that reaches out is drafted in every turn except one opened by an owner message, a kept order or the clock (server/loop/exchange.go; core.Opener.WordToGoOut), so a landing's turn drafts its outbound reads. Each call's input is kept in its sealed turn, and each browse sub-agent tool call's input and output is kept in sub_readings (server/loop/sub.go keepRaw). The read requests a page sends while the browse sub-agent drives it (safe methods and GraphQL queries) go out at once and are recorded nowhere (server/browser/guard.go paused). The bytes those requests carried are therefore not in the store; only the sub-agent's tool calls that set them off are.
 
 - G019 — node: n.ops — volatility: low — last_reviewed: phase-0
   The watchdog interval (systemd WatchdogSec) has no spec, protocol or fitted source.
   Assumed: 60 s, the server beating at half of it (the sd_notify convention). Reversible: yes (one constant).
   Blocks: none.
 
-- G020 — node: n.audio — volatility: medium — last_reviewed: phase-0
+- G020 — node: n.audio — volatility: medium — last_reviewed: phase-5
   The usual gap in speech that ends a stretch has no cold-start prior of its own in the Parameter schedule.
   Assumed: the schedule's one usual-gap prior (one minute) until the sleep pass fits the speech gap from the store's own pauses. Reversible: yes (a named function; a re-cut is a newer reading).
   Blocks: the speech-gap refit on n.audio.
+  Amended (2026-12-04): no sleep pass fits the speech gap. The audio node's Gap is the constant core.Defaults.UsualGap, one minute (server/cmd/plebian/main.go). The sleep pass's usual_gap row holds the owner's gap between messages (server/loop/loop.go refitGap), and the audio node does not read it.
 
 - G021 — node: n.audio — volatility: low — last_reviewed: phase-0
   A live frame's wall time: the phone's arrival clock jitters per frame.
   Assumed: the first frame's arrival time plus 20 ms (or 10 ms) per frame after it, lost frames concealed so the count holds. Reversible: yes.
   Blocks: none.
 
-- G022 — node: n.loop — volatility: medium — last_reviewed: phase-0
+- G022 — node: n.loop — volatility: medium — last_reviewed: phase-5
   TP-07 makes a question a call whose reading is the owner's reply; the provider wire formats need a tool result in the very next request.
   Assumed: `ask` returns at once ("asked"), the question stays open in Open, and the owner's reply arrives as the next owner message, which closes it. Better: a job whose result is the reply, once jobs carry results across exchanges. Reversible: yes.
   Blocks: none.
+  Amended (2026-12-04): `ask` returns at once ("asked; the owner's reply arrives as their next message"), and the question stays open in loops (server/loop/coretools.go). The owner's next message closes it when the reply retraces at least FollowedShare of it. A reply that retraces none of the open questions and drafts, and runs shorter than the median line, closes those shown by the newest sheet that holds any of them (server/loop/loops.go answered, newestOpen). Any other reply leaves the question open until the held-loop release. Until the question pool holds ColdStart samples, the release comes after a day; after that, once the question has been open longer than any question has stayed open. No job carries the reply as a result.
 
 - G023 — node: n.proof — volatility: low — last_reviewed: phase-0
   Scenarios drive time and texts through outside surfaces only, but the release binary reads the host clock and Google Messages.
@@ -187,7 +197,7 @@ Decisions taken by default. Reviewed in batch at phase boundaries, never mid-bui
   Blocks: the intent predicate's TP-T1…T17 clause.
   Closed (2026-12-01): built — TP-T16 and TP-T17 are tests (tests/recall/flat_test.go, tests/recall/remembers_test.go) with their demons seen red, run weekly and on memory changes on amd64 and arm64 by .github/workflows/memory.yml.
 
-- G037 — node: n.proof — volatility: medium — last_reviewed: phase-0
+- G037 — node: n.proof — volatility: medium — last_reviewed: phase-5
   The Omi simulator's offline storage needs values the firmware takes from hardware or from older sources not in the clone: the card size (the ring's capacity), live-persistence custody, and the 3.0.17-3.0.19 and pre-3.0.17 layouts and error bytes.
   Assumed: the card is sd_card.h MAX_STORAGE_BYTES (capacity 1,105,848 records); custody never grants LIVE_PERSIST (no LIVE_MARK); older firmware reuses the ring's 440-byte packed blocks with the wire shapes and status bytes Omi's app parsers expect (marked `gap:` in tests/fixtures/omi/storage.go). Reversible: yes.
   Blocks: none.
@@ -197,12 +207,12 @@ Decisions taken by default. Reviewed in batch at phase boundaries, never mid-bui
   Assumed: serial 5045424C49414E31 (16 uppercase hex, the unit_id.h shape) and 100 percent, both flags of `fixture omi`. Reversible: yes.
   Blocks: none.
 
-- G039 — node: n.app_device — volatility: medium — last_reviewed: phase-0
+- G039 — node: n.app_device — volatility: medium — last_reviewed: phase-5
   Omi's app drives BLE through its own native Pigeon bridge, not a pub plugin; the usual plugin (flutter_blue_plus) carries a non-OSI license. Porting Omi's native Kotlin would be the closer match.
   Assumed: universal_ble 3.3.0 (BSD-3-Clause) behind DeviceTransport; reconnects use Android autoConnect after the first link. Reversible: yes (one class behind the seam).
   Blocks: nothing in CI (the simulator stands in); first contact with a real Omi (PL-08 probe).
 
-- G040 — node: n.app_device — volatility: medium — last_reviewed: phase-0
+- G040 — node: n.app_device — volatility: medium — last_reviewed: phase-5
   Offline files on the wire: the server as built takes u16 LE length + Opus frame per element and X-Omi-File-Timestamp in device ms (server/api/API.md states device milliseconds, as the code does). A stored read is split into runs at a device-clock step over 60 s (Omi ringRecordGapBreakSeconds), one POST per run; a record whose timestamp carries the uptime flag joins the current run; a run with no known time starts at the file's listed time, else now minus its frame count at the codec's frame rate.
   Assumed: the server code at 7f8ad53 is the contract. Reversible: yes (app/lib/device/omi_device.dart packRuns).
   Blocks: A06 if the server moves to per-packet timestamps.
@@ -715,6 +725,7 @@ Decisions taken by default. Reviewed in batch at phase boundaries, never mid-bui
   Unverified: whether Claude Code's `!` shell mode answers sudo's password prompt. The CHANGELOG suggests `!` for interactive commands and fixed `!` commands that read stdin, but sudo reads from /dev/tty. The skill sends the long install to a second SSH session in any case.
   Assumed: `!` works for short root commands. Otherwise the owner types them in the second session and Claude reads the results with commands that need no root. Reversible: Yes.
   Blocks: Short root steps on a box whose sudo asks for a password. Closes when: The owner's first run (box.sandbox, phone.pair refresh, box-reboot through `!`).
+  Amended (2026-12-04): the first run records it as `box.claude` (tests/probes/owner/first_run_checklist.md item 14; prefab "Claude Code on the owner's box"): whether `!` took sudo's password, whether ctrl+o showed the whole pairing QR, whether `claude --continue` brought the conversation back after `sudo reboot`, and whether the appends to first-run.jsonl raised a protected-path prompt. box.sandbox, phone.pair and omi.box-reboot record their own outcomes, not how Claude Code behaved. Closes when: the owner's first run records `box.claude`.
 
 - G135 — node: n.tools — volatility: medium — last_reviewed: phase-5
   When `use` loads a skill, a TP-02 step 11 reader reads the result and the agent sees the reader's notes, not the cited facts as written. The reader's task now carries the owner's question (D36). Better idea, in one sentence: loading a skill is the harness reading its own library, so the reading could go in as it stands, like a record call (tools.Record).
