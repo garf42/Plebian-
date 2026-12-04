@@ -80,3 +80,5 @@ fixtures: the Omi simulator (`tests/fixtures/omi`) replaying synthetic speech as
 
 ## open gaps
 - G003 — Omi offline storage protocol by firmware version
+- G276 — the Omi simulator serves no settings service: the charging status crosses only in-memory transports
+- G277 — whether the owner's firmware serves the charging status is not verified; null is tolerated
