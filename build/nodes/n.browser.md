@@ -167,4 +167,4 @@ fixtures: `tests/browser/` fixture sites (form POST, fetch POST, XHR PUT, DELETE
 - G016 — DevTools endpoint reachable from loopback
 - G017 — reads a site sends as unmarked POSTs
 - G267 — Playwright MCP's file reach is its working directory: one made empty for it; a killed server leaves it behind
-- G269 — a download the guard puts is bounded at 64 MiB (picked), canceled as it passes it
+- G269 — a browser session's downloads are bounded at 64 MiB together (picked), canceled as they pass it; what a released draft's request is answered with is not read, so a download it sets off is lost as the browser closes
