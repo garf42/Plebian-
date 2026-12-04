@@ -230,6 +230,7 @@ func (bw Browse) Run(ctx context.Context, in json.RawMessage) (tools.Result, err
 		bw.B.StopIfIdle()
 	}()
 	g.TakeRaised()
+	g.forgetDownloads()
 	lt, err := s.ListTools(ctx, nil)
 	if err != nil {
 		return tools.Result{Reading: []byte(err.Error()), Exit: 1, Outside: true}, nil
@@ -260,10 +261,10 @@ func (bw Browse) Run(ctx context.Context, in json.RawMessage) (tools.Result, err
 			var args map[string]any
 			json.Unmarshal(input, &args)
 			res, err := s.CallTool(ctx, &mcp.CallToolParams{Name: name, Arguments: args})
-			// The step's downloads, each already in the outside folder: where to read it.
-			step := g.Downloaded(ctx)
+			// The step's downloads: each put into the outside folder (where to read it), or still arriving.
+			step, arriving := g.Downloaded(ctx, false)
 			dls = append(dls, step...)
-			got := strings.Join(step, "\n")
+			got := strings.Join(append(step, arriving...), "\n")
 			if err != nil {
 				return strings.TrimSpace(err.Error() + "\n" + got), true
 			}
@@ -284,7 +285,8 @@ func (bw Browse) Run(ctx context.Context, in json.RawMessage) (tools.Result, err
 		said = append(said, res.Summary)
 	}
 	g.Settle(ctx)
-	said = append(append(said, dls...), g.Downloaded(ctx)...)
+	last, arriving := g.Downloaded(ctx, true)
+	said = append(append(append(said, dls...), last...), arriving...)
 	for _, id := range g.TakeRaised() {
 		said = append(said, fmt.Sprintf("held for the owner's word: draft %d (browser_send {\"held\": %d} sends it once the owner says so)", id, id))
 	}
