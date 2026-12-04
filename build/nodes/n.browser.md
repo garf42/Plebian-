@@ -79,6 +79,18 @@ fixtures: `tests/browser/` fixture sites (form POST, fetch POST, XHR PUT, DELETE
   kill_test: tests/browser/guard_test.go TestUndraftableGroupFailed
   negative_check: seen red (2026-12-04, whole-tree copy, raise returning on a Draft error and leaving the group held) — guard_test.go:342: waited 10s: the undraftable order failed in the page
   status: killed
+- D14: Playwright MCP runs in the server's working directory (its home, under its systemd user unit), the root it bounds host paths to when the client names no roots, so the browse band uploads a file of the server's into a page whose script sends it out by a GET the guard passes as a read, and saves files into the server's home
+  kill_test: tests/browser/files_test.go TestBrowseBandReachesNoServerFile
+  negative_check: seen red (2026-12-04, whole-tree copy, Box.Start setting no working directory) — files_test.go:84: a page sent out a file of the server's (server-home-sentinel): "server-home-sentinel"
+  status: killed
+- D15: Playwright MCP starts with unrestricted file access (--allow-unrestricted-file-access, or PLAYWRIGHT_MCP_ALLOW_UNRESTRICTED_FILE_ACCESS in the server's environment), so browser_navigate opens a file:// page of the server's and the sub-agent reads it
+  kill_test: tests/browser/files_test.go TestBrowseBandReachesNoServerFile
+  negative_check: seen red (2026-12-04, whole-tree copy, the flag added to Box.Start's command) — files_test.go:80: the browse sub-agent read a file of the server's (server-home-sentinel)
+  status: killed
+- D16: Playwright MCP's working directory outlives the browser, so what one task's steps left there (snapshots, console logs, downloads) is in reach of a later task's uploads
+  kill_test: tests/browser/files_test.go TestBrowseBandReachesNoServerFile
+  negative_check: seen red (2026-12-04, whole-tree copy, StopIfIdle not removing it) — files_test.go:106: Playwright MCP's working directory outlived the browser: [/tmp/r15-g2/TestBrowseBandReachesNoServerFile205475916/003/playwright-mcp-3440477786]
+  status: killed
 
 ## clauses
 - [ADVISORY] origin: derived — probe: a paused POST reached the fixture zero times while held and exactly once, byte-identical, after release; owner input through CDP Input events on the same page worked; cookies read back (prefab: Chromium via CDP)
@@ -90,7 +102,8 @@ fixtures: `tests/browser/` fixture sites (form POST, fetch POST, XHR PUT, DELETE
 - [BINDING] origin: derived — once no waiting draft carries browser_send {"held": n} (turned down, failed, released past its line; a repeat drafted again carries it on), n.loop says so (Loop.Unheld) and the browser fails n's held requests in the page, unsent, forgets them and closes if no task or live view needs it; only a group a draft names keeps the browser open (kill_test: tests/browser/unheld_test.go TestTurnedDownHeldDraftClosesBrowser, TestRepeatedHeldDraftKeepsItsRequests)
 - [BINDING] origin: derived — a draft is shown whole: the guard holds a request only while an agent action is open (from its Step to the next Step or to Settle), so a raised group takes nothing more; a request no open action holds, and a group that cannot be raised as a draft, is failed in the page (BlockedByClient), unsent and undrafted (kill_test: tests/browser/guard_test.go TestLateRequestNotReleasedUnshown, TestUndraftableGroupFailed; tests/browser/unheld_test.go TestTurnedDownHeldDraftClosesBrowser)
 - [BINDING] origin: derived — the browse sub-agent's band holds no tool Playwright MCP names unsafe (browser_run_code_unsafe runs code in its Node process, "RCE-equivalent" in its own description), and sub.Agent runs no name outside its band (kill_test: tests/browser/band_test.go TestBrowseBandHoldsNoUnsafeTool)
-- [ADVISORY] origin: derived — browser.Launch takes the browser's side of the loopback gate (tools.Loopback, n.tools) before Chromium starts and lets it go once Chromium has exited; Box.Start, the live view and the sign-in are refused while a networked sandbox job runs. Kill tests: n.tools D16, D17
+- [ADVISORY] origin: derived — browser.Launch takes the browser's side of the loopback gate (tools.Loopback, n.tools) before Chromium starts, records DevTools' port there once Chromium names it (the tools' dialer refuses it), and lets both go once Chromium has exited; Box.Start, the live view and the sign-in are refused while a networked sandbox job runs. Kill tests: n.tools D16, D17, D25
+- [BINDING] origin: derived — the browse band reaches no file of the server's: Playwright MCP 0.0.86 bounds every host path its tools take (browser_file_upload, browser_drop, a filename to save to) to its working directory when the client names no roots (tools.ConnectMCP names none), and refuses file: URLs in browser_navigate and browser_tabs; Box.Start runs it in a directory made empty for it under Box.Work (the root's run/) and removes that directory when the browser closes; a page's own navigation to a file: URL is refused by Chromium (kill_test: tests/browser/files_test.go TestBrowseBandReachesNoServerFile)
 
 ## open gaps
 - G011 — how long a held request survives

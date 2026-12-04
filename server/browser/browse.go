@@ -23,8 +23,15 @@ import (
 // Playwright MCP attached to the same browser over CDP. It starts on first use.
 type Box struct {
 	Chrome, Node, MCPCli, Profile string // paths under Plebian's root
-	Draft                         func(ctx context.Context, group int64, reqs []Request) (int64, error)
-	SignIns                       map[string]SignIn // sign-ins the owner can open in the live view, by name
+	// Work is where Playwright MCP's working directory is made at each start (the
+	// system's temporary directory when empty). Playwright MCP bounds every host path its
+	// tools take (browser_file_upload, browser_drop, a filename to save to) to its working
+	// directory when the client names no roots, as ConnectMCP names none; the directory
+	// is made empty for it and removed when the browser closes, so the server's own
+	// working directory (its home, under its systemd user unit) is out of its reach.
+	Work    string
+	Draft   func(ctx context.Context, group int64, reqs []Request) (int64, error)
+	SignIns map[string]SignIn // sign-ins the owner can open in the live view, by name
 	// HandBack hears the owner's turn at the wheel end, with the page as it stands, when
 	// no browse task is running: a running task is what waited for the wheel, and its next
 	// action reads the page itself (AG-04).
@@ -34,6 +41,7 @@ type Box struct {
 	chrome  *Chrome
 	guard   *Guard
 	session *mcp.ClientSession
+	work    string // Playwright MCP's working directory while the browser is open
 	live    *Live
 	busy    int // browse tasks running
 	viewers int // live views open
@@ -73,12 +81,20 @@ func (b *Box) Start(ctx context.Context) (*Guard, *mcp.ClientSession, error) {
 		c.Close()
 		return nil, nil, err
 	}
-	s, err := tools.ConnectMCP(context.Background(), &mcp.CommandTransport{Command: exec.Command(b.Node, b.MCPCli, "--cdp-endpoint", c.Endpoint())})
+	work, err := os.MkdirTemp(b.Work, "playwright-mcp-")
 	if err != nil {
 		c.Close()
 		return nil, nil, fmt.Errorf("playwright mcp: %w", err)
 	}
-	b.chrome, b.guard, b.session = c, g, s
+	cmd := exec.Command(b.Node, b.MCPCli, "--cdp-endpoint", c.Endpoint())
+	cmd.Dir = work
+	s, err := tools.ConnectMCP(context.Background(), &mcp.CommandTransport{Command: cmd})
+	if err != nil {
+		c.Close()
+		os.RemoveAll(work)
+		return nil, nil, fmt.Errorf("playwright mcp: %w", err)
+	}
+	b.chrome, b.guard, b.session, b.work = c, g, s, work
 	return g, s, nil
 }
 
@@ -113,7 +129,8 @@ func (b *Box) StopIfIdle() {
 	}
 	b.guard.C.Close()
 	b.chrome.Close()
-	b.chrome, b.guard, b.session, b.live = nil, nil, nil, nil
+	os.RemoveAll(b.work)
+	b.chrome, b.guard, b.session, b.live, b.work = nil, nil, nil, nil, ""
 }
 
 // Guard is the running guard, or nil before the browser starts.

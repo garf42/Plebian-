@@ -110,6 +110,30 @@ fixtures: `tests/tools/` (sandbox escapes, secret in stdout and stderr, an unann
   kill_test: tests/tools/gate_test.go TestJobStoppedInItsStartReturns
   negative_check: seen red (2026-12-04, whole-tree copy, Runner.Run's stop killing bwrap when the pid is not yet known; red in 3 of 3 runs, at 1.2ms, 350µs and 450µs) — gate_test.go:316: waited 10s: a job stopped 1.2ms into its start to return (its sandbox left holding the runner's pipes)
   status: killed
+- D20: fetch and search dial with net/http's default transport, so while the browser is open a fetch of 127.0.0.1:<DevTools port> reads /json/list (the open pages' URLs and titles) and runs DevTools' GET commands (/json/close/<id>) (G016)
+  kill_test: tests/tools/devtools_test.go TestFetchRefusesDevTools; tests/browser/devtools_test.go TestFetchRefusesRealDevTools (real Chromium)
+  negative_check: seen red (2026-12-04, whole-tree copy, HTTPClient with no Transport) — devtools_test.go:64: a fetch of DevTools' port with the browser open: exit 0 "http://127.0.0.1:34239/json/list (200)\n[{\"id\":\"T1\",…"; DevTools reached 1 times; on Chromium — devtools_test.go:41: a fetch of http://127.0.0.1:40895/json/list with Chromium open: exit 0 "… (200)\n[ {\n   \"description\": \"\", … \"webSocketDebuggerUrl\": \"ws://127.0.0.1:40895/devtools/page/A905019D…\"
+  status: killed
+- D21: the dialer refuses loopback addresses alone, but Linux connects the unspecified address (0.0.0.0) to a listener on 127.0.0.1, so http://0.0.0.0:<DevTools port> reaches DevTools
+  kill_test: tests/tools/devtools_test.go TestFetchRefusesDevTools
+  negative_check: seen red (2026-12-04, whole-tree copy, Gate.Dial checking ip.IsLoopback() only) — devtools_test.go:67: a fetch of the unspecified address on DevTools' port with the browser open: exit 0 "http://0.0.0.0:44705/json/version (200)\n…"; DevTools reached 1 times
+  status: killed
+- D22: the dialer knows DevTools' port only once Launch has read it from DevToolsActivePort, so a fetch while Chromium starts reaches the port it has just bound
+  kill_test: tests/tools/devtools_test.go TestFetchRefusesDevTools
+  negative_check: seen red (2026-12-04, whole-tree copy, Gate.Dial ignoring browsers whose port is not yet known) — devtools_test.go:99: a loopback port while a browser's DevTools port is not yet known with the browser open: exit 0 "http://127.0.0.1:36671/json/version (200)\n…"
+  status: killed
+- D23: the owner's MCP servers' client is built apart from fetch's (Use.session falling back to http.DefaultClient, its bearer to http.DefaultTransport), so a server URL on DevTools' port, or a redirect there, reaches it
+  kill_test: tests/tools/devtools_test.go TestFetchRefusesDevTools
+  negative_check: seen red (2026-12-04, whole-tree copy, both fallbacks to net/http's defaults) — devtools_test.go:82: an owner-added MCP server's client reached DevTools' port 2 times
+  status: killed
+- D24: the check reads the URL (and each redirect's URL) rather than the address dialed, so a redirect, or a name resolving to loopback, passes it
+  kill_test: tests/tools/devtools_test.go TestFetchRefusesDevTools
+  negative_check: seen red (2026-12-04, whole-tree copy, fetch checking the URL's host and the dialer unchecked) — devtools_test.go:65: a fetch redirected to DevTools' port with the browser open: exit 0 "http://127.0.0.1:41171/redirect (200)\n…"; DevTools reached 1 times; with each redirect's URL checked too (CheckRedirect) — devtools_test.go:66: a fetch of a name resolving to loopback on DevTools' port with the browser open: exit 0 "http://localhost:36989/json/list (200)\n…"; DevTools reached 1 times
+  status: killed
+- D25: Launch never records DevTools' port, so while the browser is open every loopback port is refused (fixture sites, an owner's MCP server on the box)
+  kill_test: tests/browser/devtools_test.go TestFetchRefusesRealDevTools
+  negative_check: seen red (2026-12-04, whole-tree copy, Launch without hold.Listening) — devtools_test.go:45: a fixture on another loopback port with Chromium open: exit 1 "Get \"http://127.0.0.1:36337/\": dial tcp 127.0.0.1:36337: the box's browser's DevTools listens on this loopback port (or its port is not yet known): the connection is refused"
+  status: killed
 
 ## clauses
 - [BINDING] origin: derived — the MCP client accepts servers that negotiate 2025-11-25 (Playwright MCP 0.0.86 does) as well as 2026-07-28 (ledger: L0006); one client (tools.ConnectMCP) serves the owner's servers and the browser, asking for 2026-07-28 and falling back to the initialize handshake as 2026-07-28's backward compatibility directs (kill_test: tests/tools/mcp_versions_test.go TestMCPProtocolVersions; tests/browser/band_test.go TestMainBandExcludesBrowserDefs for Playwright MCP 0.0.86 over stdio)
@@ -118,6 +142,7 @@ fixtures: `tests/tools/` (sandbox escapes, secret in stdout and stderr, an unann
 - [BINDING] origin: derived — the release's skills are folders embedded in the program (server/tools/skills/<name>); the server hands them to the runner with its first library read (Job.Ship), and the runner lays each into library/skills, replacing the folder of its name and refusing a path that leaves it, so install, update and deploy (each starts the server on the program it laid down) leave that program's skills there; `use`'s input asks for the owner's question when a skill is loaded; a skill whose name has a live source (Use.Live, built with the program's own API server: the omi skill, Server.Omi) loads with that source's bytes after its body as `live:`, read at load and never into the band (kill_test: tests/tools/omi_test.go TestReleaseSkillsShipped, TestOmiQuestionReadsSkillAndLiveState; app/test/support/seam_story.dart on the real server)
 
 - [BINDING] origin: derived — a sandbox job with the network shares the host's loopback, where the browser's DevTools listens with no credentials (G016); one gate (tools.Loopback) keeps them apart in time: a networked job passes it in tools.Client.Do, the only way the server hands the runner a job, and holds it until the runner answers; the browser passes it in browser.Launch before Chromium starts and holds it until Chromium has exited; the side that finds the other held is refused with a reading; the runner stops a job whose client closed its side through the sandbox's pid 1, waiting for bwrap to name it when the stop comes first, and answers once its pid namespace is empty (kill_test: tests/tools/gate_test.go TestNetworkedJobsRefusedWhileBrowserOpen, TestBrowserRefusedWhileNetworkedJobRuns, TestJobRefusedWhileBrowserStarts, TestStoppedJobHoldsGateUntilGone, TestJobStoppedInItsStartReturns)
+- [BINDING] origin: derived — no HTTP client the agent's input steers connects to the browser's DevTools (G016): fetch, search and the owner's MCP servers (and the calendar feed, sharing the program's client) go through one transport (tools.Transport) whose dialer refuses at connect time, on the address dialed, a loopback or unspecified address on the DevTools port of an open browser (browser.Launch records it in tools.Loopback once Chromium names it) and on every port while a browser's port is not yet known; redirects and names that resolve to loopback pass the same check; the transport names no proxy; every other loopback port answers (kill_test: tests/tools/devtools_test.go TestFetchRefusesDevTools; tests/browser/devtools_test.go TestFetchRefusesRealDevTools)
 
 ## open gaps
 - G007 — unprivileged sandbox on Raspberry Pi OS

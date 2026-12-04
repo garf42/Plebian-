@@ -270,7 +270,7 @@ func (u *Use) Refresh(ctx context.Context) {
 func (u *Use) session(ctx context.Context, s Server) (*mcp.ClientSession, error) {
 	hc := u.HTTP
 	if hc == nil {
-		hc = http.DefaultClient
+		hc = HTTPClient()
 	}
 	if s.Secret != "" {
 		v := u.Secrets.Get(s.Secret)
@@ -299,7 +299,7 @@ func (b bearer) RoundTrip(r *http.Request) (*http.Response, error) {
 	r = r.Clone(r.Context())
 	r.Header.Set("Authorization", "Bearer "+b.token)
 	if b.next == nil {
-		return http.DefaultTransport.RoundTrip(r)
+		return Transport.RoundTrip(r)
 	}
 	return b.next.RoundTrip(r)
 }
