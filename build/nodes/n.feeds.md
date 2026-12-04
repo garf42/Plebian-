@@ -48,7 +48,7 @@ fixtures: fixture IMAP/SMTP server, which can rebuild a mailbox under a new UIDV
   status: killed
 - D5: a refreshed session token is not kept, so after a restart the link presents a revoked token and is signed out
   kill_test: tests/feeds/texts_test.go TestTextsRefreshKept
-  negative_check: seen red (2026-12-01, nothing saved on AuthTokenRefreshed) — texts_test.go:209: waited 30s: the text after the restart
+  negative_check: seen red (2026-12-01, nothing saved on AuthTokenRefreshed) — texts_test.go:209: waited 30s: the text after the restart; seen red again (2026-12-04, the same mutant through go test -overlay, the test now waiting for the link's first read-back before it stops, L0427) — texts_test.go:252: waited 30s: the text after the restart
   status: killed
 - D6: texts that reach the long poll together arrive in one read, which libgm never parses, and the stream stalls
   kill_test: tests/feeds/texts_test.go TestTextsBurst

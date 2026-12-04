@@ -238,6 +238,10 @@ func TestTextsRefreshKept(t *testing.T) {
 	until(t, 30*time.Second, "a token refresh", func() bool { return g.state(t).Refreshes > 0 })
 	g.fake.Inject(texts.Message{ConversationID: "c1", MessageID: "a", Sender: "+15550100", Text: "first"})
 	until(t, 30*time.Second, "the first text", func() bool { return len(rows(t, g.e.s, "text")) == 1 })
+	// The text after the restart is read back from the cursor, which the link's first
+	// read-back sets some milliseconds after the first text lands; a link stopped between
+	// the two reads back nothing (G170).
+	until(t, 30*time.Second, "the link's first read-back", func() bool { return mark(t, g) != "" })
 	refreshes := g.state(t).Refreshes
 	stop()
 	if n := g.state(t).Refreshes - refreshes; n != 0 {
@@ -260,6 +264,7 @@ func TestTextsRefreshInFlight(t *testing.T) {
 	stop := g.run(t)
 	g.fake.Inject(texts.Message{ConversationID: "c1", MessageID: "a", Sender: "+15550100", Text: "first"})
 	until(t, 30*time.Second, "the first text", func() bool { return len(rows(t, g.e.s, "text")) == 1 })
+	until(t, 30*time.Second, "the link's first read-back", func() bool { return mark(t, g) != "" }) // as in TestTextsRefreshKept
 	g.control(t, "/control/refresh", map[string]bool{"hold": true}, nil)
 	t.Cleanup(func() { g.control(t, "/control/refresh", map[string]bool{"hold": false}, nil) })
 	g.control(t, "/control/poll", map[string]int{"status": 503}, nil) // Google ends the long poll; libgm refreshes before it opens the next
