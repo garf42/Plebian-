@@ -19,6 +19,11 @@ class MemTransport implements DeviceTransport {
 
   /// The charging status byte the Omi serves; null: a firmware without the characteristic.
   int? charging;
+
+  /// A subscribe to the charging status is answered with it at once, inside the link's setup
+  /// (omi@2fd0a9d transport.c charging_status_ccc_config_changed_handler); false: a subscribe
+  /// the Omi does not answer.
+  bool chargingOnSubscribe = true;
   int deviceClockS = 0;
   final writes = <(String, List<int>)>[];
   final _state = StreamController<bool>.broadcast();
@@ -63,7 +68,10 @@ class MemTransport implements DeviceTransport {
   final subscribed = <String>[];
 
   @override
-  Future<void> subscribe(String service, String characteristic) async => subscribed.add(characteristic);
+  Future<void> subscribe(String service, String characteristic) async {
+    subscribed.add(characteristic);
+    if (characteristic == chargingStatus && charging != null && chargingOnSubscribe) notify(chargingStatus, [charging!]);
+  }
 
   @override
   Stream<List<int>> notifications(String characteristic) =>

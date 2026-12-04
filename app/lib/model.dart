@@ -3,6 +3,7 @@
 // every loaded projection refetch when something lands.
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show mapEquals;
 import 'package:flutter/widgets.dart';
 
 import 'api.dart';
@@ -169,6 +170,10 @@ class AppModel extends ChangeNotifier {
       case 'tap':
         freshTaps.add(e['at'] as String);
       case 'omi':
+        // The link puts the server's answer to each report here (one every 5 s while linked,
+        // transport.c BATTERY_REFRESH_INTERVAL_CONNECTED); one that differs only in its time and
+        // id changes nothing drawn, so nothing is refetched.
+        if (mapEquals(_omiSame(omiState), _omiSame(e))) return;
         omiState = e;
       case 'presence':
         working = e['working'] == true;
@@ -176,6 +181,8 @@ class AppModel extends ChangeNotifier {
     revision++;
     notifyListeners();
   }
+
+  static Json? _omiSame(Json? e) => e == null ? null : ({...e}..remove('at')..remove('id'));
 
   /// Owner messages not yet echoed by the stream: (client message id, text, quote, status).
   List<(String, String, Quote?, String?)> get pending => [

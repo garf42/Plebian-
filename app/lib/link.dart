@@ -314,9 +314,14 @@ class Link {
       ..add(d.batteryLevels.listen((level) {
         // On the dock the level is the firmware's held one (battery.c battery_soc_policy), not the charge.
         if (d.charging != true) lowTold = _battery(level, lowTold);
-        unawaited(postOmiState());
+        if (omiConnected) unawaited(postOmiState());
       }))
-      ..add(d.chargingChanges.listen((_) => unawaited(postOmiState())));
+      // The Omi notifies its charging status on the subscribe, inside the link's setup
+      // (transport.c charging_status_ccc_config_changed_handler): what comes before the link is
+      // up goes in the report _link sends, never as an Omi out of range.
+      ..add(d.chargingChanges.listen((_) {
+        if (omiConnected) unawaited(postOmiState());
+      }));
     try {
       await t.connect();
       await _linked(d);

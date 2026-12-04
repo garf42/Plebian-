@@ -121,7 +121,7 @@ func TestOmiQuestionReadsSkillAndLiveState(t *testing.T) {
 	live = &api.Server{S: k.S, Clock: k.Clock}
 	an := &audio.Node{S: k.S, Clock: k.Clock}
 	report := func(battery int) {
-		body := fmt.Sprintf(`{"connected":true,"battery":%d,"model":"Omi CV 1","firmware":"3.0.24","clock_offset_ms":0,"waiting_files":0}`, battery)
+		body := fmt.Sprintf(`{"connected":true,"battery":%d,"charging":false,"model":"Omi CV 1","firmware":"3.0.24","clock_offset_ms":0,"waiting_files":0}`, battery)
 		if err := an.OmiState(bg, []byte(body)); err != nil {
 			t.Fatal(err)
 		}

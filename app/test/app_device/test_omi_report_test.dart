@@ -1,4 +1,4 @@
-// n.app D19, D26 and n.app_device D10 kill tests: the app's report of the Omi (POST
+// n.app D19, D26, D28, D29 and n.app_device D10 kill tests: the app's report of the Omi (POST
 // /v1/omi/state), which the server keeps as the Omi's live state for the agent's omi skill,
 // carries what the Omi says of itself at the link: its model and firmware revision, its
 // battery, its charging status, and the link's state; the server's answer, the state it keeps,
@@ -36,6 +36,8 @@ void main() {
     await link.attachOmi(t);
     addTearDown(link.close);
     Map last() => api.sent('/v1/omi/state').last.body as Map;
+    expect([for (final c in api.sent('/v1/omi/state')) (c.body as Map)['connected']], everyElement(isTrue),
+        reason: 'the status the Omi notifies on the subscribe, inside the setup, reports no Omi out of range');
     expect(last(), allOf(containsPair('connected', true), containsPair('charging', true)), reason: 'read at the link');
     expect(t.subscribed, contains(chargingStatus), reason: 'the Omi notifies a change only to a phone subscribed to it');
     t.notify(chargingStatus, [0]);
@@ -44,6 +46,18 @@ void main() {
     t.setConnected(false);
     await pumpEventQueue();
     expect(last(), allOf(containsPair('connected', false), containsPair('charging', null)), reason: 'an Omi out of range: no charging status known');
+  });
+
+  test('the charging status is read at the link, not waited for (as Omi\'s app reads it before it listens)', () async {
+    final api = FakeApi();
+    final link = Link(api: api, dir: Directory.systemTemp.createTempSync('plebian'), notifier: FakeNotifier());
+    final t = MemTransport()
+      ..charging = 1
+      ..chargingOnSubscribe = false
+      ..onStorage = (_) {};
+    await link.attachOmi(t);
+    addTearDown(link.close);
+    expect(api.sent('/v1/omi/state').last.body, allOf(containsPair('connected', true), containsPair('charging', true)));
   });
 
   test('a firmware without the charging status reports none', () async {
@@ -62,5 +76,21 @@ void main() {
     await pumpEventQueue();
     expect(m.omiState, isNotNull, reason: "the server's answer is the Omi's state");
     expect(m.omiState, allOf(containsPair('type', 'omi'), containsPair('state', 'live'), containsPair('battery', 41)));
+  });
+
+  test("an answer that changes nothing but the kept time redraws nothing (one every 5 s while linked)", () async {
+    final m = await model(FakeApi());
+    final t = MemTransport(battery: 41)..onStorage = (_) {};
+    await m.link.attachOmi(t);
+    addTearDown(m.link.close);
+    await pumpEventQueue();
+    final rev = m.revision;
+    t.notify(batteryLevel, [41]);
+    await pumpEventQueue();
+    expect(m.revision, rev, reason: 'the same level again changes nothing drawn');
+    t.notify(batteryLevel, [40]);
+    await pumpEventQueue();
+    expect(m.revision, greaterThan(rev), reason: 'a level that moved is drawn');
+    expect(m.omiState, containsPair('battery', 40));
   });
 }
