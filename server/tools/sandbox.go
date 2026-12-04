@@ -169,11 +169,14 @@ func (r *Runner) Run(ctx context.Context, j Job) Done {
 	}
 	ctx, cancel := context.WithTimeout(ctx, j.Timeout)
 	defer cancel()
-	// bwrap writes the pid of the sandbox's pid 1 on its info fd. A job stopped early is
-	// stopped there: with pid 1 gone the kernel kills every process of the sandbox's pid
-	// namespace, and bwrap exits only once pid 1 has, so Run returns only once nothing of
-	// the job runs (the gate, Loopback, waits on that). Until the pid is known bwrap itself
-	// is killed, and --die-with-parent takes pid 1 with it.
+	// bwrap writes the pid of the sandbox's pid 1 on its info fd. A job is stopped there:
+	// with pid 1 gone the kernel kills every process of the sandbox's pid namespace, and
+	// bwrap exits only once pid 1 has, so Run returns only once nothing of the job runs (the
+	// gate, Loopback, waits on that). A stop that comes before bwrap has written the pid
+	// waits for it: killed then, bwrap can die before its child has set --die-with-parent,
+	// and the child, left blocked in setup, holds the job's output pipes for good. Only an
+	// info fd closed with no pid (bwrap failed before its child ran) kills bwrap's process
+	// group, which its child shares until --new-session.
 	info, infoW, err := os.Pipe()
 	if err != nil {
 		return Done{Exit: 126, Error: err.Error()}
@@ -182,11 +185,13 @@ func (r *Runner) Run(ctx context.Context, j Job) Done {
 	cmd := exec.CommandContext(ctx, r.Bwrap, append([]string{"--info-fd", "3"}, r.Args(j)...)...)
 	cmd.ExtraFiles = []*os.File{infoW}
 	var pid1 atomic.Int64
+	known := make(chan struct{}) // closed once the info fd gave the pid, or closed without it
 	cmd.Cancel = func() error {
+		<-known
 		if p := pid1.Load(); p > 0 {
 			return syscall.Kill(int(p), syscall.SIGKILL)
 		}
-		return cmd.Process.Kill()
+		return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
 	}
 	var out, errb bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &limited{b: &out}, &limited{b: &errb}
@@ -195,6 +200,7 @@ func (r *Runner) Run(ctx context.Context, j Job) Done {
 	infoW.Close()
 	if err == nil {
 		go func() {
+			defer close(known)
 			var x struct {
 				Pid int64 `json:"child-pid"`
 			}

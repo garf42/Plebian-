@@ -164,7 +164,11 @@ type held struct {
 }
 
 // Guard watches every page target: reads go, beacons drop, the rest is held while an
-// agent drives. What one agent action set off is one group, raised as one draft.
+// agent action is open (from Step to the next Step or to Settle). What one agent action
+// set off is one group, raised as one draft; a group is shown whole, so once raised it
+// takes nothing more. A request no open action can hold (the task settled, or none ran:
+// a page's own request while the live view shows it) is failed in the page, unsent and
+// undrafted, so nothing goes out unshown and nothing held is left without a draft.
 type Guard struct {
 	C *CDP
 	// Draft raises a group of held requests as a draft and returns its id.
@@ -173,6 +177,7 @@ type Guard struct {
 	mu      sync.Mutex
 	owner   bool  // the owner holds the wheel: nothing is held, nothing is recorded
 	action  int64 // the agent's current action
+	open    bool  // the current action takes holds: from Step until Settle
 	groups  map[int64][]held
 	drafted map[int64]int64          // group → draft
 	byDraft map[int64]int64          // draft → group
@@ -327,42 +332,64 @@ func (g *Guard) Owner(on bool) { g.mu.Lock(); g.owner = on; g.mu.Unlock() }
 func (g *Guard) Holding() bool { g.mu.Lock(); defer g.mu.Unlock(); return g.owner }
 
 // Step marks the start of an agent action; it raises the last action's holds as one draft.
+// What the last action sets off from here on is the new action's.
 func (g *Guard) Step(ctx context.Context) {
 	g.mu.Lock()
 	last := g.action
 	g.action++
+	g.open = true
 	g.mu.Unlock()
 	g.raise(ctx, last)
 }
 
-// Settle raises whatever the current action has held.
+// Settle ends the agent's task: it raises whatever the current action has held, and no
+// action takes holds again until the next Step.
 func (g *Guard) Settle(ctx context.Context) {
 	g.mu.Lock()
 	a := g.action
+	g.open = false
 	g.mu.Unlock()
 	g.raise(ctx, a)
 }
 
+// raise drafts a group no open action adds to any more (Step and Settle moved past it
+// under the lock), so the draft shows every request it will ever release. A group that
+// cannot be drafted is failed in the page: held with no draft, nothing could release it.
 func (g *Guard) raise(ctx context.Context, group int64) {
 	g.mu.Lock()
 	hs := g.groups[group]
 	_, done := g.drafted[group]
 	g.mu.Unlock()
-	if len(hs) == 0 || done || g.Draft == nil {
+	if len(hs) == 0 || done {
 		return
 	}
 	reqs := make([]Request, len(hs))
 	for i, h := range hs {
 		reqs[i] = h.req
 	}
-	id, err := g.Draft(ctx, group, reqs)
-	if err != nil {
-		return
+	var id int64
+	err := fmt.Errorf("no drafts")
+	if g.Draft != nil {
+		id, err = g.Draft(ctx, group, reqs)
 	}
 	g.mu.Lock()
+	if err != nil {
+		delete(g.groups, group)
+		g.mu.Unlock()
+		g.fail(ctx, hs)
+		return
+	}
 	g.drafted[group], g.byDraft[id] = id, group
 	g.raised = append(g.raised, id)
 	g.mu.Unlock()
+}
+
+// fail fails held requests in the page, unsent: BlockedByClient, as a dropped beacon is
+// failed (the box, the page's client, blocked it).
+func (g *Guard) fail(ctx context.Context, hs []held) {
+	for _, h := range hs {
+		g.C.Call(ctx, h.session, "Fetch.failRequest", map[string]any{"requestId": h.id, "errorReason": "BlockedByClient"}, nil)
+	}
 }
 
 func header(h map[string]string, k string) string {
@@ -405,7 +432,7 @@ func (g *Guard) paused(session string, p json.RawMessage) {
 		body = []byte(ev.Request.PostData)
 	}
 	g.mu.Lock()
-	owner, action := g.owner, g.action
+	owner := g.owner
 	g.mu.Unlock()
 	switch {
 	case owner:
@@ -418,10 +445,17 @@ func (g *Guard) paused(session string, p json.RawMessage) {
 		// A beacon or ping: no page waits on its answer, so it is neither sent nor drafted.
 		g.C.Call(ctx, session, "Fetch.failRequest", map[string]any{"requestId": ev.RequestID, "errorReason": "BlockedByClient"}, nil)
 	default:
+		h := held{session: session, id: ev.RequestID,
+			req: Request{Method: ev.Request.Method, URL: ev.Request.URL, Headers: ev.Request.Headers, Body: body}}
 		g.mu.Lock()
-		g.groups[action] = append(g.groups[action], held{session: session, id: ev.RequestID,
-			req: Request{Method: ev.Request.Method, URL: ev.Request.URL, Headers: ev.Request.Headers, Body: body}})
+		open := g.open
+		if open {
+			g.groups[g.action] = append(g.groups[g.action], h)
+		}
 		g.mu.Unlock()
+		if !open {
+			g.fail(ctx, []held{h}) // no open action holds it: no draft would ever show it
+		}
 	}
 }
 
@@ -437,12 +471,8 @@ func (g *Guard) Drop(ctx context.Context, draft int64) {
 		delete(g.byDraft, draft)
 	}
 	g.mu.Unlock()
-	if !ok {
-		return
-	}
-	for _, h := range hs {
-		// BlockedByClient, as a dropped beacon is failed: the box, the page's client, blocked it.
-		g.C.Call(ctx, h.session, "Fetch.failRequest", map[string]any{"requestId": h.id, "errorReason": "BlockedByClient"}, nil)
+	if ok {
+		g.fail(ctx, hs)
 	}
 }
 

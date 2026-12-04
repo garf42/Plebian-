@@ -67,6 +67,14 @@ func TestTurnedDownHeldDraftClosesBrowser(t *testing.T) {
 	if d := e.click(t, "buy", true); len(d) != 1 || d[0].Method != "POST" {
 		t.Fatalf("the order was not held: %+v", d)
 	}
+	// D12: a last action that held nothing, then the page's own POST once the task has
+	// settled: no open action holds it, so no draft would ever show it; it is failed in the
+	// page, not left held in a group no draft names.
+	g.Step(ctx)
+	g.Settle(ctx)
+	if r := e.pageFetch(t, "after the task"); r != "failed" {
+		t.Fatalf("the page's POST after the task settled: %s", r)
+	}
 	box.StopIfIdle()
 	if box.Guard() == nil {
 		t.Fatal("the browser closed while a request was held for the owner")

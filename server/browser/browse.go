@@ -92,16 +92,12 @@ func (b *Box) Drop(ctx context.Context, held int64) {
 	b.StopIfIdle()
 }
 
-// held reports requests the guard still holds for a draft.
+// held reports requests the guard still holds for a draft that waits on the owner: only
+// a draft's group keeps the browser open (one no draft names dies with the browser).
 func (g *Guard) held() bool {
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	for _, hs := range g.groups {
-		if len(hs) > 0 {
-			return true
-		}
-	}
-	return false
+	return len(g.byDraft) > 0
 }
 
 // StopIfIdle closes the browser when nothing needs it: no task running, no live view,

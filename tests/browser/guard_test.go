@@ -5,6 +5,7 @@ import (
 	"context"
 	"net/http/httptest"
 	"os"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -267,5 +268,88 @@ func TestReleaseBytesIdentical(t *testing.T) {
 	}
 	if _, err := e.g.Release(context.Background(), id); err == nil {
 		t.Fatal("a draft released twice")
+	}
+}
+
+// pageFetch has the agent's page POST an order itself, outside any agent action, and
+// returns how the page saw it end: "sent", "failed", or "pending" if it had not ended
+// within the suite's 10 s.
+func (e *env) pageFetch(t *testing.T, body string) string {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	var res struct {
+		Result struct {
+			Value string `json:"value"`
+		} `json:"result"`
+	}
+	expr := "fetch('/store/api/orders', {method: 'POST', headers: {'content-type': 'application/json'}, body: " + strconv.Quote(body) + "}).then(() => 'sent', () => 'failed')"
+	if err := e.g.C.Call(ctx, e.page, "Runtime.evaluate", map[string]any{"expression": expr, "awaitPromise": true, "returnByValue": true}, &res); err != nil {
+		if ctx.Err() != nil {
+			return "pending"
+		}
+		t.Fatal(err)
+	}
+	return res.Result.Value
+}
+
+// D12 (n.browser), AG-04: a draft is shown whole. A request the page sends once the
+// action's draft is raised (the task settled) does not join it: it is failed in the page,
+// and releasing the draft sends exactly the one request the owner was shown.
+func TestLateRequestNotReleasedUnshown(t *testing.T) {
+	e := open(t)
+	d := e.click(t, "buy", true)
+	if len(d) != 1 {
+		t.Fatalf("held %+v", d)
+	}
+	e.mu.Lock()
+	id := int64(len(e.drafts))
+	e.mu.Unlock()
+	if r := e.pageFetch(t, "unseen"); r != "failed" {
+		t.Fatalf("the page's POST after the draft was raised: %s", r)
+	}
+	out, err := e.g.Release(context.Background(), id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := strings.Count(out, "released "); n != 1 {
+		t.Fatalf("the draft showed 1 request and released %d: %q", n, out)
+	}
+	kit.Until(t, 10*time.Second, "the site to receive the released order", func() bool { return e.count("POST", "/store/api/orders") > 0 })
+	for _, b := range e.bodies("POST", "/store/api/orders") {
+		if !bytes.Equal(b, d[0].Body) {
+			t.Fatalf("the site received a body the owner was not shown: %q", b)
+		}
+	}
+}
+
+// D13 (n.browser): a group the guard cannot raise as a draft (the turn stopped, so its
+// draft could not be recorded) is failed in the page: held with no draft, nothing could
+// ever release or drop it.
+func TestUndraftableGroupFailed(t *testing.T) {
+	e := open(t)
+	ctx := context.Background()
+	e.g.Draft = func(context.Context, int64, []browser.Request) (int64, error) {
+		return 0, context.Canceled
+	}
+	e.g.Step(ctx)
+	var r any
+	order := "window.ended = 'pending'; fetch('/store/api/orders', {method: 'POST', headers: {'content-type': 'application/json'}, body: '{}'}).then(() => window.ended = 'sent', () => window.ended = 'failed')"
+	if err := e.g.C.Call(ctx, e.page, "Runtime.evaluate", map[string]any{"expression": order}, &r); err != nil {
+		t.Fatal(err)
+	}
+	// The POST is held by whichever action is open when it pauses; each Step raises the
+	// last action's group, so the stepping ends with it raised.
+	kit.Until(t, 10*time.Second, "the undraftable order failed in the page", func() bool {
+		e.g.Step(ctx)
+		var res struct {
+			Result struct {
+				Value string `json:"value"`
+			} `json:"result"`
+		}
+		e.g.C.Call(ctx, e.page, "Runtime.evaluate", map[string]any{"expression": "window.ended", "returnByValue": true}, &res)
+		return res.Result.Value == "failed"
+	})
+	if n := e.count("POST", "/store/api/orders"); n != 0 {
+		t.Fatalf("the undraftable order reached the site %d times", n)
 	}
 }

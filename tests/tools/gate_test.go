@@ -279,3 +279,53 @@ func TestStoppedJobHoldsGateUntilGone(t *testing.T) {
 	}
 	rel()
 }
+
+// D19 (n.tools): a job stopped at any instant of its start, before bwrap has written its
+// pid 1 included, is answered once its processes are gone, so its call returns and a
+// networked job's side of the gate is let go. Killed before its child had set
+// --die-with-parent, bwrap left the child blocked in setup holding the job's output
+// pipes: the runner never answered and the gate stayed held for good. The stop is swept
+// across the start in steps of 50µs, from 0 to twice a whole `true` job's run here.
+func TestJobStoppedInItsStartReturns(t *testing.T) {
+	r := runner(t)
+	sock := filepath.Join(t.TempDir(), "runner.sock")
+	ln, err := net.Listen("unix", sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sctx, stop := context.WithCancel(bg)
+	t.Cleanup(stop)
+	go r.Serve(sctx, ln)
+	t0 := time.Now()
+	if d := r.Run(bg, tools.Job{Command: "true", Network: true}); d.Exit != 0 {
+		t.Fatalf("a true job: %s %s", d.Stderr, d.Error)
+	}
+	whole := time.Since(t0)
+	mark := "g016-start-" + filepath.Base(t.TempDir())
+	for off := time.Duration(0); off <= 2*whole; off += 50 * time.Microsecond {
+		cctx, cancel := context.WithTimeout(bg, off)
+		done := make(chan error, 1)
+		go func() {
+			_, err := tools.Client{Socket: sock}.Do(cctx, tools.Job{Command: "sleep 1000; : " + mark, Network: true})
+			done <- err
+		}()
+		select {
+		case <-done:
+		case <-time.After(10 * time.Second):
+			cancel()
+			t.Fatalf("waited 10s: a job stopped %v into its start to return (its sandbox left holding the runner's pipes)", off)
+		}
+		cancel()
+		rel, err := tools.Loopback.Browser()
+		if err != nil {
+			t.Fatalf("a job stopped %v into its start returned, the gate still held: %v", off, err)
+		}
+		rel()
+	}
+	ps, _ := filepath.Glob("/proc/[0-9]*/cmdline")
+	for _, p := range ps {
+		if b, err := os.ReadFile(p); err == nil && strings.Contains(string(b), mark) {
+			t.Fatalf("a stopped job's process is left: %s", strings.ReplaceAll(string(b), "\x00", " "))
+		}
+	}
+}
