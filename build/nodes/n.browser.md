@@ -110,3 +110,4 @@ fixtures: `tests/browser/` fixture sites (form POST, fetch POST, XHR PUT, DELETE
 - G015 — Google sign-in in the agent's browser
 - G016 — DevTools endpoint reachable from loopback
 - G017 — reads a site sends as unmarked POSTs
+- G267 — Playwright MCP's file reach is its working directory: one made empty for it; a killed server leaves it behind
