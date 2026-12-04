@@ -134,11 +134,14 @@ func (t *tail) String() string {
 func (c *Chrome) Endpoint() string { return "http://127.0.0.1:" + c.Port }
 
 // CloseWait bounds each of Close's two waits: for the exit it asks of Chromium, and for
-// its group's exit once killed (the bound Close has waited after the kill since f56821e).
+// its group's exit once killed (the wait Close has had after the kill since f56821e,
+// picked there from no source: a gap; StopIfIdle can hold the box's lock up to
+// PageInfoWait + 2*CloseWait for a Chromium that does not answer).
 const CloseWait = 10 * time.Second
 
-// Close stops the browser and waits until it has let go of its profile: every close of
-// the browser comes here. It asks Chromium to exit (Browser.close: "Close browser
+// Close stops the browser and waits until it has let go of its profile: every close the
+// box makes comes here. A stop of the server does not (systemd's SIGTERM reaches
+// Chromium's group directly), so what a site set shortly before it is lost: a gap. It asks Chromium to exit (Browser.close: "Close browser
 // gracefully"), which writes its cookies and local storage into the profile first (a
 // kill loses what Chromium had not yet written, G274), and waits for that exit within
 // CloseWait; a Chromium that has not exited by then is killed with its whole group. It
