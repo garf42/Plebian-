@@ -62,6 +62,14 @@ func open(t *testing.T) *env {
 	if err := e.g.Watch(ctx); err != nil {
 		t.Fatal(err)
 	}
+	e.visit(t)
+	return e
+}
+
+// visit opens the fixture store as the agent's first action, on e.g's browser, and waits
+// for the page's own queries.
+func (e *env) visit(t *testing.T) {
+	ctx, x := context.Background(), e.g.C
 	// The browser's own first tab attaches first, so the store page below is the newest.
 	for i := 0; i < 100 && e.g.Page() == ""; i++ {
 		time.Sleep(50 * time.Millisecond)
@@ -83,7 +91,6 @@ func open(t *testing.T) *env {
 			break
 		}
 	}
-	return e
 }
 
 // click runs one agent action on the page, clicking the element id, and returns the

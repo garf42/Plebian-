@@ -86,12 +86,34 @@ fixtures: `tests/tools/` (sandbox escapes, secret in stdout and stderr, an unann
   kill_test: app/test/seams/test_api_to_app_test.dart and test_app_to_api_test.dart (app/test/support/seam_story.dart: "the omi skill's reading carries the live state the app reported", the real server and its runner from tests/seams/serve.sh)
   negative_check: seen red (2026-12-01, flutter test test/seams/test_api_to_app_test.dart locally, against a program built with `use` given no Live) — seam_story.dart 241:3 liveTheDay (setUpAll): Expected: true Actual: <false> the omi skill's reading carries the live state the app reported
   status: killed
+- D14: the loopback check sits in `run` alone (the 7ecd1c7 design), so a networked library script run by `use` reaches the sandbox, and DevTools' port, while the browser is open (G016)
+  kill_test: tests/tools/gate_test.go TestNetworkedJobsRefusedWhileBrowserOpen
+  negative_check: seen red (2026-12-04, whole-tree copy, the gate moved from Client.Do into Shell.Run) — gate_test.go:108: a networked library script with the browser open: <nil> "ran"; networked jobs at the runner 1
+  status: killed
+- D15: a caller holding only the client (the mechanic's way, or any later one) hands the runner a networked job around the gate
+  kill_test: tests/tools/gate_test.go TestNetworkedJobsRefusedWhileBrowserOpen
+  negative_check: seen red (2026-12-04, whole-tree copy, Client.Do without the gate: the construction removed) — gate_test.go:102: a networked run with the browser open: <nil> "ran"
+  status: killed
+- D16: a networked job already running when the browser opens keeps the host's loopback while DevTools listens (Box.Start does not wait for it, the 7ecd1c7 design)
+  kill_test: tests/tools/gate_test.go TestBrowserRefusedWhileNetworkedJobRuns
+  negative_check: seen red (2026-12-04, whole-tree copy, browser.Launch taking no side of the gate) — gate_test.go:152: the browser opened while a networked job ran: <nil>
+  status: killed
+- D17: the browser counts as open only once DevTools is (Box.Up read b.chrome, set after Launch returned), so a networked job started while Chromium starts runs beside DevTools
+  kill_test: tests/tools/gate_test.go TestJobRefusedWhileBrowserStarts
+  negative_check: seen red (2026-12-04, whole-tree copy, Launch taking the gate once DevToolsActivePort is read; Chromium held mid-start on a fifo) — gate_test.go:211: a networked job while Chromium started: <nil>; networked jobs at the runner 1
+  status: killed
+- D18: a networked job whose call stops (its turn's context ends, or the server goes) keeps running in the runner, so the gate is let go while its process still holds the host's loopback
+  kill_test: tests/tools/gate_test.go TestStoppedJobHoldsGateUntilGone
+  negative_check: seen red (2026-12-04, whole-tree copy, Runner.Serve running the job on the runner's own context) — gate_test.go:271: waited 10s: the stopped job's call to return (the runner kept the job its client stopped)
+  status: killed
 
 ## clauses
 - [BINDING] origin: derived — the MCP client accepts servers that negotiate 2025-11-25 (Playwright MCP 0.0.86 does) as well as 2026-07-28 (ledger: L0006); one client (tools.ConnectMCP) serves the owner's servers and the browser, asking for 2026-07-28 and falling back to the initialize handshake as 2026-07-28's backward compatibility directs (kill_test: tests/tools/mcp_versions_test.go TestMCPProtocolVersions; tests/browser/band_test.go TestMainBandExcludesBrowserDefs for Playwright MCP 0.0.86 over stdio)
 - [BINDING] origin: derived — browser tool definitions (25 tools, 21.8 KB from Playwright MCP) live only in the browser sub-agent's context (ledger: L0003) (kill_test: tests/browser/band_test.go TestMainBandExcludesBrowserDefs)
 - [BINDING] origin: derived — the library is the workspace's library/ (skills/<name>/SKILL.md, scripts/<name>), read by the runner; owner-added MCP servers speak streamable HTTP; the library's lines are reread only as an exchange opens (kill_test: tests/tools/library_test.go TestSkillsAndScriptsInBand, TestUseDescribeStable)
 - [BINDING] origin: derived — the release's skills are folders embedded in the program (server/tools/skills/<name>); the server hands them to the runner with its first library read (Job.Ship), and the runner lays each into library/skills, replacing the folder of its name and refusing a path that leaves it, so install, update and deploy (each starts the server on the program it laid down) leave that program's skills there; `use`'s input asks for the owner's question when a skill is loaded; a skill whose name has a live source (Use.Live, built with the program's own API server: the omi skill, Server.Omi) loads with that source's bytes after its body as `live:`, read at load and never into the band (kill_test: tests/tools/omi_test.go TestReleaseSkillsShipped, TestOmiQuestionReadsSkillAndLiveState; app/test/support/seam_story.dart on the real server)
+
+- [BINDING] origin: derived — a sandbox job with the network shares the host's loopback, where the browser's DevTools listens with no credentials (G016); one gate (tools.Loopback) keeps them apart in time: a networked job passes it in tools.Client.Do, the only way the server hands the runner a job, and holds it until the runner answers; the browser passes it in browser.Launch before Chromium starts and holds it until Chromium has exited; the side that finds the other held is refused with a reading; the runner stops a job whose client closed its side through the sandbox's pid 1 and answers once its pid namespace is empty (kill_test: tests/tools/gate_test.go TestNetworkedJobsRefusedWhileBrowserOpen, TestBrowserRefusedWhileNetworkedJobRuns, TestJobRefusedWhileBrowserStarts, TestStoppedJobHoldsGateUntilGone)
 
 ## open gaps
 - G007 — unprivileged sandbox on Raspberry Pi OS

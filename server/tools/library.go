@@ -463,6 +463,9 @@ func (u *Use) Run(ctx context.Context, in json.RawMessage) (Result, error) {
 			cmd += " " + shellQuote(arg)
 		}
 		d, err := u.Runner.Do(ctx, Job{Command: cmd, Write: true, Network: x.Network})
+		if errors.Is(err, ErrBrowserOpen) {
+			return Result{Reading: []byte(err.Error()), Exit: 1}, nil
+		}
 		if err != nil {
 			return Result{}, err
 		}

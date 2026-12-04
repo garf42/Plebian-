@@ -165,6 +165,7 @@ func (l *Loop) release(ctx context.Context, asked bool, kept []int64) {
 		case "draft":
 			if closedOne(l.S.DB.ExecContext(ctx, `UPDATE drafts SET state='released' WHERE id=? AND state='waiting'`, o.id)) {
 				l.emit(ctx, "draft", map[string]any{"draft_id": o.id, "state": "released"}, n)
+				l.unheld(ctx, o.id)
 			}
 		case "question":
 			if closedOne(l.S.DB.ExecContext(ctx, `UPDATE loops SET closed_turn=? WHERE id=? AND closed_turn IS NULL`, n, o.id)) {

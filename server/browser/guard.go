@@ -15,6 +15,8 @@ import (
 	"sync"
 	"syscall"
 	"time"
+
+	"plebian/server/tools"
 )
 
 // Chrome is the box's one browser.
@@ -25,8 +27,21 @@ type Chrome struct {
 	WS     string // the browser target's WebSocket URL
 }
 
-// Launch starts Chromium on a persistent profile, DevTools on a free loopback port.
+// Launch starts Chromium on a persistent profile, DevTools on a free loopback port. It
+// takes the browser's side of the loopback gate first (tools.Loopback, G016), refused
+// while a sandbox job with the host's network runs, and lets it go once Chromium has
+// exited.
 func Launch(ctx context.Context, bin, profile string) (*Chrome, error) {
+	release, err := tools.Loopback.Browser()
+	if err != nil {
+		return nil, err
+	}
+	started := false
+	defer func() {
+		if !started {
+			release()
+		}
+	}()
 	if err := os.MkdirAll(profile, 0o700); err != nil {
 		return nil, fmt.Errorf("chromium profile: %w", err)
 	}
@@ -54,8 +69,11 @@ func Launch(ctx context.Context, bin, profile string) (*Chrome, error) {
 	if err := cmd.Start(); err != nil {
 		return nil, err
 	}
+	// Wait returns once Chromium and every helper holding its stderr have exited: only then
+	// is DevTools surely closed and the gate let go.
+	started = true
 	exited := make(chan struct{})
-	go func() { cmd.Wait(); close(exited) }()
+	go func() { cmd.Wait(); close(exited); release() }()
 	for i := 0; i < 300; i++ {
 		select {
 		case <-exited:
@@ -72,7 +90,7 @@ func Launch(ctx context.Context, bin, profile string) (*Chrome, error) {
 		}
 		time.Sleep(100 * time.Millisecond)
 	}
-	cmd.Process.Kill()
+	syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) // its whole group: the gate is let go once all of it has exited
 	return nil, fmt.Errorf("chromium did not open its DevTools port: %s", said)
 }
 
@@ -404,6 +422,27 @@ func (g *Guard) paused(session string, p json.RawMessage) {
 		g.groups[action] = append(g.groups[action], held{session: session, id: ev.RequestID,
 			req: Request{Method: ev.Request.Method, URL: ev.Request.URL, Headers: ev.Request.Headers, Body: body}})
 		g.mu.Unlock()
+	}
+}
+
+// Drop fails a draft's held requests in the page, unsent, and forgets them: the draft no
+// longer waits on the owner (declined, superseded with no repeat carrying it, released
+// past its line), so nothing it held may go out or keep the browser open.
+func (g *Guard) Drop(ctx context.Context, draft int64) {
+	g.mu.Lock()
+	group, ok := g.byDraft[draft]
+	hs := g.groups[group]
+	if ok {
+		delete(g.groups, group)
+		delete(g.byDraft, draft)
+	}
+	g.mu.Unlock()
+	if !ok {
+		return
+	}
+	for _, h := range hs {
+		// BlockedByClient, as a dropped beacon is failed: the box, the page's client, blocked it.
+		g.C.Call(ctx, h.session, "Fetch.failRequest", map[string]any{"requestId": h.id, "errorReason": "BlockedByClient"}, nil)
 	}
 }
 

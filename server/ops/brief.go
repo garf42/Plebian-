@@ -75,14 +75,12 @@ type Brief struct {
 	// mechanic's branches); API is GitHub's REST endpoint.
 	Repo, API string
 	// Enqueue opens a turn (the sweep is a clock turn: a word to go out on); Trust is a
-	// step's record τ (n.recall); Usual the owner's usual time to answer; BrowserUp
-	// reports the box's browser open (a networked run waits for it, G016); Models lists
+	// step's record τ (n.recall); Usual the owner's usual time to answer; Models lists
 	// the owner's connected providers' model ids.
-	Enqueue   func(ctx context.Context, kind, body string) error
-	Trust     func(ctx context.Context, step string) float64
-	Usual     func(ctx context.Context) time.Duration
-	BrowserUp func() bool
-	Models    func(ctx context.Context) []string
+	Enqueue func(ctx context.Context, kind, body string) error
+	Trust   func(ctx context.Context, step string) float64
+	Usual   func(ctx context.Context) time.Duration
+	Models  func(ctx context.Context) []string
 	// Ask is how the brief comes to the owner (AG-07): a statement the agent puts to the
 	// owner in its own words, a message it starts, which arrives as a notification. The
 	// brief says when the pipeline reaches what the owner acts on, as Claude Duet messages
@@ -643,10 +641,9 @@ func Branch(id string) string { return "plebian/brief-" + id }
 // tools user in the sandbox with the network (its writes stay in the outside folder),
 // the item's text in PLEBIAN_TASK; the branch is pushed for CI to build. It runs once.
 func (b *Brief) mechanic(ctx context.Context, r, id, text string) {
-	if b.BrowserUp != nil && b.BrowserUp() {
-		return // a networked run waits for the browser to close (G016)
-	}
 	branch := Branch(id)
+	var wasBranch, wasReplay string
+	b.S.DB.QueryRowContext(ctx, `SELECT COALESCE(branch,''), COALESCE(replay,'') FROM brief WHERE id=?`, id).Scan(&wasBranch, &wasReplay)
 	b.set(ctx, id, "state", "running", "branch", branch, "replay", "the mechanic is working on "+branch)
 	go func() {
 		dir := "outside/mechanic/" + id
@@ -670,6 +667,12 @@ func (b *Brief) mechanic(ctx context.Context, r, id, text string) {
 			Env: map[string]string{GitHubTokenSecret: b.Secrets.Get(GitHubTokenSecret), "PLEBIAN_TASK": text, "PLEBIAN_TITLE": title, "PLEBIAN_BRANCH": branch}}
 		d, err := b.Runner.Do(context.WithoutCancel(ctx), job)
 		bctx := context.WithoutCancel(ctx)
+		if errors.Is(err, tools.ErrBrowserOpen) {
+			// The browser held the loopback gate (G016): nothing ran, and the item stays
+			// approved for a later pass, as it was.
+			b.set(bctx, id, "state", "approved", "branch", wasBranch, "replay", wasReplay)
+			return
+		}
 		// shortcut: the session's link is read once the mechanic's command exits (a remote
 		// session's command exits as the session starts); a local session that keeps the
 		// command running shows its link only after. Upgrade: stream the runner's output.
