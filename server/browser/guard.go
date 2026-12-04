@@ -46,11 +46,22 @@ func Launch(ctx context.Context, bin, profile string) (*Chrome, error) {
 		return nil, fmt.Errorf("chromium profile: %w", err)
 	}
 	os.Remove(filepath.Join(profile, "DevToolsActivePort"))
+	// --restore-last-session keeps the session cookies (no Expires, no Max-Age) the last
+	// browser had when it closed (Close: a clean exit), as Chromium keeps them for "continue
+	// where you left off"; it would also open that browser's tabs again, so the files it
+	// reads them from (the default profile's Sessions and, in Chromium 158, Sessions_Encrypted)
+	// are removed first: a start opens one blank page and sends nothing (TestStartRestoresNothing).
+	sessions, _ := filepath.Glob(filepath.Join(profile, "Default", "Sessions*"))
+	for _, f := range sessions {
+		if err := os.RemoveAll(f); err != nil {
+			return nil, fmt.Errorf("chromium's last session: %w", err)
+		}
+	}
 	// The crash reporter's handler needs a database directory; under a service account
 	// with no desktop session Chromium finds none and exits ("--database is required"),
 	// so crash dumps go to the profile and nothing is reported anywhere.
 	args := []string{"--headless=new", "--remote-debugging-address=127.0.0.1", "--remote-debugging-port=0",
-		"--user-data-dir=" + profile, "--no-first-run", "--no-default-browser-check", "--disable-background-networking",
+		"--user-data-dir=" + profile, "--restore-last-session", "--no-first-run", "--no-default-browser-check", "--disable-background-networking",
 		"--disable-crash-reporter", "--crash-dumps-dir=" + filepath.Join(profile, "crashes")}
 	if os.Geteuid() == 0 {
 		args = append(args, "--no-sandbox") // Chromium refuses root with its sandbox; the server's own account keeps it
@@ -122,14 +133,40 @@ func (t *tail) String() string {
 
 func (c *Chrome) Endpoint() string { return "http://127.0.0.1:" + c.Port }
 
-// Close stops the browser and waits until it has let go of its profile.
+// CloseWait bounds each of Close's two waits: for the exit it asks of Chromium, and for
+// its group's exit once killed (the bound Close has waited after the kill since f56821e).
+const CloseWait = 10 * time.Second
+
+// Close stops the browser and waits until it has let go of its profile: every close of
+// the browser comes here. It asks Chromium to exit (Browser.close: "Close browser
+// gracefully"), which writes its cookies and local storage into the profile first (a
+// kill loses what Chromium had not yet written, G274), and waits for that exit within
+// CloseWait; a Chromium that has not exited by then is killed with its whole group. It
+// returns once Chromium and every helper holding its stderr have exited (Launch lets the
+// loopback gate go then), or once the kill's wait has passed.
 func (c *Chrome) Close() {
-	if c.cmd != nil && c.cmd.Process != nil {
-		syscall.Kill(-c.cmd.Process.Pid, syscall.SIGKILL)
+	if c.cmd == nil || c.cmd.Process == nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), CloseWait)
+	if x, err := Dial(ctx, c.WS); err == nil {
+		x.Call(ctx, "", "Browser.close", nil, nil)
 		select {
 		case <-c.exited:
-		case <-time.After(10 * time.Second):
+		case <-ctx.Done():
 		}
+		x.Close()
+	}
+	cancel()
+	select {
+	case <-c.exited:
+		return // its group has exited and been waited for: no pid of it is left to signal
+	default:
+	}
+	syscall.Kill(-c.cmd.Process.Pid, syscall.SIGKILL)
+	select {
+	case <-c.exited:
+	case <-time.After(CloseWait):
 	}
 }
 

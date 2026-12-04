@@ -148,7 +148,9 @@ func (g *Guard) held() bool {
 }
 
 // StopIfIdle closes the browser when nothing needs it: no task running, no live view,
-// no request held for a draft. The profile keeps its sign-ins on disk.
+// no request held for a draft. It closes it by Chrome.Close, a clean exit, so the
+// profile keeps its sign-ins (cookies with and without an expiry, local storage) on
+// disk for the next start, however soon after they were set.
 func (b *Box) StopIfIdle() {
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -157,16 +159,18 @@ func (b *Box) StopIfIdle() {
 	}
 	// The agent's page as it stands (never a sign-in's: the guard lists only the agent's
 	// pages), read with the hand-back's bound, for the live view to open again.
-	ctx, cancel := context.WithTimeout(context.Background(), pageInfoWait)
+	ctx, cancel := context.WithTimeout(context.Background(), PageInfoWait)
 	if u, _ := b.guard.PageInfo(ctx); strings.HasPrefix(u, "http://") || strings.HasPrefix(u, "https://") {
 		b.last = u
 	}
 	cancel()
+	// Chromium exits while the guard is still attached: whatever the guard has paused
+	// stays paused until the browser is gone.
+	b.chrome.Close()
 	if b.session != nil {
 		b.session.Close()
 	}
 	b.guard.C.Close()
-	b.chrome.Close()
 	os.RemoveAll(b.work)
 	os.RemoveAll(b.guard.Downloads)
 	b.chrome, b.guard, b.session, b.live, b.work = nil, nil, nil, nil, ""
