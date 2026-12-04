@@ -63,24 +63,34 @@ func (g *Guard) Throwaway(ctx context.Context, url string) (string, string, func
 		dispose()
 		return "", "", nil, err
 	}
-	g.mu.Lock()
-	g.navs[session] = make(chan struct{}, 1)
-	g.mu.Unlock()
-	g.mu.Lock()
-	nav := g.navs[session]
-	g.mu.Unlock()
-	g.C.Call(ctx, session, "Page.enable", nil, nil)
 	g.C.Call(ctx, session, "Network.enable", nil, nil)
-	if err := g.C.Call(ctx, session, "Page.navigate", map[string]any{"url": url}, nil); err != nil {
+	if err := g.load(ctx, session, url); err != nil {
 		dispose()
 		return "", "", nil, err
 	}
-	// The page is shown once it has loaded (a screencast of a page mid-navigation fails).
+	return bc.BrowserContextID, session, func() {
+		g.mu.Lock()
+		delete(g.navs, session)
+		g.mu.Unlock()
+		dispose()
+	}, nil
+}
+
+// load navigates a page and returns once it has loaded (a screencast of a page
+// mid-navigation fails); its session's activity is signalled on g.navs from here on.
+func (g *Guard) load(ctx context.Context, session, url string) error {
+	nav := make(chan struct{}, 1)
+	g.mu.Lock()
+	g.navs[session] = nav
+	g.mu.Unlock()
+	g.C.Call(ctx, session, "Page.enable", nil, nil)
+	if err := g.C.Call(ctx, session, "Page.navigate", map[string]any{"url": url}, nil); err != nil {
+		return err
+	}
 	for loaded := false; !loaded; {
 		select {
 		case <-ctx.Done():
-			dispose()
-			return "", "", nil, ctx.Err()
+			return ctx.Err()
 		case <-nav:
 			var res struct {
 				Result struct {
@@ -95,12 +105,36 @@ func (g *Guard) Throwaway(ctx context.Context, url string) (string, string, func
 	case <-nav:
 	default:
 	}
-	return bc.BrowserContextID, session, func() {
+	return nil
+}
+
+// reopen opens url on the agent's page of a browser just started (its first tab) and
+// returns once it has loaded, as a sign-in page is shown (load).
+func (g *Guard) reopen(ctx context.Context, url string) error {
+	var r struct {
+		TargetInfos []struct {
+			TargetID string `json:"targetId"`
+			Type     string `json:"type"`
+		} `json:"targetInfos"`
+	}
+	if err := g.C.Call(ctx, "", "Target.getTargets", nil, &r); err != nil {
+		return err
+	}
+	for _, ti := range r.TargetInfos {
+		if ti.Type != "page" {
+			continue
+		}
+		session, err := g.attached(ctx, ti.TargetID)
+		if err != nil {
+			return err
+		}
+		err = g.load(ctx, session, url)
 		g.mu.Lock()
 		delete(g.navs, session)
 		g.mu.Unlock()
-		dispose()
-	}, nil
+		return err
+	}
+	return nil
 }
 
 // attached waits for a target's page session.

@@ -439,3 +439,4 @@ fixtures: the manifest itself; CI history of `first_red`
 - G260 — a workflow's system-package step has no bound of its own and prints nothing: one stall held a build job to its 40-minute limit and the gate red
 - G262 — the app's A05 and A06 halves have no undriven pass; D26 is their nothing-happened run, read by hand
 - G268 — a negative_check's file and line are its dated run's: later edits move the failure call, the record stays
+- G275 — a server run concludes success with a scenario failing: the gate holds the proof's tests and A01–A03, and the status job prints the states and fails on none

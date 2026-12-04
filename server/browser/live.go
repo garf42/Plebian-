@@ -67,6 +67,9 @@ type input struct {
 	Key   string  `json:"key"` // a named key: Tab, Enter, Backspace, Escape
 }
 
+// pageInfoWait bounds a reading of the agent's page (PageInfo) on the browser's answer.
+const pageInfoWait = 10 * time.Second
+
 var keys = map[string]int{"Tab": 9, "Enter": 13, "Backspace": 8, "Escape": 27}
 
 // give ends the owner's turn at the wheel, if the owner held it: the agent may act again,
@@ -80,7 +83,7 @@ func (l *Live) give(handBack bool) {
 	if !handBack || l.HandBack == nil {
 		return
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), pageInfoWait)
 	defer cancel()
 	url, title := l.G.PageInfo(ctx)
 	l.HandBack("page: " + url + "\ntitle: " + title)
