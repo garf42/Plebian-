@@ -48,6 +48,11 @@ type Box struct {
 	live    *Live
 	busy    int // browse tasks running: at most one (Browse.Run)
 	viewers int // live views open
+	// last is the agent's page as the browser last closed on it (an http or https
+	// address), which the live view opens again when it starts the browser anew (PL-09).
+	// shortcut: kept in memory, so a restart of the server forgets it and the live view
+	// then opens blank; keep it in the store if the owner should find it after a restart.
+	last string
 }
 
 // Installed reports whether the browser's programs are on the box.
@@ -60,8 +65,15 @@ func (b *Box) Installed() bool {
 	return true
 }
 
-// Start launches the browser and its guard, and connects Playwright MCP.
+// Start launches the browser and its guard, and connects Playwright MCP. A browse task
+// starts on a blank page: it is told where to go.
 func (b *Box) Start(ctx context.Context) (*Guard, *mcp.ClientSession, error) {
+	return b.start(ctx, false)
+}
+
+// start is Start; with reopen, a browser it launches shows the agent's last page again
+// (Box.last), returned once that page has loaded.
+func (b *Box) start(ctx context.Context, reopen bool) (*Guard, *mcp.ClientSession, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if b.guard != nil {
@@ -106,6 +118,14 @@ func (b *Box) Start(ctx context.Context) (*Guard, *mcp.ClientSession, error) {
 		return nil, nil, fmt.Errorf("playwright mcp: %w", err)
 	}
 	b.chrome, b.guard, b.session, b.work = c, g, s, work
+	if reopen && b.last != "" {
+		// A navigation by the box, a GET, under b.mu: no task starts, so no agent action is
+		// open, until the page has loaded; what the page sets off that is not a read is
+		// failed in it, unsent and undrafted (Guard.paused), and nothing is drafted.
+		if err := g.reopen(ctx, b.last); err != nil {
+			return nil, nil, err
+		}
+	}
 	return g, s, nil
 }
 
@@ -135,6 +155,13 @@ func (b *Box) StopIfIdle() {
 	if b.chrome == nil || b.busy > 0 || b.viewers > 0 || (b.guard != nil && b.guard.held()) {
 		return
 	}
+	// The agent's page as it stands (never a sign-in's: the guard lists only the agent's
+	// pages), read with the hand-back's bound, for the live view to open again.
+	ctx, cancel := context.WithTimeout(context.Background(), pageInfoWait)
+	if u, _ := b.guard.PageInfo(ctx); strings.HasPrefix(u, "http://") || strings.HasPrefix(u, "https://") {
+		b.last = u
+	}
+	cancel()
 	if b.session != nil {
 		b.session.Close()
 	}
@@ -149,7 +176,8 @@ func (b *Box) StopIfIdle() {
 func (b *Box) Guard() *Guard { b.mu.Lock(); defer b.mu.Unlock(); return b.guard }
 
 // Live serves the live view, starting the browser if it isn't running: the agent's
-// page, or with ?sign_in=<name> that sign-in's throwaway page.
+// page (in a browser it starts, the page the agent's browser last closed on, opened
+// again), or with ?sign_in=<name> that sign-in's throwaway page.
 func (b *Box) Live(w http.ResponseWriter, r *http.Request) {
 	if name := r.URL.Query().Get("sign_in"); name != "" {
 		si, ok := b.SignIns[name]
@@ -160,9 +188,10 @@ func (b *Box) Live(w http.ResponseWriter, r *http.Request) {
 		b.signIn(w, r, si)
 		return
 	}
-	g, _, err := b.Start(r.Context())
+	g, _, err := b.start(r.Context(), true)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusServiceUnavailable)
+		b.StopIfIdle() // a page that never loaded leaves no browser open
 		return
 	}
 	b.mu.Lock()

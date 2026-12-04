@@ -251,6 +251,7 @@ Every step can be redone any time from Settings. Nothing is required except Serv
 
 - The agent's browser runs on the owner's box with its own profile, so sign-ins persist there and nowhere else.
 - **Watch / take the wheel:** from any browser step in chat (its ↗ circle), the owner opens a live view of the agent's page, can tap and type into it, and hands it back. While the owner holds the wheel the agent waits.
+  - The view shows the page where the agent left it, even after the browser has closed between tasks; a restart of the server forgets it.
 - **Signing in:** when a site needs the owner, the agent asks in the thread; the owner takes the wheel and signs in. What the owner types goes straight to the page and is never recorded or shown to the model.
 - **Acting:** reading, searching, scrolling and filling fields run freely; an action that would send something to a site (a form submit, an order, a post) is held and drafted with exactly what it would send. Approved, that exact request goes out once.
 - **The cart:** in chat a held order is a cart, yellow while it waits: what it would submit, the page it goes to on its stamp row, and a ↗ circle to the cart page, its full view (every request exactly as it would go, nothing left out, with its step's record). The cart page offers only discussion; the owner's own words in chat place or drop it. Placed it turns green, dropped red, and its circle goes.
