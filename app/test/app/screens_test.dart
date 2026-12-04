@@ -241,7 +241,7 @@ void main() {
     expect(m.tab, 2);
   });
 
-  testWidgets("the open nav's labels are drawn at one size, the row scaled as one", (t) async {
+  testWidgets("the open nav's labels are drawn at one size, the row scaled as one with its gaps", (t) async {
     for (final scale in const [1.0, 2.0]) {
       phone(t, textScale: scale);
       final m = await model(FakeApi()); // its open tasks put their dot after TASKS
@@ -251,6 +251,14 @@ void main() {
       double h(String label) => t.getRect(find.descendant(of: find.byType(NavPill), matching: find.text(label.toUpperCase()))).height;
       for (final label in const [S.journal, S.tasks, S.omi]) {
         expect(h(label), moreOrLessEquals(h(S.chat), epsilon: .01), reason: '$label at text scale $scale');
+      }
+      // Each item stands at least the pill's margin, scaled with the row, past the one before.
+      final items = find.descendant(of: find.byType(NavPill), matching: find.byWidgetPredicate((w) => w is Act && w.label != S.menu));
+      final rects = [for (final e in items.evaluate()) t.getRect(find.byWidget(e.widget))];
+      final fit = rects.first.width / t.renderObject<RenderBox>(items.first).size.width;
+      expect(rects, hasLength(NavPill.pages.length));
+      for (var k = 1; k < rects.length; k++) {
+        expect(rects[k].left - rects[k - 1].right, greaterThanOrEqualTo(G.margin * fit - .01), reason: 'gap before item $k at text scale $scale');
       }
       await t.pumpWidget(const SizedBox());
     }

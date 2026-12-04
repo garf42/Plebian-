@@ -71,6 +71,12 @@ void main() {
     expect(problems, isEmpty, reason: problems.join('\n'));
   }, skip: realServerSkip);
 
+  // serve.sh lays a root without the browser: the real server says its sign-in cannot open.
+  test("the texts card's sign_in is the box's browser: false on a root without one", () {
+    final cards = ((l!.routes['GET /v1/setup'] as Json)['cards'] as List).cast<Json>();
+    expect(cards.singleWhere((c) => c['id'] == 'texts')['sign_in'], false);
+  }, skip: realServerSkip);
+
   // Every screen over the server's own answers: it reads them without an error, opened
   // all the way, and shows what they hold.
   for (final name in screens.keys) {

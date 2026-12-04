@@ -125,20 +125,28 @@ fixtures: the seam drivers (app/test/seams) on the host and Flutter integration 
   negative_check: seen red (2026-12-04, flutter test on the host, model.dart as it stood at 8feba97) — the test's first version: test_one_message_once_test.dart:53 and :75 (both orders): Expected: empty / Actual: [(5276b11636476b8020e9b45b39346dad, first, null, null)]; the test as it stands: test_one_message_once_test.dart:52 and :72: Expected: exactly one matching candidate / Actual: Found 2 widgets … Which: is too many; seen red (2026-12-04, the same, only the sent listener's echoed check kept, pending not filtered) — test_one_message_once_test.dart:52: Found 2 widgets (echoed, while its POST waits on the answer)
   status: killed
 - D26: one nav label drawn smaller than the others: each label sat in its own fifth of the open pill and scaled down alone when wider (JOURNAL on every phone, TASKS with its dot), where the conventions space LAB labels evenly across the width
-  kill_test: app/test/app/screens_test.dart ("the open nav's labels are drawn at one size, the row scaled as one", at text scale 1 and 2); the 'Nav open' screen in app/test/support/screens.dart puts the open pill under MR-1 and MR-2
+  kill_test: app/test/app/screens_test.dart ("the open nav's labels are drawn at one size, the row scaled as one with its gaps", at text scale 1 and 2); the 'Nav open' screen in app/test/support/screens.dart puts the open pill under MR-1 and MR-2
   negative_check: seen red (2026-12-04, flutter test on the host, the per-label Flexible and FittedBox as at 8feba97) — screens_test.dart:253: Expected: 9.0 (±0.01) / Actual: <5.424970951239299> (Journal at text scale 1.0)
   status: killed
 - D27: the Google circle drawn on a box without the browser, so the sign-in it opens cannot open
   kill_test: app/test/app/test_texts_sign_in_test.dart ("a box without its browser offers no Google sign-in, and takes the cookies")
-  negative_check: seen red (2026-12-04, flutter test on the host, the circle drawn whatever the card says) — test_texts_sign_in_test.dart:82: Expected: no matching candidates / Actual: Found 1 widget … Which: means one was found but none were expected
+  negative_check: seen red (2026-12-04, flutter test on the host, the circle drawn whatever the card says) — test_texts_sign_in_test.dart:82: Expected: no matching candidates / Actual: Found 1 widget … Which: means one was found but none were expected; seen red again (2026-12-04, from a whole copy of the tracked tree, the same mutant against the test with its shared body) — test_texts_sign_in_test.dart:85: the same words
   status: killed
 - D28: the live view's socket ending while its page is disposed pops the navigator from a deactivated element (a sign-in left before the server answered)
   kill_test: app/test/app/test_texts_sign_in_test.dart ("leaving the sign-in before the server answers closes it quietly")
-  negative_check: seen red (2026-12-04, flutter test on the host, the page's subscription not cancelled before the socket closes) — test_texts_sign_in_test.dart:94: Looking up a deactivated widget's ancestor is unsafe.
+  negative_check: seen red (2026-12-04, flutter test on the host, the page's subscription not cancelled before the socket closes) — test_texts_sign_in_test.dart:94: Looking up a deactivated widget's ancestor is unsafe.; seen red again (2026-12-04, from a whole copy of the tracked tree, the cancel in dispose removed, the test file as it stands) — "leaving the sign-in before the server answers closes it quietly" [E]: Looking up a deactivated widget's ancestor is unsafe.
   status: killed
 - D29: a shadow shader that cannot load swallowed without a word, so the floor is drawn plain and nothing in the log says why
   kill_test: app/test/app/test_every_box_lit_test.dart ("a shadow shader that cannot load is reported, not swallowed; the floor stays plain")
   negative_check: seen red (2026-12-04, flutter test on the host, Stage.load's catch (_) {} as at 8feba97) — test_every_box_lit_test.dart:84: Expected: an object with length of <1> / Actual: [] Which: has length of <0>
+  status: killed
+- D30: the open nav's labels run together at a raised font size: the row scaled as one had no gap of its own, so once its labels' widths filled the pill spaceBetween had nothing to share and the scaled row drew them touching (CHAT, JOURNAL, TASKS 0 px apart at text scale 2 under the dial font, about 1 px at 1.3)
+  kill_test: app/test/app/screens_test.dart ("the open nav's labels are drawn at one size, the row scaled as one with its gaps": each item at least G.margin, times the row's scale, past the one before, at text scale 1 and 2)
+  negative_check: seen red (2026-12-04, flutter test on the host from a whole copy of the tracked tree, the row's spacing: G.margin removed) — screens_test.dart:261: Expected: a value greater than or equal to <13.617826181162904> / Actual: <0.0> (gap before item 1 at text scale 1.0)
+  status: killed
+- D31: the Google circle hidden from a server that does not say whether its sign-in can open (one from before the texts card carried sign_in), where the sign-in opens on a box with the browser
+  kill_test: app/test/app/test_texts_sign_in_test.dart ("a texts card without sign_in still offers the Google sign-in")
+  negative_check: seen red (2026-12-04, flutter test on the host from a whole copy of the tracked tree, the circle drawn only when sign_in == true) — test_texts_sign_in_test.dart:85: Expected: exactly one matching candidate / Actual: Found 0 widgets … Which: means none were found but one was expected
   status: killed
 
 ## clauses
@@ -151,8 +159,8 @@ fixtures: the seam drivers (app/test/seams) on the host and Flutter integration 
 - [BINDING] origin: derived — the background link raises one phone notification (Omi; Battery and the level, nothing else) when a level the linked Omi sends is below Omi's app's 20% line (omi@2fd0a9d app/lib/providers/device_provider.dart), and another for that Omi only after a level above it; 20% itself does neither; an Omi attached in its place has its own; tapping it opens the Omi page (D22, D23) (kill_test: app/test/app_device/test_battery_low_test.dart)
 - [BINDING] origin: derived — the app has one root (main.dart root), which the tests' host() builds too: what pairing needs, the model and the stage sit above the navigator in MaterialApp's builder, so every pushed page has the model as the first page does (D24) (kill_test: app/test/app/test_pushed_pages_test.dart)
 - [BINDING] origin: derived — an owner message is drawn once, whatever order its echo, its answer, a retry or a reconnect come in: pending is the messages sent or queued less those whose client_msg_id the thread holds as an owner message (API.md: the echo carries it), and an answer to a message already echoed waits on nothing (D25) (kill_test: app/test/app/test_one_message_once_test.dart)
-- [BINDING] origin: derived — the open nav's labels keep LAB's size and share the width evenly, as the reference's space-between row; at a raised font size the row scales down as one (G056) (D26) (kill_test: app/test/app/screens_test.dart)
-- [BINDING] origin: derived — Texts draws the Google circle only when the texts card's sign_in is true (API.md GET /v1/setup); the pasted-cookies field is always there (G015) (D27) (kill_test: app/test/app/test_texts_sign_in_test.dart)
+- [BINDING] origin: derived — the open nav's labels keep LAB's size and share the width evenly, as the reference's space-between row, at least the pill's margin (G.margin, the head's gap to CHAT) apart; at a raised font size the row, gaps and all, scales down as one (G056) (D26, D30) (kill_test: app/test/app/screens_test.dart)
+- [BINDING] origin: derived — Texts draws the Google circle unless the texts card's sign_in is false (API.md GET /v1/setup), so a server from before the card carried it still offers it; the pasted-cookies field is always there (G015) (D27, D31) (kill_test: app/test/app/test_texts_sign_in_test.dart)
 - [BINDING] origin: derived — a shadow shader that cannot load is reported through FlutterError.reportError and the floor stays plain (D29) (kill_test: app/test/app/test_every_box_lit_test.dart)
 
 ## open gaps

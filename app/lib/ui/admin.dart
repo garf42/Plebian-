@@ -241,8 +241,9 @@ class SettingsPane extends StatelessWidget {
                       }()),
                   ]),
                   for (final id in const ['mail', 'calendar']) _SetupForm(id),
-                  // The sign-in only where the server can open it (the browser on the box, API.md).
-                  _SetupForm('texts', lead: [if (cards['texts']?['sign_in'] == true) const _GoogleSignIn()]),
+                  // The sign-in unless the server says it cannot open (no browser on the box,
+                  // API.md); a server that does not say is one from before it could.
+                  _SetupForm('texts', lead: [if (cards['texts']?['sign_in'] != false) const _GoogleSignIn()]),
                 ]),
             section('system', S.system, () {
               final disk = health['disk'] is Json ? health['disk'] as Json : null;
