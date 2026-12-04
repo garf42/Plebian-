@@ -13,7 +13,7 @@ spec: PL-01 … PL-09 (what each screen reads and writes); AG-05 (owner channel,
 [BINDING] origin: specified
 - out: an authenticated API and event stream for the app; owner messages delivered to n.loop as the only owner channel; audio and taps delivered to n.audio; admin actions verified against the device key before they reach anything
 - listens only on its own tailnet address (Tailscale's embedded library, state under the root) and a free localhost port; until the tailnet sign-in completes (and in CI) it serves on localhost alone
-- an unpaired client receives nothing and changes nothing, but for one act: redeeming a one-time pairing code that is still good registers its device key and returns its token (A02); a code is good once
+- an unpaired client receives nothing and changes nothing, but for two acts: reading the version endpoint (the commit and version the server was built from, nothing of the store) and redeeming a one-time pairing code that is still good, which registers its device key and returns its token (A02); a code is good once
 - admin actions (standing grants, deploys) require a signature from a paired device key; a bearer token alone is refused
 - projections are pure functions of the store: replaying them on a copy gives identical bytes; pages cut at 4 am in the owner's time zone
 - a version endpoint reports the commit the server was built from

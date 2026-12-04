@@ -116,10 +116,9 @@ func TestRefusedMessageAnsweredByNoTurn(t *testing.T) {
 	if err := k.L.SleepPass(ctx); err != nil {
 		t.Fatal(err)
 	}
-	var gaps int
-	fmt.Sscan(k.S.Setting(ctx, "usual_gap"), &gaps)
-	if gaps != 0 {
-		t.Fatalf("the usual gap read %d gaps, want 0: no two messages were gathered into one turn", gaps)
+	// refitGap writes "<gaps> <median ns>": a fit never written fails here too.
+	if fit := k.S.Setting(ctx, "usual_gap"); fit != "0 0" {
+		t.Fatalf("the usual gap's fit reads %q, want \"0 0\": the sleep pass ran and no two messages were gathered into one turn", fit)
 	}
 }
 

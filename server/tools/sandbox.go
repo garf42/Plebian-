@@ -165,7 +165,7 @@ type Done struct {
 	Stdout  []byte `json:"stdout"`
 	Stderr  []byte `json:"stderr"`
 	Exit    int    `json:"exit"`
-	Sandbox string `json:"sandbox"` // bubblewrap | none (the host refused user namespaces; gap G007)
+	Sandbox string `json:"sandbox"` // always "bubblewrap": on a host that refuses user namespaces the step fails with bwrap's error and nothing runs (G007)
 	Error   string `json:"error,omitempty"`
 }
 

@@ -460,7 +460,7 @@ fixtures: scripted fixture provider (`tests/fixtures/model`) and the acceptance 
   status: killed
 - D105: two messages refused past the ceiling in a row read as gathered into one turn (both at turn 0), so their gap joins the owner's usual gap
   kill_test: tests/loop/ceiling_test.go TestRefusedMessageAnsweredByNoTurn
-  negative_check: seen red (2026-12-04, local amd64 go test from a copy of the tree on wf/r15-ceiling, refitGap pairing turns without the turn > 0 guard) — ceiling_test.go:120: the usual gap read 1 gaps, want 0: no two messages were gathered into one turn
+  negative_check: seen red (2026-12-04, local amd64 go test from a copy of the tree on wf/r15-ceiling, refitGap pairing turns without the turn > 0 guard) — ceiling_test.go:120: the usual gap read 1 gaps, want 0: no two messages were gathered into one turn; seen red again (2026-12-04, whole copies of the tree at a79f8de with the check reading the fit whole) — that guard removed: ceiling_test.go:121: the usual gap's fit reads "1 120000000000", want "0 0"; SleepPass not calling refitGap: ceiling_test.go:121: the usual gap's fit reads "", want "0 0"
   status: killed
 - D106: a route that failed another way is reported past the ceiling: Loop.call wraps errCeiling whenever any route refused past its own ceiling and names the last route's failure, so while the first route is down and a fallback with a smaller context refuses past its ceiling, the step and the System health line name a ceiling in place of the outage, and (as at cc44cf8) the owner's message is taken at turn 0 and never answered once the first route is back
   kill_test: tests/loop/ceiling_test.go TestOutageWithSmallFallbackKeepsMessage
