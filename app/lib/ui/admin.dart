@@ -58,9 +58,13 @@ class _OmiPaneState extends State<OmiPane> {
     final m = AppModel.of(context);
     _stop = m.omi.stopScan;
     final o = m.omiState ?? const {};
-    final state = switch (o['state']) { 'live' => S.live, 'syncing' => S.syncing, 'out_of_range' => S.outOfRange, _ => '' };
+    final word = switch (o['state']) { 'live' => S.live, 'syncing' => S.syncing, 'out_of_range' => S.outOfRange, _ => '' };
     final connected = const {'live', 'syncing'}.contains(o['state']);
-    final battery = o['battery'] as num?;
+    final charging = connected && o['charging'] == true;
+    final state = charging ? '$word${S.dot}${S.charging}' : word;
+    // A level is the Battery Service's 0 to 100, -1 before one is read; on the dock it is the
+    // level the firmware holds (omi@2fd0a9d battery.c battery_soc_policy), not the charge.
+    final battery = switch (o['battery']) { final num b when b >= 0 && b <= 100 && !charging => b, _ => null };
     final waiting = (o['waiting_files'] as num? ?? 0).toInt();
     final found = m.omi.sim != null ? {m.omi.sim.toString(): S.omi} : _found;
     return Pane(children: [
@@ -122,7 +126,7 @@ class _Firmware extends StatelessWidget {
   Widget build(BuildContext context) {
     final m = AppModel.of(context);
     final pct = (f.progress * 100).round();
-    final battery = m.link.omi?.battery ?? -1;
+    final omi = m.link.omi;
     return Grow(
       id: 'omi:firmware',
       title: S.firmware,
@@ -140,7 +144,7 @@ class _Firmware extends StatelessWidget {
                 Lab(S.installing)
               else ...[
                 if (f.failed) Lab(S.failed),
-                if (f.batteryAllows(battery))
+                if (f.batteryAllows(omi?.battery ?? -1, omi?.charging))
                   Disc(Glyph.check, label: '${S.install}: ${S.firmware} ${f.version}', onTap: () => m.link.installFirmware()),
               ],
             ]),

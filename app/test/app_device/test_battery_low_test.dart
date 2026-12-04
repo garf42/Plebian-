@@ -10,6 +10,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:plebian/device/omi_protocol.dart';
 import 'package:plebian/device/transport.dart';
 import 'package:plebian/link.dart';
 import 'package:plebian/model.dart';
@@ -20,6 +21,7 @@ import 'package:plebian/ui/shell.dart';
 
 import '../support/fake_server.dart';
 import '../support/fakes.dart';
+import '../support/mem_transport.dart';
 
 /// Why the simulator can't run here (null: it can). In CI it always runs: there a missing
 /// FIXTURE_BIN fails the test instead of skipping it.
@@ -97,6 +99,27 @@ void main() {
         reason: 'the link took 14% from the second Omi');
     expect(notifier.batteries, [12, 14], reason: "the second Omi's drop is its own");
   }, skip: simSkip ?? false);
+
+  // n.app D25 kill test: on the dock the level the Omi sends is the firmware's held one
+  // (omi@2fd0a9d battery.c battery_soc_policy), so a level below the line while charging tells
+  // nothing; off the dock the next drop is told.
+  test('a level the Omi sends while charging tells nothing', () async {
+    final notifier = FakeNotifier();
+    final link = Link(api: FakeApi(), dir: Directory.systemTemp.createTempSync('plebian'), notifier: notifier);
+    final t = MemTransport(battery: 66)
+      ..charging = 1
+      ..onStorage = (_) {};
+    await link.attachOmi(t);
+    addTearDown(link.close);
+    t.notify(batteryLevel, [12]);
+    await pumpEventQueue();
+    expect(notifier.batteries, isEmpty, reason: '12% on the dock is not the charge');
+    t
+      ..notify(chargingStatus, [0])
+      ..notify(batteryLevel, [12]);
+    await pumpEventQueue();
+    expect(notifier.batteries, [12], reason: 'off the dock 12% is');
+  });
 
   test('the notification reads a label and the level', () {
     expect(PhoneNotifier.batteryText(19), ('Omi', 'Battery 19%'));

@@ -5,6 +5,7 @@
 // (docs/design/reference/App.dc.html).
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:plebian/link.dart';
 import 'package:plebian/strings.dart';
 import 'package:plebian/ui/admin.dart';
 import 'package:plebian/ui/common.dart';
@@ -207,6 +208,31 @@ void main() {
     expect(t.getRect(find.text('Morning. 28 orders wait on your word.')).top, greaterThan(0));
   });
 
+  // n.app D24 kill test: on the dock the level the Omi sends is the firmware's held one (omi@2fd0a9d
+  // battery.c battery_soc_policy), not the battery's charge, so the page reads charging in its
+  // status and draws no level; a level the Omi never sent (-1) is no level either.
+  testWidgets("the Omi page: charging is a status, with no level; a level only when one was read", (t) async {
+    phone(t);
+    final m = await model(FakeApi());
+    m
+      ..on({...omiLive, 'battery': 66, 'charging': true})
+      ..setTab(3);
+    await t.pumpWidget(host(m, const Shell()));
+    await t.pumpAndSettle();
+    expect(find.text('LIVE · CHARGING'), findsOneWidget);
+    expect(find.text('66%'), findsNothing, reason: "the dock's held level is not the battery's");
+    expect(find.text('BATTERY'), findsNothing);
+    m.on({...omiLive, 'battery': 66, 'charging': false});
+    await t.pumpAndSettle();
+    expect(find.text('LIVE'), findsOneWidget);
+    expect(find.text('66%'), findsOneWidget, reason: 'off the dock the level is the battery');
+    m.on({...omiLive, 'state': 'out_of_range', 'connected': false, 'battery': -1});
+    await t.pumpAndSettle();
+    expect(find.text('OUT OF RANGE'), findsOneWidget);
+    expect(find.text('BATTERY'), findsNothing, reason: 'no level read yet');
+    expect(find.text('-1%'), findsNothing);
+  });
+
   testWidgets("the Omi page's firmware card: Plebian's build of the Omi's own revision, installed by its circle", (t) async {
     phone(t);
     final m = await model(FakeApi());
@@ -219,6 +245,10 @@ void main() {
     await t.pumpWidget(host(f, const Shell()));
     await t.pumpAndSettle();
     expect(find.text('FIRMWARE'), findsNWidgets(2), reason: "the head's row and the card");
+    // Below Omi's app's battery line, on the charger: Omi's app updates (n.firmware D13).
+    f.link.omi!
+      ..battery = firmwareMinBattery - 1
+      ..charging = true;
     f.toggleSection('firmware');
     await t.pumpAndSettle();
     expect(find.text('PLEBIAN · 2.0.10'), findsOneWidget);

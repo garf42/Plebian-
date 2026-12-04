@@ -20,6 +20,7 @@ abstract final class S {
   static const live = 'live';
   static const syncing = 'syncing';
   static const outOfRange = 'out of range';
+  static const charging = 'charging';
   static const unreachable = 'unreachable';
   static const queued = 'queued';
   static const refused = 'refused';
@@ -153,7 +154,7 @@ abstract final class S {
   static const none = '—';
 
   static const all = <String>[
-    plebian, wordmark, menu, chat, journal, tasks, omi, settings, openTasks, back, open, close, live, syncing, outOfRange,
+    plebian, wordmark, menu, chat, journal, tasks, omi, settings, openTasks, back, open, close, live, syncing, outOfRange, charging,
     unreachable, queued, refused, days, taps, showDays, showTaps, search, searchPh, heard, heardTitle, said, tap, tapped,
     tapsCount, openCount, messages, you, viaOmi, viaApp, message, messagePh, send, removeQuote, discuss, answer, pending,
     approved, denied, placed, dropped, failed, question, draft, kept, breakage, security, idea, standing, replay, asDrafted,

@@ -16,6 +16,9 @@ class MemTransport implements DeviceTransport {
   /// Answers SMP write commands (an Omi's mcumgr server: mem_smp.dart).
   void Function(List<int> value)? onSmp;
   int codec, battery;
+
+  /// The charging status byte the Omi serves; null: a firmware without the characteristic.
+  int? charging;
   int deviceClockS = 0;
   final writes = <(String, List<int>)>[];
   final _state = StreamController<bool>.broadcast();
@@ -82,6 +85,7 @@ class MemTransport implements DeviceTransport {
         modelNumber => model.codeUnits,
         audioCodec => [codec],
         batteryLevel => [battery],
+        chargingStatus when charging != null => [charging!],
         timeRead => u32le(deviceClockS),
         storageControl => storageList,
         _ => throw StateError('no characteristic $c'),

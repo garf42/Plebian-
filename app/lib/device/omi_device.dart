@@ -1,5 +1,6 @@
 // The Omi above the transport: connect sequence, audio frames, buttons,
-// battery, firmware revision, time sync, haptic and offline storage sync.
+// battery, charging status, firmware revision, time sync, haptic and offline
+// storage sync.
 // The same code runs on the phone (BleTransport) and in tests (SimTransport,
 // in-memory transports).
 //
@@ -84,14 +85,20 @@ class OmiDevice {
   final _frames = StreamController<AudioFrame>.broadcast();
   final _buttons = StreamController<int>.broadcast();
   final _battery = StreamController<int>.broadcast();
+  final _charging = StreamController<bool>.broadcast();
   Stream<AudioFrame> get frames => _frames.stream;
   Stream<int> get buttons => _buttons.stream;
   Stream<int> get batteryLevels => _battery.stream;
+  Stream<bool> get chargingChanges => _charging.stream;
 
   int codec = codecOpus;
   String firmware = '', model = '';
   int mtu = 23; // the Bluetooth Core default until the exchange
   int battery = -1;
+
+  /// Whether the Omi is charging, as its settings service says; null: not known (a firmware
+  /// without the characteristic, as Omi's app reads it: readChargingStatus).
+  bool? charging;
   int clockOffsetMs = 0;
   late Stream<List<int>> _storage;
   final _subs = <StreamSubscription>[];
@@ -112,6 +119,9 @@ class OmiDevice {
       ..add(t.notifications(buttonTrigger).listen((v) => _buttons.add(parseButton(v))))
       ..add(t.notifications(batteryLevel).listen((v) {
         if (v.isNotEmpty) _battery.add(battery = v[0]);
+      }))
+      ..add(t.notifications(chargingStatus).listen((v) {
+        if (v.isNotEmpty) _charging.add(charging = v[0] == 1);
       }));
     _storage = t.notifications(storageData).asBroadcastStream();
     _subs.add(_storage.listen((_) {}));
@@ -137,9 +147,18 @@ class OmiDevice {
     if (c.isNotEmpty) codec = c[0];
     final b = await _tryRead(batteryService, batteryLevel);
     if (b.isNotEmpty) battery = b[0];
+    // Notified only on a change and when subscribed, so read at every link.
+    final ch = await _tryRead(settingsService, chargingStatus);
+    charging = ch.isEmpty ? null : ch[0] == 1;
     mtu = await t.requestMtu(maxMtu);
     await t.subscribe(omiService, audioData);
-    for (final (s, c) in const [(buttonService, buttonTrigger), (batteryService, batteryLevel), (storageService, storageData), (smpService, smpChar)]) {
+    for (final (s, c) in const [
+      (buttonService, buttonTrigger),
+      (batteryService, batteryLevel),
+      (settingsService, chargingStatus),
+      (storageService, storageData),
+      (smpService, smpChar),
+    ]) {
       try {
         await t.subscribe(s, c);
       } catch (_) {} // a firmware without this service still streams

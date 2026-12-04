@@ -4,13 +4,13 @@ spec: PL-02, PL-04; constitution src.omi; Omi app device code (MIT) `app/lib/ser
 
 ## assume
 [BINDING] origin: specified
-- in: src.omi — the Omi over BLE: audio service 19B10000-E8F2-537E-4F6C-D104768A1214 (data …0001, codec …0002), button 23BA7924-0000-1000-7450-346EAC492E92 (trigger …7925), storage 30295780-4301-EABD-2904-2849ADFEAE43 (data …5781, control …5782), time sync 19B10030-… (write …0031, read …0032), haptic CAB1AB95-2EA5-4F4D-BB56-874B72CFC984 (…AB96), battery 0x180F, device information 0x180A
+- in: src.omi — the Omi over BLE: audio service 19B10000-E8F2-537E-4F6C-D104768A1214 (data …0001, codec …0002), button 23BA7924-0000-1000-7450-346EAC492E92 (trigger …7925), storage 30295780-4301-EABD-2904-2849ADFEAE43 (data …5781, control …5782), time sync 19B10030-… (write …0031, read …0032), haptic CAB1AB95-2EA5-4F4D-BB56-874B72CFC984 (…AB96), settings 19B10010-… (charging status …0013), battery 0x180F, device information 0x180A
 - in: n.app — the server's sha256 acknowledgement of each offline file
 - in: n.firmware — the Omi firmware package, through the server: GET /v1/firmware (tag, DIS model, firmware revision, image hashes) and the image bytes, offered only to an Omi of the package's model and revision
 
 ## guarantee
 [BINDING] origin: specified
-- out: to the app — audio frames (Opus, reassembled across MTU fragments, with packet numbers and arrival times), offline files (index, device timestamp, bytes), button events, battery level, firmware revision; to the Omi — time sync at connect, haptic level, delete of an offline file
+- out: to the app — audio frames (Opus, reassembled across MTU fragments, with packet numbers and arrival times), offline files (index, device timestamp, bytes), button events, battery level, charging status (null from a firmware that serves none), firmware revision; to the Omi — time sync at connect, haptic level, delete of an offline file
 - the protocol layer is ported from Omi's MIT device code with attribution; it makes no call to Omi's servers and carries no analytics
 - the transport sits behind one interface; the Omi simulator implements it, and everything above the transport (parsing, reassembly, codec, buttons, storage sync) runs the same code in tests as on the phone
 - a background service keeps the Omi link and the server link alive with the app closed
@@ -65,12 +65,18 @@ fixtures: the Omi simulator (`tests/fixtures/omi`) replaying synthetic speech as
   kill_test: app/test/app_device/test_relink_test.dart "a double-tap while the link is still being set up (the button already subscribed) makes a tap" (tests/demons/n.app_device-D9.patch)
   negative_check: seen red (2026-12-01, the tap guarded on the link's setup being done) — Expected: true Actual: <false> "the tap is posted before the time sync ends"; that guard is now tests/demons/n.app_device-D9.patch (the button listener in app/lib/link.dart returns while !omiConnected), installed by app.yml's demons step (red n.app_device-D9, flutter test test/app_device/test_relink_test.dart --plain-name on this test alone) on every app run; checked by reading on a box without Flutter (2026-12-03: git apply --check clean, the closure whole, omiConnected false until the held time read completes, so the 5 s until() returns false and only this test's expectation fails); seen red on the runner with the patch installed (app run 47042973062 on 10c8a4e, the demons step: test/app_device/test_relink_test.dart 90:5 "the tap is posted before the time sync ends")
   status: killed
+- D10: the Omi's charging status goes unread (not read at the link, not subscribed, or its notifications not taken), so the page shows the dock's held level as the battery's and nothing says the Omi charges (issue 3); the firmware notifies it only on a change and when subscribed (omi@2fd0a9d transport.c notify_charging_status), so notifications alone miss the state at the link
+  kill_test: app/test/app_device/test_omi_report_test.dart ("the report carries the Omi's charging status, read at the link and sent again at each change"; "a firmware without the charging status reports none")
+  negative_check: seen red (2026-12-04, flutter test on a whole-tree copy, each alone in app/lib/device/omi_device.dart) — no read at the link: test_omi_report_test.dart 39:5: Expected: (contains pair 'connected' => <true> and contains pair 'charging' => <true>) Which: contains key 'charging' but with value is <null> "read at the link"; its notifications not taken: 43:5: Expected: contains pair 'charging' => <false> Which: contains key 'charging' but with value is <true> "a change the Omi notifies is reported"; not subscribed: 40:5: Expected: contains '19b10013-e8f2-537e-4f6c-d104768a1214' Which: does not contain … "the Omi notifies a change only to a phone subscribed to it"; and before the fix (no characteristic in the device layer): Which: doesn't contain key 'charging' (both tests)
+  status: killed
 
 ## clauses
 - [BINDING] origin: derived — C1: wall time of stored audio = X-Omi-File-Timestamp + X-Omi-Clock-Offset-Ms, the offset read from the device clock before the time sync writes the phone's (D4) kill_test: app/test/app_device/test_clock_offset_before_sync_test.dart
 - [BINDING] origin: derived — C2: the phone's transport keeps at most one connection ask open per Omi: the first direct, later ones a single autoConnect Android holds through drops (D5) kill_test: app/test/app_device/test_ble_one_ask_test.dart
 - [BINDING] origin: derived — C3: a link is announced only after service discovery; a link whose discovery fails is retired, and one whose audio notifications cannot be turned on is not counted as connected (D6) kill_test: app/test/app_device/test_ble_one_ask_test.dart
 - [BINDING] origin: derived — C4: every link, the first included, gets the same setup (firmware revision and storage layout, codec, battery, MTU, CCC writes, time sync), and the link is asked for again until it is up, at once when Bluetooth comes back on (D7, D8) kill_test: app/test/app_device/test_relink_test.dart
+
+- [BINDING] origin: derived — C5: every link reads the settings service's charging status (19B10010/19B10013, one byte, 1 while charging; Omi's app's readChargingStatus) and subscribes to it in the tolerant list; an empty or failed read is null (a firmware without it), and each notification sets it and goes out to the app (D10) kill_test: app/test/app_device/test_omi_report_test.dart
 
 ## open gaps
 - G003 — Omi offline storage protocol by firmware version
