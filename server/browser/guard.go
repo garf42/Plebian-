@@ -198,6 +198,7 @@ type Guard struct {
 	settled chan struct{}            // closed and replaced as each download is put
 	ctxs    map[string]bool          // browser contexts whose downloads come to the guard ("" the default)
 	putMu   sync.Mutex               // one download read and put at a time
+	used    int64                    // bytes of the session's downloads kept and still arriving (download.go count)
 }
 
 // TakeRaised returns the drafts raised since it was last called.
@@ -217,7 +218,7 @@ func (g *Guard) Watch(ctx context.Context) error {
 		g.owned = map[string]bool{}
 	}
 	g.navs, g.attach = map[string]chan struct{}{}, make(chan struct{})
-	g.dls, g.settled, g.ctxs = map[string]*download{}, make(chan struct{}), map[string]bool{}
+	g.dls, g.settled, g.ctxs, g.used = map[string]*download{}, make(chan struct{}), map[string]bool{}, 0
 	g.mu.Unlock()
 	g.watchDownloads()
 	g.C.On("Target.attachedToTarget", func(_ string, p json.RawMessage) {

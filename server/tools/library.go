@@ -10,6 +10,7 @@ import (
 	"io/fs"
 	"net/http"
 	"os"
+	"path"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -107,17 +108,29 @@ type Catalog struct {
 }
 
 // ReadLibrary reads the library under a workspace (the runner does this, as the tools
-// user who owns the workspace).
+// user who owns the workspace). It reads through os.Root on the library folder, so a
+// symlink a run left there leading out of it (into the outside folder) is not read: that
+// entry is skipped and the rest is listed. The folder itself is read only when it is the
+// directory at its name, not a symlink a run put there.
 func ReadLibrary(workspace string) Catalog {
 	var c Catalog
-	root := filepath.Join(workspace, LibraryDir)
-	skills, _ := os.ReadDir(filepath.Join(root, "skills"))
+	p := filepath.Join(workspace, LibraryDir)
+	root, err := os.OpenRoot(p)
+	if err != nil {
+		return c
+	}
+	defer root.Close()
+	if at, err := os.Lstat(p); err != nil || !sameDir(root, at) {
+		return c
+	}
+	lib := root.FS()
+	skills, _ := fs.ReadDir(lib, "skills")
 	for _, d := range skills {
 		if !d.IsDir() {
 			continue
 		}
-		dir := filepath.Join(root, "skills", d.Name())
-		b, err := os.ReadFile(filepath.Join(dir, "SKILL.md"))
+		dir := path.Join("skills", d.Name())
+		b, err := fs.ReadFile(lib, path.Join(dir, "SKILL.md"))
 		if err != nil {
 			continue
 		}
@@ -130,23 +143,22 @@ func ReadLibrary(workspace string) Catalog {
 			s.Name = meta["name"]
 		}
 		s.Description = meta["description"]
-		filepath.Walk(dir, func(p string, fi os.FileInfo, err error) error {
-			if err == nil && !fi.IsDir() {
-				rel, _ := filepath.Rel(root, p)
-				s.Files = append(s.Files, filepath.Join(LibraryDir, rel))
+		fs.WalkDir(lib, dir, func(p string, e fs.DirEntry, err error) error {
+			if err == nil && !e.IsDir() {
+				s.Files = append(s.Files, path.Join(LibraryDir, p))
 			}
 			return nil
 		})
 		c.Skills = append(c.Skills, s)
 	}
-	scripts, _ := os.ReadDir(filepath.Join(root, "scripts"))
+	scripts, _ := fs.ReadDir(lib, "scripts")
 	for _, d := range scripts {
 		fi, err := d.Info()
 		if err != nil || d.IsDir() || fi.Mode()&0o111 == 0 {
 			continue
 		}
 		s := Script{Name: d.Name()}
-		if f, err := os.Open(filepath.Join(root, "scripts", d.Name())); err == nil {
+		if f, err := lib.Open(path.Join("scripts", d.Name())); err == nil {
 			sc := bufio.NewScanner(f)
 			for i := 0; i < 5 && sc.Scan(); i++ {
 				if ln := sc.Text(); strings.HasPrefix(ln, "# ") {
@@ -159,6 +171,13 @@ func ReadLibrary(workspace string) Catalog {
 		c.Scripts = append(c.Scripts, s)
 	}
 	return c
+}
+
+// sameDir reports whether the directory a root opened is the one at (an Lstat of its
+// name) names: not a symlink there, nor a directory swapped in after the root was opened.
+func sameDir(root *os.Root, at os.FileInfo) bool {
+	opened, err := root.Stat(".")
+	return err == nil && os.SameFile(opened, at)
 }
 
 // frontmatter reads the YAML frontmatter's top-level scalar keys (name, description) the
