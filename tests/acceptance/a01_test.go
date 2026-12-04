@@ -33,7 +33,26 @@ var churn = []string{"/proc", "/sys", "/dev", "/run", "/tmp", "/var/tmp", "/var/
 	// Ubuntu Pro client's state: its private apt root (apt-esm) that esm-cache.service refreshes
 	// when stale, started without waiting by apt's APT::Update::Pre-Invoke hook, and ua-timer's
 	// (CI run 46862713998, amd64: apt-esm/var/cache/apt/pkgcache.bin, its lists)
-	"/var/lib/ubuntu-advantage"}
+	"/var/lib/ubuntu-advantage",
+	// the two lock files a process rewrites when it shuts the box's container store down
+	// (containers/storage store.Shutdown: its last-writer token into both); which process did
+	// was not seen. The rest of the store is compared (CI runs 47224302752, arm64; 47230722347,
+	// amd64; 47230675877, both)
+	"/var/lib/containers/storage/storage.lock", "/var/lib/containers/storage/overlay-layers/layers.lock"}
+
+// The copies the box's own daily jobs keep of its package databases, trees that are churn
+// above: dpkg-db-backup's of /var/lib/dpkg (its timer at 00:00; CI run 47230722347, amd64,
+// across 00:00 UTC: the five .0 files) and apt.systemd.daily's of apt's extended_states (from
+// its script; not yet seen in a run). Each is copied under its own name, then cycled by
+// savelog -c 7: .0, and .1.gz to .6.gz. Anything else under /var/backups is compared.
+func init() {
+	for _, n := range []string{"dpkg.arch", "dpkg.status", "dpkg.diversions", "dpkg.statoverride", "alternatives.tar", "apt.extended_states"} {
+		churn = append(churn, "/var/backups/"+n, "/var/backups/"+n+".0")
+		for c := 1; c < 7; c++ {
+			churn = append(churn, fmt.Sprintf("/var/backups/%s.%d.gz", n, c))
+		}
+	}
+}
 
 // What install may write outside its root: the two accounts and their linger flags; and the
 // system packages the box lacks for what Plebian runs (addedPkgs).
