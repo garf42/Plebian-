@@ -92,7 +92,8 @@ func TestOwnerWordsPastCeilingFailOnce(t *testing.T) {
 // D104, D105 (n.loop), TP-07, TP-08: a message refused past the ceiling was answered by no
 // turn: what the agent sent before it is settled by the owner's next answered message as
 // if it had not come (redos read from the last turn an owner's message opened, never from
-// turn 0), and two refusals in a row are no gap between messages gathered into one turn.
+// turn 0), and a message at turn 0 is no sample of the usual gap: two refusals in a row
+// are no gap between messages gathered into one turn.
 func TestRefusedMessageAnsweredByNoTurn(t *testing.T) {
 	k := kit.New(t, "anthropic", model.Script{Steps: []*model.Step{
 		call("status", `{"x":"pump one"}`), say("Pump one is fine."),
@@ -116,9 +117,11 @@ func TestRefusedMessageAnsweredByNoTurn(t *testing.T) {
 	if err := k.L.SleepPass(ctx); err != nil {
 		t.Fatal(err)
 	}
-	// refitGap writes "<gaps> <median ns>": a fit never written fails here too.
-	if fit := k.S.Setting(ctx, "usual_gap"); fit != "0 0" {
-		t.Fatalf("the usual gap's fit reads %q, want \"0 0\": the sleep pass ran and no two messages were gathered into one turn", fit)
+	// refitGap writes "<samples> <median ns>": a fit never written fails here too. The three
+	// answered messages are a sample each, 0 (each answered before the next came); the two
+	// at turn 0 are none.
+	if fit := k.S.Setting(ctx, "usual_gap"); fit != "3 0" {
+		t.Fatalf("the usual gap's fit reads %q, want \"3 0\": the sleep pass ran over three answered messages, none followed before its answer, and two at turn 0", fit)
 	}
 }
 

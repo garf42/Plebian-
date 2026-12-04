@@ -101,14 +101,19 @@ SELECT x, printf('toolu_old_%d', x), 'mail_send bob@example.test', 'mail_send', 
 }
 
 // TP-08, n.loop D51: the owner's usual gap between messages is the sleep pass's fit, read
-// off one settings row. An owner who writes in bursts, a second message ten seconds after
-// the first, gathered into one turn the cold start's twenty times over, has their next
-// message taken ten seconds after it arrives once the sleep pass has run; until it runs,
-// the cold start's minute holds, and it still holds after a fit of one gap fewer.
+// off one settings row: one sample for each message taken at a turn, the gap to the
+// owner's next message when that came before the answer existed, else 0. An owner who
+// writes in pairs, a second message ten seconds after the first gathered into one turn,
+// has their next message taken ten seconds after it arrives once the sleep pass has run
+// over the cold start's twenty messages; until it runs, the cold start's minute holds, and
+// it still holds after a fit of one message fewer.
 func TestUsualGapRefit(t *testing.T) {
-	for _, gaps := range []int{core.Defaults.ColdStart - 1, core.Defaults.ColdStart} {
+	for _, c := range []struct {
+		messages int
+		median   time.Duration // the upper median: an odd count of pairs ends on a lone message
+	}{{core.Defaults.ColdStart - 1, 0}, {core.Defaults.ColdStart, 10 * time.Second}} {
 		k := kit.New(t, "anthropic", model.Script{Default: &model.Reply{Text: "Noted."}})
-		answeredMessages(t, k, 2*gaps)
+		answeredMessages(t, k, c.messages)
 		k.Post("is the culvert holding")
 		k.Clock.Advance(30 * time.Second)
 		k.Run()
@@ -120,16 +125,17 @@ func TestUsualGapRefit(t *testing.T) {
 		}
 		k.Run()
 		want := 0
-		if gaps >= core.Defaults.ColdStart {
+		if c.messages >= core.Defaults.ColdStart {
 			want = 1
 		}
-		if fit := k.S.Setting(ctx, "usual_gap"); k.Turns() != want || fit != fmt.Sprintf("%d %d", gaps, int64(10*time.Second)) {
-			t.Fatalf("after the sleep pass (fit %q, want %d gaps of 10 s) the message 30 s old opened %d turns, want %d", fit, gaps, k.Turns(), want)
+		if fit := k.S.Setting(ctx, "usual_gap"); k.Turns() != want || fit != fmt.Sprintf("%d %d", c.messages, int64(c.median)) {
+			t.Fatalf("after the sleep pass (fit %q, want %d messages, median %v) the message 30 s old opened %d turns, want %d", fit, c.messages, c.median, k.Turns(), want)
 		}
 	}
-	// Gaps of three sizes in unequal counts, written so the middle one written is not the
-	// median: ten of 5 s, ten of 40 s, then one of 12 s. Their median is 12 s; their mean
-	// (22 s), longest, shortest and middle-as-written (40 s) each differ from it.
+	// One turn gathering 22 messages, written so the middle sample as written is not the
+	// median: ten gaps of 5 s, ten of 40 s, then one of 12 s, and the last message, which
+	// nothing followed (0). Their median is 12 s; their mean (21 s), longest, shortest and
+	// middle-as-written (40 s) each differ from it.
 	k := kit.New(t, "anthropic", model.Script{Default: &model.Reply{Text: "Noted."}})
 	var gaps []time.Duration
 	for i := 0; i < 10; i++ {
@@ -138,22 +144,85 @@ func TestUsualGapRefit(t *testing.T) {
 	for i := 0; i < 10; i++ {
 		gaps = append(gaps, 40*time.Second)
 	}
-	gaps = append(gaps, 12*time.Second)
+	gaps = append(gaps, 12*time.Second, 0)
 	at := k.Clock.Now().Add(-48 * time.Hour)
 	for i, g := range gaps {
-		for j, t0 := range []time.Time{at, at.Add(g)} {
-			ts := t0.UTC().Format(time.RFC3339Nano)
-			if _, err := k.S.DB.Exec(`INSERT INTO owner_messages(device, client_msg_id, text, sent_at, received_at, turn) VALUES('kit', ?, 'how is the culvert', ?, ?, ?)`, fmt.Sprintf("burst-%d-%d", i, j), ts, ts, i+1); err != nil {
-				t.Fatal(err)
-			}
+		ts := at.UTC().Format(time.RFC3339Nano)
+		if _, err := k.S.DB.Exec(`INSERT INTO owner_messages(device, client_msg_id, text, sent_at, received_at, turn) VALUES('kit', ?, 'how is the culvert', ?, ?, 1)`, fmt.Sprintf("burst-%d", i), ts, ts); err != nil {
+			t.Fatal(err)
 		}
-		at = at.Add(time.Hour)
+		at = at.Add(g)
 	}
 	if err := k.L.SleepPass(ctx); err != nil {
 		t.Fatal(err)
 	}
 	if fit, want := k.S.Setting(ctx, "usual_gap"), fmt.Sprintf("%d %d", len(gaps), int64(12*time.Second)); fit != want {
-		t.Fatalf("gaps of 5 s (10), 40 s (10) and 12 s (1) fit as %q, want their median: %q", fit, want)
+		t.Fatalf("gaps of 5 s (10), 40 s (10), 12 s (1) and a last message nothing followed fit as %q, want their median: %q", fit, want)
+	}
+}
+
+// TP-08, n.loop D108, D109, D110, D111: an owner who writes one message at a time, each
+// answered before the next, teaches the sleep pass that nothing follows their messages:
+// past the cold start's twenty, the fit is 0 and their next message is taken at the next
+// step. The owner's time to answer the agent does not learn 0 with it: it is the cold
+// start's minute until its own fit exists (the feeds' pacing, the models' retry window,
+// a standing step's stop window and a kept order's lead read it).
+func TestUsualGapSingleMessages(t *testing.T) {
+	k := kit.New(t, "anthropic", model.Script{Default: &model.Reply{Text: "Noted."}})
+	for i := 0; i < core.Defaults.ColdStart; i++ {
+		k.Say(fmt.Sprintf("is the culvert holding, check %d", i))
+		k.Clock.Advance(5 * time.Minute)
+	}
+	if err := k.L.SleepPass(ctx); err != nil {
+		t.Fatal(err)
+	}
+	before := k.Turns()
+	k.Post("and the north gate")
+	k.Run()
+	if fit, want := k.S.Setting(ctx, "usual_gap"), fmt.Sprintf("%d 0", core.Defaults.ColdStart); k.Turns() != before+1 || fit != want {
+		t.Fatalf("after %d single messages (fit %q, want %q) the next message opened %d turns at once, want 1", core.Defaults.ColdStart, fit, want, k.Turns()-before)
+	}
+	if u := k.L.Usual(ctx); u != core.Defaults.UsualGap {
+		t.Fatalf("with the usual gap fit at 0 the owner's time to answer reads %v, want the cold start's %v", u, core.Defaults.UsualGap)
+	}
+}
+
+// TP-08, n.loop D111, G197: a message the owner followed while its answer was still being
+// made (here, the provider asking for 30 s) is followed though the follower opens a turn
+// of its own: its gap counts, so the fit can rise past the pause in force.
+func TestUsualGapFollowedWhileAnswering(t *testing.T) {
+	k := kit.New(t, "anthropic", model.Script{Steps: []*model.Step{{Error: &model.Fault{Status: 429, RetryAfterS: 30}}}, Default: &model.Reply{Text: "Noted."}})
+	k.Post("is the culvert holding")
+	k.Clock.Advance(core.Defaults.UsualGap)
+	done := make(chan error, 1)
+	go func() { done <- k.L.Step(ctx) }()
+	kit.Until(t, 10*time.Second, "the turn waiting on the provider", func() bool { return k.Clock.Waiting() > 0 })
+	k.Clock.Advance(10 * time.Second)
+	k.Post("and the north gate")
+	k.Clock.Advance(20 * time.Second)
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	k.Clock.Advance(core.Defaults.UsualGap)
+	k.Run()
+	if k.Turns() != 2 {
+		t.Fatalf("%d turns, want 2: the follower opens its own", k.Turns())
+	}
+	if err := k.L.SleepPass(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if fit, want := k.S.Setting(ctx, "usual_gap"), fmt.Sprintf("2 %d", int64(70*time.Second)); fit != want {
+		t.Fatalf("a message followed 70 s later, before its answer existed, fits as %q, want %q", fit, want)
+	}
+}
+
+// zeroFit stores the usual gap of an owner who never follows a message up (the sleep
+// pass's fit of ColdStart messages, median 0): the gather pause is gone, and the owner's
+// time to answer, which the stop window and a kept order's lead read, is not (D110).
+func zeroFit(t *testing.T, k *kit.Kit) {
+	t.Helper()
+	if err := k.S.SetSetting(ctx, "usual_gap", fmt.Sprintf("%d 0", core.Defaults.ColdStart)); err != nil {
+		t.Fatal(err)
 	}
 }
 
@@ -162,7 +231,6 @@ func TestUsualGapRefit(t *testing.T) {
 // has the usual gap written, with no test calling the pass itself.
 func TestRunSleepsWhenIdle(t *testing.T) {
 	k := kit.New(t, "anthropic", model.Script{Default: &model.Reply{Text: "Noted."}})
-	answeredMessages(t, k, 2*core.Defaults.ColdStart)
 	k.Post("is the culvert holding")
 	k.Clock.Advance(2 * time.Minute)
 	rctx, cancel := context.WithCancel(context.Background())
@@ -182,7 +250,8 @@ func TestRunSleepsWhenIdle(t *testing.T) {
 	}
 	// The turn's row is written before the exchange ends and marks the loop active, so the
 	// clock moves SleepIdle at a time until the pass has run, whenever the exchange ended.
-	want := fmt.Sprintf("%d %d", core.Defaults.ColdStart, int64(10*time.Second))
+	// The one message it took, which nothing followed: one sample, 0.
+	want := "1 0"
 	waitFor(func() string {
 		return fmt.Sprintf("idle %v at a time after its turn, the usual gap reads %q, want %q", core.Defaults.SleepIdle, k.S.Setting(ctx, "usual_gap"), want)
 	}, func() bool {

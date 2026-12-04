@@ -26,6 +26,7 @@ func TestTimedOrderOpensTurn(t *testing.T) {
 		{Match: "kept", Reply: &model.Reply{Text: "Kept."}},
 		{Match: "comes due", Reply: &model.Reply{Text: "Time to call Dale about the gravel."}},
 	}})
+	zeroFit(t, k) // the lead is the owner's time to answer, not their gap between messages (D110)
 	k.Say("call Dale about the gravel at six")
 	lead := time.Minute // the cold-start usual time to answer
 	k.Clock.Advance(3*time.Hour - 2*time.Minute - lead - time.Second)

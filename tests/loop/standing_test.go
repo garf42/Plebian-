@@ -44,8 +44,8 @@ func TestStandingSignedOnly(t *testing.T) {
 }
 
 // A14 in the loop: a step with standing runs no sooner than the stop window after it is
-// announced, as a job whose result opens a later turn; with outside words in view it is
-// drafted anyway.
+// announced, as a job whose result opens a later turn, though the owner's usual gap
+// between messages is 0 (D110); with outside words in view it is drafted anyway.
 func TestStandingRunsAfterWindow(t *testing.T) {
 	sent := &sends{}
 	in := `{"to":"vendor@example.com","body":"weekly order"}`
@@ -56,6 +56,7 @@ func TestStandingRunsAfterWindow(t *testing.T) {
 	if err := k.L.Grant(ctx, "mail_send vendor@example.com", "test"); err != nil {
 		t.Fatal(err)
 	}
+	zeroFit(t, k)
 	k.Say("send the weekly order")
 	announced := k.Clock.Now()
 	time.Sleep(200 * time.Millisecond)

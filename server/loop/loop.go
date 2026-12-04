@@ -350,52 +350,68 @@ func (l *Loop) Enqueue(ctx context.Context, kind, body string) error {
 func (l *Loop) now() string { return l.Clock.Now().UTC().Format(time.RFC3339Nano) }
 
 // usualGap is the owner's usual gap between messages as the sleep pass last refit it
-// (refitGap), once that fit holds ColdStart gaps; until then the cold start's prior. One
+// (refitGap), once that fit holds ColdStart samples; until then the cold start's prior. A
+// fit of 0 (nothing follows the owner's messages) opens the turn at the next step. One
 // settings row, so a pass reads the same page however much the owner has written (TP-08).
 func (l *Loop) usualGap(ctx context.Context) time.Duration {
 	var n int
 	var d time.Duration
 	fmt.Sscan(l.S.Setting(ctx, usualGapKey), &n, &d)
-	if n < l.P.ColdStart || d <= 0 {
+	if n < l.P.ColdStart {
 		return l.P.UsualGap
 	}
 	return d
 }
 
 // usualGapKey is the settings row holding the sleep pass's fit of the usual gap: how many
-// gaps it read and their median, in nanoseconds.
+// samples it read and their median, in nanoseconds.
 const usualGapKey = "usual_gap"
 
 // refitGap is the loop's part of the sleep pass (TP-08): the owner's usual gap between
-// messages, the median of the gaps between consecutive owner messages gathered into one
-// turn. It reads every message, as the sleep pass may (it grows with the store and runs
+// messages, the upper median of one sample per message taken at a turn: the gap to the
+// owner's next message when that one came before the answer existed (gathered into the
+// same turn, or received before that turn was sealed: the turn's at, the first sheet's,
+// the earliest moment the owner could see any of the answer), else 0, since the owner had
+// stopped. It reads every message, as the sleep pass may (it grows with the store and runs
 // between exchanges, never on the reply path).
 func (l *Loop) refitGap(ctx context.Context) error {
-	rows, err := l.S.DB.QueryContext(ctx, `SELECT turn, received_at FROM owner_messages ORDER BY id`)
+	rows, err := l.S.DB.QueryContext(ctx, `SELECT o.turn, o.received_at, t.at FROM owner_messages o LEFT JOIN turns t ON t.id = o.turn ORDER BY o.id`)
 	if err != nil {
 		return err
 	}
 	defer rows.Close()
+	type msg struct {
+		turn           sql.NullInt64
+		recv, answered time.Time
+	}
 	var gaps []time.Duration
-	var prevTurn sql.NullInt64
-	var prev time.Time
+	var prev *msg // the message before, when it is a sample
 	for rows.Next() {
-		var turn sql.NullInt64
-		var at string
-		if err := rows.Scan(&turn, &at); err != nil {
+		var m msg
+		var recv string
+		var at sql.NullString
+		if err := rows.Scan(&m.turn, &recv, &at); err != nil {
 			return err
 		}
-		t, err := time.Parse(time.RFC3339Nano, at)
-		if err != nil {
-			t = time.Time{}
+		m.recv, _ = time.Parse(time.RFC3339Nano, recv)
+		m.answered, _ = time.Parse(time.RFC3339Nano, at.String)
+		if prev != nil {
+			var gap time.Duration
+			if !prev.recv.IsZero() && m.recv.After(prev.recv) && (m.turn == prev.turn || m.recv.Before(prev.answered)) {
+				gap = m.recv.Sub(prev.recv)
+			}
+			gaps = append(gaps, gap)
 		}
-		if turn.Valid && turn.Int64 > 0 && turn == prevTurn && !prev.IsZero() && t.After(prev) { // turn 0: refused past the ceiling, no turn
-			gaps = append(gaps, t.Sub(prev))
+		prev = nil
+		if m.turn.Valid && m.turn.Int64 > 0 { // turn 0: refused past the ceiling, answered by no turn
+			prev = &m
 		}
-		prevTurn, prev = turn, t
 	}
 	if err := rows.Err(); err != nil {
 		return err
+	}
+	if prev != nil {
+		gaps = append(gaps, 0) // the newest answered message: nothing followed it before its answer
 	}
 	var d time.Duration
 	if len(gaps) > 0 {
@@ -434,9 +450,14 @@ func (l *Loop) budget(ctx context.Context, rt models.Route) int {
 	return b
 }
 
-// window is the owner's usual time to answer the agent; until the store has its own fit
-// the usual gap stands in for it (Parameter schedule, cold start).
-func (l *Loop) window(ctx context.Context) time.Duration { return l.usualGap(ctx) }
+// window is the owner's usual time to answer the agent: the cold start's prior, the usual
+// gap's one minute standing in for it (Parameter schedule, cold start), until TP-08's fit
+// of the time to answer is built. It never reads the usual gap's fit, which learns 0 for an
+// owner who never follows a message up: the stop window, the leads, the models' retry
+// window and the feeds' pacing would vanish with it.
+// shortcut: the prior for every owner; upgrade with the sleep pass's fit of the gap from an
+// agent reply's turn to the owner's next message, past ColdStart samples.
+func (l *Loop) window(context.Context) time.Duration { return l.P.UsualGap }
 
 // Usual is the owner's usual time to answer, for feeds that pace themselves by it.
 func (l *Loop) Usual(ctx context.Context) time.Duration { return l.window(ctx) }
