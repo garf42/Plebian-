@@ -48,7 +48,7 @@ fixtures: fixture IMAP/SMTP server, which can rebuild a mailbox under a new UIDV
   status: killed
 - D5: a refreshed session token is not kept, so after a restart the link presents a revoked token and is signed out
   kill_test: tests/feeds/texts_test.go TestTextsRefreshKept
-  negative_check: seen red (2026-12-01, nothing saved on AuthTokenRefreshed) — texts_test.go:209: waited 30s: the text after the restart
+  negative_check: seen red (2026-12-01, nothing saved on AuthTokenRefreshed) — texts_test.go:209: waited 30s: the text after the restart; seen red again (2026-12-04, the same mutant through go test -overlay, the test now waiting for the link's first read-back before it stops, L0427) — texts_test.go:252: waited 30s: the text after the restart
   status: killed
 - D6: texts that reach the long poll together arrive in one read, which libgm never parses, and the stream stalls
   kill_test: tests/feeds/texts_test.go TestTextsBurst
@@ -150,6 +150,14 @@ fixtures: fixture IMAP/SMTP server, which can rebuild a mailbox under a new UIDV
   kill_test: tests/feeds/feeds_test.go TestSilenceFromHistory
   negative_check: seen red (2026-12-03, wf/r8k-sleeps, Watch.Run firing at last.Add(longest) without its millisecond) — feeds_test.go:202: history of 5m0s quiets: asked 1 times at a quiet as long as the longest; (firing at last.Add(longest/2)) — the same line; (a second Ask 80 ms after the first) — feeds_test.go:210: history of 5m0s quiets: asked 2 times
   status: killed
+- D31: the texts card offers the live view's sign-in on a box without the browser, where its socket is answered 503 and the app's sign-in page comes and goes
+  kill_test: tests/feeds/setup_test.go TestTextsCardSignIn
+  negative_check: seen red (2026-12-04, go test ./tests/feeds locally, the card's sign_in always true) — setup_test.go:24: the browser on the box false: the texts card's sign_in is true
+  status: killed
+- D32: the server builds the texts card's sign_in from something other than its browser box (main.go's feeds.Setup), so the card says the sign-in can open on a box without the browser
+  kill_test: app/test/seams/test_api_to_app_test.dart ("the texts card's sign_in is the box's browser: false on a root without one": the server under test on the root serve.sh lays, which has no browser)
+  negative_check: seen red (2026-12-04, flutter test on the host against the server built from a whole copy of the tracked tree, main.go's SignIn: func() bool { return true }) — test_api_to_app_test.dart:77: Expected: <false> / Actual: <true>
+  status: killed
 
 ## clauses
 - [ADVISORY] origin: derived — libgm's long-poll reader (longpoll.go readLongPoll) parses each read, or reads it accumulates, as one JSON value; two payloads in one read never parse and the stream stalls until it times out. The link re-frames the stream one payload per read (server/feeds/messages.go payloads). Kill test: TestTextsBurst
@@ -172,8 +180,10 @@ fixtures: fixture IMAP/SMTP server, which can rebuild a mailbox under a new UIDV
 - [ADVISORY] origin: derived — the Feeds cards' last landing and the calendar's restart read (its newest original) are the source's newest tick off heard(source, tick): a few pages however much the source has landed. Kill test: TestFeedReadsFlat
 - [ADVISORY] origin: derived — a texts read-back runs beside the stream, as the bridge's resync (handlegmessages.go: go syncMissedEvents): pushed texts land while it waits on the phone; one that fails leaves the stream up and the cursor where it was, and the next BROWSER_ACTIVE reads back from it. Read-backs may overlap; what each read comes back to the stream's loop, the only one that lands, and the cursor only moves on: a read-back the phone answers late leaves it where a later one put it. Kill tests: TestTextsReadBackFails, TestTextsReadBackOverlap
 - [ADVISORY] origin: derived — an entry ends by calendar days in the zone its start is read in, not the owner's unless that is its zone (RFC 5545 3.6.1, 3.3.6): a DATE with no end lasts to the next local midnight; a DATE DTEND counts whole days on every instance, since a DATE has no time and no zone (3.3.4), so 3.8.5.3's "same exact duration" between two DATEs is days; a DURATION's days and weeks are calendar days and its time exact, both parts read by go-ical; a DATE-TIME DTEND is exact time; each instance ends by its own start (zone.at on its local time days on). Kill test: TestCalendarEnds
+- [BINDING] origin: derived — the texts card of GET /v1/setup carries sign_in: whether the live view's sign-in can open, read from the browser box's Installed (the browser's programs on the box) when the card is read (API.md) (D31, D32) (kill_test: tests/feeds/setup_test.go TestTextsCardSignIn; app/test/seams/test_api_to_app_test.dart)
 
 ## open gaps
 - G005 — calendar feed refresh delay
 - G006 — unofficial texts protocol
 - G015 — Google sign-in in the agent's browser
+- G278 — the owner's time to answer is not fitted: the stop window, leads, the retry window and the feeds' pacing use the cold start's minute

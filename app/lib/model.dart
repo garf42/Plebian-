@@ -3,6 +3,7 @@
 // every loaded projection refetch when something lands.
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show mapEquals;
 import 'package:flutter/widgets.dart';
 
 import 'api.dart';
@@ -121,7 +122,10 @@ class AppModel extends ChangeNotifier {
       ..add(link.events.listen(on))
       ..add(link.changed.listen((_) => notifyListeners()))
       ..add(link.sent.stream.listen((s) {
-        if (s.$1['path'] == '/v1/messages') _awaiting.add({...s.$1['body'] as Json, 'id': (s.$2 as Json?)?['id']});
+        // An answer after the stream's echo (or a retry's, which the server echoes
+        // no more) waits on nothing.
+        final b = s.$1['body'];
+        if (s.$1['path'] == '/v1/messages' && !_echoed.contains('${(b as Json)['client_msg_id']}')) _awaiting.add({...b, 'id': (s.$2 as Json?)?['id']});
       }));
     try {
       final ev = ((await api.get('/v1/thread'))['events'] as List).cast<Json>();
@@ -169,6 +173,10 @@ class AppModel extends ChangeNotifier {
       case 'tap':
         freshTaps.add(e['at'] as String);
       case 'omi':
+        // The link puts the server's answer to each report here (one every 5 s while linked,
+        // transport.c BATTERY_REFRESH_INTERVAL_CONNECTED); one that differs only in its time and
+        // id changes nothing drawn, so nothing is refetched.
+        if (mapEquals(_omiSame(omiState), _omiSame(e))) return;
         omiState = e;
       case 'presence':
         working = e['working'] == true;
@@ -177,13 +185,27 @@ class AppModel extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Owner messages not yet echoed by the stream: (client message id, text, quote, status).
-  List<(String, String, Quote?, String?)> get pending => [
-        for (final a in _awaiting) ('${a['client_msg_id']}', a['text'] as String, Quote.from(a['quote']), null),
+  static Json? _omiSame(Json? e) => e == null ? null : ({...e}..remove('at')..remove('id'));
+
+  /// The client message ids of the owner's messages the stream has echoed.
+  Set<String> get _echoed => {
+        for (final e in thread)
+          if (e['type'] == 'message' && e['from'] == 'owner' && e['client_msg_id'] != null) '${e['client_msg_id']}',
+      };
+
+  /// Owner messages sent or queued, less those the stream has echoed, whatever
+  /// order the echo and the answer came in: (client message id, text, quote, status).
+  List<(String, String, Quote?, String?)> get pending {
+    final echoed = _echoed;
+    return [
+      for (final (b, w) in [
+        for (final a in _awaiting) (a, null),
         for (final (e, w) in [for (final e in link.outbox.items) (e, 'queued'), for (final e in link.outbox.refused) (e, 'refused')])
-          if (e['path'] == '/v1/messages')
-            ('${(e['body'] as Json)['client_msg_id']}', (e['body'] as Json)['text'] as String, Quote.from((e['body'] as Json)['quote']), w),
-      ];
+          if (e['path'] == '/v1/messages') (e['body'] as Json, w),
+      ])
+        if (!echoed.contains('${b['client_msg_id']}')) ('${b['client_msg_id']}', b['text'] as String, Quote.from(b['quote']), w),
+    ];
+  }
 
   /// Discussing an item quotes it into the composer in chat; the owner
   /// answers in their own words.
@@ -270,6 +292,7 @@ class AppModel extends ChangeNotifier {
   }
 }
 
+/// The model to every page; none before the phone is paired.
 class Scope extends InheritedNotifier<AppModel> {
-  const Scope({super.key, required AppModel model, required super.child}) : super(notifier: model);
+  const Scope({super.key, required AppModel? model, required super.child}) : super(notifier: model);
 }

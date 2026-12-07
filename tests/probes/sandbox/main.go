@@ -108,7 +108,8 @@ func main() {
 	keys = slices.DeleteFunc(keys, func(k string) bool { return k == "PWD" || k == "SHLVL" || k == "_" }) // the shell's own
 	add("env_cleared", slices.Equal(keys, []string{"HOME", "PATH", "TOKEN"}), strings.Join(keys, " "))
 
-	// A job past its timeout ends with its process group.
+	// A job past its timeout is ended: the runner kills its sandbox's pid 1, and with it
+	// every process in the job's pid namespace.
 	t := time.Now()
 	d = run(tools.Job{Command: "sleep 30", Timeout: time.Second})
 	add("timeout_ends_job", d.Exit != 0 && time.Since(t) < 10*time.Second, fmt.Sprint(d.Exit))

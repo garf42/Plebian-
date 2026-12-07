@@ -88,12 +88,15 @@ class Stage extends StatefulWidget {
   final Widget child;
 
   /// The shadow shader. Loaded at start; until it is, the ground is drawn
-  /// plain, as the reference draws it before its shader is ready.
+  /// plain, as the reference draws it before its shader is ready. A shader that
+  /// cannot load leaves it plain, and the failure goes to the log.
   static ui.FragmentProgram? program;
-  static Future<void> load() async {
+  static Future<void> load([String asset = 'shaders/glass.frag']) async {
     try {
-      program ??= await ui.FragmentProgram.fromAsset('shaders/glass.frag');
-    } catch (_) {}
+      program ??= await ui.FragmentProgram.fromAsset(asset);
+    } catch (e, s) {
+      FlutterError.reportError(FlutterErrorDetails(exception: e, stack: s));
+    }
   }
 
   @override

@@ -155,7 +155,12 @@ jobs:
           cd app
           if [ -n "$PLEBIAN_APK_KEYSTORE" ]; then echo "$PLEBIAN_APK_KEYSTORE" | base64 -d > android/app/release.jks; export PLEBIAN_APK_KEYSTORE_FILE="$PWD/android/app/release.jks"; fi
           flutter pub get
-          flutter build apk --release --build-name="${TAG#v}" --dart-define=PLEBIAN_COMMIT="${SHA}"
+          # Tried again on Maven Central's 429 as in app.yml (G127): 5 times, doubling waits.
+          n=0
+          until flutter build apk --release --build-name="${TAG#v}" --dart-define=PLEBIAN_COMMIT="${SHA}" 2>&1 | tee "$RUNNER_TEMP/apk.log"; [ "${PIPESTATUS[0]}" = 0 ]; do
+            grep -q 'Gradle threw an error while downloading artifacts from the network' "$RUNNER_TEMP/apk.log" && [ "$n" -lt 5 ] || exit 1
+            sleep $((1 << n)); n=$((n+1))
+          done
           mkdir -p ../dist && cp build/app/outputs/flutter-apk/app-release.apk ../dist/plebian.apk
           (cd ../dist && sha256sum plebian.apk > plebian.apk.sha256)
       - if: steps.app.outputs.present == 'yes'

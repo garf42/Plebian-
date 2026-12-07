@@ -1,13 +1,16 @@
 package tools_test
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
+	"time"
 
 	"plebian/server/api"
 	"plebian/server/audio"
@@ -58,6 +61,83 @@ func TestReleaseSkillsShipped(t *testing.T) {
 		if got, _ := os.ReadFile(md); string(got) != string(shippedOmi(t)) {
 			t.Fatalf("a refused ship (%q) still wrote the omi skill", bad)
 		}
+	}
+}
+
+// D32 (n.tools): a lay never leaves the library hidden or unhealed. Whatever a run left at
+// library/skills that is not a directory (a file, a link to a folder inside the library, a
+// FIFO, which a lay through plain paths opens and waits on) is replaced by the directory
+// the release lays, so the band carries the omi skill beside the agent's scripts, and where
+// the link pointed is left as it was. A lay that fails (a skill path that leaves its
+// folder) still answers with the library as it is. The wait is bounded as the gate's tests
+// bound theirs, 10 s.
+func TestLayNeverHidesLibrary(t *testing.T) {
+	for _, c := range []struct {
+		what string
+		put  func(p string) error
+	}{
+		{"a file", func(p string) error { return os.WriteFile(p, []byte("x"), 0o644) }},
+		{"a link to a folder inside the library", func(p string) error {
+			os.MkdirAll(filepath.Join(filepath.Dir(p), "other"), 0o755)
+			return os.Symlink("other", p)
+		}},
+		{"a FIFO", func(p string) error { return syscall.Mkfifo(p, 0o644) }},
+	} {
+		u, ws := library(t)
+		lib := filepath.Join(ws, "library")
+		os.MkdirAll(filepath.Join(lib, "scripts"), 0o755)
+		os.WriteFile(filepath.Join(lib, "scripts", "tides"), []byte("#!/bin/sh\n# Print the day's tide table.\n"), 0o755)
+		if err := c.put(filepath.Join(lib, "skills")); err != nil {
+			t.Fatal(err)
+		}
+		done := make(chan struct{})
+		go func() { u.Refresh(bg); close(done) }()
+		select {
+		case <-done:
+		case <-time.After(10 * time.Second):
+			t.Errorf("waited 10s: a library read with %s at library/skills to return (the lay blocks it, and every library read)", c.what)
+			continue
+		}
+		def := u.Def().Description
+		if !strings.Contains(def, "- omi (skill)") || !strings.Contains(def, "- tides (script)") {
+			t.Errorf("with %s at library/skills: the band carries the omi skill %v, the agent's script %v", c.what, strings.Contains(def, "- omi (skill)"), strings.Contains(def, "- tides (script)"))
+		}
+		if _, err := os.Lstat(filepath.Join(lib, "other", "omi")); err == nil {
+			t.Errorf("with %s at library/skills: the lay wrote where it pointed", c.what)
+		}
+		d, err := u.Runner.Do(bg, tools.Job{Library: true, Ship: map[string][]byte{"../escape/SKILL.md": []byte("x")}})
+		if err != nil || d.Exit == 0 || !bytes.Contains(d.Stdout, []byte("Print the day's tide table.")) {
+			t.Errorf("a lay that failed hid the library: %+v %v", d, err)
+		}
+	}
+}
+
+// D33, D32 (n.tools), G270: the release's skills are laid through one root on library/,
+// taken only when it is the directory at its name. With library/ a link a run left to
+// another folder of the workspace, nothing is laid, or removed, where it points; the lay
+// is tried again at the next read, and lays once library/ is a directory again.
+func TestReleaseSkillsLaidThroughOneRoot(t *testing.T) {
+	u, ws := library(t)
+	mine := filepath.Join(ws, "mine")
+	os.MkdirAll(filepath.Join(mine, "skills", "omi"), 0o755)
+	os.WriteFile(filepath.Join(mine, "skills", "omi", "notes.md"), []byte("mine"), 0o644)
+	os.MkdirAll(filepath.Join(mine, "scripts"), 0o755)
+	os.WriteFile(filepath.Join(mine, "scripts", "tides"), []byte("#!/bin/sh\n# Print the day's tide table.\n"), 0o755)
+	if err := os.Symlink("mine", filepath.Join(ws, "library")); err != nil {
+		t.Fatal(err)
+	}
+	u.Refresh(bg)
+	if _, err := os.Lstat(filepath.Join(mine, "skills", "omi", "SKILL.md")); err == nil {
+		t.Fatal("the release's skills were laid under a symlinked library folder's target")
+	}
+	if _, err := os.Lstat(filepath.Join(mine, "skills", "omi", "notes.md")); err != nil {
+		t.Fatalf("a lay removed a folder under a symlinked library folder's target: %v", err)
+	}
+	os.Remove(filepath.Join(ws, "library"))
+	os.Rename(mine, filepath.Join(ws, "library"))
+	u.Refresh(bg)
+	if def := u.Def().Description; !strings.Contains(def, "- omi (skill): The owner's Omi pendant") || !strings.Contains(def, "- tides (script)") {
+		t.Fatalf("a lay that failed was not tried again once library/ was a directory:\n%s", def)
 	}
 }
 
@@ -121,7 +201,7 @@ func TestOmiQuestionReadsSkillAndLiveState(t *testing.T) {
 	live = &api.Server{S: k.S, Clock: k.Clock}
 	an := &audio.Node{S: k.S, Clock: k.Clock}
 	report := func(battery int) {
-		body := fmt.Sprintf(`{"connected":true,"battery":%d,"model":"Omi CV 1","firmware":"3.0.24","clock_offset_ms":0,"waiting_files":0}`, battery)
+		body := fmt.Sprintf(`{"connected":true,"battery":%d,"charging":false,"model":"Omi CV 1","firmware":"3.0.24","clock_offset_ms":0,"waiting_files":0}`, battery)
 		if err := an.OmiState(bg, []byte(body)); err != nil {
 			t.Fatal(err)
 		}

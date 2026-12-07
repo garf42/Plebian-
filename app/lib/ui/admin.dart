@@ -58,9 +58,13 @@ class _OmiPaneState extends State<OmiPane> {
     final m = AppModel.of(context);
     _stop = m.omi.stopScan;
     final o = m.omiState ?? const {};
-    final state = switch (o['state']) { 'live' => S.live, 'syncing' => S.syncing, 'out_of_range' => S.outOfRange, _ => '' };
+    final word = switch (o['state']) { 'live' => S.live, 'syncing' => S.syncing, 'out_of_range' => S.outOfRange, _ => '' };
     final connected = const {'live', 'syncing'}.contains(o['state']);
-    final battery = o['battery'] as num?;
+    final charging = connected && o['charging'] == true;
+    final state = charging ? '$word${S.dot}${S.charging}' : word;
+    // A level is the Battery Service's 0 to 100, -1 before one is read; on the dock it is the
+    // level the firmware holds (omi@2fd0a9d battery.c battery_soc_policy), not the charge.
+    final battery = switch (o['battery']) { final num b when b >= 0 && b <= 100 && !charging => b, _ => null };
     final waiting = (o['waiting_files'] as num? ?? 0).toInt();
     final found = m.omi.sim != null ? {m.omi.sim.toString(): S.omi} : _found;
     return Pane(children: [
@@ -122,7 +126,7 @@ class _Firmware extends StatelessWidget {
   Widget build(BuildContext context) {
     final m = AppModel.of(context);
     final pct = (f.progress * 100).round();
-    final battery = m.link.omi?.battery ?? -1;
+    final omi = m.link.omi;
     return Grow(
       id: 'omi:firmware',
       title: S.firmware,
@@ -140,7 +144,7 @@ class _Firmware extends StatelessWidget {
                 Lab(S.installing)
               else ...[
                 if (f.failed) Lab(S.failed),
-                if (f.batteryAllows(battery))
+                if (f.batteryAllows(omi?.battery ?? -1, omi?.charging))
                   Disc(Glyph.check, label: '${S.install}: ${S.firmware} ${f.version}', onTap: () => m.link.installFirmware()),
               ],
             ]),
@@ -241,7 +245,9 @@ class SettingsPane extends StatelessWidget {
                       }()),
                   ]),
                   for (final id in const ['mail', 'calendar']) _SetupForm(id),
-                  const _SetupForm('texts', lead: [_GoogleSignIn()]),
+                  // The sign-in unless the server says it cannot open (no browser on the box,
+                  // API.md); a server that does not say is one from before it could.
+                  _SetupForm('texts', lead: [if (cards['texts']?['sign_in'] != false) const _GoogleSignIn()]),
                 ]),
             section('system', S.system, () {
               final disk = health['disk'] is Json ? health['disk'] as Json : null;
@@ -818,6 +824,7 @@ class BrowserPage extends StatefulWidget {
 
 class _BrowserPageState extends State<BrowserPage> {
   Sock? _sock;
+  StreamSubscription? _sub;
   Uint8List? _frame;
   Size? _size;
   late bool _held = widget.signIn != null;
@@ -828,7 +835,7 @@ class _BrowserPageState extends State<BrowserPage> {
     super.didChangeDependencies();
     if (_sock != null) return;
     final s = _sock = AppModel.of(context).api.socket('/v1/browser/live', widget.signIn == null ? null : {'sign_in': widget.signIn!});
-    s.messages.listen((f) {
+    _sub = s.messages.listen((f) {
       if (f is List<int> && mounted) {
         final b = Uint8List.fromList(f);
         setState(() {
@@ -844,6 +851,8 @@ class _BrowserPageState extends State<BrowserPage> {
   @override
   void dispose() {
     if (_held) _send({'type': 'give'});
+    // The page is going: the socket's end has nothing left to close.
+    _sub?.cancel();
     _sock?.close();
     _keys.dispose();
     super.dispose();

@@ -11,7 +11,7 @@ An agent you own. One ongoing conversation with an AI that works for you, rememb
 
 ## Status
 
-From CI run 47212427006 (server) on commit ed19b16 and app run 47198404142 on commit 9f34222, whose app and server code ed19b16 carries unchanged, released as v0.0.7, the same on amd64 and arm64, each scenario run twice; the install path also passes on Debian 12 and Debian 13 arm64; TP-T1…T17 pass on both architectures (memory run 47127351359 on 31a2b4f):
+From CI run 47316084921 (server) on commit d519138, released as v0.1.1, and app run 47316084876 on the same commit, the same on amd64 and arm64, each scenario run twice; the install path also passes on Debian 12 and Debian 13 arm64; TP-T1…T17 pass on both architectures (memory run 47316085026 on the same commit):
 
 | Scenario | What it proves | State |
 |---|---|---|
@@ -33,7 +33,7 @@ From CI run 47212427006 (server) on commit ed19b16 and app run 47198404142 on co
 | A16 | kill -9 mid-turn loses nothing; a silent feed asks once | pass |
 | A17 | a backup restores byte-identical | pass |
 | A18 | A05 with an S3 bucket | pass |
-| A19 | one real exchange on the owner's provider | blocked (no live key) |
+| A19 | one real exchange on the owner's provider | pass |
 | A20 | an update replays, deploys and rolls back | pass |
 
 ## Install
@@ -42,7 +42,7 @@ With Claude Code on the box: over SSH, install git (`sudo apt install -y git`) a
 
 1. **Server**: on a Raspberry Pi 5 (or any Debian/Ubuntu machine with systemd):
    ```
-   v=v0.0.7                            # the newest tag on the Releases page
+   v=v0.1.1                            # the newest tag on the Releases page
    arch=$(dpkg --print-architecture)   # arm64 on a Pi 5, amd64 on a PC or VM
    curl -LO https://github.com/garf42/Plebian-/releases/download/$v/plebian-linux-$arch.tar.gz
    curl -LO https://github.com/garf42/Plebian-/releases/download/$v/plebian-linux-$arch.tar.gz.sha256

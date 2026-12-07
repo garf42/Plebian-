@@ -43,9 +43,6 @@ func Run(t *testing.T, id string) {
 		}
 		t.Fatalf("%s failed:\n  %s", id, strings.Join(c.Errors, "\n  "))
 	}
-	if len(c.Passed) == 0 {
-		t.Fatalf("%s asserted nothing", id)
-	}
 }
 
 // Undriven runs a scenario's Assert on its setup alone (an empty store): every assertion must

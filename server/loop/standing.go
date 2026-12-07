@@ -2,6 +2,7 @@ package loop
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -82,4 +83,38 @@ func (l *Loop) HeldDraft(ctx context.Context, shown string) (int64, error) {
 	ev, _ := l.S.Emit(ctx, l.now(), "draft", map[string]any{"draft_id": id, "step": "browser_send", "shown": shown, "state": "waiting", "record": l.record(ctx, "browser_send")}, turn)
 	l.S.DB.ExecContext(ctx, `UPDATE drafts SET event=? WHERE id=?`, ev, id)
 	return id, nil
+}
+
+// unheld is called with drafts that have just left waiting: for each that carried
+// browser_send {"held": n}, once no waiting draft carries n (a repeat drafted again does,
+// so it is called after that repeat is recorded), Unheld drops what the browser holds
+// for n, so the browser can close (G011).
+func (l *Loop) unheld(ctx context.Context, ids ...int64) {
+	if l.Unheld == nil {
+		return
+	}
+	heldOf := func(call []byte) int64 {
+		var x struct{ Held int64 }
+		json.Unmarshal(call, &x)
+		return x.Held
+	}
+	waiting := map[int64]bool{}
+	if rows, err := l.S.DB.QueryContext(ctx, `SELECT call FROM drafts WHERE tool='browser_send' AND state='waiting'`); err == nil {
+		for rows.Next() {
+			var call []byte
+			if rows.Scan(&call) == nil {
+				waiting[heldOf(call)] = true
+			}
+		}
+		rows.Close()
+	}
+	for _, id := range ids {
+		var call []byte
+		if l.S.DB.QueryRowContext(ctx, `SELECT call FROM drafts WHERE id=? AND tool='browser_send' AND state!='waiting'`, id).Scan(&call) != nil {
+			continue
+		}
+		if n := heldOf(call); n != 0 && !waiting[n] {
+			l.Unheld(ctx, n)
+		}
+	}
 }

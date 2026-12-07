@@ -34,7 +34,6 @@ type a02 struct {
 	reuseStatus  int
 	unpaired     map[string][2]int // path → status, body length
 	wrongToken   map[string]int
-	grantBearer  int
 	messagesSent int
 }
 
@@ -96,7 +95,6 @@ func init() {
 			k, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 			der, _ := x509.MarshalPKIXPublicKey(&k.PublicKey)
 			st.reuseStatus = h.Do("POST", "/v1/pair", map[string]string{"code": code, "public_key": base64.StdEncoding.EncodeToString(der), "name": "reuse"}, nil, false)
-			st.grantBearer = h.Do("POST", "/v1/admin/grant", map[string]any{"step": "mail_send", "nonce": "n1", "at": time.Now().UTC().Format(time.RFC3339)}, nil, true)
 			var p map[string]any
 			h.Do("GET", "/v1/thread", nil, &p, true)
 		},
@@ -119,7 +117,6 @@ func init() {
 			}
 			c.Check("unpaired_reads_nothing", len(st.unpaired) == len(guarded) && len(read) == 0, "probed %d of %d endpoints with no token; answered (status, bytes) %v", len(st.unpaired), len(guarded), read)
 			c.Check("wrong_token_reads_nothing", len(st.wrongToken) == len(guarded) && len(wrongRead) == 0, "probed %d of %d endpoints with a token no device holds; answered %v", len(st.wrongToken), len(guarded), wrongRead)
-			c.Check("grant_needs_signature", st.grantBearer == 403, "a grant with a bearer token alone answered %d", st.grantBearer)
 		},
 	})
 

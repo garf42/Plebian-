@@ -4,8 +4,10 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"strings"
@@ -37,9 +39,6 @@ type Shell struct {
 	Write   bool
 	Runner  Client
 	Secrets Secrets
-	// BrowserUp reports the box's browser running; a networked run waits for it to close,
-	// since the sandbox's network is the host's and DevTools listens on its loopback (G016).
-	BrowserUp func() bool
 }
 
 func (s Shell) Def() models.Tool {
@@ -93,9 +92,6 @@ func (s Shell) Run(ctx context.Context, in json.RawMessage) (Result, error) {
 	if err != nil || strings.TrimSpace(x.Command) == "" {
 		return Result{Reading: []byte("needs a command"), Exit: 2}, nil
 	}
-	if x.Network && s.BrowserUp != nil && s.BrowserUp() {
-		return Result{Reading: []byte("the box's browser is open (a task, the live view or a held request); a networked run starts once it closes"), Exit: 1}, nil
-	}
 	env := map[string]string{}
 	for _, name := range x.Secrets {
 		v := s.Secrets.Get(name)
@@ -105,6 +101,9 @@ func (s Shell) Run(ctx context.Context, in json.RawMessage) (Result, error) {
 		env[name] = v
 	}
 	d, err := s.Runner.Do(ctx, Job{Command: x.Command, Write: s.Write, Network: x.Network, Outside: x.Outside, Env: env})
+	if errors.Is(err, ErrBrowserOpen) {
+		return Result{Reading: []byte(err.Error()), Exit: 1}, nil
+	}
 	if err != nil {
 		return Result{}, err
 	}
@@ -334,5 +333,18 @@ func Results(page []byte, base string) []SearchResult {
 	return out
 }
 
-// HTTPClient is the client fetch and search use.
-func HTTPClient() *http.Client { return &http.Client{Timeout: 60 * time.Second} }
+// Transport carries every HTTP request the agent's input steers: fetch, search and the
+// owner's MCP servers (and the calendar feed, which shares the program's client). Its
+// dialer is net/http's DefaultTransport's (30 s to connect, 30 s keep-alive) with the
+// loopback gate's check at connect time (Loopback.Dial), so no redirect and no name
+// that resolves to loopback reaches the browser's DevTools (G016). It names no proxy: a
+// proxy from the environment would dial on its behalf, where the check sees nothing.
+var Transport http.RoundTripper = func() *http.Transport {
+	t := http.DefaultTransport.(*http.Transport).Clone()
+	t.Proxy = nil
+	t.DialContext = (&net.Dialer{Timeout: 30 * time.Second, KeepAlive: 30 * time.Second, Control: Loopback.Dial}).DialContext
+	return t
+}()
+
+// HTTPClient is the client fetch, search and the owner's MCP servers use.
+func HTTPClient() *http.Client { return &http.Client{Timeout: 60 * time.Second, Transport: Transport} }

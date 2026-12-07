@@ -130,18 +130,39 @@ class _PlebianAppState extends State<PlebianApp> {
   }
 
   @override
-  Widget build(BuildContext context) {
-    final m = _model;
-    return MaterialApp(
+  Widget build(BuildContext context) => root(
+        scene: _scene,
+        model: _model,
+        vault: widget.boot.vault,
+        signer: widget.boot.signer,
+        home: _model != null
+            ? const Shell()
+            : !_ready
+                ? const SizedBox.expand()
+                : PairPage(onPaired: (_) => _start()),
+      );
+}
+
+/// The app's root, which the tests build too: what pairing needs, the model and
+/// the stage (the lit ground, the shadows, the motion) sit above the navigator, so
+/// a pushed page has them as the first page does.
+Widget root({
+  required Scene scene,
+  required AppModel? model,
+  required Vault vault,
+  required Signer signer,
+  required Widget home,
+  List<NavigatorObserver> observers = const [],
+}) =>
+    MaterialApp(
       title: S.plebian,
       theme: theme(),
-      // The stage under every page: the lit ground, the shadows, the motion.
-      builder: (context, child) => Stage(scene: _scene, child: child!),
-      home: m != null
-          ? Scope(model: m, child: const Shell())
-          : !_ready
-              ? const SizedBox.expand()
-              : Pairing(vault: widget.boot.vault, signer: widget.boot.signer, child: PairPage(onPaired: (_) => _start())),
+      debugShowCheckedModeBanner: false,
+      navigatorObservers: observers,
+      builder: (context, child) => Pairing(
+        vault: vault,
+        signer: signer,
+        child: Scope(model: model, child: Stage(scene: scene, child: child!)),
+      ),
+      home: home,
     );
-  }
-}

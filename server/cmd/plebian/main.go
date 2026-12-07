@@ -395,7 +395,7 @@ func serve(args []string) error {
 	if m, _ := filepath.Glob(r.P("browser", "chromium", "*", "chrome")); len(m) > 0 {
 		chrome = m[0]
 	}
-	box := &browser.Box{Chrome: chrome, Node: r.P("browser", "node", "bin", "node"), Profile: r.P("browser", "profile"),
+	box := &browser.Box{Chrome: chrome, Node: r.P("browser", "node", "bin", "node"), Profile: r.P("browser", "profile"), Work: r.Run(), Runner: runner,
 		MCPCli: r.P("browser", "mcp", "node_modules", "@playwright", "mcp", "cli.js"),
 		// The texts link's Google sign-in, by the owner in the live view (AG-04).
 		SignIns: map[string]browser.SignIn{"texts": {URL: signIn, Cookies: signInCookies, Required: signInRequired, Open: gm.SigningIn,
@@ -440,7 +440,7 @@ func serve(args []string) error {
 		feeds.SendTool{M: mailFeed, Clock: clk},
 		feeds.TextTool{T: textsFeed},
 		tools.Shell{Write: false, Runner: runner, Secrets: secrets},
-		tools.Shell{Write: true, Runner: runner, Secrets: secrets, BrowserUp: box.Up},
+		tools.Shell{Write: true, Runner: runner, Secrets: secrets},
 		tools.Fetch{HTTP: hc},
 		use,
 		tools.Search{HTTP: hc, URL: func() string { return s.Setting(context.Background(), "search_url") }},
@@ -461,7 +461,9 @@ func serve(args []string) error {
 			return rc.KeepMedianWord(ctx)
 		},
 		OwnClock: map[string]bool{ops.ProposeTool: true},
-		Budget:   &budget.Controller{S: s, P: core.Defaults}}
+		// A held draft no longer waiting on the owner lets the browser close (G011).
+		Unheld: box.Drop,
+		Budget: &budget.Controller{S: s, P: core.Defaults}}
 	if err := lp.Init(ctx); err != nil {
 		return err
 	}
@@ -484,15 +486,14 @@ func serve(args []string) error {
 	go mailFeed.Run(ctx)
 	go calFeed.Run(ctx)
 	go textsFeed.Run(ctx)
-	fs := &feeds.Setup{Mail: mailFeed, Cal: calFeed, Texts: textsFeed}
+	fs := &feeds.Setup{Mail: mailFeed, Cal: calFeed, Texts: textsFeed, SignIn: box.Installed}
 	bk := &ops.Backup{S: s, Root: r, Secrets: secrets, Clock: clk, Log: logger, Page: newestPage, Loc: func(ctx context.Context) *time.Location { return api.Location(ctx, s) }}
 	go bk.Run(ctx)
 	brief := &ops.Brief{S: s, Root: r, Clock: clk, Secrets: secrets, Runner: runner, HTTP: &http.Client{Timeout: 5 * time.Minute}, Repo: api.Source, Log: logger,
-		Enqueue:   func(ctx context.Context, kind, body string) error { return lp.Enqueue(ctx, kind, body) },
-		Trust:     func(ctx context.Context, step string) float64 { return rc.Trust(ctx, []byte(step)) },
-		Usual:     usual,
-		BrowserUp: box.Up,
-		Ask:       func(ctx context.Context, t string) error { return ask(ctx, t) },
+		Enqueue: func(ctx context.Context, kind, body string) error { return lp.Enqueue(ctx, kind, body) },
+		Trust:   func(ctx context.Context, step string) float64 { return rc.Trust(ctx, []byte(step)) },
+		Usual:   usual,
+		Ask:     func(ctx context.Context, t string) error { return ask(ctx, t) },
 		ReplayModel: func(ctx context.Context, since time.Time, provider, model string) (int, []string, error) {
 			rt, err := api.ModelRoute(ctx, s, secrets, provider, model)
 			if err != nil {

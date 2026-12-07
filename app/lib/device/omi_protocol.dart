@@ -6,7 +6,8 @@
 //   app/lib/services/devices/models.dart            (UUIDs)
 //   app/lib/utils/audio/wav_bytes.dart              (storeFramePacket)
 //   app/lib/services/devices/connectors/omi_connection.dart (storage list,
-//     multi-file list, haptic, time sync, codec ids)
+//     multi-file list, haptic, time sync, codec ids, the settings service's
+//     charging status)
 //   app/lib/services/devices/ring_protocol.dart     (ring-buffer storage)
 //   omi/firmware/omi/src/lib/core/button.c          (button codes)
 // Changes: the packet counter compares modulo 2^16 (Omi's `index !=
@@ -28,6 +29,11 @@ const timeWrite = '19b10031-e8f2-537e-4f6c-d104768a1214';
 const timeRead = '19b10032-e8f2-537e-4f6c-d104768a1214';
 const hapticService = 'cab1ab95-2ea5-4f4d-bb56-874b72cfc984';
 const hapticWrite = 'cab1ab96-2ea5-4f4d-bb56-874b72cfc984';
+/// The settings service's charging status: READ and NOTIFY, one byte, 1 while charging; notified
+/// on a change and when subscribed (omi@2fd0a9d omi/firmware/omi/src/lib/core/transport.c
+/// settings_charging_status_read_handler, notify_charging_status).
+const settingsService = '19b10010-e8f2-537e-4f6c-d104768a1214';
+const chargingStatus = '19b10013-e8f2-537e-4f6c-d104768a1214';
 const batteryService = '0000180f-0000-1000-8000-00805f9b34fb';
 const batteryLevel = '00002a19-0000-1000-8000-00805f9b34fb';
 const infoService = '0000180a-0000-1000-8000-00805f9b34fb';

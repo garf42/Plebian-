@@ -41,6 +41,13 @@ if any(k.startswith("*/words_heard@") for k in gone) or not any(k.startswith("A0
 if not any(k.startswith("*/heard_row_landed@") for k in gone):
     sys.exit("test_first_red.py: a helper's site (assertA05's heard_row_landed) with no red is not reported")
 
+# A drive of a scenario's assertions under a case of its own ("A19/echo", TestA19StandIn) is
+# that scenario's driven red.
+case = {}
+first_red.merge(case, LATE.replace('"A05"', '"A05/echo"'), "run 4")
+if list(case) != [("A05/words_heard", ST, False)]:
+    sys.exit(f"test_first_red.py: a red under the case A05/echo is not A05/words_heard's driven red: {sorted(case)}")
+
 # D13: a red seen with another predicate under the same id is no red for this one.
 old = {("A05/words_heard", "0" * 12, True): dict(r, stamp="0" * 12)}
 if f"*/words_heard@{ST}" not in first_red.missing(old):

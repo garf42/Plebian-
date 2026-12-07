@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -23,8 +24,17 @@ import (
 // Playwright MCP attached to the same browser over CDP. It starts on first use.
 type Box struct {
 	Chrome, Node, MCPCli, Profile string // paths under Plebian's root
-	Draft                         func(ctx context.Context, group int64, reqs []Request) (int64, error)
-	SignIns                       map[string]SignIn // sign-ins the owner can open in the live view, by name
+	// Work is where Playwright MCP's working directory is made at each start (the
+	// system's temporary directory when empty). Playwright MCP bounds every host path its
+	// tools take (browser_file_upload, browser_drop, a filename to save to) to its working
+	// directory when the client names no roots, as ConnectMCP names none; the directory
+	// is made empty for it and removed when the browser closes, so the server's own
+	// working directory (its home, under its systemd user unit) is out of its reach.
+	Work string
+	// Runner is the tools' runner: every download is put into its outside folder (AG-03).
+	Runner  tools.Client
+	Draft   func(ctx context.Context, group int64, reqs []Request) (int64, error)
+	SignIns map[string]SignIn // sign-ins the owner can open in the live view, by name
 	// HandBack hears the owner's turn at the wheel end, with the page as it stands, when
 	// no browse task is running: a running task is what waited for the wheel, and its next
 	// action reads the page itself (AG-04).
@@ -34,9 +44,15 @@ type Box struct {
 	chrome  *Chrome
 	guard   *Guard
 	session *mcp.ClientSession
+	work    string // Playwright MCP's working directory while the browser is open
 	live    *Live
-	busy    int // browse tasks running
+	busy    int // browse tasks running: at most one (Browse.Run)
 	viewers int // live views open
+	// last is the agent's page as the browser last closed on it (an http or https
+	// address), which the live view opens again when it starts the browser anew (PL-09).
+	// shortcut: kept in memory, so a restart of the server forgets it and the live view
+	// then opens blank; keep it in the store if the owner should find it after a restart.
+	last string
 }
 
 // Installed reports whether the browser's programs are on the box.
@@ -49,8 +65,15 @@ func (b *Box) Installed() bool {
 	return true
 }
 
-// Start launches the browser and its guard, and connects Playwright MCP.
+// Start launches the browser and its guard, and connects Playwright MCP. A browse task
+// starts on a blank page: it is told where to go.
 func (b *Box) Start(ctx context.Context) (*Guard, *mcp.ClientSession, error) {
+	return b.start(ctx, false)
+}
+
+// start is Start; with reopen, a browser it launches shows the agent's last page again
+// (Box.last), returned once that page has loaded.
+func (b *Box) start(ctx context.Context, reopen bool) (*Guard, *mcp.ClientSession, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if b.guard != nil {
@@ -68,57 +91,97 @@ func (b *Box) Start(ctx context.Context) (*Guard, *mcp.ClientSession, error) {
 		c.Close()
 		return nil, nil, err
 	}
-	g := &Guard{C: x, Draft: b.Draft}
+	// Chromium's own download folder under its HOME (Launch sets it to the profile, which
+	// only the server user reads): emptied at each start of what a killed server left.
+	dl := filepath.Join(b.Profile, "Downloads")
+	os.RemoveAll(dl)
+	if err := os.MkdirAll(dl, 0o700); err != nil {
+		c.Close()
+		return nil, nil, err
+	}
+	g := &Guard{C: x, Draft: b.Draft, Downloads: dl, Runner: b.Runner}
 	if err := g.Watch(ctx); err != nil {
 		c.Close()
 		return nil, nil, err
 	}
-	s, err := tools.ConnectMCP(context.Background(), &mcp.CommandTransport{Command: exec.Command(b.Node, b.MCPCli, "--cdp-endpoint", c.Endpoint())})
+	work, err := os.MkdirTemp(b.Work, "playwright-mcp-")
 	if err != nil {
 		c.Close()
 		return nil, nil, fmt.Errorf("playwright mcp: %w", err)
 	}
-	b.chrome, b.guard, b.session = c, g, s
+	cmd := exec.Command(b.Node, b.MCPCli, "--cdp-endpoint", c.Endpoint())
+	cmd.Dir = work
+	s, err := tools.ConnectMCP(context.Background(), &mcp.CommandTransport{Command: cmd})
+	if err != nil {
+		c.Close()
+		os.RemoveAll(work)
+		return nil, nil, fmt.Errorf("playwright mcp: %w", err)
+	}
+	b.chrome, b.guard, b.session, b.work = c, g, s, work
+	if reopen && b.last != "" {
+		// A navigation by the box, a GET, under b.mu: no task starts, so no agent action is
+		// open, until the page has loaded; what the page sets off that is not a read is
+		// failed in it, unsent and undrafted (Guard.paused), and nothing is drafted.
+		if err := g.reopen(ctx, b.last); err != nil {
+			return nil, nil, err
+		}
+	}
 	return g, s, nil
 }
 
-// Up reports the browser running. While it is, a networked tool run is refused: the
-// sandbox shares the host network, and DevTools listens on its loopback (G016).
-func (b *Box) Up() bool { b.mu.Lock(); defer b.mu.Unlock(); return b.chrome != nil }
+// Drop hears that no draft waiting on the owner carries browser_send for this held
+// draft any longer (n.loop, Loop.Unheld): what the guard holds for it is failed unsent,
+// and the browser closes if nothing else needs it (G011).
+func (b *Box) Drop(ctx context.Context, held int64) {
+	if g := b.Guard(); g != nil {
+		g.Drop(ctx, held)
+	}
+	b.StopIfIdle()
+}
 
-// held reports requests the guard still holds for a draft.
+// held reports requests the guard still holds for a draft that waits on the owner: only
+// a draft's group keeps the browser open (one no draft names dies with the browser).
 func (g *Guard) held() bool {
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	for _, hs := range g.groups {
-		if len(hs) > 0 {
-			return true
-		}
-	}
-	return false
+	return len(g.byDraft) > 0
 }
 
 // StopIfIdle closes the browser when nothing needs it: no task running, no live view,
-// no request held for a draft. The profile keeps its sign-ins on disk.
+// no request held for a draft. It closes it by Chrome.Close, a clean exit, so the
+// profile keeps its sign-ins (cookies with and without an expiry, local storage) on
+// disk for the next start, however soon after they were set.
 func (b *Box) StopIfIdle() {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if b.chrome == nil || b.busy > 0 || b.viewers > 0 || (b.guard != nil && b.guard.held()) {
 		return
 	}
+	// The agent's page as it stands (never a sign-in's: the guard lists only the agent's
+	// pages), read with the hand-back's bound, for the live view to open again.
+	ctx, cancel := context.WithTimeout(context.Background(), PageInfoWait)
+	if u, _ := b.guard.PageInfo(ctx); strings.HasPrefix(u, "http://") || strings.HasPrefix(u, "https://") {
+		b.last = u
+	}
+	cancel()
+	// Chromium exits while the guard is still attached: whatever the guard has paused
+	// stays paused until the browser is gone.
+	b.chrome.Close()
 	if b.session != nil {
 		b.session.Close()
 	}
 	b.guard.C.Close()
-	b.chrome.Close()
-	b.chrome, b.guard, b.session, b.live = nil, nil, nil, nil
+	os.RemoveAll(b.work)
+	os.RemoveAll(b.guard.Downloads)
+	b.chrome, b.guard, b.session, b.live, b.work = nil, nil, nil, nil, ""
 }
 
 // Guard is the running guard, or nil before the browser starts.
 func (b *Box) Guard() *Guard { b.mu.Lock(); defer b.mu.Unlock(); return b.guard }
 
 // Live serves the live view, starting the browser if it isn't running: the agent's
-// page, or with ?sign_in=<name> that sign-in's throwaway page.
+// page (in a browser it starts, the page the agent's browser last closed on, opened
+// again), or with ?sign_in=<name> that sign-in's throwaway page.
 func (b *Box) Live(w http.ResponseWriter, r *http.Request) {
 	if name := r.URL.Query().Get("sign_in"); name != "" {
 		si, ok := b.SignIns[name]
@@ -129,9 +192,10 @@ func (b *Box) Live(w http.ResponseWriter, r *http.Request) {
 		b.signIn(w, r, si)
 		return
 	}
-	g, _, err := b.Start(r.Context())
+	g, _, err := b.start(r.Context(), true)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusServiceUnavailable)
+		b.StopIfIdle() // a page that never loaded leaves no browser open
 		return
 	}
 	b.mu.Lock()
@@ -189,7 +253,13 @@ func (bw Browse) Run(ctx context.Context, in json.RawMessage) (tools.Result, err
 	if err != nil {
 		return tools.Result{Reading: []byte(err.Error()), Exit: 1}, nil
 	}
+	// One task at a time: two would share the guard's one open action (Step, Settle) and
+	// Playwright MCP's one page, so the second is refused (G011).
 	bw.B.mu.Lock()
+	if bw.B.busy > 0 {
+		bw.B.mu.Unlock()
+		return tools.Result{Reading: []byte("another browse task is running in the box's browser: one runs at a time, so this one is refused until it ends"), Exit: 1}, nil
+	}
 	bw.B.busy++
 	bw.B.mu.Unlock()
 	defer func() {
@@ -199,15 +269,23 @@ func (bw Browse) Run(ctx context.Context, in json.RawMessage) (tools.Result, err
 		bw.B.StopIfIdle()
 	}()
 	g.TakeRaised()
+	g.forgetDownloads()
 	lt, err := s.ListTools(ctx, nil)
 	if err != nil {
 		return tools.Result{Reading: []byte(err.Error()), Exit: 1, Outside: true}, nil
 	}
+	// The band is all the sub-agent can call (sub.Agent runs no name outside it). A tool
+	// Playwright MCP names unsafe runs code in its own Node process (browser_run_code_unsafe:
+	// "RCE-equivalent"), as the server user and outside the guard, so it is never in the band.
 	var band []models.Tool
 	for _, t := range lt.Tools {
+		if strings.HasSuffix(t.Name, "_unsafe") {
+			continue
+		}
 		schema, _ := json.Marshal(t.InputSchema)
 		band = append(band, models.Tool{Name: t.Name, Description: t.Description, Schema: schema})
 	}
+	var dls []string // every download the task set off, put or said not to be
 	agent := sub.Agent{System: browseSystem, Tools: band, Model: bw.Model,
 		Call: func(ctx context.Context, name string, input json.RawMessage) (string, bool) {
 			// While the owner holds the wheel the agent waits (nothing it does goes out unheld).
@@ -222,14 +300,21 @@ func (bw Browse) Run(ctx context.Context, in json.RawMessage) (tools.Result, err
 			var args map[string]any
 			json.Unmarshal(input, &args)
 			res, err := s.CallTool(ctx, &mcp.CallToolParams{Name: name, Arguments: args})
+			// The step's downloads: each put into the outside folder (where to read it), or still arriving.
+			step, arriving := g.Downloaded(ctx, false)
+			dls = append(dls, step...)
+			got := strings.Join(append(step, arriving...), "\n")
 			if err != nil {
-				return err.Error(), true
+				return strings.TrimSpace(err.Error() + "\n" + got), true
 			}
 			text := ""
 			for _, c := range res.Content {
 				if tc, ok := c.(*mcp.TextContent); ok {
 					text += tc.Text
 				}
+			}
+			if got != "" {
+				text += "\n### Downloads\n" + got
 			}
 			return text, res.IsError
 		}}
@@ -239,6 +324,8 @@ func (bw Browse) Run(ctx context.Context, in json.RawMessage) (tools.Result, err
 		said = append(said, res.Summary)
 	}
 	g.Settle(ctx)
+	last, arriving := g.Downloaded(ctx, true)
+	said = append(append(append(said, dls...), last...), arriving...)
 	for _, id := range g.TakeRaised() {
 		said = append(said, fmt.Sprintf("held for the owner's word: draft %d (browser_send {\"held\": %d} sends it once the owner says so)", id, id))
 	}

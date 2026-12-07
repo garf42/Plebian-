@@ -80,3 +80,4 @@ reference: the fixture provider's request log; MR-1, MR-2
 - G012 — sub-agent model default
 - G124 — the reply's room
 - G150 — an overflow error caused by the completion's room is read as the input passing the window
+- G278 — the owner's time to answer is not fitted: the stop window, leads, the retry window and the feeds' pacing use the cold start's minute

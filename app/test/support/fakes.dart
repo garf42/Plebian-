@@ -10,12 +10,10 @@ import 'package:material_ui/material_ui.dart';
 import 'package:plebian/api.dart';
 import 'package:plebian/device/transport.dart';
 import 'package:plebian/link.dart';
+import 'package:plebian/main.dart';
 import 'package:plebian/model.dart';
 import 'package:plebian/services.dart';
-import 'package:plebian/ui/admin.dart';
-import 'package:plebian/ui/kit.dart';
 import 'package:plebian/ui/shape.dart';
-import 'package:plebian/ui/stage.dart';
 
 import 'fixtures.dart';
 import 'mem_transport.dart';
@@ -81,6 +79,7 @@ class FakeApi implements Api {
     if (down) throw const SocketException('down');
     calls.add(Call(method, path, raw ?? json, headers));
     if (path == '/v1/audio/files') return (onFile ?? (b) => {'sha256': sha256Hex(b)})(raw!);
+    if (path == '/v1/omi/state' && !routes.containsKey('$method $path')) return omiKept(json! as Json);
     final r = routes['$method $path'];
     return r == null ? {'ok': true} : jsonDecode(jsonEncode(r));
   }
@@ -101,6 +100,14 @@ class FakeApi implements Api {
 
   List<Call> sent(String path) => [for (final c in calls) if (c.path == path) c];
 }
+
+/// POST /v1/omi/state's answer as the server gives it (server/audio OmiState): the report kept
+/// with the state it means and when it came.
+Json omiKept(Json report) => {
+      ...report,
+      'state': report['connected'] != true ? 'out_of_range' : ((report['waiting_files'] as num) > 0 ? 'syncing' : 'live'),
+      'at': DateTime.now().toUtc().toIso8601String(),
+    };
 
 class FakeNotifier implements Notifier {
   final shown = <Json>[];
@@ -160,24 +167,9 @@ class NavLog extends NavigatorObserver {
   void didPop(Route route, Route? previousRoute) => events++;
 }
 
-/// The app as main.dart composes it: the stage under every page.
-Widget host(AppModel m, Widget screen, {NavLog? nav, Scene? scene}) {
-  final s = scene ?? Scene();
-  return Scope(
-    model: m,
-    child: Pairing(
-      vault: m.vault,
-      signer: m.signer,
-      child: MaterialApp(
-        theme: theme(),
-        debugShowCheckedModeBanner: false,
-        navigatorObservers: [?nav],
-        builder: (context, child) => Stage(scene: s, child: child!),
-        home: screen,
-      ),
-    ),
-  );
-}
+/// The app as main.dart composes it (its own root), paired, with [screen] first.
+Widget host(AppModel m, Widget screen, {NavLog? nav, Scene? scene}) =>
+    root(scene: scene ?? Scene(), model: m, vault: m.vault, signer: m.signer, home: screen, observers: [?nav]);
 
 /// A phone-sized screen at [textScale].
 void phone(WidgetTester t, {double textScale = 1}) {

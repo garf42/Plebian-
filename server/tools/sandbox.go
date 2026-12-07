@@ -7,15 +7,138 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"sort"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 )
+
+// Loopback is the box's one gate between the two things that would share the host's
+// loopback: a sandbox job given the host's network (bwrap --share-net, Runner.Args) and
+// the browser, whose DevTools listens on 127.0.0.1 and takes no credentials (G016). A
+// side is taken only while the other is free, under one lock, so at no instant does a job
+// with the host's network run while DevTools listens, whichever starts first. A networked
+// job takes its side in Client.Do, the only way the server hands the runner a job, and
+// holds it until the runner has answered, which it does once the job's processes are
+// gone (Runner.Run); the browser takes its side in browser.Launch before Chromium starts
+// and holds it until Chromium has exited. The side that finds the other held is refused
+// with a reading that says why; nothing is stopped or waited for.
+// shortcut: exclusion in time, so a networked run is refused while the browser is open
+// and the browser while a networked run runs; upgrade: networked jobs in a network
+// namespace without the host's loopback, or DevTools over --remote-debugging-pipe relayed
+// on a socket only the server user opens (G016), once either is probed on the owner's OS.
+var Loopback = &Gate{}
+
+// ErrBrowserOpen refuses a networked job while the browser holds the gate; ErrNetworked
+// refuses the browser while a networked job does; ErrDevTools refuses a connection the
+// tools' dialer (Transport) would open to the browser's DevTools.
+var (
+	ErrBrowserOpen = errors.New("the box's browser is open (a task, the live view or a held request) and its DevTools listens on the loopback a networked run would share: a networked run is refused until the browser closes")
+	ErrNetworked   = errors.New("a sandbox run with the network is running (a run, a library script or the mechanic) and shares the loopback DevTools would listen on: the browser is refused until it ends")
+	ErrDevTools    = errors.New("the box's browser's DevTools listens on this loopback port (or its port is not yet known): the connection is refused")
+)
+
+// Gate is mutual exclusion between networked jobs and browsers; each side may be held
+// any number of times at once. It also knows each open browser's DevTools port, which
+// the tools' dialer refuses on loopback (Dial).
+type Gate struct {
+	mu             sync.Mutex
+	jobs, browsers int
+	unnamed        int            // browsers whose DevTools port is not yet known
+	devtools       map[string]int // DevTools ports of open browsers
+}
+
+// Job takes the networked jobs' side; release lets it go (once, however often called).
+func (g *Gate) Job() (release func(), err error) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.browsers > 0 {
+		return nil, ErrBrowserOpen
+	}
+	g.jobs++
+	var o sync.Once
+	return func() { o.Do(func() { g.mu.Lock(); g.jobs--; g.mu.Unlock() }) }, nil
+}
+
+// Browser takes the browser's side. The hold names its DevTools port once known
+// (Listening) and lets go of the side and the port together (Release).
+func (g *Gate) Browser() (*BrowserHold, error) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.jobs > 0 {
+		return nil, ErrNetworked
+	}
+	g.browsers++
+	g.unnamed++
+	return &BrowserHold{g: g}, nil
+}
+
+// BrowserHold is one browser's side of the gate.
+type BrowserHold struct {
+	g          *Gate
+	port       string
+	named, let bool
+}
+
+// Listening records the browser's DevTools port (once; after Release it does nothing).
+func (h *BrowserHold) Listening(port string) {
+	h.g.mu.Lock()
+	defer h.g.mu.Unlock()
+	if h.named || h.let {
+		return
+	}
+	if h.g.devtools == nil {
+		h.g.devtools = map[string]int{}
+	}
+	h.named, h.port = true, port
+	h.g.unnamed--
+	h.g.devtools[port]++
+}
+
+// Release lets the side go, and the port with it (once, however often called).
+func (h *BrowserHold) Release() {
+	h.g.mu.Lock()
+	defer h.g.mu.Unlock()
+	if h.let {
+		return
+	}
+	h.let = true
+	h.g.browsers--
+	if !h.named {
+		h.g.unnamed--
+	} else if h.g.devtools[h.port]--; h.g.devtools[h.port] == 0 {
+		delete(h.g.devtools, h.port)
+	}
+}
+
+// Dial is the connect-time check of the tools' dialer (Transport), on the address the
+// name resolved to: a loopback address, or the unspecified one Linux connects to
+// loopback, is refused on a DevTools port of an open browser, and on every port while a
+// browser's port is not yet known. Redirects and names that resolve to loopback come
+// through here too; other loopback ports (fixtures, a local MCP server) are not refused.
+func (g *Gate) Dial(network, address string, _ syscall.RawConn) error {
+	host, port, err := net.SplitHostPort(address)
+	if err != nil {
+		return err
+	}
+	ip := net.ParseIP(host)
+	if ip == nil || !(ip.IsLoopback() || ip.IsUnspecified()) {
+		return nil
+	}
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.unnamed > 0 || g.devtools[port] > 0 {
+		return ErrDevTools
+	}
+	return nil
+}
 
 // Job is one command handed to the runner over its socket.
 type Job struct {
@@ -33,7 +156,7 @@ type Job struct {
 	Library bool `json:"library,omitempty"`
 	// Ship, with Library, lays these skills (paths under library/skills: the server's own
 	// copy of the release's) into the library before it is read, each replacing the folder
-	// of its name.
+	// of its name; a lay that fails answers exit 1, its error, and the read all the same.
 	Ship map[string][]byte `json:"ship,omitempty"`
 }
 
@@ -42,7 +165,7 @@ type Done struct {
 	Stdout  []byte `json:"stdout"`
 	Stderr  []byte `json:"stderr"`
 	Exit    int    `json:"exit"`
-	Sandbox string `json:"sandbox"` // bubblewrap | none (the host refused user namespaces; gap G007)
+	Sandbox string `json:"sandbox"` // "bubblewrap" for a command, which runs only inside it (on a host that refuses user namespaces the step fails with bwrap's error and nothing runs, G007); empty for a put or a library read, which the runner does itself
 	Error   string `json:"error,omitempty"`
 }
 
@@ -98,22 +221,59 @@ func (r *Runner) Run(ctx context.Context, j Job) Done {
 		return r.put(j.Put)
 	}
 	if j.Library {
+		var d Done
 		if err := ship(r.Workspace, j.Ship); err != nil {
-			return Done{Exit: 1, Error: err.Error()}
+			d.Exit, d.Error = 1, err.Error() // the read still answers; the lay is tried again at the next one
 		}
-		b, _ := json.Marshal(ReadLibrary(r.Workspace))
-		return Done{Stdout: b}
+		d.Stdout, _ = json.Marshal(ReadLibrary(r.Workspace))
+		return d
 	}
 	if j.Timeout <= 0 {
 		j.Timeout = 10 * time.Minute
 	}
 	ctx, cancel := context.WithTimeout(ctx, j.Timeout)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, r.Bwrap, r.Args(j)...)
+	// bwrap writes the pid of the sandbox's pid 1 on its info fd. A job is stopped there:
+	// with pid 1 gone the kernel kills every process of the sandbox's pid namespace, and
+	// bwrap exits only once pid 1 has, so Run returns only once nothing of the job runs (the
+	// gate, Loopback, waits on that). A stop that comes before bwrap has written the pid
+	// waits for it: killed then, bwrap can die before its child has set --die-with-parent,
+	// and the child, left blocked in setup, holds the job's output pipes for good. Only an
+	// info fd closed with no pid (bwrap failed before its child ran) kills bwrap's process
+	// group, which its child shares until --new-session.
+	info, infoW, err := os.Pipe()
+	if err != nil {
+		return Done{Exit: 126, Error: err.Error()}
+	}
+	defer info.Close()
+	cmd := exec.CommandContext(ctx, r.Bwrap, append([]string{"--info-fd", "3"}, r.Args(j)...)...)
+	cmd.ExtraFiles = []*os.File{infoW}
+	var pid1 atomic.Int64
+	known := make(chan struct{}) // closed once the info fd gave the pid, or closed without it
+	cmd.Cancel = func() error {
+		<-known
+		if p := pid1.Load(); p > 0 {
+			return syscall.Kill(int(p), syscall.SIGKILL)
+		}
+		return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+	}
 	var out, errb bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &limited{b: &out}, &limited{b: &errb}
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	err := cmd.Run()
+	err = cmd.Start()
+	infoW.Close()
+	if err == nil {
+		go func() {
+			defer close(known)
+			var x struct {
+				Pid int64 `json:"child-pid"`
+			}
+			if json.NewDecoder(info).Decode(&x) == nil {
+				pid1.Store(x.Pid)
+			}
+		}()
+		err = cmd.Wait()
+	}
 	d := Done{Stdout: out.Bytes(), Stderr: errb.Bytes(), Sandbox: "bubblewrap"}
 	var ee *exec.ExitError
 	switch {
@@ -129,8 +289,14 @@ func (r *Runner) Run(ctx context.Context, j Job) Done {
 	return d
 }
 
-// put writes files into the outside folder only; a path that would leave it is refused.
+// put writes files into the outside folder only; a path that would leave it is refused,
+// and so is one through a symlink a call that opened the folder left there (os.Root).
 func (r *Runner) put(files map[string][]byte) Done {
+	root, err := os.OpenRoot(r.Outside)
+	if err != nil {
+		return Done{Exit: 1, Error: err.Error()}
+	}
+	defer root.Close()
 	names := make([]string, 0, len(files))
 	for n := range files {
 		names = append(names, n)
@@ -142,16 +308,41 @@ func (r *Runner) put(files map[string][]byte) Done {
 		if filepath.IsAbs(rel) || rel == "." || strings.HasPrefix(rel, "..") {
 			return Done{Exit: 2, Error: "refused path " + n}
 		}
-		p := filepath.Join(r.Outside, rel)
-		if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
+		if err := root.MkdirAll(filepath.Dir(rel), 0o700); err != nil {
 			return Done{Exit: 1, Error: err.Error()}
 		}
-		if err := os.WriteFile(p, files[n], 0o600); err != nil {
+		if err := putFile(root, rel, files[n]); err != nil {
 			return Done{Exit: 1, Error: err.Error()}
 		}
 		fmt.Fprintf(&out, "outside/%s\n", rel)
 	}
 	return Done{Stdout: out.Bytes()}
+}
+
+// putFile writes a regular file only. A call that opened the outside folder can leave
+// something else at a name a put will take (lookup's outside/<row>/<name> is predictable):
+// a FIFO, opened to write, blocks until a reader comes, and the runner's put with it. So the
+// name is opened without blocking (O_NONBLOCK: a FIFO with no reader fails at once, ENXIO)
+// and without truncating, and what was opened is looked at before a byte is written: the
+// check and the write are on one open file, so no second call can swap the name between.
+func putFile(root *os.Root, rel string, b []byte) error {
+	f, err := root.OpenFile(rel, os.O_WRONLY|os.O_CREATE|syscall.O_NONBLOCK, 0o600)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	if st, err := f.Stat(); err != nil {
+		return err
+	} else if !st.Mode().IsRegular() {
+		return fmt.Errorf("refused path %s: not a regular file (%v)", rel, st.Mode().Type())
+	}
+	if err := f.Truncate(0); err != nil {
+		return err
+	}
+	if _, err := f.Write(b); err != nil {
+		return err
+	}
+	return f.Close()
 }
 
 // MaxOutput bounds a reading kept from one stream (the rest is cut and marked).
@@ -176,7 +367,9 @@ func (l *limited) Write(p []byte) (int, error) {
 }
 
 // Serve accepts jobs on the runner's socket, one JSON request and one JSON answer per
-// connection. Only the server (through the tools group) can reach the socket.
+// connection. Only the server (through the tools group) can reach the socket. A job
+// whose client closes its side (the call stopped, or the server is gone) is stopped, and
+// answered once its processes are gone.
 func (r *Runner) Serve(ctx context.Context, ln net.Listener) error {
 	go func() { <-ctx.Done(); ln.Close() }()
 	for {
@@ -191,7 +384,10 @@ func (r *Runner) Serve(ctx context.Context, ln net.Listener) error {
 				json.NewEncoder(c).Encode(Done{Exit: 126, Error: "bad job: " + err.Error()})
 				return
 			}
-			json.NewEncoder(c).Encode(r.Run(ctx, j))
+			jctx, stop := context.WithCancel(ctx)
+			defer stop()
+			go func() { io.Copy(io.Discard, c); stop() }() // the client sends nothing more: EOF is its side closing
+			json.NewEncoder(c).Encode(r.Run(jctx, j))
 		}()
 	}
 }
@@ -199,22 +395,35 @@ func (r *Runner) Serve(ctx context.Context, ln net.Listener) error {
 // Client hands jobs to the runner.
 type Client struct{ Socket string }
 
+// Do is the only way the server hands the runner a job. A job with the network passes
+// the gate first (Loopback) and holds it until the runner answers. When ctx ends, Do
+// closes its side of the connection, which stops the job, and still waits for the
+// runner's answer, so the gate is let go only once the job's processes are gone.
 func (c Client) Do(ctx context.Context, j Job) (Done, error) {
+	if j.Network {
+		release, err := Loopback.Job()
+		if err != nil {
+			return Done{}, err
+		}
+		defer release()
+	}
 	var d net.Dialer
 	conn, err := d.DialContext(ctx, "unix", c.Socket)
 	if err != nil {
 		return Done{}, fmt.Errorf("tools runner: %w", err)
 	}
 	defer conn.Close()
-	if dl, ok := ctx.Deadline(); ok {
-		conn.SetDeadline(dl)
-	}
 	if err := json.NewEncoder(conn).Encode(j); err != nil {
 		return Done{}, err
 	}
+	end := context.AfterFunc(ctx, func() { conn.(*net.UnixConn).CloseWrite() })
+	defer end()
 	var done Done
 	if err := json.NewDecoder(conn).Decode(&done); err != nil {
 		return Done{}, fmt.Errorf("tools runner: %w", err)
+	}
+	if ctx.Err() != nil {
+		return done, fmt.Errorf("tools runner: %w", ctx.Err())
 	}
 	return done, nil
 }
