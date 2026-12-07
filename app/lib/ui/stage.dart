@@ -526,10 +526,12 @@ class StageState extends State<Stage> with SingleTickerProviderStateMixin {
       if (gone.isNotEmpty) _live(glass, _current);
       _show(glass);
     }
+    // The ticker restarts from zero; the day keeps its own count, of the
+    // ticks the cycle was on for.
+    final since = elapsed >= _cycleAt ? elapsed - _cycleAt : elapsed;
+    _cycleAt = elapsed;
     if (cycle) {
-      // The ticker restarts from zero; the day keeps its own count.
-      _cycle += elapsed >= _cycleAt ? elapsed - _cycleAt : elapsed;
-      _cycleAt = elapsed;
+      _cycle += since;
       _relight();
     }
     final still = !World.moving(all);

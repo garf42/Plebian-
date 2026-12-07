@@ -89,6 +89,36 @@ void main() {
     }
   });
 
+  test('the cycling day reaches noon when the sun stands highest, in the zone the app runs in', () {
+    // The cycle counts its hours from the zone's own midnight (the
+    // reference's setHours(0, 0, 0, 0)) and the sun stands for the zone's
+    // meridian, so whatever zone the process runs in the sun is highest at the
+    // cycle's 12:00 less the equation of time. In UTC a midnight or a meridian
+    // of the wrong zone does not show: CI runs this test again in the zone
+    // farthest from UTC (UTC+14, app.yml).
+    final now = DateTime(2026, 11, 30, 12);
+    var noon = 0.0, top = -double.infinity;
+    for (var m = 0; m < 24 * 60; m++) {
+      final l = Light.at(now, look, const Size(390, 844), cycle: Duration(microseconds: (m * 60e6 / 1800).round()));
+      if (l.altitude > top) (top, noon) = (l.altitude, l.hour);
+    }
+    expect(((noon - 12) * 60).abs(), lessThanOrEqualTo(16 + 33 / 60), reason: 'UTC${now.timeZoneOffset.isNegative ? '' : '+'}${now.timeZoneOffset.inMinutes / 60}: the sun is highest at the cycle\'s hour ${noon.toStringAsFixed(2)}');
+  });
+
+  test('the app holds one look, the constant: no other is made anywhere in its code', () {
+    // PlebianApp's default is `look` (test_pushed_pages_test); with no other
+    // Look in lib there is none main(), or anything else the app ships, could
+    // pass in its place.
+    final made = <String>[];
+    for (final f in Directory('lib').listSync(recursive: true).whereType<File>()) {
+      if (!f.path.endsWith('.dart')) continue;
+      for (final l in f.readAsLinesSync()) {
+        if (RegExp(r'\bLook\(').hasMatch(l)) made.add('${f.path}: ${l.trim()}');
+      }
+    }
+    expect(made, ['lib/ui/kit.dart: const Look({', 'lib/ui/kit.dart: const look = Look();']);
+  });
+
   test('the sun at noon is high in the south', () {
     final (alt, az) = astro(DateTime.utc(2026, 11, 30, 12).millisecondsSinceEpoch, 1, 0);
     expect(alt * 180 / pi, closeTo(67.15, .5));
