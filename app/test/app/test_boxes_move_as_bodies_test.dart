@@ -6,6 +6,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:plebian/ui/kit.dart';
+import 'package:plebian/ui/motion.dart';
 import 'package:plebian/ui/shape.dart';
 import 'package:plebian/ui/shell.dart';
 
@@ -14,16 +15,29 @@ import '../support/fakes.dart';
 /// Where a box is drawn on the stage: its centre.
 Offset at(GlassState g) => Offset(g.body.x + g.body.ox, g.body.y + g.body.oy);
 
+/// pumpAndSettle, its step and its timeout, for a stage whose day cycles (its
+/// ticker never stops): frames until no body moves and nothing but that
+/// ticker asks for one.
+Future<void> rest(WidgetTester t, Scene scene) async {
+  final end = t.binding.clock.now().add(const Duration(minutes: 10));
+  do {
+    await t.pump(const Duration(milliseconds: 100));
+    if (t.binding.clock.now().isAfter(end)) fail('the bodies never rest');
+  } while (World.moving([for (final g in scene.glass) if (g.moves) g.body]) || t.binding.transientCallbackCount > 1);
+}
+
 void main() {
+  // At the artifact's own look: the day cycles under the motion.
   testWidgets('going up the ranking: the page left blows off leftward, the page arrived at curls in from the right and rests home', (t) async {
     phone(t);
     final scene = Scene();
     final m = await model(FakeApi());
-    await t.pumpWidget(host(m, const Shell(), scene: scene, tuned: still));
-    await t.pumpAndSettle();
+    await t.pumpWidget(host(m, const Shell(), scene: scene));
+    await rest(t, scene);
+    expect(t.binding.transientCallbackCount, 1, reason: 'the day cycles');
     final vw = t.view.physicalSize.width / t.view.devicePixelRatio;
     final chat = [for (final g in scene.glass) if (g.moves && g.layer?.name == 'chat' && g.body.alive && !g.float) g];
-    final rest = {for (final g in chat) g: at(g)};
+    final home = {for (final g in chat) g: at(g)};
     expect(chat, isNotEmpty);
     m.setTab(4);
     await t.pump();
@@ -40,9 +54,9 @@ void main() {
       await t.pump(const Duration(milliseconds: 16));
     }
     for (final g in chat.where((g) => g.body.alive)) {
-      expect(at(g).dx, lessThan(rest[g]!.dx), reason: '${g.id} is blown leftward');
+      expect(at(g).dx, lessThan(home[g]!.dx), reason: '${g.id} is blown leftward');
     }
-    await t.pumpAndSettle();
+    await rest(t, scene);
     for (final g in settings) {
       expect(g.body.mode, 0);
       expect((g.body.x, g.body.y, g.body.a), (g.body.hx0, g.body.hy0, 0.0), reason: '${g.id} rests exactly home');

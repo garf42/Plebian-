@@ -155,6 +155,10 @@ void main() {
       close(tail.sublist(13), [s['blue'], s['lamp'], s['opq'], s['chroma']].map((x) => (x as num).toDouble()).toList(), 1e-6, 'ink shift, lamp, opacity, colour');
     });
 
+    test('the WebGL capture holds one hour in each regime of the reference\'s light(): 0, 5.25, 5.5, 6 and 12', () {
+      expect([for (final s in webgl['shots'] as List) (s as Map)['hour']], [0, 5.25, 5.5, 6, 12]);
+    });
+
     for (final shot in (webgl['shots'] as List).cast<Map<String, dynamic>>()) {
       final hour = (shot['hour'] as num).toDouble();
       testWidgets('the shadow pass draws the artifact\'s WebGL pixels at $hour h, ${shot['regime']}', (t) async {

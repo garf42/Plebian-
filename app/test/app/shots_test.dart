@@ -1,7 +1,8 @@
 // Renders every screen over the fixtures at the reference canvas (390 × 844)
 // with the app's own font, and, when SHOTS names a directory, writes each as
-// a PNG there for a person to look at. Without SHOTS it only checks that each
-// screen renders without an exception.
+// a PNG there for a person to look at: in the held light (05:15) and at noon
+// of the artifact's own day (NAME-noon.png). Without SHOTS it only checks
+// that each screen renders without an exception.
 import 'dart:io';
 import 'dart:ui' show ImageByteFormat;
 
@@ -13,6 +14,7 @@ import 'package:plebian/model.dart';
 import 'package:plebian/ui/admin.dart';
 import 'package:plebian/ui/common.dart';
 import 'package:plebian/ui/journal.dart';
+import 'package:plebian/ui/kit.dart';
 import 'package:plebian/ui/shell.dart';
 import 'package:plebian/ui/stage.dart';
 
@@ -107,12 +109,21 @@ void main() {
       final err = t.takeException();
       if (!name.endsWith('-2x')) expect(err, isNull);
       if (_out == null) return;
-      await t.runAsync(() async {
-        final b = key.currentContext!.findRenderObject()! as RenderRepaintBoundary;
-        final img = await b.toImage(pixelRatio: 2);
-        final png = await img.toByteData(format: ImageByteFormat.png);
-        File('$_out/$name.png').writeAsBytesSync(png!.buffer.asUint8List());
-      });
+      Future<void> shoot(String file) => t.runAsync(() async {
+            final b = key.currentContext!.findRenderObject()! as RenderRepaintBoundary;
+            final img = await b.toImage(pixelRatio: 2);
+            final png = await img.toByteData(format: ImageByteFormat.png);
+            File('$_out/$file.png').writeAsBytesSync(png!.buffer.asUint8List());
+          });
+      await shoot(name);
+      // The artifact's own look: its day from 05:00 reaches noon in 14 s (7 h
+      // at 1800 times the clock), the light its shadows show in.
+      await t.pumpWidget(RepaintBoundary(key: key, child: host(m, screen(), tuned: look)));
+      await t.pump(const Duration(seconds: 14));
+      expect(t.state<StageState>(find.byType(Stage)).light.hour, closeTo(12, 1e-6));
+      final noonErr = t.takeException();
+      if (!name.endsWith('-2x')) expect(noonErr, isNull);
+      await shoot('$name-noon');
     });
   }
 }

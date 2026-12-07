@@ -36,7 +36,7 @@ void main() {
     final noon = await read(frame: true);
     for (final r in [dawn, noon]) {
       // ignore: avoid_print
-      print('floor at ${r.hour.toStringAsFixed(3)} h: ${r.pixels} pixels, ${r.offPlain} off the plain floor, ${r.seen} past the OKLab JND, ${r.tinted} tinted past it, largest deltaEOK ${r.maxDE.toStringAsFixed(4)}; the frame shows ${r.frameShows} as drawn, ${r.frameOff} off the plain floor');
+      print('floor at ${r.hour.toStringAsFixed(3)} h: ${r.pixels} pixels, ${r.offPlain} off the plain floor, ${r.seen} past the OKLab JND, ${r.tinted} tinted past it, largest deltaEOK ${r.maxDE.toStringAsFixed(4)}; the frame shows ${r.frameShows} as drawn, ${r.frameOff} off the plain floor, ${r.frameTinted} tinted past the JND');
     }
     expect(dawn.hour, closeTo(5, 1e-6), reason: 'the day starts at 05:00');
     expect(noon.hour, closeTo(12, 1e-6), reason: 'a day in 48 s');
@@ -44,5 +44,6 @@ void main() {
     expect(noon.offPlain, greaterThan(0), reason: 'the floor at noon is not plain');
     expect(noon.tinted, greaterThan(0), reason: 'the floor at noon carries the shadows\' tint');
     expect(noon.frameOff, greaterThan(0), reason: 'the frame shows them');
+    expect(noon.frameTinted, greaterThan(0), reason: 'the frame shows the shadows\' tint as drawn');
   }, timeout: const Timeout(Duration(minutes: 5)));
 }

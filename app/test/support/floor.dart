@@ -21,8 +21,8 @@ const jnd = 0.02;
 /// moved a [jnd] or more (OKLab a, b: the shadow's tint); the largest
 /// deltaEOK; the hour lit. With a frame: the floor pixels the frame shows as
 /// the shadow pass drew them (to [lsb]), and of those, the ones off the plain
-/// floor (-1 without a frame).
-typedef FloorReading = ({int pixels, int offPlain, int seen, int tinted, double maxDE, double hour, int frameShows, int frameOff});
+/// floor and the ones tinted a [jnd] or more (-1 without a frame).
+typedef FloorReading = ({int pixels, int offPlain, int seen, int tinted, double maxDE, double hour, int frameShows, int frameOff, int frameTinted});
 
 /// OKLab of an 8-bit sRGB colour (Ottosson's matrices; the sRGB transfer of
 /// IEC 61966-2-1, as the display reads the bytes).
@@ -71,7 +71,7 @@ Future<FloorReading> readFloor(StageState st, Future<ByteData?> Function(ui.Imag
     for (final g in st.scene.glass) if (g.mounted && g.rect != null) g.rect!,
     for (final s in st.scene.slabs) if (s.rect != null) s.rect!,
   ];
-  var pixels = 0, off = 0, seen = 0, tinted = 0, frameShows = shown == null ? -1 : 0, frameOff = shown == null ? -1 : 0;
+  var pixels = 0, off = 0, seen = 0, tinted = 0, frameShows = shown == null ? -1 : 0, frameOff = frameShows, frameTinted = frameShows;
   var maxDE = 0.0;
   for (var y = 0; y < f.h; y++) {
     for (var x = 0; x < f.w; x++) {
@@ -83,7 +83,8 @@ Future<FloorReading> readFloor(StageState st, Future<ByteData?> Function(ui.Imag
       if ([0, 1, 2].any((k) => (p[k] - q[k]).abs() > lsb)) off++;
       final d = deltaEOK(p, q);
       if (d >= jnd) seen++;
-      if (deltaTint(p, q) >= jnd) tinted++;
+      final tint = deltaTint(p, q) >= jnd;
+      if (tint) tinted++;
       maxDE = max(maxDE, d);
       final fx = c.dx.floor(), fy = c.dy.floor();
       if (shown == null || fx >= frame!.width || fy < 0 || fy >= frame.height) continue;
@@ -92,7 +93,8 @@ Future<FloorReading> readFloor(StageState st, Future<ByteData?> Function(ui.Imag
       if ([0, 1, 2].any((k) => (s[k] - p[k]).abs() > lsb)) continue;
       frameShows++;
       if ([0, 1, 2].any((k) => (s[k] - q[k]).abs() > lsb)) frameOff++;
+      if (tint) frameTinted++;
     }
   }
-  return (pixels: pixels, offPlain: off, seen: seen, tinted: tinted, maxDE: maxDE, hour: st.light.hour, frameShows: frameShows, frameOff: frameOff);
+  return (pixels: pixels, offPlain: off, seen: seen, tinted: tinted, maxDE: maxDE, hour: st.light.hour, frameShows: frameShows, frameOff: frameOff, frameTinted: frameTinted);
 }

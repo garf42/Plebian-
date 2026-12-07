@@ -19,6 +19,19 @@ import '../support/fakes.dart';
 import '../support/fixtures.dart';
 import '../support/mem_transport.dart';
 
+/// The services the app boots with, the test's own, over [api].
+Boot _boot(Vault vault, FakeApi api) => Boot(
+      vault: vault,
+      signer: FakeSigner(),
+      dir: () async => Directory.systemTemp.createTempSync('plebian'),
+      notifier: FakeNotifier(),
+      player: FakePlayer(),
+      apiFor: (_, _) => api,
+      scan: () => Stream.value(('AA:BB', 'Omi')),
+      radio: (_) => MemTransport(firmware: '1.0.0'),
+      service: () async {},
+    );
+
 /// The app as the phone runs it, paired, over [api].
 Future<AppModel> _app(WidgetTester t, FakeApi api) async {
   phone(t);
@@ -26,17 +39,7 @@ Future<AppModel> _app(WidgetTester t, FakeApi api) async {
   final vault = MemoryVault();
   await vault.write('server', 'http://127.0.0.1:1');
   await vault.write('token', 't');
-  final boot = Boot(
-    vault: vault,
-    signer: FakeSigner(),
-    dir: () async => Directory.systemTemp.createTempSync('plebian'),
-    notifier: FakeNotifier(),
-    player: FakePlayer(),
-    apiFor: (_, _) => api,
-    scan: () => Stream.value(('AA:BB', 'Omi')),
-    radio: (_) => MemTransport(firmware: '1.0.0'),
-    service: () async {},
-  );
+  final boot = _boot(vault, api);
   await t.runAsync(() async {
     await t.pumpWidget(PlebianApp(boot: boot, onOpen: (x) async => m = x, tuned: still));
     while (m == null) {
@@ -60,6 +63,12 @@ Future<void> _opens(WidgetTester t, Finder control, Type page) async {
 }
 
 void main() {
+  // n.app D39: main() builds PlebianApp with no look of its own, and Stage
+  // and root() take the look they are given, so this default lights the app.
+  test('the app as main() builds it is lit by the design reference\'s own look', () {
+    expect(identical(PlebianApp(boot: _boot(MemoryVault(), FakeApi())).tuned, look), isTrue);
+  });
+
   testWidgets('a day opened from Journal draws its page, and its heard day', (t) async {
     final api = FakeApi();
     final m = await _app(t, api);

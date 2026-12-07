@@ -38,12 +38,13 @@ void main() {
     print('STAGE LIGHT: hour ${r.hour.toStringAsFixed(3)}, sun at ${st.light.altitude.toStringAsFixed(1)} degrees, after ${took.inMilliseconds} ms and $drawn shadow passes; '
         'shadow pass ${st.shadowFrameDrawn!.w} x ${st.shadowFrameDrawn!.h} for ${st.shadowFrameDrawn!.towers} towers; '
         'floor ${r.pixels} pixels, ${r.offPlain} off the plain floor, ${r.seen} past the OKLab JND, ${r.tinted} tinted past it, largest deltaEOK ${r.maxDE.toStringAsFixed(4)}; '
-        'frame ${frame.width} x ${frame.height} shows ${r.frameShows} of them as drawn, ${r.frameOff} off the plain floor');
+        'frame ${frame.width} x ${frame.height} shows ${r.frameShows} of them as drawn, ${r.frameOff} off the plain floor, ${r.frameTinted} tinted past the JND');
     expect(r.hour, greaterThanOrEqualTo(12), reason: 'the day reached noon');
     expect(st.light.altitude, greaterThanOrEqualTo(6), reason: 'in the reference\'s daylight (light(): h >= 6)');
     expect(st.shadowFrameDrawn!.towers, greaterThan(0), reason: 'the chat screen stands boxes on the floor');
     expect(r.offPlain, greaterThan(0), reason: 'the device drew the shadows');
     expect(r.tinted, greaterThan(0), reason: 'the device drew the shadows\' tint');
     expect(r.frameOff, greaterThan(0), reason: 'the device\'s frame shows them');
+    expect(r.frameTinted, greaterThan(0), reason: 'the device\'s frame shows the shadows\' tint as drawn');
   }, timeout: const Timeout(Duration(minutes: 3)));
 }

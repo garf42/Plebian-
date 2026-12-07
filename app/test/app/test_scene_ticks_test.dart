@@ -6,17 +6,22 @@
 // turned on), asks for no frame while the app is off screen, and each frame
 // redraws only what the reference's draw() redraws: the light of the faces,
 // slabs and floor and the shadow pass, no widget built and nothing laid out.
+import 'dart:ui' as ui;
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:plebian/ui/kit.dart';
+import 'package:plebian/ui/light.dart';
 import 'package:plebian/ui/motion.dart';
+import 'package:plebian/ui/parts.dart';
 import 'package:plebian/ui/shape.dart';
 import 'package:plebian/ui/shell.dart';
 import 'package:plebian/ui/stage.dart';
 
 import '../support/fakes.dart';
+import '../support/floor.dart';
 
 Widget staged(Widget screen, Look tuned) => MaterialApp(
       theme: theme(),
@@ -88,6 +93,48 @@ void main() {
     t.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
     t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
     expect(t.binding.hasScheduledFrame, isTrue, reason: 'back on screen, the day goes on');
+  });
+
+  testWidgets('a cycling frame relights the floor, the shadow pass aside, and a slab\'s paint follows the light with its glow as it was', (t) async {
+    phone(t);
+    expect(Stage.program, isNull, reason: 'no shadow pass: the ground is the lit floor alone');
+    final m = await model(FakeApi());
+    final key = GlobalKey();
+    await t.pumpWidget(RepaintBoundary(key: key, child: host(m, const Shell())));
+    await t.pump();
+    final st = t.state<StageState>(find.byType(Stage));
+    List<int> rgb(Color c) => [for (final v in [c.r, c.g, c.b]) (v * 255).round()];
+    bool near(List<int> a, List<int> b) => [0, 1, 2].every((k) => (a[k] - b[k]).abs() <= lsb);
+    final dawn = rgb(st.light.floor);
+    // 7 h of the day at 1800 times the clock.
+    await t.pump(const Duration(seconds: 14));
+    final noon = rgb(st.light.floor);
+    expect(near(dawn, noon), isFalse, reason: 'the floor at noon is not the floor at dawn');
+    final (w, px) = (await t.runAsync(() async {
+      final img = await (t.renderObject(find.byKey(key)) as RenderRepaintBoundary).toImage();
+      return (img.width, (await img.toByteData(format: ui.ImageByteFormat.rawRgba))!.buffer.asUint8List());
+    }))!;
+    final boxes = [
+      for (final g in st.scene.glass) if (g.mounted && g.rect != null) g.rect!,
+      for (final s in st.scene.slabs) if (s.rect != null) s.rect!,
+    ];
+    var shows = 0, stale = 0;
+    for (var i = 0; i < px.length ~/ 4; i++) {
+      if (boxes.any((r) => r.contains(Offset(i % w + .5, i ~/ w + .5)))) continue;
+      final p = px.sublist(4 * i, 4 * i + 3);
+      if (near(p, noon)) shows++;
+      if (near(p, dawn)) stale++;
+    }
+    // ignore: avoid_print
+    print('floor not under a box: $shows pixels in the light of 12:00, $stale in the light of 05:00');
+    expect(shows, greaterThan(0), reason: 'the frame shows the floor of its light');
+    expect(stale, 0, reason: 'no floor is left in the light it was first drawn in');
+    // A slab whose glow stays as it was repaints when the light moves.
+    final light = ValueNotifier(st.light), lit = ValueNotifier(<Glow>[]);
+    var repaints = 0;
+    SlabPaint(light, lit: lit).addListener(() => repaints++);
+    light.value = Light.at(DateTime.utc(2026, 11, 30, 12), still, const Size(390, 844));
+    expect(repaints, 1, reason: 'the slab\'s gradient is the light\'s');
   });
 
   // Last: it loads the shader, and every frame after draws the shadow pass.

@@ -96,7 +96,7 @@ ui.Image drawShadows(ui.FragmentProgram prog, ShadowFrame f) {
 /// The stage: provides the light and the scene to everything above it, draws
 /// the ground and the shadows under it, and moves the bodies.
 class Stage extends StatefulWidget {
-  const Stage({super.key, required this.scene, this.tuned = look, required this.child});
+  const Stage({super.key, required this.scene, required this.tuned, required this.child});
   final Scene scene;
 
   /// The look it is lit and moved by (the owner's tuned values).

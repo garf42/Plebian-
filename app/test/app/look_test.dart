@@ -72,6 +72,23 @@ void main() {
     expect(((f.r * 255).round() - 0x4E).abs() + ((f.g * 255).round() - 0x4C).abs() + ((f.b * 255).round() - 0x56).abs(), lessThanOrEqualTo(3));
   });
 
+  test('in every time zone the sun stands highest at the clock\'s noon, to the equation of time', () {
+    // The reference places the sun for the zone's own meridian (its
+    // longitude the zone's offset in minutes ÷ 4), so the sun is highest at
+    // 12:00 on the zone's clock less the equation of time (at most 16 min
+    // 33 s, early November). Every whole-hour offset in use, UTC−12 to UTC+14,
+    // through a clock in that zone (the tests run in UTC).
+    for (var o = -12; o <= 14; o++) {
+      final zone = Duration(hours: o), day = DateTime.utc(2026, 11, 30).subtract(zone);
+      var noon = 0, top = -double.infinity;
+      for (var m = 0; m < 24 * 60; m++) {
+        final l = Light.at(_Zoned(day.add(Duration(minutes: m)), zone), const Look(liveClock: true, cycleDay: false), const Size(390, 844));
+        if (l.altitude > top) (top, noon) = (l.altitude, m);
+      }
+      expect((noon - 12 * 60).abs(), lessThanOrEqualTo(16 + 33 / 60), reason: 'UTC${o < 0 ? '' : '+'}$o: the sun is highest at ${noon ~/ 60}:${(noon % 60).toString().padLeft(2, '0')}');
+    }
+  });
+
   test('the sun at noon is high in the south', () {
     final (alt, az) = astro(DateTime.utc(2026, 11, 30, 12).millisecondsSinceEpoch, 1, 0);
     expect(alt * 180 / pi, closeTo(67.15, .5));
@@ -96,4 +113,23 @@ void main() {
     expect(hmDow(t), '07:02 · Sun');
     expect(hm(t), '07:02');
   });
+}
+
+/// An instant as a clock in another time zone reads it.
+class _Zoned implements DateTime {
+  _Zoned(this.utc, this.timeZoneOffset);
+  final DateTime utc;
+  @override
+  final Duration timeZoneOffset;
+  DateTime get _wall => utc.add(timeZoneOffset);
+  @override
+  int get millisecondsSinceEpoch => utc.millisecondsSinceEpoch;
+  @override
+  int get year => _wall.year;
+  @override
+  int get month => _wall.month;
+  @override
+  int get day => _wall.day;
+  @override
+  dynamic noSuchMethod(Invocation i) => super.noSuchMethod(i);
 }

@@ -157,7 +157,7 @@ Widget root({
   required Signer signer,
   required Widget home,
   List<NavigatorObserver> observers = const [],
-  Look tuned = look,
+  required Look tuned,
 }) =>
     MaterialApp(
       title: S.plebian,
