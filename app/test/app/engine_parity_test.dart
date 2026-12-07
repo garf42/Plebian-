@@ -2,9 +2,14 @@
 // reference/vectors.json was computed by the reference's own functions
 // (docs/design/reference/app-logic.js) on the same scenes, by
 // `TZ=UTC node test/app/reference/vectors.js > test/app/reference/vectors.json`.
+// The shadow pixels against the artifact's own WebGL: reference/webgl/ holds
+// what its canvas drew at one hour in each regime of its light, captured by
+// `node test/app/reference/webgl.js <runtime.js>` (its header names the
+// browser and the renderer).
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
+import 'dart:ui' as ui;
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -13,6 +18,8 @@ import 'package:plebian/ui/light.dart';
 import 'package:plebian/ui/motion.dart';
 import 'package:plebian/ui/shape.dart';
 import 'package:plebian/ui/stage.dart';
+
+import '../support/floor.dart';
 
 final v = jsonDecode(File('test/app/reference/vectors.json').readAsStringSync()) as Map<String, dynamic>;
 
@@ -27,8 +34,14 @@ void close(List<double> a, List<double> b, double tol, String why) {
 
 const kinds = {'clear': Kind.clear, 'blue': Kind.blue, 'green': Kind.green, 'yellow': Kind.yellow, 'red': Kind.red, 'orange': Kind.orange};
 
-/// The scene's light: the tuned look at the reference's instant, scroll 0.
-final light = Light.at(DateTime.utc(2026, 11, 30, 12), look, const Size(390, 844));
+/// The scene's light: the tuned look at the reference's instant, scroll 0, the
+/// day cycle held at the reference's hour as vectors.js holds it.
+final light = Light.at(DateTime.utc(2026, 11, 30, 12), const Look(cycleDay: false), const Size(390, 844));
+
+final webgl = jsonDecode(File('test/app/reference/webgl/webgl.json').readAsStringSync()) as Map<String, dynamic>;
+
+/// An image's RGBA bytes.
+Future<List<int>> rgba(WidgetTester t, ui.Image img) async => (await t.runAsync(() => img.toByteData(format: ui.ImageByteFormat.rawRgba)))!.buffer.asUint8List();
 
 /// The scene's boxes: [left, top, width, height], kind, corner radius, angle.
 List<({List<double> r, Kind k, double rad, double a})> boxes(String what) => [
@@ -141,6 +154,71 @@ void main() {
       close(tail.sublist(10, 13), nums(s['ior']), 1e-6, 'refraction');
       close(tail.sublist(13), [s['blue'], s['lamp'], s['opq'], s['chroma']].map((x) => (x as num).toDouble()).toList(), 1e-6, 'ink shift, lamp, opacity, colour');
     });
+
+    test('the WebGL capture holds one hour in each regime of the reference\'s light(): 0, 5.25, 5.5, 6 and 12', () {
+      expect([for (final s in webgl['shots'] as List) (s as Map)['hour']], [0, 5.25, 5.5, 6, 12]);
+    });
+
+    for (final shot in (webgl['shots'] as List).cast<Map<String, dynamic>>()) {
+      final hour = (shot['hour'] as num).toDouble();
+      testWidgets('the shadow pass draws the artifact\'s WebGL pixels at $hour h, ${shot['regime']}', (t) async {
+        await t.runAsync(() => Stage.load());
+        expect(Stage.program, isNotNull, reason: 'the shader loads');
+        final u = {for (final MapEntry(:key, :value) in (shot['uniforms'] as Map).entries) key as String: nums(value)};
+        final l = Light.at(DateTime.utc(2026, 11, 30, 12), Look(cycleDay: false, hour: hour), const Size(390, 844));
+        expect('(h ${l.altitude.toStringAsFixed(1)})', isIn(shot['regime'] as String), reason: 'the sun stands where the capture says, in its regime');
+        // The artifact's canvas starts M px above the scrolled page, on its
+        // pixel grid (sizeGL: M = 210 for a 390 x 844 screen; draw(): ctop);
+        // the app's at the screen's top, on the same grid. The app's pass is
+        // drawn on the artifact's canvas: its towers where the artifact put
+        // them, its lamp the canvas's offset lower, over the canvas's height.
+        final px = u['uPx']!.single, ctop = (shot['ctop'] as num).toDouble(), scroll = (shot['scroll'] as num).toDouble();
+        expect(ctop, px * ((scroll - 210) / px).floor(), reason: 'the canvas stands where draw() puts it');
+        final m = scroll - ctop, n = u['uCount']!.single.toInt();
+        final c = u['uC']!, q = u['uQ']!, al = u['uAl']!;
+        final f0 = shadowFrame(l, Size(390, 2.0 * u['uRes']![1]), 0, [
+          for (var i = 0; i < n; i++)
+            (
+              x: c[4 * i],
+              y: c[4 * i + 1],
+              hw: c[4 * i + 2],
+              hh: c[4 * i + 3],
+              a: atan2(q[4 * i + 1], q[4 * i]),
+              req: q[4 * i + 2],
+              kind: Kind.values.firstWhere((k) => List.generate(3, (j) => (absorption(k, l.h)[j] - al[3 * i + j]).abs() < 1e-9).every((x) => x), orElse: () => fail('tower $i: no kind absorbs ${al.sublist(3 * i, 3 * i + 3)}')),
+            ),
+        ]);
+        final sunY = 4 + 3 * 4 * shadowTowers + 2;
+        final f = (top: f0.top, w: f0.w, h: f0.h, towers: f0.towers, uniforms: [...f0.uniforms]..[sunY] += m);
+        expect([f.w, f.h, f.towers], [shot['w'], shot['h'], n]);
+        final pad = [for (var i = 0; i < shadowTowers; i++) ...[...al.sublist(3 * i, 3 * i + 3), 0.0]];
+        close(f.uniforms, [...u['uRes']!, ...u['uPx']!, n.toDouble(), ...c, ...q, ...pad, ...u['uH']!, ...u['uSun']!, ...u['uSunCol']!, ...u['uSkyCol']!, ...u['uIOR']!, ...u['uBlue']!, ...u['uLamp']!, ...u['uOpq']!, ...u['uChroma']!], 1e-6, 'uniforms at $hour h');
+
+        final want = await t.runAsync(() async {
+          final frame = await (await ui.instantiateImageCodec(File('test/app/reference/webgl/${shot['file']}').readAsBytesSync())).getNextFrame();
+          return frame.image;
+        });
+        final w = await rgba(t, want!), got = await rgba(t, drawShadows(Stage.program!, f));
+        final plain = await rgba(t, drawShadows(Stage.program!, (top: f.top, w: f.w, h: f.h, towers: 0, uniforms: [...f.uniforms]..[3] = 0)));
+        // Both sides compute the same floats and round each to 8 bits: they
+        // may differ by one step (floor.dart, lsb), by no more.
+        var worst = 0, off = 0, seen = 0, tinted = 0;
+        final shades = <int>{};
+        for (var p = 0; p < f.w * f.h; p++) {
+          final i = 4 * p;
+          worst = max(worst, [0, 1, 2].map((k) => (got[i + k] - w[i + k]).abs()).reduce(max));
+          shades.add(w[i] << 16 | w[i + 1] << 8 | w[i + 2]);
+          if ([0, 1, 2].any((k) => (w[i + k] - plain[i + k]).abs() > lsb)) off++;
+          if (deltaEOK(w.sublist(i, i + 3), plain.sublist(i, i + 3)) >= jnd) seen++;
+          if (deltaTint(w.sublist(i, i + 3), plain.sublist(i, i + 3)) >= jnd) tinted++;
+        }
+        // ignore: avoid_print
+        print('webgl $hour h: worst channel step $worst; artifact pixels off the plain floor $off, at or past the OKLab JND $seen, tinted past it $tinted, of ${f.w * f.h}');
+        expect(shades.length, greaterThan(1), reason: 'the capture holds a picture');
+        expect(worst, lessThanOrEqualTo(lsb), reason: 'every pixel within one 8-bit step of the artifact\'s WebGL');
+        if (hour == 12) expect(tinted, greaterThan(0), reason: 'in daylight the artifact\'s floor shows its shadows\' tint');
+      }, timeout: const Timeout(Duration(minutes: 5)));
+    }
 
     test('face light: towers, the float and a nested box, through their walls', () {
       final ts = boxes('towers');

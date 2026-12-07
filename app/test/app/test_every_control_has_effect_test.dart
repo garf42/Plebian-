@@ -24,7 +24,7 @@ Future<(FakeApi, AppModel, NavLog)> mount(WidgetTester t, Screen s) async {
   m.composer.text = 'in my own words';
   final nav = NavLog();
   await t.pumpWidget(const SizedBox()); // a fresh tree: no state carried over
-  await t.pumpWidget(host(m, s.$1(), nav: nav));
+  await t.pumpWidget(host(m, s.$1(), nav: nav, tuned: still));
   await t.pumpAndSettle();
   await expandAll(t); // every section, tap and form open; every item selected
   // Every field whose own circle acts on it holds the owner's words, as the

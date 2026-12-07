@@ -166,7 +166,7 @@ void main() {
     for (final s in DraftState.values) {
       final (kind, open, word) = expected[s.name] ?? (fail('no reading named for the draft state ${s.name}'));
       for (final (e, text) in [(mail, mail['shown'] as String), (cart, 'item=deck-screws-3in&qty=2&pickup=monday')]) {
-        await t.pumpWidget(host(m, Scaffold(body: ListView(children: [EventItem({...e, 'state': s.name})]))));
+        await t.pumpWidget(host(m, Scaffold(body: ListView(children: [EventItem({...e, 'state': s.name})])), tuned: still));
         await t.pumpAndSettle();
         final g = glassOf(t, text);
         expect((g.kind, g.open), (kind, open), reason: '${e['step']} draft ${s.name}');
@@ -182,7 +182,7 @@ void main() {
       phone(t);
       final m = await model(FakeApi());
       final shown = fx.thread.firstWhere((e) => e['draft_id'] == 12)['shown'] as String;
-      Widget draft() => host(m, Scaffold(body: ListView(children: [EventItem(m.thread.firstWhere((e) => e['draft_id'] == 12))])));
+      Widget draft() => host(m, Scaffold(body: ListView(children: [EventItem(m.thread.firstWhere((e) => e['draft_id'] == 12))])), tuned: still);
       await t.pumpWidget(draft());
       await t.pumpAndSettle();
       expect(glassOf(t, shown).open, isTrue);
@@ -198,7 +198,7 @@ void main() {
     phone(t);
     final m = await model(FakeApi());
     final e = fx.thread.firstWhere((e) => e['draft_id'] == 12);
-    await t.pumpWidget(host(m, Scaffold(body: ListView(children: [EventItem({...e, 'state': 'unnamed'})]))));
+    await t.pumpWidget(host(m, Scaffold(body: ListView(children: [EventItem({...e, 'state': 'unnamed'})])), tuned: still));
     await t.pumpAndSettle();
     final g = glassOf(t, e['shown'] as String);
     expect((g.kind, g.open), (Kind.clear, false));

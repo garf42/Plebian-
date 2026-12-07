@@ -19,8 +19,10 @@ import 'shape.dart';
 /// Paints the lit slab gradient inside [shape] (a circle or a cushion), and
 /// over it the light through its walls.
 class SlabPaint extends CustomPainter {
-  SlabPaint(this.light, {this.radius, this.lit}) : super(repaint: lit);
-  final Light light;
+  SlabPaint(this.light, {this.radius, this.lit}) : super(repaint: Listenable.merge([light, lit]));
+
+  /// The scene's light (repaints as it moves).
+  final ValueListenable<Light> light;
 
   /// null: a true circle; else the cushion radius.
   final double? radius;
@@ -30,7 +32,7 @@ class SlabPaint extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     final r = Offset.zero & size;
     final path = radius == null ? (Path()..addOval(r)) : CushionGeometry.of(size, radius!).path;
-    canvas.drawPath(path, Paint()..shader = light.slab(r));
+    canvas.drawPath(path, Paint()..shader = light.value.slab(r));
     final g = lit?.value ?? const [];
     if (g.isEmpty) return;
     canvas.save();
