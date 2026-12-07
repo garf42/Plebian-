@@ -93,7 +93,7 @@ void main() {
     screen.$2?.call(m);
     m.composer.text = 'what did dale say about the culvert';
     await t.pumpWidget(const SizedBox());
-    await t.pumpWidget(host(m, screen.$1()));
+    await t.pumpWidget(host(m, screen.$1(), tuned: still));
     await t.pumpAndSettle();
     await expandAll(t);
     final values = typed(s!, disk);
@@ -148,7 +148,7 @@ void main() {
     phone(t);
     final api = FakeApi(l!.routes);
     final m = await model(api);
-    await t.pumpWidget(host(m, const BrowserPage()));
+    await t.pumpWidget(host(m, const BrowserPage(), tuned: still));
     await t.pumpAndSettle();
     final sock = api.socks['/v1/browser/live']!;
     sock.push(base64.decode(_frame)); // a 16×10 JPEG, as the page's screencast sends

@@ -100,7 +100,7 @@ void main() {
       phone(t);
       final m = await model(FakeApi(fixtures(empty: true)));
       prep?.call(m);
-      await t.pumpWidget(host(m, screen()));
+      await t.pumpWidget(host(m, screen(), tuned: still));
       await t.pumpAndSettle();
       for (final w in t.widgetList<Text>(find.byType(Text))) {
         var rest = (w.data ?? w.textSpan?.toPlainText() ?? '').toLowerCase();

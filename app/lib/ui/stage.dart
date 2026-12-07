@@ -12,6 +12,7 @@ import 'dart:async';
 import 'dart:math';
 import 'dart:ui' as ui;
 
+import 'package:flutter/foundation.dart' show ValueListenable, listEquals;
 import 'package:flutter/rendering.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:material_ui/material_ui.dart';
@@ -77,6 +78,21 @@ ShadowFrame shadowFrame(Light light, Size view, double gridY, List<({double x, d
   );
 }
 
+/// The shadow pass [f] drawn by [prog], one image pixel per shadow pixel.
+ui.Image drawShadows(ui.FragmentProgram prog, ShadowFrame f) {
+  final sh = prog.fragmentShader();
+  for (var i = 0; i < f.uniforms.length; i++) {
+    sh.setFloat(i, f.uniforms[i]);
+  }
+  final rec = ui.PictureRecorder();
+  ui.Canvas(rec).drawRect(Rect.fromLTWH(0, 0, f.w.toDouble(), f.h.toDouble()), Paint()..shader = sh);
+  final pic = rec.endRecording();
+  final img = pic.toImageSync(f.w, f.h);
+  pic.dispose();
+  sh.dispose();
+  return img;
+}
+
 /// The stage: provides the light and the scene to everything above it, draws
 /// the ground and the shadows under it, and moves the bodies.
 class Stage extends StatefulWidget {
@@ -108,7 +124,7 @@ typedef _Nav = ({PageLayer from, PageLayer to, double dir});
 class StageState extends State<Stage> with SingleTickerProviderStateMixin {
   late final Ticker _ticker = createTicker(_tick);
   late World world = World(Phys(widget.tuned));
-  Light? _light;
+  final _light = _LightNow();
   Size? _size;
   Timer? _clock;
   Duration _cycle = Duration.zero, _cycleAt = Duration.zero;
@@ -117,6 +133,12 @@ class StageState extends State<Stage> with SingleTickerProviderStateMixin {
   ui.Image? _shadow;
   double _shadowTop = 0;
   List<double>? _uniforms;
+  Light? _litBy;
+  List<double>? _litKey;
+
+  /// How many times the light through the walls was worked out, and the
+  /// shadow pass drawn (each at most once a frame).
+  int glowPasses = 0, shadowPasses = 0;
 
   PageLayer? _current;
   bool _started = false, _clearVT = false, _cont = false, _after = false;
@@ -128,7 +150,15 @@ class StageState extends State<Stage> with SingleTickerProviderStateMixin {
   final _painted = <GlassState, (double, double, double, double, bool)>{};
 
   Scene get scene => widget.scene;
-  Light get light => _light!;
+  Light get light => _light.value;
+
+  /// The light now: the reference's light() for the clock, or the day cycle's
+  /// instant. Whatever is lit listens and repaints.
+  void _relight() {
+    final size = _size;
+    if (size == null) return;
+    _light.value = Light.at(DateTime.now(), widget.tuned, size, cycle: _cycle);
+  }
 
   /// The shadow pass last drawn: its frame and its pixels.
   ShadowFrame? shadowFrameDrawn;
@@ -152,7 +182,7 @@ class StageState extends State<Stage> with SingleTickerProviderStateMixin {
     _bind();
     // The light follows the clock: the reference redraws every 30 s.
     _clock = Timer.periodic(const Duration(seconds: 30), (_) {
-      if (mounted) setState(() => _light = null);
+      if (mounted) _relight();
     });
   }
 
@@ -169,6 +199,10 @@ class StageState extends State<Stage> with SingleTickerProviderStateMixin {
       oldWidget.scene.onChange = null;
       _bind();
     }
+    // The day starts again at 05:00 when the cycle is turned on or off (the
+    // reference resets its t0).
+    if (oldWidget.tuned.cycleDay != widget.tuned.cycleDay) _cycle = Duration.zero;
+    if (!identical(oldWidget.tuned, widget.tuned)) _relight();
   }
 
   @override
@@ -179,6 +213,7 @@ class StageState extends State<Stage> with SingleTickerProviderStateMixin {
     if (scene.onChange == _poke) scene.onChange = null;
     _shadow?.dispose();
     _repaint.dispose();
+    _light.dispose();
     super.dispose();
   }
 
@@ -484,7 +519,7 @@ class StageState extends State<Stage> with SingleTickerProviderStateMixin {
     dt = min(dt, 2 * per);
     final glass = [for (final g in scene.glass) if (g.moves) g];
     final all = [for (final g in glass) if (g.body.alive) g.body];
-    final cycle = widget.tuned.dayCycle;
+    final cycle = widget.tuned.cycleDay;
     final moving = World.moving(all);
     if (moving) {
       final gone = world.step(dt, all);
@@ -495,7 +530,7 @@ class StageState extends State<Stage> with SingleTickerProviderStateMixin {
       // The ticker restarts from zero; the day keeps its own count.
       _cycle += elapsed >= _cycleAt ? elapsed - _cycleAt : elapsed;
       _cycleAt = elapsed;
-      setState(() => _light = null);
+      _relight();
     }
     final still = !World.moving(all);
     _draw(still: still);
@@ -553,7 +588,7 @@ class StageState extends State<Stage> with SingleTickerProviderStateMixin {
 
   void _draw({required bool still}) {
     final st = scene.stage;
-    if (st == null || !st.attached || !st.hasSize || _light == null) return;
+    if (st == null || !st.attached || !st.hasSize || !_light.set) return;
     final view = st.size, l = light;
     final glass = [for (final g in scene.glass) if (g.mounted) g];
     // The towers of the page on view, where they stand at home.
@@ -567,6 +602,7 @@ class StageState extends State<Stage> with SingleTickerProviderStateMixin {
     }
     if (still) {
       final screen = Offset.zero & view;
+      final faces = <(GlassState, Box4, int)>[], slabs = <(SlabBody, Box4)>[];
       for (final g in glass) {
         if (g.layer != null && g.layer != _current) continue;
         if (g.moves && !g.body.alive) continue;
@@ -576,14 +612,31 @@ class StageState extends State<Stage> with SingleTickerProviderStateMixin {
         while (top.host != null) {
           top = top.host!;
         }
-        final self = elOf[top] ?? -1;
-        g.setGlow(glow(l, [r.left, r.top, r.right, r.bottom], enc01(g.color), absorption(g.kind, l.h), self, els));
+        faces.add((g, [r.left, r.top, r.right, r.bottom], elOf[top] ?? -1));
       }
       for (final s in [...scene.slabs]) {
         if (s.layer != null && s.layer != _current) continue;
         final r = s.rect;
         if (r == null || !r.overlaps(screen)) continue;
-        s.glow = slabGlow(l, [r.left, r.top, r.right, r.bottom], els);
+        slabs.add((s, [r.left, r.top, r.right, r.bottom]));
+      }
+      // The light through the walls is worked out again only when the light,
+      // a tower or a lit box has moved since it last was (once a frame at most).
+      final key = [
+        for (final e in els) ...e.r,
+        for (final (g, r, self) in faces) ...[identityHashCode(g).toDouble(), g.kind.index.toDouble(), self.toDouble(), ...r],
+        for (final (s, r) in slabs) ...[identityHashCode(s).toDouble(), ...r],
+      ];
+      if (!identical(l, _litBy) || !listEquals(key, _litKey)) {
+        _litBy = l;
+        _litKey = key;
+        glowPasses++;
+        for (final (g, r, self) in faces) {
+          g.setGlow(glow(l, r, enc01(g.color), absorption(g.kind, l.h), self, els));
+        }
+        for (final (s, r) in slabs) {
+          s.glow = slabGlow(l, r, els);
+        }
       }
     }
     // The shadow pass: every tower alive (a page leaving included).
@@ -596,17 +649,9 @@ class StageState extends State<Stage> with SingleTickerProviderStateMixin {
     _uniforms = f.uniforms;
     _shadowTop = f.top;
     shadowFrameDrawn = f;
-    final sh = prog.fragmentShader();
-    for (var i = 0; i < f.uniforms.length; i++) {
-      sh.setFloat(i, f.uniforms[i]);
-    }
-    final rec = ui.PictureRecorder();
-    ui.Canvas(rec).drawRect(Rect.fromLTWH(0, 0, f.w.toDouble(), f.h.toDouble()), Paint()..shader = sh);
-    final pic = rec.endRecording();
     _shadow?.dispose();
-    _shadow = pic.toImageSync(f.w, f.h);
-    pic.dispose();
-    sh.dispose();
+    _shadow = drawShadows(prog, f);
+    shadowPasses++;
     _repaint.value++;
   }
 
@@ -637,16 +682,16 @@ class StageState extends State<Stage> with SingleTickerProviderStateMixin {
   @override
   Widget build(BuildContext context) {
     final size = MediaQuery.sizeOf(context);
-    if (_light == null || size != _size) {
+    if (!_light.set || size != _size) {
       _size = size;
-      _light = Light.at(DateTime.now(), widget.tuned, size, cycle: _cycle);
+      _relight();
       _uniforms = null;
     }
-    if (widget.tuned.dayCycle && !_ticker.isActive) {
+    if (widget.tuned.cycleDay && !_ticker.isActive) {
       _ticker.start();
     }
     return LightScope(
-      light: light,
+      light: _light,
       child: SceneScope(
         scene: scene,
         child: CustomPaint(
@@ -658,10 +703,22 @@ class StageState extends State<Stage> with SingleTickerProviderStateMixin {
   }
 }
 
+/// The scene's light as it stands now, set by the stage once it knows its size.
+class _LightNow extends ChangeNotifier implements ValueListenable<Light> {
+  Light? _v;
+  bool get set => _v != null;
+  @override
+  Light get value => _v!;
+  set value(Light l) {
+    _v = l;
+    notifyListeners();
+  }
+}
+
 /// The ground: the lit floor, and over it the shadow pass scaled up from its
 /// pixels without smoothing.
 class _Ground extends CustomPainter {
-  _Ground(this.s) : super(repaint: s._repaint);
+  _Ground(this.s) : super(repaint: Listenable.merge([s._repaint, s._light]));
   final StageState s;
 
   @override

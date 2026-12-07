@@ -24,7 +24,7 @@ void main() {
   testWidgets('heard lines: open rows are blue bubbles, settled rows blue squares, read as heard', (t) async {
     phone(t);
     final m = await model(FakeApi());
-    await t.pumpWidget(host(m, Scaffold(body: ListView(children: [...heardLines(fx.heardRow('h1')), ...heardLines(fx.heardRow('h2', settled: true, speaker: 'marcus'))]))));
+    await t.pumpWidget(host(m, Scaffold(body: ListView(children: [...heardLines(fx.heardRow('h1')), ...heardLines(fx.heardRow('h2', settled: true, speaker: 'marcus'))])), tuned: still));
     await t.pumpAndSettle();
     const line = 'The twenty foot culvert pipe three forty';
     final boxes = t.widgetList<Glass>(find.ancestor(of: find.text(line), matching: find.byType(Glass))).toList();
@@ -35,7 +35,7 @@ void main() {
     expect(boxes.last.open, isFalse, reason: 'a settled heard line is a square');
     expect(find.text('DALE'), findsOneWidget, reason: 'inside a tap the colour says heard; the label names the speaker');
     expect(find.bySemanticsLabel(RegExp('^heard · dale')), findsOneWidget, reason: 'and it is read "heard · speaker"');
-    await t.pumpWidget(host(m, Scaffold(body: ListView(children: heardLines(fx.heardRow('h1'), nested: false)))));
+    await t.pumpWidget(host(m, Scaffold(body: ListView(children: heardLines(fx.heardRow('h1'), nested: false))), tuned: still));
     await t.pumpAndSettle();
     expect(find.text('HEARD · DALE'), findsOneWidget, reason: 'on its own page a heard line says so');
     expect(find.bySemanticsLabel(RegExp('^heard · dale')), findsWidgets);
@@ -45,7 +45,7 @@ void main() {
     phone(t);
     final m = await model(FakeApi());
     final entry = (fx.page()['entry'] as List).cast<Map<String, dynamic>>();
-    await t.pumpWidget(host(m, Scaffold(body: ListView(children: [Claim(entry[0])]))));
+    await t.pumpWidget(host(m, Scaffold(body: ListView(children: [Claim(entry[0])])), tuned: still));
     await t.pumpAndSettle();
     final claim = glassOf(t, 'Dale quoted the culvert pipe.');
     expect(claim.kind, Kind.yellow);
@@ -56,7 +56,7 @@ void main() {
   testWidgets('on the day page the settled lines are a clear square; the held one a claim', (t) async {
     phone(t);
     final m = await model(FakeApi());
-    await t.pumpWidget(host(m, const DayPage('2026-11-15')));
+    await t.pumpWidget(host(m, const DayPage('2026-11-15'), tuned: still));
     await t.pumpAndSettle();
     final settled = glassOf(t, 'You held the orders till Monday.');
     expect(settled.kind, Kind.clear);
@@ -69,7 +69,7 @@ void main() {
   testWidgets('with reduced motion the morph is a short fade', (t) async {
     phone(t);
     final m = await model(FakeApi());
-    Widget box(bool open) => host(m, MediaQuery(data: const MediaQueryData(disableAnimations: true), child: Scaffold(body: Glass(kind: Kind.green, open: open, child: const Text('x')))));
+    Widget box(bool open) => host(m, MediaQuery(data: const MediaQueryData(disableAnimations: true), child: Scaffold(body: Glass(kind: Kind.green, open: open, child: const Text('x')))), tuned: still);
     await t.pumpWidget(box(true));
     await t.pumpWidget(box(false));
     await t.pump(M.fade);
@@ -80,7 +80,7 @@ void main() {
   testWidgets('settling morphs the corners from bubble to square over T, and the colour sweeps', (t) async {
     phone(t);
     final m = await model(FakeApi());
-    Widget box(bool open, Kind kind) => host(m, Scaffold(body: Glass(kind: kind, open: open, child: const Text('fifty should do it'))));
+    Widget box(bool open, Kind kind) => host(m, Scaffold(body: Glass(kind: kind, open: open, child: const Text('fifty should do it'))), tuned: still);
     await t.pumpWidget(box(true, Kind.yellow));
     expect(painterOf(t, 'fifty should do it').r, bubble);
     await t.pumpWidget(box(false, Kind.green));

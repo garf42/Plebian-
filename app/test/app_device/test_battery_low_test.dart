@@ -128,7 +128,7 @@ void main() {
   testWidgets('tapping the notification opens the Omi page', (t) async {
     phone(t);
     final m = await model(FakeApi());
-    await t.pumpWidget(host(m, const Shell()));
+    await t.pumpWidget(host(m, const Shell(), tuned: still));
     await t.pumpAndSettle();
     m.opened(PhoneNotifier.omi);
     await t.pumpAndSettle();

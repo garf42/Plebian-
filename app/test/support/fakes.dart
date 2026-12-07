@@ -13,6 +13,7 @@ import 'package:plebian/link.dart';
 import 'package:plebian/main.dart';
 import 'package:plebian/model.dart';
 import 'package:plebian/services.dart';
+import 'package:plebian/ui/kit.dart';
 import 'package:plebian/ui/shape.dart';
 
 import 'fixtures.dart';
@@ -167,9 +168,15 @@ class NavLog extends NavigatorObserver {
   void didPop(Route route, Route? previousRoute) => events++;
 }
 
-/// The app as main.dart composes it (its own root), paired, with [screen] first.
-Widget host(AppModel m, Widget screen, {NavLog? nav, Scene? scene}) =>
-    root(scene: scene ?? Scene(), model: m, vault: m.vault, signer: m.signer, home: screen, observers: [?nav]);
+/// The app as main.dart composes it (its own root), paired, with [screen]
+/// first, lit by [tuned]: the artifact's look unless a test passes another.
+Widget host(AppModel m, Widget screen, {NavLog? nav, Scene? scene, Look tuned = look}) =>
+    root(scene: scene ?? Scene(), model: m, vault: m.vault, signer: m.signer, home: screen, observers: [?nav], tuned: tuned);
+
+/// The artifact's look with its day cycle held, so a screen can settle: the
+/// light stands at the reference's hour (5.25). A test that is not about the
+/// light passes it to host() where it is read.
+const still = Look(cycleDay: false);
 
 /// A phone-sized screen at [textScale].
 void phone(WidgetTester t, {double textScale = 1}) {

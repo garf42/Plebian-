@@ -87,7 +87,7 @@ void main() {
       final m = await model(FakeApi(fixtures()));
       prep?.call(m);
       final key = GlobalKey();
-      await t.pumpWidget(RepaintBoundary(key: key, child: host(m, screen())));
+      await t.pumpWidget(RepaintBoundary(key: key, child: host(m, screen(), tuned: still)));
       await t.pumpAndSettle();
       if (name == 'settings') {
         for (final label in ['Open proposals', 'Open system']) {

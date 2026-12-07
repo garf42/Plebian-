@@ -96,9 +96,12 @@ void main() {
 }
 
 class PlebianApp extends StatefulWidget {
-  const PlebianApp({super.key, required this.boot, this.onOpen});
+  const PlebianApp({super.key, required this.boot, this.onOpen, this.tuned = look});
   final Boot boot;
   final Future<void> Function(AppModel)? onOpen;
+
+  /// The light's tuned values: the artifact's own unless a test holds them.
+  final Look tuned;
   @override
   State<PlebianApp> createState() => _PlebianAppState();
 }
@@ -140,6 +143,7 @@ class _PlebianAppState extends State<PlebianApp> {
             : !_ready
                 ? const SizedBox.expand()
                 : PairPage(onPaired: (_) => _start()),
+        tuned: widget.tuned,
       );
 }
 
@@ -153,6 +157,7 @@ Widget root({
   required Signer signer,
   required Widget home,
   List<NavigatorObserver> observers = const [],
+  Look tuned = look,
 }) =>
     MaterialApp(
       title: S.plebian,
@@ -162,7 +167,7 @@ Widget root({
       builder: (context, child) => Pairing(
         vault: vault,
         signer: signer,
-        child: Scope(model: model, child: Stage(scene: scene, child: child!)),
+        child: Scope(model: model, child: Stage(scene: scene, tuned: tuned, child: child!)),
       ),
       home: home,
     );

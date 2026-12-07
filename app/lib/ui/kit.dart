@@ -7,8 +7,11 @@ import 'package:material_ui/material_ui.dart';
 
 import '../strings.dart';
 
-/// The owner's tuned values (conventions: Light and material, "Tuned values to
-/// carry over"). Everything derived below reads them; none is picked here.
+/// The owner's tuned values: the design reference's own defaults, each named
+/// as its prop there (docs/design/reference/App.dc.html data-props;
+/// conventions: Light and material, "Tuned values to carry over"). The day
+/// cycle runs a day in 48 s from 05:00; the hour is the light when it does
+/// not. Everything derived below reads them; none is picked here.
 class Look {
   const Look({
     this.density = 100,
@@ -22,11 +25,11 @@ class Look {
     this.shadowPixel = 2,
     this.liveClock = false,
     this.hour = 5.25,
-    this.dayCycle = false,
+    this.cycleDay = true,
     this.latitude = 1,
   });
   final double density, transition, curl, towerHeight, sunDistance, lampSize, glassOpacity, shadowColor, shadowPixel, hour, latitude;
-  final bool liveClock, dayCycle;
+  final bool liveClock, cycleDay;
 
   double get _d => (density / 100).clamp(0, 1).toDouble();
 

@@ -19,7 +19,7 @@ Future<(FakeApi, AppModel)> mount(WidgetTester t, Screen s) async {
   final m = await model(api);
   s.$2?.call(m);
   await t.pumpWidget(const SizedBox());
-  await t.pumpWidget(host(m, s.$1()));
+  await t.pumpWidget(host(m, s.$1(), tuned: still));
   await t.pumpAndSettle();
   await expandAll(t);
   return (api, m);

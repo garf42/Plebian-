@@ -38,7 +38,7 @@ Future<AppModel> _app(WidgetTester t, FakeApi api) async {
     service: () async {},
   );
   await t.runAsync(() async {
-    await t.pumpWidget(PlebianApp(boot: boot, onOpen: (x) async => m = x));
+    await t.pumpWidget(PlebianApp(boot: boot, onOpen: (x) async => m = x, tuned: still));
     while (m == null) {
       await Future<void>.delayed(Duration.zero);
     }

@@ -36,7 +36,7 @@ void main() {
       final scene = Scene();
       final m = await model(FakeApi());
       prep?.call(m);
-      await t.pumpWidget(host(m, screen(), scene: scene));
+      await t.pumpWidget(host(m, screen(), scene: scene, tuned: still));
       await t.pumpAndSettle();
       final st = t.state<StageState>(find.byType(Stage));
       final light = st.light;

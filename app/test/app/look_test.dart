@@ -1,7 +1,9 @@
 // The look's math against the reference engine (docs/design/reference/
 // app-logic.js): the cushion outline and its shadow radius, and the light of
 // the tuned scene. The expected values were computed from the reference's own
-// functions for the same inputs.
+// functions for the same inputs. The tuned values are the design reference's
+// own defaults, every one (n.app D39).
+import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
 
@@ -30,9 +32,37 @@ void main() {
     expect(p.contains(const Offset(16, 1)), isFalse);
   });
 
-  test('the tuned scene is twilight: dark floor, dim slabs, ink shifted', () {
-    // 2026-11-30 at the tuned hour 5.25, latitude 1, on the reference canvas, UTC.
-    final l = Light.at(DateTime.utc(2026, 11, 30, 12), look, const Size(390, 844));
+  test('every tuned value is the design reference\'s default: every prop, by its name', () {
+    // The reference's props as its runtime reads them (data-props; a key
+    // starting with \$ is the runtime's own, the preview canvas).
+    final html = File('../docs/design/reference/App.dc.html').readAsStringSync();
+    final attr = RegExp(r'data-props="([^"]*)"').allMatches(html).toList();
+    expect(attr, hasLength(1), reason: 'the reference has one set of props');
+    final props = jsonDecode(attr.single[1]!.replaceAll('&quot;', '"')) as Map<String, dynamic>;
+    final want = {
+      for (final MapEntry(:key, :value) in props.entries)
+        if (!key.startsWith(r'$')) key: (value as Map)['default'],
+    };
+    // Look's defaults as kit.dart writes them, every parameter of its constructor.
+    final kit = File('lib/ui/kit.dart').readAsStringSync();
+    final ctor = RegExp(r'const Look\(\{([^}]*)\}\);').firstMatch(kit)![1]!;
+    final params = [for (final p in ctor.split(',')) if (p.trim().isNotEmpty) p.trim()];
+    final got = <String, Object>{};
+    for (final p in params) {
+      final m = RegExp(r'^this\.(\w+) = (true|false|-?[\d.]+)$').firstMatch(p);
+      expect(m, isNotNull, reason: 'Look($p) has a default the reference can name');
+      got[m![1]!] = switch (m[2]!) { 'true' => true, 'false' => false, final n => num.parse(n) };
+    }
+    expect(want, hasLength(13), reason: 'the reference tunes 13 values');
+    expect(got.keys.toSet(), want.keys.toSet(), reason: 'Look has every prop of the reference and no other');
+    for (final k in want.keys) {
+      expect(got[k], want[k], reason: '$k: the reference\'s default is ${want[k]}');
+    }
+  });
+
+  test('at the reference\'s hour, with the day cycle held, the scene is twilight: dark floor, dim slabs, ink shifted', () {
+    // 2026-11-30 at the hour 5.25, latitude 1, on the reference canvas, UTC.
+    final l = Light.at(DateTime.utc(2026, 11, 30, 12), const Look(cycleDay: false), const Size(390, 844));
     expect(l.illum[0], closeTo(.1372, 2e-3));
     expect(l.illum[1], closeTo(.0942, 2e-3));
     expect(l.illum[2], closeTo(.0576, 2e-3));

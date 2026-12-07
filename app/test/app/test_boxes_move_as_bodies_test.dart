@@ -19,7 +19,7 @@ void main() {
     phone(t);
     final scene = Scene();
     final m = await model(FakeApi());
-    await t.pumpWidget(host(m, const Shell(), scene: scene));
+    await t.pumpWidget(host(m, const Shell(), scene: scene, tuned: still));
     await t.pumpAndSettle();
     final vw = t.view.physicalSize.width / t.view.devicePixelRatio;
     final chat = [for (final g in scene.glass) if (g.moves && g.layer?.name == 'chat' && g.body.alive && !g.float) g];
@@ -55,7 +55,7 @@ void main() {
     phone(t);
     final scene = Scene();
     final m = await model(FakeApi());
-    await t.pumpWidget(host(m, const Shell(), scene: scene));
+    await t.pumpWidget(host(m, const Shell(), scene: scene, tuned: still));
     await t.pumpAndSettle();
     final was = scene.glass.firstWhere((g) => g.id == 'days:2026-11-15' && g.layer?.name == 'chat');
     final from = at(was);
@@ -73,7 +73,7 @@ void main() {
     phone(t);
     final scene = Scene();
     final m = await model(FakeApi());
-    await t.pumpWidget(host(m, const Shell(), scene: scene));
+    await t.pumpWidget(host(m, const Shell(), scene: scene, tuned: still));
     await t.pumpAndSettle();
     final comp = scene.glass.firstWhere((g) => g.id == 'chat:comp');
     await t.enterText(find.byType(TextField).first, 'the gravel goes by the culvert');
@@ -93,7 +93,7 @@ void main() {
     final scene = Scene();
     final m = await model(FakeApi());
     m.setTab(4);
-    await t.pumpWidget(host(m, const Shell(), scene: scene));
+    await t.pumpWidget(host(m, const Shell(), scene: scene, tuned: still));
     await t.pumpAndSettle();
     GlassState box(String id) => scene.glass.firstWhere((g) => g.id == id && g.layer?.name == 'settings');
     final model0 = box('set:h:model'), pair = box('set:h:pair');
@@ -118,7 +118,7 @@ void main() {
       ..setTab(4)
       ..toggleSection('proposals');
     final scene = Scene();
-    await t.pumpWidget(host(m, const Shell(), scene: scene));
+    await t.pumpWidget(host(m, const Shell(), scene: scene, tuned: still));
     await t.pumpAndSettle();
     ((api.routes['GET /v1/week']! as Map)['brief'] as List).cast<Map>().firstWhere((b) => b['id'] == 'p1')['state'] = 'approved';
     m.refresh();
@@ -147,9 +147,9 @@ void main() {
     addTearDown(t.platformDispatcher.clearAccessibilityFeaturesTestValue);
     final scene = Scene();
     final m = await model(FakeApi());
-    await t.pumpWidget(host(m, const Shell(), scene: scene));
+    await t.pumpWidget(host(m, const Shell(), scene: scene, tuned: still));
     await t.pumpAndSettle();
-    void still(String when) {
+    void inPlace(String when) {
       for (final g in scene.glass.where((g) => g.moves && g.body.alive && g.box != null)) {
         expect(g.transform(g.box!.size), isNull, reason: '${g.id ?? g.kind.name} moved $when');
         expect(g.body.mode, 0, reason: '${g.id ?? g.kind.name} moving $when');
@@ -165,7 +165,7 @@ void main() {
       step.$2();
       for (var i = 0; i < 20; i++) {
         await t.pump(const Duration(milliseconds: 16));
-        still(step.$1);
+        inPlace(step.$1);
       }
     }
   });
