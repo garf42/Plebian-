@@ -11,6 +11,7 @@ import 'dart:io';
 import 'dart:math';
 import 'dart:ui' as ui;
 
+import 'package:crypto/crypto.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:plebian/ui/kit.dart';
@@ -157,6 +158,11 @@ void main() {
 
     test('the WebGL capture holds one hour in each regime of the reference\'s light(): 0, 5.25, 5.5, 6 and 12', () {
       expect([for (final s in webgl['shots'] as List) (s as Map)['hour']], [0, 5.25, 5.5, 6, 12]);
+    });
+
+    test('the WebGL capture is of the reference as it stands', () {
+      final page = sha256.convert(File('../docs/design/reference/App.dc.html').readAsBytesSync());
+      expect(webgl['page'], 'docs/design/reference/App.dc.html sha256 $page', reason: 'a changed reference is captured again (test/app/reference/webgl.js)');
     });
 
     for (final shot in (webgl['shots'] as List).cast<Map<String, dynamic>>()) {
