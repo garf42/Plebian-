@@ -4,7 +4,8 @@
 # the host's loopback as 10.0.2.2).
 #
 #   PLEBIAN_BIN=<server program> FIXTURE_BIN=<tests/fixtures CLI> serve.sh DIR
-#   optional: SPEECH_DIR (the speech models), RESTIC_BIN (backups), PLEBIAN_TZ
+#   optional: SPEECH_DIR (the speech models), RESTIC_BIN (backups), PLEBIAN_TZ (the
+#   server's zone; unset, the one whose clock stands half a day from the day's turn)
 #
 # Prints one JSON line once the server answers: {"addr", "link", "root", "pids",
 # "fixtures": {"time", "model", "mail", "ical", "s3", "omi"}} (each fixture's own line).
@@ -54,7 +55,10 @@ cp "$PLEBIAN_BIN" "$root/bin/plebian"
 # firmware), laid as install's FetchFirmware keeps it: the zip and its JSON in firmware/.
 "$FIXTURE_BIN" firmware -out "$dir/release" >/dev/null
 mkdir -p "$root/firmware" && cp "$dir/release/plebian-omi-firmware".{zip,json} "$root/firmware/"
-printf '{"tz":"%s","clock_source":"http://%s/now","tailnet":false}\n' "${PLEBIAN_TZ:-America/Chicago}" "$clock" >"$root/config.json"
+# A page turns at 04:00 in the server's zone (PL-03). No driver's run, and no advance of
+# the clock it makes, reaches a turn half a day off; in any one zone it does once a day.
+tz=${PLEBIAN_TZ:-$("$FIXTURE_BIN" zone -cut 4h)}
+printf '{"tz":"%s","clock_source":"http://%s/now","tailnet":false}\n' "$tz" "$clock" >"$root/config.json"
 # The tools runner on the same root, as its own service keeps it (the server reads the
 # library and runs calls through it), up before the server.
 mkdir -p "$root/workspace/outside" "$root/run/runner"

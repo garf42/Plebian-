@@ -46,6 +46,15 @@ void main() {
     await s?.close();
   });
 
+  // serve.sh takes the zone whose hour, at some moment while it starts, is the turn's and
+  // twelve more: the server's own page began twelve hours before that moment, or up to an
+  // hour more, and nothing the day lived reaches the next turn.
+  test("the harness's server stands half a day from the turn of its page", () async {
+    final cut = DateTime.parse((await l!.get('/v1/today'))['cut'] as String);
+    expect(s!.up.difference(cut) >= const Duration(hours: 12) && s!.began.difference(cut) < const Duration(hours: 13), isTrue,
+        reason: 'its page began at ${cut.toUtc()}; serve.sh ran from ${s!.began.toUtc()} to ${s!.up.toUtc()}');
+  }, skip: realServerSkip);
+
   test("the app's fixtures are the real server's shapes: every field, every type, nothing invented", () async {
     final api = apiEndpoints();
     final real = byEndpoint({

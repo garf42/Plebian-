@@ -51,7 +51,11 @@ func TestProcsReadProc(t *testing.T) {
 		}
 		return nil
 	}
-	p := seen(child.Process.Pid)
+	// Start returns while the child's exec is under way: the kernel names the process before
+	// it lays its arguments (server run 48048359982, pi (bookworm): name "sleep", args ""),
+	// so the read waits for them, as the holder's waits for its uid.
+	var p *process
+	Until(10*time.Second, func() bool { p = seen(child.Process.Pid); return p == nil || p.args != "" })
 	if p == nil {
 		t.Fatalf("with no procps on PATH, the child %d is not seen running", child.Process.Pid)
 	}

@@ -23,9 +23,12 @@ String? get realServerSkip {
 const _needs = ['PLEBIAN_BIN', 'FIXTURE_BIN', 'SPEECH_DIR', 'RESTIC_BIN'];
 
 class RealServer {
-  RealServer._(this.info, this.dir);
+  RealServer._(this.info, this.dir, this.began, this.up);
   final Json info;
   final Directory dir;
+
+  /// The host's clock before serve.sh ran and once it answered.
+  final DateTime began, up;
 
   Uri get base => Uri.parse('http://${info['addr']}');
   String get link => info['link'] as String;
@@ -39,9 +42,10 @@ class RealServer {
       if ((Platform.environment[k] ?? '').isEmpty) throw StateError('$k is not set: the seam drivers run the server under test');
     }
     final dir = Directory.systemTemp.createTempSync('plebian-seam');
+    final began = DateTime.now();
     final r = await Process.run(File('../tests/seams/serve.sh').absolute.path, [dir.path]);
     if (r.exitCode != 0) throw StateError('tests/seams/serve.sh: ${r.stderr}');
-    return RealServer._(jsonDecode((r.stdout as String).trim().split('\n').last) as Json, dir);
+    return RealServer._(jsonDecode((r.stdout as String).trim().split('\n').last) as Json, dir, began, DateTime.now());
   }
 
   /// Stops the server and its fixtures; KEEP_SEAM leaves them running to look into.
