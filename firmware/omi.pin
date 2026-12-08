@@ -2,5 +2,5 @@
 # tag. The DIS model and firmware revision the package is for are read from this tag's
 # omi/firmware/omi/omi.conf at build time (G004).
 OMI_REPO=https://github.com/BasedHardware/omi
-OMI_TAG=Omi_CV1_v3.0.24
-OMI_COMMIT=2fd0a9d94f238b6c338d6c67aec1e77f783159d9
+OMI_TAG=Omi_CV1_v3.0.26
+OMI_COMMIT=23c002fef0b5513b5d29e345dcf91c7c4102ee91

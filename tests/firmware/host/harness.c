@@ -2,11 +2,14 @@
  * Plebian's patch) compiled into this file, with a fake haptic motor, a fake phone
  * connection and a fake button pin. It reads a script on stdin and prints what the
  * firmware did, one line each:
- *   in:  "connected 0|1", "press", "release", "wait MS" (the button work item runs once
- *        per BUTTON_CHECK_INTERVAL ms, as the firmware schedules it), "settle" (wait
+ *   in:  "connected 0|1", "press", "release", "wait MS" (the clock moves MS on, running
+ *        each delayed work item the firmware queued at its due time: the button check
+ *        every BUTTON_CHECK_INTERVAL, the double-tap's tap_work), "settle" (wait
  *        LONG_PRESS_TIME, the machine's longest window)
  *   out: "notify <code>" (a button notification reached the phone), "haptic <ms>",
- *        "poweroff" */
+ *        "poweroff"
+ * No audio streams, as in Omi's simulator (sim/stubs.c at the tag: transport_audio_streaming
+ * false, mic_capture_frame 0), so a double-tap's notification waits for no audio frame. */
 #include <stdio.h>
 #include <string.h>
 
@@ -20,6 +23,17 @@ static int connected;
 static int pin;
 
 struct bt_conn *get_current_connection(void) { return connected ? &phone : NULL; }
+struct bt_conn *get_current_connection_ref(void) { return get_current_connection(); }
+void bt_conn_unref(struct bt_conn *conn) { (void) conn; }
+bool transport_audio_streaming(struct bt_conn *conn) { (void) conn; return false; }
+uint32_t mic_capture_frame(void) { return 0; }
+/* Called only from button_audio_frame, which the transport runs per audio frame: never here. */
+uint32_t end_checkpoint_marker(bool submitted, uint16_t next_packet)
+{
+    (void) submitted;
+    (void) next_packet;
+    return 0;
+}
 
 int bt_gatt_notify(struct bt_conn *conn, const struct bt_gatt_attr *attr, const void *data, uint16_t len)
 {
@@ -29,13 +43,18 @@ int bt_gatt_notify(struct bt_conn *conn, const struct bt_gatt_attr *attr, const 
         printf("notify-without-link\n");
         return -ENOTCONN;
     }
-    printf("notify %d\n", ((const int *) data)[0]);
+    printf("notify %d\n", ((const uint8_t *) data)[0]); /* the code: an int's low byte, or the double-tap payload's first */
     return 0;
 }
 
 void play_haptic_milli(uint32_t duration) { printf("haptic %u\n", duration); }
 void haptic_off(void) {}
-void sys_poweroff(void) { printf("poweroff\n"); }
+int dock_wake_enter_system_off(bool button_still_held)
+{
+    (void) button_still_held;
+    printf("poweroff\n");
+    return 0;
+}
 
 ssize_t bt_gatt_attr_read(struct bt_conn *conn, const struct bt_gatt_attr *attr, void *buf, uint16_t buf_len,
                           uint16_t offset, const void *value, uint16_t value_len)
@@ -63,11 +82,66 @@ void gpio_init_callback(struct gpio_callback *cb, gpio_callback_handler_t handle
 int gpio_add_callback(const struct device *port, struct gpio_callback *cb) { (void) port; (void) cb; return 0; }
 int gpio_remove_callback(const struct device *port, struct gpio_callback *cb) { (void) port; (void) cb; return 0; }
 
-int k_work_reschedule(struct k_work_delayable *dwork, k_timeout_t delay) { (void) dwork; (void) delay; return 0; }
-int k_work_schedule(struct k_work_delayable *dwork, k_timeout_t delay) { (void) dwork; (void) delay; return 0; }
-int k_msleep(int32_t ms) { (void) ms; return 0; }
-unsigned int irq_lock(void) { return 0; }
-void irq_unlock(unsigned int key) { (void) key; }
+/* The clock (ms) and Zephyr's system work queue: pending items by due time, ties in
+ * submission order, one at a time; a sleep in an item holds the queue while the clock moves. */
+static int64_t now;
+static struct k_work_delayable *queue;
+
+int64_t k_uptime_get(void) { return now; }
+int k_msleep(int32_t ms)
+{
+    now += ms;
+    return 0;
+}
+int32_t k_sleep(k_timeout_t timeout)
+{
+    now += timeout.ticks;
+    return 0;
+}
+
+static bool unqueue(struct k_work_delayable *dwork)
+{
+    for (struct k_work_delayable **p = &queue; *p; p = &(*p)->next) {
+        if (*p == dwork) {
+            *p = dwork->next;
+            return true;
+        }
+    }
+    return false;
+}
+static void enqueue(struct k_work_delayable *dwork, int64_t due)
+{
+    struct k_work_delayable **p = &queue;
+    while (*p && (*p)->due <= due) p = &(*p)->next;
+    dwork->due = due;
+    dwork->next = *p;
+    *p = dwork;
+}
+int k_work_reschedule(struct k_work_delayable *dwork, k_timeout_t delay)
+{
+    unqueue(dwork);
+    enqueue(dwork, now + delay.ticks);
+    return 1;
+}
+/* An item already pending keeps its due time. */
+int k_work_schedule(struct k_work_delayable *dwork, k_timeout_t delay)
+{
+    for (struct k_work_delayable *p = queue; p; p = p->next) {
+        if (p == dwork) return 0;
+    }
+    enqueue(dwork, now + delay.ticks);
+    return 1;
+}
+static void run_until(int64_t until)
+{
+    while (queue && queue->due <= until) {
+        struct k_work_delayable *dwork = queue;
+        queue = dwork->next;
+        if (now < dwork->due) now = dwork->due;
+        dwork->handler(&dwork->work);
+    }
+    if (now < until) now = until;
+}
 
 void led_off(void) {}
 void mic_off(void) {}
@@ -85,6 +159,7 @@ int main(void)
 {
     char line[64];
     if (button_init() != 0) return 2;
+    activate_button_work(); /* as main.c does after button_init() */
     while (fgets(line, sizeof line, stdin)) {
         int n;
         if (sscanf(line, "connected %d", &n) == 1) {
@@ -94,7 +169,7 @@ int main(void)
             /* The pin's edge interrupt, as button_regist_callback registered it. */
             button_cb_data.handler(usr_btn.port, &button_cb_data, BIT(usr_btn.pin));
         } else if (sscanf(line, "wait %d", &n) == 1 || (strncmp(line, "settle", 6) == 0 && (n = LONG_PRESS_TIME))) {
-            for (n /= BUTTON_CHECK_INTERVAL; n > 0; n--) check_button_level(&button_work.work);
+            run_until(now + n);
         } else if (line[0] != '\n') {
             fprintf(stderr, "unknown command: %s", line);
             return 2;

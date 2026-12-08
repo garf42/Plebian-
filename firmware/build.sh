@@ -22,9 +22,9 @@ mkdir -p "$work"
 
 # 1. The tag, at its pinned commit. The SDK workspace (omi/firmware/v2.9.0) survives a rerun.
 [ -d "$src/.git" ] || git init -q "$src"
-# The SDK workspace is no change to the source (the simulator gate reports a changed tree as dirty).
-grep -qx /omi/firmware/v2.9.0/ "$src/.git/info/exclude" 2>/dev/null || echo /omi/firmware/v2.9.0/ >> "$src/.git/info/exclude"
-git -C "$src" sparse-checkout set --no-cone /omi/firmware/ /.github/workflows/firmware_release.yml
+# The tag's .gitignore keeps the SDK workspace and Python's __pycache__ out of the source the
+# simulator gate stamps, as in Omi's full checkout (the gate reports a changed tree as dirty).
+git -C "$src" sparse-checkout set --no-cone /omi/firmware/ /.github/workflows/firmware_release.yml /.gitignore
 git -C "$src" fetch -q --depth 1 "$OMI_REPO" "+refs/tags/$OMI_TAG:refs/tags/$OMI_TAG"
 git -C "$src" checkout -qf --detach "refs/tags/$OMI_TAG"
 git -C "$src" clean -qfdx -e /omi/firmware/v2.9.0/
@@ -48,8 +48,10 @@ GIT_AUTHOR_DATE=$when GIT_COMMITTER_DATE=$when git -C "$src" -c user.name=Plebia
 built=$(git -C "$src" rev-parse HEAD)
 
 # 4. Omi's workflow, build-only path, step for step: prepare (stamps the version into omi.conf),
-#    the CV1 simulator gate, the build in its digest-pinned image, and stage (packages the OTA zip,
-#    refusing without the gate's passing report for exactly this source and version).
+#    the build in its digest-pinned image (which also proves two clean MCUboot builds give the
+#    same boot region), the CV1 simulator gate, and stage (packages the OTA zip, refusing without
+#    the gate's passing report for exactly this source and version, or with a boot region the
+#    tag's omi/firmware/bootloader policy does not pin).
 cd "$src"
 export GITHUB_OUTPUT=$work/meta VERSION_INPUT= PUBLISH= INCLUDE_NETWORK_CORE=false
 : > "$GITHUB_OUTPUT"
@@ -57,11 +59,11 @@ python3 omi/firmware/scripts/ci/cv1_release.py prepare
 ver=$(sed -n 's/^ver=//p' "$GITHUB_OUTPUT")
 image=$(sed -n 's/^ *CI_IMAGE: *//p' .github/workflows/firmware_release.yml)
 [ -n "$ver" ] && [ -n "$image" ] || { echo "the tag's workflow names no version or image" >&2; exit 1; }
-python3 omi/firmware/omi/sim/scenario_runner.py --cache "$work/cv1-sim" --jobs 4 --fuzz-seeds 40 \
-  --firmware-version "$ver" --report "$work/sim-report.json"
 docker run --rm -v "$src/omi/firmware:/omi/firmware" -e CMAKE_PREFIX_PATH=/opt/toolchains "$image" \
   bash /omi/firmware/scripts/ci/build-cv1.sh
 if [ "$(stat -c %u omi/firmware/v2.9.0)" != "$(id -u)" ]; then sudo chown -R "$(id -u):$(id -g)" omi/firmware; fi
+python3 omi/firmware/omi/sim/scenario_runner.py --cache "$work/cv1-sim" --jobs 4 --fuzz-seeds 40 \
+  --firmware-version "$ver" --report "$work/sim-report.json"
 rm -rf "$work/assets"
 BUILD=omi/firmware/v2.9.0/build SIM_REPORT=$work/sim-report.json OUT=$work/assets GITHUB_SHA=$built \
   GITHUB_RUN_ID=${GITHUB_RUN_ID:-0} GITHUB_RUN_ATTEMPT=${GITHUB_RUN_ATTEMPT:-0} GITHUB_REPOSITORY=${GITHUB_REPOSITORY:-local} \

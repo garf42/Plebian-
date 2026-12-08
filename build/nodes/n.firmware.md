@@ -17,7 +17,7 @@ spec: PL-02 step 2, PL-04, PL-06 (firmware over Bluetooth); Omi firmware `omi/fi
 ## oracle
 type: derivable
 risk: semantic
-fixtures: the button state machine compiled for the host with a fake haptic and a fake connection flag (`tests/firmware/`: the tag's own `button.c`, `button.h` and `omi.conf`, checked equal to the tag by `firmware/build.sh`, with `host/stubs.h` and `host/harness.c`; tap sequences recorded from Omi's own simulator suite at the tag); the Omi simulator's SMP server and MCUboot (`tests/fixtures/omi/smp.go`) for the app's update
+fixtures: the button state machine compiled for the host with a fake haptic and a fake connection flag (`tests/firmware/`: the tag's own `button.c`, `button.h` and `omi.conf`, checked equal to the tag by `firmware/build.sh`, with `host/stubs.h` and `host/harness.c`, which runs the firmware's delayed work (the 40 ms button check, the double-tap's `tap_work`) in time order on its own clock as Zephyr's system work queue does, and streams no audio, as Omi's simulator streams none; tap sequences recorded from Omi's own simulator suite at the tag); the Omi simulator's SMP server and MCUboot (`tests/fixtures/omi/smp.go`) for the app's update
 
 ## metamorphic relations
 [BINDING] origin: specified
@@ -26,11 +26,11 @@ fixtures: the button state machine compiled for the host with a fake haptic and 
 ## demons
 - D1: plays the long buzz on every double-tap, connected or not
   kill_test: tests/firmware/firmware_test.go TestLongBuzzOnlyDisconnected (and MR-1, TestConnectedTapsMatchStock)
-  negative_check: seen red (2026-12-01, go test ./tests/firmware, the patch's condition replaced by `if (1)`) — "a double-tap with a phone connected buzzed long: [notify 5 notify 2 haptic 500 notify 5]"; MR-1 — "double-tap: stock [notify 5 notify 2 notify 5], patched [notify 5 notify 2 haptic 500 notify 5]"
+  negative_check: seen red (2026-12-08, go test ./tests/firmware on a copy of the tree at Omi_CV1_v3.0.26, the patch's condition replaced by `if (1)`) — firmware_test.go:148: "a double-tap with a phone connected buzzed long: ["notify 5" "haptic 500" "notify 2" "notify 5"]"; MR-1 — firmware_test.go:174: "double-tap: stock ["notify 5" "notify 2" "notify 5"], patched ["notify 5" "haptic 500" "notify 2" "notify 5"]"
   status: killed
 - D2: the patch reaches outside the double-tap branch (a tap window or another branch changed), so the stock firmware's behaviour changes elsewhere
   kill_test: tests/firmware/firmware_test.go TestPatchTouchesOnlyDoubleTapBranch
-  negative_check: seen red (2026-12-01, go test ./tests/firmware, the patch also moving DOUBLE_TAP_WINDOW 600 → 700) — "the patch changes button.c outside lines 220–226 (the double-tap branch)"
+  negative_check: seen red (2026-12-08, go test ./tests/firmware on a copy of the tree at Omi_CV1_v3.0.26, the patch also moving DOUBLE_TAP_WINDOW 600 → 700) — firmware_test.go:215: "the patch changes button.c outside lines 358–363 (the double-tap branch)"
   status: killed
 - D3: a release CI could not build the package for still offers an earlier release's package
   kill_test: tests/api/firmware_test.go TestReleaseWithoutPackageServesNone
@@ -66,7 +66,7 @@ fixtures: the button state machine compiled for the host with a fake haptic and 
   status: killed
 - D11: the oracle's copy of a tag file is edited where neither the host oracle nor the skill reads it (button.c's POWEROFF_RELEASE_WAIT_MS 60000 written 6000), so the copy the oracle and the omi skill stand on is no longer the tag's while every Go test stays green
   kill_test: firmware/build.sh (commit check, cmp) (tests/demons/n.firmware-D11.patch; demons.yml firmware job)
-  negative_check: seen red (2026-12-02, firmware/build.sh locally on 3d7b51e with the patch, OMI_WORK in the session's scratchpad; go test ./tests/firmware green with it) — "tests/firmware/omi/button.c …/omi/firmware/omi/src/lib/core/button.c differ: char 4956, line 146", exit 1; without it build.sh passed the commit check (2fd0a9d9), every cmp, the patch and its commit, and stopped at the simulator gate's image pull (ghcr's blob host is not reachable from this session), which CI's firmware.yml runs
+  negative_check: seen red (2026-12-08, firmware/build.sh locally on a copy of the tree at Omi_CV1_v3.0.26 with the patch, which applies at offset 137, OMI_WORK in the session's scratchpad; go test ./tests/firmware's host oracle green with it) — "tests/firmware/omi/button.c …/omi/firmware/omi/src/lib/core/button.c differ: char 9691, line 283", exit 1; without it build.sh passed the commit check (23c002fe), every cmp, the patch and its commit (ecac91c4), prepare (3.0.26), and stopped at the build's docker run (no Docker daemon in this session), which CI's firmware.yml runs
   status: killed
 - D12: the app's CBOR writes and reads a length of 256 or more least significant byte first, so every test that decodes with the app's own codec (MemSmp) passes while the Omi's SMP server reads other lengths: its 2475-byte reassembly buffer read as 43,785, every upload packet sized past it and dropped
   kill_test: app/test/support/seam_scenario.dart firmwareUpdate against `fixture omi` (app/test/app_device/fixture_seam_test.dart on the host; app/integration_test/device_seam_test.dart on the emulator) (tests/demons/n.firmware-D12.patch)
@@ -78,7 +78,7 @@ fixtures: the button state machine compiled for the host with a fake haptic and 
   status: killed
 
 ## clauses
-- [BINDING] origin: derived — C1: the package is Omi's own release build at the pinned tag and commit (its workflow's build-only path: prepare, the CV1 simulator gate, the build in the tag's digest-pinned image, stage) with the patch committed on top, and the oracle's copy of the source is the tag's (D2) kill_test: tests/firmware/firmware_test.go TestPatchTouchesOnlyDoubleTapBranch; firmware/build.sh (commit check, cmp)
+- [BINDING] origin: derived — C1: the package is Omi's own release build at the pinned tag and commit (its workflow's build-only path: prepare, the build in the tag's digest-pinned image with its MCUboot reproduction check, the CV1 simulator gate, stage) with the patch committed on top, and the oracle's copy of the source is the tag's (D2) kill_test: tests/firmware/firmware_test.go TestPatchTouchesOnlyDoubleTapBranch; firmware/build.sh (commit check, cmp)
 - [BINDING] origin: derived — C2: the root's firmware directory holds exactly the release's package, checked by its .sha256 and read through, or nothing (D3) kill_test: tests/api/firmware_test.go TestReleaseWithoutPackageServesNone
 - [BINDING] origin: derived — C3: the card shows only for a linked Omi whose DIS model and firmware revision are the package's and whose running image is not the package's (D5) kill_test: app/test/app_device/test_firmware_update_test.dart
 - [BINDING] origin: derived — C4: installed means the Omi came back within Omi's app's three minutes with the package's hash as its active image (D4) kill_test: app/test/app_device/test_firmware_update_test.dart; app/test/support/seam_scenario.dart firmwareUpdate against `fixture omi`
