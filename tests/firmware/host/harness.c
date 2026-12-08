@@ -6,8 +6,12 @@
  *        each delayed work item the firmware queued at its due time: the button check
  *        every BUTTON_CHECK_INTERVAL, the double-tap's tap_work), "settle" (wait
  *        LONG_PRESS_TIME, the machine's longest window)
- *   out: "notify <code>" (a button notification reached the phone), "haptic <ms>",
- *        "poweroff"
+ *   out: "notify <code>/<bytes>" (a button notification reached the phone: its first
+ *        byte, the code, and its length), "haptic <ms>", "poweroff"; at the end of the
+ *        script, "refs <n>": connection references get_current_connection_ref() gave out
+ *        and bt_conn_unref() has not taken back (Zephyr's bt_conn is reference counted; the
+ *        pendant allows one connection, omi.conf CONFIG_BT_MAX_CONN=1, so a reference kept
+ *        holds it)
  * No audio streams, as in Omi's simulator (sim/stubs.c at the tag: transport_audio_streaming
  * false, mic_capture_frame 0), so a double-tap's notification waits for no audio frame. */
 #include <stdio.h>
@@ -21,10 +25,20 @@ bool is_off;
 static struct bt_conn phone;
 static int connected;
 static int pin;
+static int refs;
 
 struct bt_conn *get_current_connection(void) { return connected ? &phone : NULL; }
-struct bt_conn *get_current_connection_ref(void) { return get_current_connection(); }
-void bt_conn_unref(struct bt_conn *conn) { (void) conn; }
+struct bt_conn *get_current_connection_ref(void)
+{
+    if (!connected) return NULL;
+    refs++;
+    return &phone;
+}
+void bt_conn_unref(struct bt_conn *conn)
+{
+    (void) conn;
+    refs--;
+}
 bool transport_audio_streaming(struct bt_conn *conn) { (void) conn; return false; }
 uint32_t mic_capture_frame(void) { return 0; }
 /* Called only from button_audio_frame, which the transport runs per audio frame: never here. */
@@ -38,12 +52,11 @@ uint32_t end_checkpoint_marker(bool submitted, uint16_t next_packet)
 int bt_gatt_notify(struct bt_conn *conn, const struct bt_gatt_attr *attr, const void *data, uint16_t len)
 {
     (void) attr;
-    (void) len;
     if (conn != &phone || !connected) {
         printf("notify-without-link\n");
         return -ENOTCONN;
     }
-    printf("notify %d\n", ((const uint8_t *) data)[0]); /* the code: an int's low byte, or the double-tap payload's first */
+    printf("notify %d/%u\n", ((const uint8_t *) data)[0], len); /* the code: an int's low byte, or the double-tap payload's first */
     return 0;
 }
 
@@ -176,5 +189,6 @@ int main(void)
         }
         fflush(stdout);
     }
+    printf("refs %d\n", refs);
     return 0;
 }
