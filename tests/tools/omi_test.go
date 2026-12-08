@@ -231,6 +231,16 @@ func TestOmiQuestionReadsSkillAndLiveState(t *testing.T) {
 		t.Fatal("the band does not tell the agent to load a skill with the owner's question")
 	}
 	// Each load's reader: the first reader request after the agent's call.
+	// A citation of the pinned Omi commit, as the skill writes it (n.firmware C6).
+	pin, err := os.ReadFile(filepath.Join("..", "..", "firmware", "omi.pin"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, commit, ok := strings.Cut(string(pin), "\nOMI_COMMIT=")
+	if !ok || len(commit) < 7 {
+		t.Fatal("firmware/omi.pin names no OMI_COMMIT")
+	}
+	cite := "omi@" + commit[:7]
 	for i, want := range []string{`"battery":41`, `"battery":40`} {
 		var got string
 		for _, r := range subs {
@@ -239,7 +249,7 @@ func TestOmiQuestionReadsSkillAndLiveState(t *testing.T) {
 				break
 			}
 		}
-		for _, w := range []string{questions[i], want, `"model":"Omi CV 1"`, `"state":"live"`, "omi@2fd0a9d", "DOUBLE_TAP_WINDOW 600", "## How to answer"} {
+		for _, w := range []string{questions[i], want, `"model":"Omi CV 1"`, `"state":"live"`, cite, "DOUBLE_TAP_WINDOW 600", "## How to answer"} {
 			if !strings.Contains(got, w) {
 				t.Fatalf("the reader of load %d lacks %s:\n%.600s", i+1, w, got)
 			}
