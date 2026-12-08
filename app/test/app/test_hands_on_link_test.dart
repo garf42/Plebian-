@@ -27,7 +27,7 @@ void main() {
       return null;
     });
     final m = await model(FakeApi(routes));
-    await t.pumpWidget(host(m, const ArchivePage()));
+    await t.pumpWidget(host(m, const ArchivePage(), tuned: still));
     await t.pumpAndSettle();
     final open = find.byWidgetPredicate((w) => w is Act && w.label.startsWith('${S.open}: '));
     expect(open, findsOneWidget, reason: 'only the change with a link has the open circle');

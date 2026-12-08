@@ -87,7 +87,7 @@ void main() {
     bool? paired;
     await t.pumpWidget(MaterialApp(
       theme: theme(),
-      builder: (context, child) => Stage(scene: Scene(), child: child!),
+      builder: (context, child) => Stage(scene: Scene(), tuned: still, child: child!),
       home: Pairing(vault: vault, signer: FakeSigner(), child: PairPage(onPaired: (ok) => paired = ok)),
     ));
     await t.pumpAndSettle();

@@ -135,6 +135,7 @@ Read the omi skill (Rules) first: every fact about the Omi itself (turning it on
 - Health, read by the owner in the app: **Settings** → **System**: **Server** shows the tag and commit, **Storage** free space and days left, **Model** `answered` with a time once a reply has come, **Backup** and **Restore** the last backup and its drill once Backups is set.
 - `phone.play`: once a conversation has landed, a tap opened on the day page shows a play circle beside the stretch around it; tapped, it plays on the phone.
 - `phone.notify`: a message the agent starts on its own (a question about a voice, something the owner asked to be reminded of) raises a notification with the app closed; tapping it opens **Chat** at that message. Ask about it whenever the first one has come; until then it stays open.
+- `phone.shadows`: on **Chat**, the owner watches the floor around the boxes for a minute. The stage's day passes in 48 s: through its daylight the boxes cast coloured shadows that move with its sun, and none at its night; from April into September few show at the stage's noon, so they watch its morning and evening too. It passes if they see them and the page scrolls without stutter meanwhile; otherwise `seen` holds which of the two it was.
 - Errors, if any: `sudo journalctl _UID=$(id -u plebian) --since -15min --no-pager -o cat` (the server) and `_UID=$(id -u plebian-tools)` (the tools runner).
 
 ## 8. Mail

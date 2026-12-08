@@ -42,7 +42,7 @@ void main() {
     phone(t);
     final api = _HeldApi();
     final m = await model(api);
-    await t.pumpWidget(host(m, const Shell()));
+    await t.pumpWidget(host(m, const Shell(), tuned: still));
     await t.pumpAndSettle();
     m.composer.text = 'first';
     final id = m.send()!;
@@ -60,7 +60,7 @@ void main() {
     phone(t);
     final api = _HeldApi()..lose = true;
     final m = await model(api);
-    await t.pumpWidget(host(m, const Shell()));
+    await t.pumpWidget(host(m, const Shell(), tuned: still));
     // A live link: the echo comes on a stream already up, so it retries nothing itself.
     api.socks['/v1/events']!.push(jsonEncode({'id': '8', 'type': 'presence', 'working': false}));
     await t.pumpAndSettle();
@@ -82,7 +82,7 @@ void main() {
     phone(t);
     final api = _HeldApi();
     final m = await model(api);
-    await t.pumpWidget(host(m, const Shell()));
+    await t.pumpWidget(host(m, const Shell(), tuned: still));
     await t.pumpAndSettle();
     m.composer.text = 'first';
     final id = m.send()!;

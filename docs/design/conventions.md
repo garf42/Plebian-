@@ -207,7 +207,7 @@
 - **Day and night:** daylight, twilight and moonlight are all modelled. In low light, the ink colour shifts the way human eyes shift colour in the dark.
 - **Every content box declares its kind** (clear, orange, blue, green, yellow, red) so it is lit and casts a shadow. A new colour's absorption is derived the same way. The vivid composer is lit but casts no tower shadow.
 - **Tuned values to carry over:**
-  - live clock off; hour 5.25; day-cycle off; latitude 1
+  - live clock off; hour 5.25; day-cycle on; latitude 1
   - tower height 76; sun distance 850; lamp size 50
   - glass opacity 0; shadow colour 40%; shadow pixel 2
   - transition 0.45; curl 120; density 100%

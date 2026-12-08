@@ -90,7 +90,18 @@ jobs:
           FIXTURE_BIN: ${{ runner.temp }}/fixture
           SPEECH_DIR: ${{ runner.temp }}/speech
           RESTIC_BIN: ${{ runner.temp }}/restic
-        run: cd app && flutter pub get && flutter analyze && TZ=UTC flutter test
+        run: |
+          cd app
+          flutter pub get
+          flutter analyze
+          TZ=UTC flutter test
+          # In UTC a midnight or a meridian of the wrong zone does not show (n.app D49): the
+          # cycling day's noon again in the zone farthest from UTC (UTC+14) and in one a
+          # quarter-hour off the whole hours (UTC+5:45, no offset change in the year). The test
+          # holds the offset named here against the one it runs in: a TZ the runner does not
+          # know reads as UTC without a word.
+          ZONE_MINUTES=840 TZ=Etc/GMT-14 flutter test test/app/look_test.dart --plain-name 'the cycling day reaches noon when the sun stands highest'
+          ZONE_MINUTES=345 TZ=Asia/Kathmandu flutter test test/app/look_test.dart --plain-name 'the cycling day reaches noon when the sun stands highest'
       # The app halves' own demons (n.proof D26 in the app, D27 in the Omi simulator, D33 in
       # SeamChecks), the app's SMP codec's (n.firmware D12, read by the seam's firmware
       # update) and the device layer's tap during the link's setup (n.app_device D9, its one

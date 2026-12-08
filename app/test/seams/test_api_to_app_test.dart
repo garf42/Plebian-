@@ -84,7 +84,7 @@ void main() {
       phone(t);
       final m = await model(FakeApi(l!.routes));
       realScreens(l!)[name]!.$2?.call(m);
-      await t.pumpWidget(host(m, realScreens(l!)[name]!.$1()));
+      await t.pumpWidget(host(m, realScreens(l!)[name]!.$1(), tuned: still));
       await t.pumpAndSettle();
       await expandAll(t);
       final words = <String>{};

@@ -35,7 +35,7 @@ void main() {
   testWidgets("chat: today's row on top, then the thread, the owner's words with their quote, the cart, and the composer", (t) async {
     phone(t);
     final m = await model(FakeApi());
-    await t.pumpWidget(host(m, const Shell()));
+    await t.pumpWidget(host(m, const Shell(), tuned: still));
     await t.pumpAndSettle();
     expect(find.text('SUNDAY'), findsOneWidget);
     expect(find.text('NOV 15'), findsOneWidget, reason: "the day row's date, as Journal shows it");
@@ -60,7 +60,7 @@ void main() {
   testWidgets('the cart opens on its full view, which offers only discussion', (t) async {
     phone(t);
     final m = await model(FakeApi());
-    await t.pumpWidget(host(m, const Shell()));
+    await t.pumpWidget(host(m, const Shell(), tuned: still));
     await t.pumpAndSettle();
     act(t, (l) => l == '${S.open}: lumberyard.example/cart').onTap();
     await t.pumpAndSettle();
@@ -77,7 +77,7 @@ void main() {
   testWidgets('discussing an item quotes it in its own colour', (t) async {
     phone(t);
     final m = await model(FakeApi());
-    await t.pumpWidget(host(m, const Shell()));
+    await t.pumpWidget(host(m, const Shell(), tuned: still));
     await t.pumpAndSettle();
     act(t, (l) => l.startsWith('${S.answer}: Who is')).onTap();
     await t.pumpAndSettle();
@@ -91,7 +91,7 @@ void main() {
   testWidgets('the day page: header, the entry, claims, then taps and messages in time order, the heard door', (t) async {
     phone(t);
     final m = await model(FakeApi());
-    await t.pumpWidget(host(m, const DayPage('2026-11-15')));
+    await t.pumpWidget(host(m, const DayPage('2026-11-15'), tuned: still));
     await t.pumpAndSettle();
     double top(Finder f) => t.getRect(f).top;
     final order = [
@@ -112,7 +112,7 @@ void main() {
     phone(t);
     final m = await model(FakeApi());
     m.setTab(1);
-    await t.pumpWidget(host(m, const Shell()));
+    await t.pumpWidget(host(m, const Shell(), tuned: still));
     await t.pumpAndSettle();
     expect(find.descendant(of: find.byType(JournalPane), matching: find.text('Dale quoted the culvert pipe.')), findsOneWidget, reason: "Sunday's line");
     m.search.text = 'culvert';
@@ -137,7 +137,7 @@ void main() {
     m
       ..setTab(4)
       ..toggleSection('proposals');
-    await t.pumpWidget(host(m, const Shell()));
+    await t.pumpWidget(host(m, const Shell(), tuned: still));
     await t.pumpAndSettle();
     expect(find.descendant(of: find.byType(CountBadge), matching: find.text('3')), findsOneWidget);
     expect(find.text('Search could suggest the taps near a day you open.'), findsNothing, reason: 'decided items are in the archive');
@@ -163,7 +163,7 @@ void main() {
     m
       ..setTab(4)
       ..toggleSection('proposals');
-    await t.pumpWidget(host(m, const Shell()));
+    await t.pumpWidget(host(m, const Shell(), tuned: still));
     await t.pumpAndSettle();
     ((api.routes['GET /v1/week']! as Map)['brief'] as List).cast<Map>().firstWhere((b) => b['id'] == 'p1')['state'] = 'approved';
     m.refresh();
@@ -180,7 +180,7 @@ void main() {
     phone(t);
     final scene = Scene();
     final m = await model(FakeApi());
-    await t.pumpWidget(host(m, const Shell(), scene: scene));
+    await t.pumpWidget(host(m, const Shell(), scene: scene, tuned: still));
     await t.pumpAndSettle();
     final ids = {for (final b in scene.bodies) b.id};
     expect(ids, containsAll(['days:2026-11-15', 'chat:comp']), reason: "today's row is Journal's Sunday row");
@@ -199,7 +199,7 @@ void main() {
     phone(t);
     final m = await model(FakeApi());
     m.setTab(1);
-    await t.pumpWidget(host(m, const Shell()));
+    await t.pumpWidget(host(m, const Shell(), tuned: still));
     await t.pumpAndSettle();
     m.openAt('1');
     await t.pumpAndSettle();
@@ -217,7 +217,7 @@ void main() {
     m
       ..on({...omiLive, 'battery': 66, 'charging': true})
       ..setTab(3);
-    await t.pumpWidget(host(m, const Shell()));
+    await t.pumpWidget(host(m, const Shell(), tuned: still));
     await t.pumpAndSettle();
     expect(find.text('LIVE · CHARGING'), findsOneWidget);
     expect(find.text('66%'), findsNothing, reason: "the dock's held level is not the battery's");
@@ -237,12 +237,12 @@ void main() {
     phone(t);
     final m = await model(FakeApi());
     screens['Omi']!.$2!(m);
-    await t.pumpWidget(host(m, const Shell()));
+    await t.pumpWidget(host(m, const Shell(), tuned: still));
     await t.pumpAndSettle();
     expect(find.text('FIRMWARE'), findsOneWidget, reason: "the head's row only: this release carries no package");
     final f = await model(FakeApi());
     screens['Omi, firmware']!.$2!(f);
-    await t.pumpWidget(host(f, const Shell()));
+    await t.pumpWidget(host(f, const Shell(), tuned: still));
     await t.pumpAndSettle();
     expect(find.text('FIRMWARE'), findsNWidgets(2), reason: "the head's row and the card");
     // Below Omi's app's battery line, on the charger: Omi's app updates (n.firmware D13).
@@ -261,7 +261,7 @@ void main() {
   testWidgets('the nav marks the current page and moves between them', (t) async {
     phone(t);
     final m = await model(FakeApi());
-    await t.pumpWidget(host(m, const Shell()));
+    await t.pumpWidget(host(m, const Shell(), tuned: still));
     await t.pumpAndSettle();
     await t.tap(find.bySemanticsLabel(S.menu));
     await t.pumpAndSettle();
@@ -276,7 +276,7 @@ void main() {
       phone(t, textScale: scale);
       final m = await model(FakeApi()); // its open tasks put their dot after TASKS
       m.toggleNav();
-      await t.pumpWidget(host(m, const Shell()));
+      await t.pumpWidget(host(m, const Shell(), tuned: still));
       await t.pumpAndSettle();
       double h(String label) => t.getRect(find.descendant(of: find.byType(NavPill), matching: find.text(label.toUpperCase()))).height;
       for (final label in const [S.journal, S.tasks, S.omi]) {
@@ -299,13 +299,13 @@ void main() {
       phone(t);
       final a = await model(FakeApi());
       prep?.call(a);
-      await t.pumpWidget(host(a, screen()));
+      await t.pumpWidget(host(a, screen(), tuned: still));
       await t.pumpAndSettle();
       final first = tree(t);
       await t.pumpWidget(const SizedBox());
       final b = await model(FakeApi());
       prep?.call(b);
-      await t.pumpWidget(host(b, screen()));
+      await t.pumpWidget(host(b, screen(), tuned: still));
       await t.pumpAndSettle();
       expect(tree(t), first);
     });
@@ -314,7 +314,7 @@ void main() {
       phone(t, textScale: 2);
       final m = await model(FakeApi());
       prep?.call(m);
-      await t.pumpWidget(host(m, screen()));
+      await t.pumpWidget(host(m, screen(), tuned: still));
       await t.pumpAndSettle();
       expect(t.takeException(), isNull, reason: 'no overflow');
       for (final e in find.byType(Act).evaluate().toList()) {

@@ -6,6 +6,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:plebian/ui/kit.dart';
+import 'package:plebian/ui/motion.dart';
 import 'package:plebian/ui/shape.dart';
 import 'package:plebian/ui/shell.dart';
 
@@ -14,16 +15,29 @@ import '../support/fakes.dart';
 /// Where a box is drawn on the stage: its centre.
 Offset at(GlassState g) => Offset(g.body.x + g.body.ox, g.body.y + g.body.oy);
 
+/// pumpAndSettle, its step and its timeout, for a stage whose day cycles (its
+/// ticker never stops): frames until no body moves and nothing but that
+/// ticker asks for one.
+Future<void> rest(WidgetTester t, Scene scene) async {
+  final end = t.binding.clock.now().add(const Duration(minutes: 10));
+  do {
+    await t.pump(const Duration(milliseconds: 100));
+    if (t.binding.clock.now().isAfter(end)) fail('the bodies never rest');
+  } while (World.moving([for (final g in scene.glass) if (g.moves) g.body]) || t.binding.transientCallbackCount > 1);
+}
+
 void main() {
+  // At the artifact's own look: the day cycles under the motion.
   testWidgets('going up the ranking: the page left blows off leftward, the page arrived at curls in from the right and rests home', (t) async {
     phone(t);
     final scene = Scene();
     final m = await model(FakeApi());
     await t.pumpWidget(host(m, const Shell(), scene: scene));
-    await t.pumpAndSettle();
+    await rest(t, scene);
+    expect(t.binding.transientCallbackCount, 1, reason: 'the day cycles');
     final vw = t.view.physicalSize.width / t.view.devicePixelRatio;
     final chat = [for (final g in scene.glass) if (g.moves && g.layer?.name == 'chat' && g.body.alive && !g.float) g];
-    final rest = {for (final g in chat) g: at(g)};
+    final home = {for (final g in chat) g: at(g)};
     expect(chat, isNotEmpty);
     m.setTab(4);
     await t.pump();
@@ -40,9 +54,9 @@ void main() {
       await t.pump(const Duration(milliseconds: 16));
     }
     for (final g in chat.where((g) => g.body.alive)) {
-      expect(at(g).dx, lessThan(rest[g]!.dx), reason: '${g.id} is blown leftward');
+      expect(at(g).dx, lessThan(home[g]!.dx), reason: '${g.id} is blown leftward');
     }
-    await t.pumpAndSettle();
+    await rest(t, scene);
     for (final g in settings) {
       expect(g.body.mode, 0);
       expect((g.body.x, g.body.y, g.body.a), (g.body.hx0, g.body.hy0, 0.0), reason: '${g.id} rests exactly home');
@@ -55,7 +69,7 @@ void main() {
     phone(t);
     final scene = Scene();
     final m = await model(FakeApi());
-    await t.pumpWidget(host(m, const Shell(), scene: scene));
+    await t.pumpWidget(host(m, const Shell(), scene: scene, tuned: still));
     await t.pumpAndSettle();
     final was = scene.glass.firstWhere((g) => g.id == 'days:2026-11-15' && g.layer?.name == 'chat');
     final from = at(was);
@@ -73,7 +87,7 @@ void main() {
     phone(t);
     final scene = Scene();
     final m = await model(FakeApi());
-    await t.pumpWidget(host(m, const Shell(), scene: scene));
+    await t.pumpWidget(host(m, const Shell(), scene: scene, tuned: still));
     await t.pumpAndSettle();
     final comp = scene.glass.firstWhere((g) => g.id == 'chat:comp');
     await t.enterText(find.byType(TextField).first, 'the gravel goes by the culvert');
@@ -93,7 +107,7 @@ void main() {
     final scene = Scene();
     final m = await model(FakeApi());
     m.setTab(4);
-    await t.pumpWidget(host(m, const Shell(), scene: scene));
+    await t.pumpWidget(host(m, const Shell(), scene: scene, tuned: still));
     await t.pumpAndSettle();
     GlassState box(String id) => scene.glass.firstWhere((g) => g.id == id && g.layer?.name == 'settings');
     final model0 = box('set:h:model'), pair = box('set:h:pair');
@@ -118,7 +132,7 @@ void main() {
       ..setTab(4)
       ..toggleSection('proposals');
     final scene = Scene();
-    await t.pumpWidget(host(m, const Shell(), scene: scene));
+    await t.pumpWidget(host(m, const Shell(), scene: scene, tuned: still));
     await t.pumpAndSettle();
     ((api.routes['GET /v1/week']! as Map)['brief'] as List).cast<Map>().firstWhere((b) => b['id'] == 'p1')['state'] = 'approved';
     m.refresh();
@@ -147,9 +161,9 @@ void main() {
     addTearDown(t.platformDispatcher.clearAccessibilityFeaturesTestValue);
     final scene = Scene();
     final m = await model(FakeApi());
-    await t.pumpWidget(host(m, const Shell(), scene: scene));
+    await t.pumpWidget(host(m, const Shell(), scene: scene, tuned: still));
     await t.pumpAndSettle();
-    void still(String when) {
+    void inPlace(String when) {
       for (final g in scene.glass.where((g) => g.moves && g.body.alive && g.box != null)) {
         expect(g.transform(g.box!.size), isNull, reason: '${g.id ?? g.kind.name} moved $when');
         expect(g.body.mode, 0, reason: '${g.id ?? g.kind.name} moving $when');
@@ -165,7 +179,7 @@ void main() {
       step.$2();
       for (var i = 0; i < 20; i++) {
         await t.pump(const Duration(milliseconds: 16));
-        still(step.$1);
+        inPlace(step.$1);
       }
     }
   });

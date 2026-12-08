@@ -10,6 +10,7 @@
 import 'dart:math';
 import 'dart:ui' as ui;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 
 import 'kit.dart';
@@ -36,12 +37,26 @@ typedef V3 = List<double>;
 
 /// The light of the scene at one moment.
 class Light {
-  Light._(this.illum, this.sc, this.sk, this.beta, this.lzc, this.sun, this.look);
+  Light._(this.illum, this.sc, this.sk, this.beta, this.lzc, this.sun, this.look, this.hour, this.altitude);
   final V3 illum, sc, sk;
   final double beta, lzc;
 
   /// The tuned settings it was computed under.
   final Look look;
+
+  /// The hour of the day it lights (0 to 24).
+  final double hour;
+
+  /// The sun's refracted altitude in degrees, which picks the light's regime.
+  final double altitude;
+
+  /// The clock the light reads its day and hour from. A test pins the day:
+  /// the sun's path moves with the date.
+  @visibleForTesting
+  static DateTime Function() clock = DateTime.now;
+
+  /// The light at the clock's instant.
+  factory Light.now(Look look, Size view, {Duration cycle = Duration.zero}) => Light.at(clock(), look, view, cycle: cycle);
 
   /// Tower height, the lamp's size, glass opacity and shadow colour (0..1).
   double get h => look.towerHeight;
@@ -68,7 +83,7 @@ class Light {
   factory Light.at(DateTime now, Look look, Size view, {Duration cycle = Duration.zero}) {
     var ms = now.millisecondsSinceEpoch;
     final midnight = DateTime(now.year, now.month, now.day).millisecondsSinceEpoch;
-    if (look.dayCycle) {
+    if (look.cycleDay) {
       ms = midnight + ((cycle.inMicroseconds / 1000 * 1800 + 5 * 3600000) % 86400000).round();
     } else if (!look.liveClock) {
       ms = midnight + (look.hour * 3600000).round();
@@ -132,7 +147,7 @@ class Light {
     final illum = _v((k) => yt * (kap * ck[k] + (1 - kap) * ca[k]) / 0.838);
     final beta = 1 - _ss(-2, 0.6, log(0.838 * y / pi) / ln10);
     final sun = (vw / 2 + rh * sin(az), vh / 2 - rh * cos(az), hl);
-    return Light._(illum, sc, sk, beta, lzc, sun, look);
+    return Light._(illum, sc, sk, beta, lzc, sun, look, (ms - midnight) / 3600000, h);
   }
 
   /// The ink shift in low light: toward a blue-tinted grey of scotopic luminance.
@@ -436,14 +451,16 @@ Color _premixed(Color a, Color b, double t) {
   return Color.from(alpha: al, red: ch(a.r, b.r), green: ch(a.g, b.g), blue: ch(a.b, b.b));
 }
 
-/// The scene's light, ticking as the Look says (the Stage provides it).
+/// The scene's light, ticking as the Look says (the Stage provides it). What
+/// is lit listens to it and repaints; nothing is rebuilt or laid out when the
+/// light moves.
 class LightScope extends InheritedWidget {
   const LightScope({super.key, required this.light, required super.child});
-  final Light light;
+  final ValueListenable<Light> light;
 
-  static Light of(BuildContext c) =>
+  static ValueListenable<Light> of(BuildContext c) =>
       c.dependOnInheritedWidgetOfExactType<LightScope>()?.light ??
-      Light.at(DateTime.now(), look, MediaQuery.maybeSizeOf(c) ?? const Size(390, 844));
+      ValueNotifier(Light.now(look, MediaQuery.maybeSizeOf(c) ?? const Size(390, 844)));
 
   @override
   bool updateShouldNotify(LightScope old) => old.light != light;

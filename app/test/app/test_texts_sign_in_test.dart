@@ -32,7 +32,7 @@ void main() {
     final m = await model(api);
     screens['Settings, open']!.$2!(m);
     final nav = NavLog();
-    await t.pumpWidget(host(m, screens['Settings, open']!.$1(), nav: nav));
+    await t.pumpWidget(host(m, screens['Settings, open']!.$1(), nav: nav, tuned: still));
     await t.pumpAndSettle();
     await expandAll(t);
     final connect = find.byWidgetPredicate((w) => w is Act && w.label == '${S.connect} ${S.texts.toLowerCase()}');
@@ -58,7 +58,7 @@ void main() {
     final api = FakeApi();
     final m = await model(api);
     screens['Settings, open']!.$2!(m);
-    await t.pumpWidget(host(m, screens['Settings, open']!.$1()));
+    await t.pumpWidget(host(m, screens['Settings, open']!.$1(), tuned: still));
     await t.pumpAndSettle();
     await expandAll(t);
     final field = t.widget<Field>(find.byWidgetPredicate((w) => w is Field && w.label == S.cookies));
@@ -79,7 +79,7 @@ void main() {
     }
     final m = await model(FakeApi(routes));
     screens['Settings, open']!.$2!(m);
-    await t.pumpWidget(host(m, screens['Settings, open']!.$1()));
+    await t.pumpWidget(host(m, screens['Settings, open']!.$1(), tuned: still));
     await t.pumpAndSettle();
     await expandAll(t);
     expect(find.byWidgetPredicate((w) => w is Act && w.label == '${S.connect} ${S.texts.toLowerCase()}'), circle);
@@ -95,9 +95,9 @@ void main() {
     phone(t);
     final api = _ClosingApi();
     final m = await model(api);
-    await t.pumpWidget(host(m, const BrowserPage(signIn: 'texts')));
+    await t.pumpWidget(host(m, const BrowserPage(signIn: 'texts'), tuned: still));
     await t.pumpAndSettle();
-    await t.pumpWidget(host(m, const SizedBox()));
+    await t.pumpWidget(host(m, const SizedBox(), tuned: still));
     await t.pumpAndSettle();
     expect(t.takeException(), isNull);
   });
