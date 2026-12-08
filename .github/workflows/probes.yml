@@ -2,8 +2,9 @@ name: probes
 
 on:
   push:
-    # and the code the in-use probes call the dependencies through, and the pins in go.mod
-    paths: ['tests/probes/**', 'tests/demons/n.proof-D31.patch', '.github/workflows/probes.yml', 'go.mod', 'server/speech/**', 'server/tools/sandbox.go', 'server/feeds/mail.go', 'server/feeds/calendar.go', 'server/api/tailnet.go', 'server/store/s3.go', 'server/models/models.go']
+    # and the code the in-use probes call the dependencies through, and the pins in go.mod and
+    # firmware/omi.pin
+    paths: ['tests/probes/**', 'firmware/omi.pin', 'tests/demons/n.proof-D31.patch', '.github/workflows/probes.yml', 'go.mod', 'server/speech/**', 'server/tools/sandbox.go', 'server/feeds/mail.go', 'server/feeds/calendar.go', 'server/api/tailnet.go', 'server/store/s3.go', 'server/models/models.go']
   workflow_dispatch:
 
 permissions:

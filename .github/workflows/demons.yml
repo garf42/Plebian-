@@ -114,13 +114,14 @@ jobs:
         run: tests/demons/kill.sh fail
 
   # Demons whose kill test is firmware/build.sh: the job passes only when build.sh refuses the
-  # tree with the demon installed at its commit check or its cmp (the oracle's copies against
-  # the pinned tag), before anything is built.
+  # tree with the demon installed at its commit check, its cmp (the oracle's copies against
+  # the pinned tag) or its check of the omi skill's cited paths against the tag's tree, before
+  # anything is built.
   firmware:
     strategy:
       fail-fast: false
       matrix:
-        demon: [n.firmware-D11]
+        demon: [n.firmware-D11, n.firmware-D21]
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -135,5 +136,5 @@ jobs:
           echo "## ${{ matrix.demon }} → firmware/build.sh" >> "$GITHUB_STEP_SUMMARY"
           tail -3 run.log | tee -a "$GITHUB_STEP_SUMMARY"
           if [ $code -eq 0 ]; then echo "build.sh passed with the demon installed"; exit 1; fi
-          grep -E ' differ: |, not the pinned ' run.log || { echo "build.sh failed, but not at its commit check or cmp"; exit 1; }
+          grep -E ' differ: |, not the pinned |^the omi skill cites .* does not have$' run.log || { echo "build.sh failed, but not at its commit check, cmp or cited paths"; exit 1; }
           echo "red, as it must be (exit $code)"

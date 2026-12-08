@@ -80,3 +80,15 @@ func TestFirmwareToProof(t *testing.T) {
 		}
 	}
 }
+
+// n.proof D98: the pin's probe reads firmware/omi.pin, so a push that moves the pin runs the
+// probes workflow and the move's own probe result is CI's, not a hand's.
+func TestPinMoveRunsItsProbe(t *testing.T) {
+	if !strings.Contains(read(t, "../probes/firmware/probe_pin.sh"), `. "$repo/firmware/omi.pin"`) {
+		t.Fatal("the pin's probe no longer reads firmware/omi.pin")
+	}
+	paths := regexp.MustCompile(`(?m)^  push:\n(?:    #.*\n)*    paths: \[(.*)\]$`).FindStringSubmatch(read(t, "../../.github/workflows/probes.yml"))
+	if paths == nil || !strings.Contains(paths[1], "'firmware/omi.pin'") {
+		t.Fatal("a push moving firmware/omi.pin does not run the probes workflow")
+	}
+}

@@ -19,6 +19,7 @@ spec: PL-01 … PL-09 (what each screen reads and writes); AG-05 (owner channel,
 - a version endpoint reports the commit the server was built from
 - the event stream carries notifications for every message the agent starts, and the ribbon's live speech minutes
 - each offline file is acknowledged to the app with its sha256 only once it is durable in the blob store
+- the release's Omi firmware package, its `bootloaders` included, is answered only to a request naming a bootloader digest the package names; every other request reads as a release carrying none; the live state's firmware_package carries the package's bootloaders, an empty list for none (G291)
 
 ## oracle
 type: relational

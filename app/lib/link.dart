@@ -500,9 +500,12 @@ class Link {
   /// null otherwise. The card shows it and the install starts from it.
   FirmwareOffer? get firmware {
     final f = _offer;
-    if (f == null || f.installing) return f;
-    return f.link == _links && omiConnected && f.bootloaders.contains(omi?.bootloader) ? f : null;
+    return f == null || f.installing || _stands(f) ? f : null;
   }
+
+  /// Whether [f] can go to the Omi now: made on the link up now, and naming the bootloader this
+  /// link measured.
+  bool _stands(FirmwareOffer f) => f.link == _links && omiConnected && f.bootloaders.contains(omi?.bootloader);
 
   /// What Omi's app asks Omi's servers for, asked of the owner's server with the linked Omi's
   /// measured bootloader (Omi_CV1_v3.0.26 app/lib/backend/http/api/device.dart sends
@@ -549,6 +552,9 @@ class Link {
     _changed.add(null);
     try {
       final images = [for (final im in f.images) FirmwareImage(im.index, im.hash, await api.bytes('/v1/firmware/images/${im.index}'))];
+      // The images took time to come: the link the offer was made on can have dropped and
+      // another come up, measuring anew. Nothing goes up on a link the offer does not stand on.
+      if (!_stands(f)) throw StateError('the link changed');
       final back = Completer<void>();
       var dropped = false;
       final sub = d.t.connection.listen((up) {

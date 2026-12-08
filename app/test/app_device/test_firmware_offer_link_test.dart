@@ -4,6 +4,7 @@
 // Omi_CV1_v3.0.26 app/lib/services/devices/firmware_device_session.dart isCurrent).
 import 'dart:async';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:plebian/api.dart';
@@ -24,6 +25,16 @@ class GateApi extends FakeApi {
       await g.future;
     }
     return super.get(path, query);
+  }
+
+  /// Set, the next image download waits on it, as a slow server's would.
+  Completer<void>? bytesGate;
+  @override
+  Future<Uint8List> bytes(String path) async {
+    final g = bytesGate;
+    bytesGate = null;
+    if (g != null) await g.future;
+    return super.bytes(path);
   }
 }
 
@@ -118,7 +129,11 @@ void main() {
     await link.attachOmi(a);
     await link.checkFirmware();
     expect(link.firmware, isNotNull);
+    api.down = true; // no answer from the server to redraw the page: the drop itself must
+    final told = link.changed.first;
     a.setConnected(false);
+    await told.timeout(const Duration(seconds: 1), onTimeout: () => fail('the drop told no one, so the card stays drawn'));
+    api.down = false;
     await _settle();
     expect(link.omiConnected, isFalse);
     expect(link.firmware, isNull, reason: 'the offer was made on the link that dropped');
@@ -165,4 +180,34 @@ void main() {
     await link.installFirmware();
     expect(smp.asked, isEmpty, reason: 'an unknown loader');
   });
+
+  // n.app_device D22 kill test: the images take time to come, and the link the offer was made on
+  // can drop and another come up meanwhile, measuring anew.
+  for (final (name, boot) in [
+    ('no bootloader', bootIdentity(buildBootSha256, status: 4)),
+    ('one the offer does not name', bootIdentity('ab' * 32)),
+  ]) {
+    test('nothing goes up when the link drops while the images come and the next measures $name', () async {
+      final api = _api();
+      final (a, smp) = _omi();
+      final link = _link(api);
+      await link.attachOmi(a);
+      await link.checkFirmware();
+      expect(link.firmware, isNotNull);
+      final held = api.bytesGate = Completer<void>();
+      smp.asked.clear();
+      final installed = link.installFirmware();
+      await _settle();
+      a.setConnected(false);
+      await _settle();
+      a.boot = boot;
+      a.setConnected(true);
+      await link.changed.firstWhere((_) => link.omiConnected);
+      await _settle();
+      held.complete();
+      await installed.timeout(const Duration(seconds: 10));
+      expect(_uploads(smp), isEmpty, reason: 'the upload began on a link the offer was not made on');
+      expect(link.firmware, isNull, reason: 'this link measured $name');
+    });
+  }
 }

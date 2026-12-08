@@ -103,7 +103,7 @@ func TestPackageMetaRefusesPolicyWithoutLoaders(t *testing.T) {
 	})
 }
 
-// n.firmware D16: the policy's digests are of what the pendant's 19B10043 reading digests at
+// n.firmware D19: the policy's digests are of what the pendant's 19B10043 reading digests at
 // the tag (the policy's schema 1; the 65536 bytes from address 0, unwritten bytes 0xff:
 // firmware/meta.py REGION); a policy that says otherwise fails the build, since the app
 // would compare its digests with a reading of other bytes.

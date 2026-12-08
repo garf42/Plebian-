@@ -84,11 +84,11 @@ func TestOmiSkillMatchesPin(t *testing.T) {
 	tap, double, long := value(button, `#define TAP_THRESHOLD (\d+)`), value(button, `#define DOUBLE_TAP_WINDOW (\d+)`), value(button, `#define LONG_PRESS_TIME (\d+)`)
 	stated("shorter than "+tap+" ms", "within "+double+" ms", "hold of "+long+" ms", "TAP_THRESHOLD "+tap, "DOUBLE_TAP_WINDOW "+double, "LONG_PRESS_TIME "+long)
 	buzz := value(button, `void turnoff_all\(\)\s*\{[^}]*?play_haptic_milli\((\d+)\);`)
-	stated("Off: hold the button "+long+" ms", "one "+buzz+" ms buzz", "LONG_PRESS_TIME "+long, "turnoff_all play_haptic_milli("+buzz+")")
+	stated("Off: hold the button "+long+" ms ("+ms(long)+")", "one "+buzz+" ms buzz", "LONG_PRESS_TIME "+long, "turnoff_all play_haptic_milli("+buzz+")")
 	// A double-tap while audio streams waits for the frame captured at the tap; a failed send is
 	// retried (button.c notify_double_tap, send_tap).
 	wait, retries, apart := value(button, `\.due = k_uptime_get\(\) \+ \(frame \? (\d+) : 0\)`), value(button, `tap->retries < (\d+)`), value(button, `tap->due = k_uptime_get\(\) \+ (\d+);`)
-	stated("or "+ms(wait)+" after it is recognised at the latest", "up to "+retries+" times, "+apart+" ms apart", "notify_double_tap", "send_tap", "notify_can_retry")
+	stated("or "+ms(wait)+" after it is recognised at the latest", "refuses as busy or full is tried again up to "+retries+" times, "+apart+" ms apart", "notify_double_tap", "send_tap", "notify_can_retry")
 
 	links := value(conf, `(?m)^CONFIG_BT_MAX_CONN=(\d+)`)
 	stated("allows "+links+" connection", "CONFIG_BT_MAX_CONN="+links)
@@ -145,6 +145,7 @@ func TestOmiSkillMatchesPin(t *testing.T) {
 		levels = append(levels, "play_haptic_milli("+m[2]+")")
 		if m[1] == "3" {
 			stated("the long buzz (" + m[2] + " ms)")
+			stated("a double-tap with no phone linked plays the "+m[2]+" ms buzz", "`firmware/long-buzz.patch`")
 		}
 	}
 	if len(levels) != 3 {
@@ -185,7 +186,7 @@ func TestOmiSkillMatchesPin(t *testing.T) {
 	uuid := value(transport, `boot_identity_characteristic_uuid =\s*BT_UUID_INIT_128\(BT_UUID_128_ENCODE\(0x([0-9A-F]+),`)
 	stated("characteristic "+uuid, "a missing or failed reading means unknown, not a bad bootloader", "gatt-map.md", "Installed bootloader identity")
 	stated("whose bootloader the package does not name, or which reports none, is offered nothing: no **Firmware**", "`app/lib/link.dart` checkFirmware")
-	stated("recommend a controlled wired bootloader reflash, or a return where that cannot be done, and no further updates over Bluetooth", "cv1-manufacturing-and-field-recovery.md", `"Fielded stock 3.0.21 units"`)
+	stated("recommend a controlled wired bootloader reflash, or a return where that cannot be done, and no further updates over Bluetooth", "for an owner that goes through Omi's support", "cv1-manufacturing-and-field-recovery.md", `"Fielded stock 3.0.21 units"`)
 
 	// Every Omi citation names the pinned commit; every cited file is named by its path from
 	// the repository's root (the skill's own place in the workspace, library/skills, aside).
