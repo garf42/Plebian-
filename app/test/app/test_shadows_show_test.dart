@@ -9,6 +9,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:plebian/ui/light.dart';
 import 'package:plebian/ui/shape.dart';
 import 'package:plebian/ui/shell.dart';
 import 'package:plebian/ui/stage.dart';
@@ -38,6 +39,7 @@ void main() {
       // ignore: avoid_print
       print('floor at ${r.hour.toStringAsFixed(3)} h: ${r.pixels} pixels, ${r.offPlain} off the plain floor, ${r.seen} past the OKLab JND, ${r.tinted} tinted past it, largest deltaEOK ${r.maxDE.toStringAsFixed(4)}; the frame shows ${r.frameShows} as drawn, ${r.frameOff} off the plain floor, ${r.frameTinted} tinted past the JND');
     }
+    expect(Light.clock(), captureDay, reason: 'the floor is read on the capture\'s day (flutter_test_config.dart)');
     expect(dawn.hour, closeTo(5, 1e-6), reason: 'the day starts at 05:00');
     expect(noon.hour, closeTo(12, 1e-6), reason: 'a day in 48 s');
     expect(st.shadowTowers(), isNotEmpty, reason: 'the chat screen stands boxes on the floor');

@@ -76,16 +76,17 @@ void main() {
     // The reference places the sun for the zone's own meridian (its
     // longitude the zone's offset in minutes ÷ 4), so the sun is highest at
     // 12:00 on the zone's clock less the equation of time (at most 16 min
-    // 33 s, early November). Every whole-hour offset in use, UTC−12 to UTC+14,
-    // through a clock in that zone (the tests run in UTC).
-    for (var o = -12; o <= 14; o++) {
-      final zone = Duration(hours: o), day = DateTime.utc(2026, 11, 30).subtract(zone);
+    // 33 s, early November). Every quarter-hour offset from UTC−12 to UTC+14,
+    // which holds every offset in use, through a clock in that zone (the
+    // tests run in UTC).
+    for (var o = -12 * 60; o <= 14 * 60; o += 15) {
+      final zone = Duration(minutes: o), day = DateTime.utc(2026, 11, 30).subtract(zone);
       var noon = 0, top = -double.infinity;
       for (var m = 0; m < 24 * 60; m++) {
         final l = Light.at(_Zoned(day.add(Duration(minutes: m)), zone), const Look(liveClock: true, cycleDay: false), const Size(390, 844));
         if (l.altitude > top) (top, noon) = (l.altitude, m);
       }
-      expect((noon - 12 * 60).abs(), lessThanOrEqualTo(16 + 33 / 60), reason: 'UTC${o < 0 ? '' : '+'}$o: the sun is highest at ${noon ~/ 60}:${(noon % 60).toString().padLeft(2, '0')}');
+      expect((noon - 12 * 60).abs(), lessThanOrEqualTo(16 + 33 / 60), reason: 'UTC${o < 0 ? '' : '+'}${o / 60}: the sun is highest at ${noon ~/ 60}:${(noon % 60).toString().padLeft(2, '0')}');
     }
   });
 
@@ -93,10 +94,16 @@ void main() {
     // The cycle counts its hours from the zone's own midnight (the
     // reference's setHours(0, 0, 0, 0)) and the sun stands for the zone's
     // meridian, so whatever zone the process runs in the sun is highest at the
-    // cycle's 12:00 less the equation of time. In UTC a midnight or a meridian
+    // cycle's 12:00 less the equation of time, on a day the zone's offset does
+    // not change (on one that does, the reference's midnight and meridian are
+    // an offset apart, and so are the app's). In UTC a midnight or a meridian
     // of the wrong zone does not show: CI runs this test again in the zone
-    // farthest from UTC (UTC+14, app.yml).
+    // farthest from UTC (UTC+14) and in one a quarter-hour off the whole hours
+    // (UTC+5:45), and names the offset it set in ZONE_MINUTES: a TZ the
+    // platform does not know reads as UTC without a word (app.yml).
     final now = DateTime(2026, 11, 30, 12);
+    final set = Platform.environment['ZONE_MINUTES'];
+    if (set != null) expect(now.timeZoneOffset.inMinutes, int.parse(set), reason: 'the zone CI set is the one the test runs in');
     var noon = 0.0, top = -double.infinity;
     for (var m = 0; m < 24 * 60; m++) {
       final l = Light.at(now, look, const Size(390, 844), cycle: Duration(microseconds: (m * 60e6 / 1800).round()));
@@ -108,12 +115,16 @@ void main() {
   test('the app holds one look, the constant: no other is made anywhere in its code', () {
     // PlebianApp's default is `look` (test_pushed_pages_test); with no other
     // Look in lib there is none main(), or anything else the app ships, could
-    // pass in its place.
+    // pass in its place. The class is closed to other libraries and its
+    // constructor is a test's alone outside kit.dart (flutter analyze holds
+    // both); this reads kit.dart itself too: any constructor, named or torn
+    // off, and any subclass, comments aside.
     final made = <String>[];
     for (final f in Directory('lib').listSync(recursive: true).whereType<File>()) {
       if (!f.path.endsWith('.dart')) continue;
       for (final l in f.readAsLinesSync()) {
-        if (RegExp(r'\bLook\(').hasMatch(l)) made.add('${f.path}: ${l.trim()}');
+        final code = l.replaceFirst(RegExp(r'//.*$'), '');
+        if (RegExp(r'\bLook\s*[.(]|\b(extends|implements)\s+Look\b').hasMatch(code)) made.add('${f.path}: ${l.trim()}');
       }
     }
     expect(made, ['lib/ui/kit.dart: const Look({', 'lib/ui/kit.dart: const look = Look();']);

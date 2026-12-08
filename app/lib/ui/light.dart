@@ -50,6 +50,14 @@ class Light {
   /// The sun's refracted altitude in degrees, which picks the light's regime.
   final double altitude;
 
+  /// The clock the light reads its day and hour from. A test pins the day:
+  /// the sun's path moves with the date.
+  @visibleForTesting
+  static DateTime Function() clock = DateTime.now;
+
+  /// The light at the clock's instant.
+  factory Light.now(Look look, Size view, {Duration cycle = Duration.zero}) => Light.at(clock(), look, view, cycle: cycle);
+
   /// Tower height, the lamp's size, glass opacity and shadow colour (0..1).
   double get h => look.towerHeight;
   double get lamp => look.lampSize;
@@ -452,7 +460,7 @@ class LightScope extends InheritedWidget {
 
   static ValueListenable<Light> of(BuildContext c) =>
       c.dependOnInheritedWidgetOfExactType<LightScope>()?.light ??
-      ValueNotifier(Light.at(DateTime.now(), look, MediaQuery.maybeSizeOf(c) ?? const Size(390, 844)));
+      ValueNotifier(Light.now(look, MediaQuery.maybeSizeOf(c) ?? const Size(390, 844)));
 
   @override
   bool updateShouldNotify(LightScope old) => old.light != light;

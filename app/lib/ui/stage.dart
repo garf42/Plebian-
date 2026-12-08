@@ -157,7 +157,7 @@ class StageState extends State<Stage> with SingleTickerProviderStateMixin {
   void _relight() {
     final size = _size;
     if (size == null) return;
-    _light.value = Light.at(DateTime.now(), widget.tuned, size, cycle: _cycle);
+    _light.value = Light.now(widget.tuned, size, cycle: _cycle);
   }
 
   /// The shadow pass last drawn: its frame and its pixels.

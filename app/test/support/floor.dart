@@ -8,6 +8,12 @@ import 'dart:ui' as ui;
 
 import 'package:plebian/ui/stage.dart';
 
+/// The day the floor is read on: the WebGL capture's (app/reference/webgl/
+/// webgl.json's instant), where the shadow pass is the artifact's to one 8-bit
+/// step (engine_parity_test). The sun's path moves with the date, and what
+/// the floor shows at noon with it.
+final captureDay = DateTime(2026, 11, 30, 12);
+
 /// One step of 8-bit sRGB: two renders of the same value can differ by it
 /// once each is rounded to 8 bits.
 const lsb = 1;

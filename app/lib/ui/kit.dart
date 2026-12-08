@@ -11,8 +11,11 @@ import '../strings.dart';
 /// as its prop there (docs/design/reference/App.dc.html data-props;
 /// conventions: Light and material, "Tuned values to carry over"). The day
 /// cycle runs a day in 48 s from 05:00; the hour is the light when it does
-/// not. Everything derived below reads them; none is picked here.
-class Look {
+/// not. Everything derived below reads them; none is picked here. The app
+/// holds one, [look]: the class is closed to other libraries and only a test
+/// may construct another.
+final class Look {
+  @visibleForTesting
   const Look({
     this.density = 100,
     this.transition = .45,
