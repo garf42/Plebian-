@@ -337,7 +337,7 @@ class Link {
     final d = omi;
     omi = null;
     omiConnected = false;
-    firmware = null; // an offer is the Omi's it was made for
+    _offer = null; // an offer is the Omi's it was made for
     _linking = null;
     for (final s in _omiSubs) {
       await s.cancel();
@@ -359,6 +359,7 @@ class Link {
       return; // the link dropped while being set up, or carries no audio: asked again
     }
     if (!identical(omi, d)) return;
+    _links++;
     omiConnected = true;
     _changed.add(null);
     uplink
@@ -373,6 +374,7 @@ class Link {
   void _lost(OmiDevice d) {
     if (!identical(omi, d) || !omiConnected) return;
     omiConnected = false;
+    _changed.add(null); // the offer stood on this link
     unawaited(postOmiState());
     unawaited(_ask(d));
   }
@@ -487,41 +489,49 @@ class Link {
 
   // --- The Omi's firmware (n.firmware) --------------------------------------
 
-  /// The release's firmware package as the Omi page offers it, to the Omi attached when it was
-  /// made; null when there is nothing to offer: the release carries none, no Omi is linked, the
-  /// linked Omi is not the model and firmware revision the package is built from, its measured
-  /// bootloader is not one the package's tag approves (or is unknown), or it already runs the
-  /// package.
-  FirmwareOffer? firmware;
+  /// Links set up so far, whichever Omi (each link is one Omi's): an offer is bound to the one
+  /// it was made on.
+  int _links = 0;
+  FirmwareOffer? _offer;
   bool _installing = false;
 
-  /// What Omi's app asks Omi's servers for, asked of the owner's server, then matched against
-  /// the linked Omi: its DIS model and firmware revision (G004), its installed bootloader's
-  /// measured digest, which must be one of the package's tag's approved loaders (the tag's
-  /// omi/firmware/bootloader/cv1-bootloader-policy.json approved_boot_sha256, served as
-  /// "bootloaders": on another loader an uploaded image can be erased instead of installed,
-  /// Omi_CV1_v3.0.26 omi/firmware/docs/cv1-bootloader.md), and the image it runs.
+  /// The release's firmware package as the Omi page offers it, while it is being installed or
+  /// while it can be: made on the link up now and naming the bootloader this link measured;
+  /// null otherwise. The card shows it and the install starts from it.
+  FirmwareOffer? get firmware {
+    final f = _offer;
+    if (f == null || f.installing) return f;
+    return f.link == _links && omiConnected && f.bootloaders.contains(omi?.bootloader) ? f : null;
+  }
+
+  /// What Omi's app asks Omi's servers for, asked of the owner's server with the linked Omi's
+  /// measured bootloader (Omi_CV1_v3.0.26 app/lib/backend/http/api/device.dart sends
+  /// bootloader_sha256 only when it is valid; an unknown loader asks nothing), then matched
+  /// against the Omi: its DIS model and firmware revision (G004), its bootloader, which must be
+  /// one the package's tag approves (the tag's omi/firmware/bootloader/cv1-bootloader-policy.json
+  /// approved_boot_sha256, served as "bootloaders": on another loader an uploaded image can be
+  /// erased instead of installed, Omi_CV1_v3.0.26 omi/firmware/docs/cv1-bootloader.md), and the
+  /// image it runs. The answer is kept only for the link it was asked on; an install that
+  /// failed stays shown as failed on the offer that follows it.
   Future<void> checkFirmware() async {
-    final d = omi;
-    if (d == null || _installing) return;
+    final d = omi, n = _links;
+    final loader = d?.bootloader;
+    if (d == null || !omiConnected || _installing) return;
     FirmwareOffer? offer;
     try {
-      final f = await api.get('/v1/firmware') as Json;
-      final loader = d.bootloader;
-      if (omiConnected &&
-          f['model'] == d.model &&
-          f['firmware'] == d.firmware &&
-          loader != null &&
-          (f['bootloaders'] as List? ?? const []).contains(loader)) {
-        offer = FirmwareOffer(f);
-        final running = (await d.smp.list()).where((s) => s.active);
-        if (offer.images.every((im) => running.any((s) => s.image == im.index && sameBytes(s.hash, im.hash)))) offer = null;
+      if (loader != null) {
+        final f = await api.get('/v1/firmware', {'bootloader': loader}) as Json;
+        if (f['model'] == d.model && f['firmware'] == d.firmware) {
+          offer = FirmwareOffer(f, n)..failed = _offer?.failed ?? false;
+          final running = (await d.smp.list()).where((s) => s.active);
+          if (offer.images.every((im) => running.any((s) => s.image == im.index && sameBytes(s.hash, im.hash)))) offer = null;
+        }
       }
     } catch (_) {
       offer = null; // no package, no server, or no SMP on this Omi: nothing to install
     }
-    if (_installing) return;
-    firmware = offer;
+    if (_installing || n != _links || !omiConnected) return; // asked on a link gone since
+    _offer = offer;
     _changed.add(null);
   }
 
@@ -530,7 +540,7 @@ class Link {
   /// its image list read afresh; only a running image with the package's hash counts.
   Future<void> installFirmware() async {
     final f = firmware, d = omi;
-    if (f == null || d == null || _installing || !omiConnected || !f.batteryAllows(d.battery, d.charging)) return;
+    if (f == null || d == null || _installing || !f.batteryAllows(d.battery, d.charging)) return;
     _installing = true;
     f
       ..failed = false
@@ -565,7 +575,7 @@ class Link {
       }
       final running = (await d.smp.list()).where((s) => s.active);
       if (!images.every((im) => running.any((s) => s.image == im.index && sameBytes(s.hash, im.hash)))) throw StateError('not installed');
-      firmware = null;
+      _offer = null;
     } catch (_) {
       f
         ..installing = false
@@ -573,8 +583,11 @@ class Link {
     } finally {
       _installing = false;
       _changed.add(null);
-      if (omi != null && omiConnected) unawaited(syncStorage(omi!));
     }
+    // The update restarted the Omi onto a new link (or failed on this one): what can be
+    // installed now is that link's own check's answer.
+    if (f.failed) await checkFirmware();
+    if (omi != null && omiConnected) unawaited(syncStorage(omi!));
   }
 }
 
@@ -586,15 +599,22 @@ const firmwareMinBattery = 30;
 
 /// GET /v1/firmware as the card shows it, with the install's progress.
 class FirmwareOffer {
-  FirmwareOffer(Json j)
+  FirmwareOffer(Json j, this.link)
       : tag = j['tag'] as String? ?? '',
+        bootloaders = [for (final b in j['bootloaders'] as List? ?? const []) if (b is String) b],
         version = j['firmware'] as String? ?? '',
         images = [
           for (final im in (j['images'] as List? ?? const []).cast<Json>())
             (index: (im['image'] as num).toInt(), hash: _hex(im['hash'] as String)),
         ];
   final String tag, version;
+
+  /// The installed-bootloader digests the package's tag approves (64 lowercase hex).
+  final List<String> bootloaders;
   final List<({int index, Uint8List hash})> images;
+
+  /// The link it was made on (Link's count of links set up).
+  final int link;
   bool installing = false, failed = false;
   double progress = 0;
 

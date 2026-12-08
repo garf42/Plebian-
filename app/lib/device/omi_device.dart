@@ -31,6 +31,11 @@ import 'transport.dart';
 const _answerWait = Duration(seconds: 5);
 const _stallWait = Duration(seconds: 15);
 
+/// Omi's app waits 3 s for the installed-bootloader identity and reads none after it
+/// (Omi_CV1_v3.0.26 app/lib/utils/bootloader_fingerprint.dart readBootloaderSha256), so a
+/// pendant that never answers it links all the same and is offered no package.
+const bootloaderReadWait = Duration(seconds: 3);
+
 /// A recording run inside a stored read: the Opus frames as the Omi stored
 /// them, each prefixed by its length (u16 LE) — the body /v1/audio/files
 /// takes — and the device time (ms) of its first frame.
@@ -146,7 +151,7 @@ class OmiDevice {
   Future<void> link() async {
     firmware = utf8.decode(await _tryRead(infoService, firmwareRevision), allowMalformed: true).replaceAll('\u0000', '').trim();
     model = utf8.decode(await _tryRead(infoService, modelNumber), allowMalformed: true).replaceAll('\u0000', '').trim();
-    bootloader = parseBootloaderSha256(await _tryRead(diagnosticsService, bootloaderIdentity));
+    bootloader = parseBootloaderSha256(await _tryRead(diagnosticsService, bootloaderIdentity, bootloaderReadWait));
     _layout = null;
     final c = await _tryRead(omiService, audioCodec);
     if (c.isNotEmpty) codec = c[0];
@@ -179,9 +184,11 @@ class OmiDevice {
     await t.disconnect();
   }
 
-  Future<List<int>> _tryRead(String s, String c) async {
+  /// A read; empty when it fails, or when it takes longer than [within].
+  Future<List<int>> _tryRead(String s, String c, [Duration? within]) async {
     try {
-      return await t.read(s, c);
+      final r = t.read(s, c);
+      return await (within == null ? r : r.timeout(within));
     } catch (_) {
       return const [];
     }

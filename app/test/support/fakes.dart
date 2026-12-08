@@ -50,6 +50,9 @@ class FakeApi implements Api {
   final socks = <String, FakeSock>{};
   final sockQueries = <String, Map<String, String>?>{};
 
+  /// The query of each GET, by path, the last one asked.
+  final queries = <String, Map<String, String>?>{};
+
   /// Every path read (GET, blob, socket), in order.
   final reads = <String>[];
 
@@ -70,6 +73,7 @@ class FakeApi implements Api {
   Future<dynamic> get(String path, [Map<String, String>? query]) async {
     if (down) throw const SocketException('down');
     reads.add(path);
+    queries[path] = query;
     final r = routes['GET $path'];
     if (r == null) throw ApiError(404);
     return jsonDecode(jsonEncode(r));
