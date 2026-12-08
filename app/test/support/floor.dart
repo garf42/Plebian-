@@ -1,7 +1,6 @@
 // What the stage's floor shows: the shadow pass it drew, against the same pass
 // drawn with no towers (the plain lit floor, pixel for pixel, its dither the
-// same), read where no box covers the floor. Shared by the widget test on the
-// host and the integration test on a device.
+// same), read where no box covers the floor.
 import 'dart:math';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
