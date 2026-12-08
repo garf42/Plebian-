@@ -5,7 +5,10 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"encoding/binary"
+	"encoding/hex"
+	"slices"
 	"strconv"
+	"strings"
 	"testing"
 )
 
@@ -96,6 +99,32 @@ func TestParseRefusesWhatIsNoPackage(t *testing.T) {
 		z, m := c()
 		if _, err := Parse(z, m); err == nil {
 			t.Errorf("%s: parsed", name)
+		}
+	}
+}
+
+// The package's JSON names the bootloaders a pendant may run to be offered it, read in the
+// JSON's order; a JSON without the key names none; one naming anything but a SHA-256 in
+// lowercase hex is no package.
+func TestParseReadsBootloaders(t *testing.T) {
+	z := ota(t, map[string][]byte{"omi.signed.bin": signed(3, 0, 24, 0, []byte{1}, false)},
+		`{"format-version":1,"files":[{"image_index":"0","file":"omi.signed.bin"}]}`)
+	a, b := sha256.Sum256([]byte("a")), sha256.Sum256([]byte("b"))
+	d1, d2 := hex.EncodeToString(b[:]), hex.EncodeToString(a[:])
+	with := func(list string) []byte { return []byte(meta[:len(meta)-1] + `,"bootloaders":` + list + `}`) }
+	p, err := Parse(z, with(`["`+d1+`","`+d2+`"]`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(p.Bootloaders, []string{d1, d2}) {
+		t.Fatalf("bootloaders %q; the JSON names %q", p.Bootloaders, []string{d1, d2})
+	}
+	if p, err := Parse(z, []byte(meta)); err != nil || len(p.Bootloaders) != 0 {
+		t.Fatalf("a JSON without bootloaders: %v", err)
+	}
+	for _, bad := range []string{`["` + strings.ToUpper(d1) + `"]`, `["` + d1[:63] + `"]`, `["` + d1 + `\n"]`, `[""]`, `"` + d1 + `"`, `[1]`} {
+		if _, err := Parse(z, with(bad)); err == nil {
+			t.Errorf("bootloaders %s: parsed", bad)
 		}
 	}
 }

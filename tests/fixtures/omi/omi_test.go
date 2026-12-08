@@ -6,11 +6,14 @@ import (
 	"crypto/rand"
 	"encoding/base64"
 	"encoding/binary"
+	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"sync"
 	"testing"
@@ -171,16 +174,18 @@ func TestBelowMinimalMTUAudioGoesToStorage(t *testing.T) {
 	}
 }
 
+// A double tap with no audio streaming is the pinned firmware's 12 bytes (button.c send_tap):
+// the words (2, 0) and a marker of 0, sent at once.
 func TestButtonHapticTimeSync(t *testing.T) {
-	d := device(t, "3.0.24", speech.Codec21, 0)
+	d := device(t, "3.0.26", speech.Codec21, 0)
 	p := attach(t, d)
 	must(t, d.Subscribe(Button))
 	if !d.DoubleTap() {
 		t.Fatal("tap not heard")
 	}
 	evs := p.wait(t, func(evs []Event) bool { return len(on(evs, Button, 0)) == 1 })
-	if v := on(evs, Button, 0)[0]; !bytes.Equal(v, []byte{DoubleTap, 0, 0, 0, 0, 0, 0, 0}) {
-		t.Fatalf("button value %v", v)
+	if v := on(evs, Button, 0)[0]; !bytes.Equal(v, []byte{DoubleTap, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}) {
+		t.Fatalf("button value %v, want the pin's 12 bytes, marker 0", v)
 	}
 	for _, level := range []byte{1, 2, 3} {
 		must(t, d.Write(Haptic, []byte{level}))
@@ -204,13 +209,169 @@ func TestButtonHapticTimeSync(t *testing.T) {
 	if got := binary.LittleEndian.Uint32(v); err != nil || got < sync || got > sync+1 {
 		t.Fatalf("device time %d", got)
 	}
-	if fw, _ := d.Read(FirmwareRev); string(fw) != "3.0.24" {
+	if fw, _ := d.Read(FirmwareRev); string(fw) != "3.0.26" {
 		t.Fatalf("firmware %q", fw)
 	}
 	d.SetRange(false)
 	p.wait(t, func(evs []Event) bool { return evs[len(evs)-1].Op == "disconnected" })
 	if d.DoubleTap() {
 		t.Fatal("a tap out of range reached the phone")
+	}
+}
+
+// The pin's bootloader identity as its firmware serves it (Omi_CV1_v3.0.26 docs/gatt-map.md
+// "Installed bootloader identity", boot_identity.c): by default measured, the release build's
+// loader (cv1-bootloader-policy.json build_boot_sha256); a config gives another loader, another
+// status or none; read only. The release package's JSON names the policy's approved loaders in
+// its order, as firmware/build.sh writes them.
+func TestBootloaderIdentity(t *testing.T) {
+	const release = "6cfd4a70a715c8885dd86db96eb97286590852dd4b0f28d9f7374faad235cad1"
+	head, _ := hex.DecodeString("010101000000000000000100") // schema 1, measured, SHA-256, 0, start 0, length 65536 LE
+	for _, c := range []struct {
+		name string
+		boot []byte
+		want []byte // nil: no such characteristic
+	}{
+		{"default", DefaultConfig().Boot, append(head, must32(t, release)...)},
+		{"unapproved", BootIdentityValue(BootMeasured, strings.Repeat("ab", 32)), append(append([]byte{}, head...), bytes.Repeat([]byte{0xab}, 32)...)},
+		{"not ready", BootIdentityValue(BootNotReady, release), append([]byte{1, 4}, append(head[2:], make([]byte, 32)...)...)},
+		{"none", nil, nil},
+	} {
+		cfg := DefaultConfig()
+		cfg.Boot = c.boot
+		d, err := New(cfg)
+		must(t, err)
+		attach(t, d)
+		v, err := d.Read(BootIdentity)
+		if c.want == nil {
+			if err == nil || err.Error() != ErrNotFound {
+				t.Fatalf("%s: read %x, %v; want %s", c.name, v, err, ErrNotFound)
+			}
+			continue
+		}
+		if err != nil || !bytes.Equal(v, c.want) {
+			t.Fatalf("%s: read %x, %v; want the pin's 44 bytes %x", c.name, v, err, c.want)
+		}
+		if err := d.Write(BootIdentity, []byte{1}); err == nil || err.Error() != ErrWriteNotPermitted {
+			t.Fatalf("%s: write to the bootloader identity: %v", c.name, err)
+		}
+	}
+	base, err := Package(t.TempDir(), DefaultConfig())
+	must(t, err)
+	raw, err := os.ReadFile(base + ".json")
+	must(t, err)
+	var meta struct {
+		Bootloaders []string `json:"bootloaders"`
+	}
+	must(t, json.Unmarshal(raw, &meta))
+	if want := []string{release, "c80cf2fd68b67328c9c7692391a21f87630b266698c2ae9e251967f3e43da086"}; strings.Join(meta.Bootloaders, " ") != strings.Join(want, " ") {
+		t.Fatalf("the package's bootloaders %q, want the policy's approved_boot_sha256 %q", meta.Bootloaders, want)
+	}
+}
+
+// The simulator's loaders are the pin's policy's: ApprovedBootSHA256 its approved_boot_sha256
+// in its order, BuildBootSHA256 its build_boot_sha256, read from the byte copy of the tag's
+// omi/firmware/bootloader/cv1-bootloader-policy.json that firmware/build.sh compares with the
+// tag, so a pin moving the policy turns this red until the simulator follows.
+func TestBootDigestsAreThePinsPolicy(t *testing.T) {
+	raw, err := os.ReadFile("../../firmware/omi/cv1-bootloader-policy.json")
+	must(t, err)
+	var policy struct {
+		Approved []string `json:"approved_boot_sha256"`
+		Build    string   `json:"build_boot_sha256"`
+	}
+	must(t, json.Unmarshal(raw, &policy))
+	if strings.Join(ApprovedBootSHA256, " ") != strings.Join(policy.Approved, " ") || BuildBootSHA256 != policy.Build {
+		t.Fatalf("the simulator's loaders: approved %q, build %s; the pin's policy: approved_boot_sha256 %q, build_boot_sha256 %s",
+			ApprovedBootSHA256, BuildBootSHA256, policy.Approved, policy.Build)
+	}
+}
+
+func must32(t *testing.T, s string) []byte {
+	t.Helper()
+	b, err := hex.DecodeString(s)
+	if err != nil || len(b) != 32 {
+		t.Fatalf("%q is not a SHA-256", s)
+	}
+	return b
+}
+
+// While audio streams, a double tap waits for the frame being captured and follows its last
+// fragment, marked 0x10000 | that fragment's packet number (button.c button_audio_frame,
+// end_checkpoint.h end_checkpoint_marker), across the u16 wrap.
+func TestDoubleTapFollowsItsFrame(t *testing.T) {
+	d := device(t, "3.0.26", speech.Codec21, 0xFFFF-2)
+	d.cfg.FrameInterval = time.Duration(speech.Codec21.FrameMs()) * time.Millisecond
+	p := attach(t, d)
+	d.SetMTU(MinimalPacketSize)
+	must(t, d.Subscribe(AudioData))
+	must(t, d.Subscribe(Button))
+	talked := make(chan struct{})
+	go func() { d.Talk(frames(t, speech.Codec21)[:50]); close(talked) }()
+	p.wait(t, func(evs []Event) bool { return len(on(evs, AudioData, 0)) >= 3 })
+	if !d.DoubleTap() {
+		t.Fatal("tap not heard")
+	}
+	<-talked
+	evs := p.wait(t, func(evs []Event) bool { return len(on(evs, Button, 0)) == 1 })
+	i := 0
+	for evs[i].Char != Button {
+		i++
+	}
+	v, before := evs[i].Value, evs[i-1]
+	if len(v) != 12 || !bytes.Equal(v[:8], []byte{DoubleTap, 0, 0, 0, 0, 0, 0, 0}) || before.Char != AudioData ||
+		binary.LittleEndian.Uint32(v[8:]) != 0x10000|uint32(binary.LittleEndian.Uint16(before.Value)) {
+		t.Fatalf("the tap %v after %s %v: want 12 bytes, (2, 0) and 0x10000 | the packet number of the audio notification before it", v, before.Char, before.Value[:min(3, len(before.Value))])
+	}
+	if next := on(evs, AudioData, i+1); len(next) > 0 && next[0][2] != 0 {
+		t.Fatalf("the tap came inside a frame: the next fragment's index is %d", next[0][2])
+	}
+}
+
+// A double tap waiting for its frame is lost with its link (button.c: each pending tap keeps
+// its own connection, send_tap notifies only that one and does not retry a dead one,
+// button_audio_frame marks 0 unless the frame went on the tap's connection): nothing reaches
+// the phone after the link drops, nor on a link that comes back while the talk goes on.
+func TestDoubleTapLostWithItsLink(t *testing.T) {
+	for _, relink := range []bool{false, true} {
+		t.Run(map[bool]string{false: "dropped", true: "relinked"}[relink], func(t *testing.T) { tapLostWithItsLink(t, relink) })
+	}
+}
+
+func tapLostWithItsLink(t *testing.T, relink bool) {
+	d := device(t, "3.0.26", speech.Codec21, 0)
+	// A frame interval long enough that the link drops well before the frame the tap waits for.
+	d.cfg.FrameInterval = 300 * time.Millisecond
+	p := attach(t, d)
+	subscribe := func() {
+		d.SetMTU(MinimalPacketSize)
+		must(t, d.Subscribe(AudioData))
+		must(t, d.Subscribe(Button))
+	}
+	subscribe()
+	talked := make(chan struct{})
+	go func() { d.Talk(frames(t, speech.Codec21)[:4]); close(talked) }()
+	p.wait(t, func(evs []Event) bool { return len(on(evs, AudioData, 0)) >= 1 })
+	if !d.DoubleTap() {
+		t.Fatal("tap not heard")
+	}
+	d.SetRange(false)
+	if relink {
+		d.SetRange(true)
+		subscribe()
+	}
+	<-talked
+	evs := p.wait(t, func(evs []Event) bool {
+		n := 0
+		for _, e := range evs {
+			if e.Op == "disconnected" || e.Op == "connected" {
+				n++
+			}
+		}
+		return relink && n == 3 || !relink && n == 2
+	})
+	if b := on(evs, Button, 0); len(b) != 0 {
+		t.Fatalf("a tap queued behind a frame reached the phone after its link dropped: %x", b)
 	}
 }
 
@@ -461,5 +622,63 @@ func TestHTTPFace(t *testing.T) {
 	}
 	if _, err := d.Attach(); err == nil {
 		t.Fatal("a second phone attached")
+	}
+}
+
+// POST /control/boot sets what the bootloader identity reads, as another pendant reports it
+// (an unapproved loader, status 2 unreadable, the release build's loader again); a phone reads
+// it at its next link. A body no pendant could report (a status past boot_identity.h's, a
+// digest with any status but measured, a measured status without a well-formed digest) is
+// refused and changes nothing.
+func TestHTTPBootControl(t *testing.T) {
+	d := device(t, "3.0.26", speech.Codec21, 0)
+	srv := httptest.NewServer(Handler(d))
+	defer srv.Close()
+	post := func(path, body string) (int, map[string]any) {
+		resp, err := http.Post(srv.URL+path, "application/json", strings.NewReader(body))
+		must(t, err)
+		defer resp.Body.Close()
+		var out map[string]any
+		_ = json.NewDecoder(resp.Body).Decode(&out)
+		return resp.StatusCode, out
+	}
+	conn, br := wsDial(t, strings.TrimPrefix(srv.URL, "http://"))
+	defer conn.Close()
+	if ev := wsEvent(t, br); ev.Op != "connected" {
+		t.Fatalf("first event %+v", ev)
+	}
+	read := func() []byte {
+		_, out := post("/phone/read", `{"char":"`+BootIdentity+`"}`)
+		v, _ := base64.StdEncoding.DecodeString(fmt.Sprint(out["value"]))
+		return v
+	}
+	other := strings.Repeat("ab", 32)
+	for _, c := range []struct {
+		body string
+		want []byte
+	}{
+		{`{"status":1,"sha256":"` + other + `"}`, BootIdentityValue(BootMeasured, other)},
+		{`{"status":2}`, BootIdentityValue(BootUnreadable, "")},
+		{`{"status":1,"sha256":"` + BuildBootSHA256 + `"}`, DefaultConfig().Boot},
+	} {
+		code, out := post("/control/boot", c.body)
+		got, _ := base64.StdEncoding.DecodeString(fmt.Sprint(out["value"]))
+		if code != 200 || !bytes.Equal(got, c.want) {
+			t.Fatalf("POST /control/boot %s: %d %v, want 200 and %x", c.body, code, out, c.want)
+		}
+		post("/control/range", `{"in":false}`)
+		post("/control/range", `{"in":true}`)
+		if v := read(); !bytes.Equal(v, c.want) {
+			t.Fatalf("after POST /control/boot %s and a re-link the phone reads %x, want %x", c.body, v, c.want)
+		}
+	}
+	for _, body := range []string{`{}`, `{"status":5}`, `{"status":-1}`, `{"status":1}`, `{"status":2,"sha256":"` + other + `"}`,
+		`{"status":1,"sha256":"` + strings.ToUpper(other) + `"}`, `{"status":1,"sha256":"` + other[:62] + `"}`, `{"status":1,"sha256":"x"}`} {
+		if code, out := post("/control/boot", body); code != 400 {
+			t.Fatalf("POST /control/boot %s answered %d %v, want 400", body, code, out)
+		}
+		if v := read(); !bytes.Equal(v, DefaultConfig().Boot) {
+			t.Fatalf("a refused POST /control/boot %s changed the identity to %x", body, v)
+		}
 	}
 }

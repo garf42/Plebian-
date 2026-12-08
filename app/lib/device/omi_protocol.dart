@@ -10,6 +10,8 @@
 //     charging status)
 //   app/lib/services/devices/ring_protocol.dart     (ring-buffer storage)
 //   omi/firmware/omi/src/lib/core/button.c          (button codes)
+// and at Omi_CV1_v3.0.26 (23c002fe):
+//   app/lib/utils/bootloader_fingerprint.dart       (the bootloader identity's checks)
 // Changes: the packet counter compares modulo 2^16 (Omi's `index !=
 // lastPacketIndex + 1` drops the frame after 65535 wraps to 0); frames carry
 // the packet number of their first fragment and their arrival time; no
@@ -34,6 +36,11 @@ const hapticWrite = 'cab1ab96-2ea5-4f4d-bb56-874b72cfc984';
 /// settings_charging_status_read_handler, notify_charging_status).
 const settingsService = '19b10010-e8f2-537e-4f6c-d104768a1214';
 const chargingStatus = '19b10013-e8f2-537e-4f6c-d104768a1214';
+/// The diagnostics service's installed-bootloader identity: READ, 44 bytes, fixed for the boot
+/// (Omi_CV1_v3.0.26 omi/firmware/docs/gatt-map.md "Installed bootloader identity";
+/// omi/firmware/omi/src/boot_identity.h, transport.c).
+const diagnosticsService = '19b10040-e8f2-537e-4f6c-d104768a1214';
+const bootloaderIdentity = '19b10043-e8f2-537e-4f6c-d104768a1214';
 const batteryService = '0000180f-0000-1000-8000-00805f9b34fb';
 const batteryLevel = '00002a19-0000-1000-8000-00805f9b34fb';
 const infoService = '0000180a-0000-1000-8000-00805f9b34fb';
@@ -105,7 +112,8 @@ class FrameAssembler {
   }
 }
 
-/// Button notifications carry `int[2]` little-endian; the first is the code.
+/// Button notifications start with `int[2]` little-endian; the first is the code (a double
+/// tap from 3.0.26 on appends a u32 marker, button.c send_tap).
 int parseButton(List<int> v) {
   if (v.length >= 4) return ByteData.sublistView(Uint8List.fromList(v)).getInt32(0, Endian.little);
   return v.isEmpty ? 0 : v[0];
@@ -117,6 +125,21 @@ int _u32be(List<int> v, int i) => ((v[i] << 24) | (v[i + 1] << 16) | (v[i + 2] <
 Uint8List u32le(int x) => (ByteData(4)..setUint32(0, x, Endian.little)).buffer.asUint8List();
 int readU32le(List<int> v) => v.length < 4 ? 0 : _u32le(v, 0);
 int readU32be(List<int> v) => v.length < 4 ? 0 : _u32be(v, 0);
+
+/// The installed bootloader's SHA-256 as 64 lowercase hex characters; null (unknown) unless the
+/// value passes every check gatt-map.md asks of a client before it uses the digest, as Omi's app
+/// makes them (app/lib/utils/bootloader_fingerprint.dart BootloaderFingerprint.parse): 44 bytes
+/// (OMI_BOOT_IDENTITY_SIZE), schema 1, status 1 (measured), algorithm 1 (SHA-256), reserved byte
+/// 0, start address 0 and length 65536 (OMI_BOOT_IDENTITY_REGION_SIZE), both u32 LE, then the
+/// digest.
+String? parseBootloaderSha256(List<int> v) {
+  const head = [1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 1, 0]; // 65536 = 0x00010000 LE
+  if (v.length != 44 || v.any((b) => (b & 0xFF) != b)) return null;
+  for (var i = 0; i < head.length; i++) {
+    if (v[i] != head[i]) return null;
+  }
+  return [for (final b in v.skip(head.length)) b.toRadixString(16).padLeft(2, '0')].join();
+}
 
 /// A stored 440-byte block packs `[size u8][frame]...` with zero padding
 /// (ring_protocol.dart parseAudioPayload). At the boundary the firmware writes

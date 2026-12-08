@@ -103,7 +103,14 @@ func patched(t *testing.T) string {
 	return out
 }
 
-// run feeds a script to a compiled harness and returns what the firmware did.
+// The double-tap as the phone gets it: code 2 (button.c DOUBLE_TAP) in the tag's 12 bytes,
+// the two int32 words and the end checkpoint's uint32 (button.c send_tap payload[12];
+// omi/firmware/docs/gatt-map.md "Button end checkpoint").
+const doubleTap = "notify 2/12"
+
+// run feeds a script to a compiled harness and returns what the firmware did. Every run
+// ends with every connection reference the firmware took given back: a reference kept
+// holds the pendant's one connection (host/harness.c "refs").
 func run(t *testing.T, bin, in string) []string {
 	t.Helper()
 	cmd := exec.Command(bin)
@@ -116,7 +123,11 @@ func run(t *testing.T, bin, in string) []string {
 	for s := bufio.NewScanner(strings.NewReader(string(out))); s.Scan(); {
 		lines = append(lines, s.Text())
 	}
-	return lines
+	if len(lines) == 0 || lines[len(lines)-1] != "refs 0" {
+		t.Errorf("the firmware kept connection references after %q: %q", in, lines)
+		return lines
+	}
+	return lines[:len(lines)-1]
 }
 
 func count(lines []string, want string) int {
@@ -137,11 +148,11 @@ func TestLongBuzzOnlyDisconnected(t *testing.T) {
 	if count(away, "haptic 500") != 1 {
 		t.Errorf("a double-tap with no phone connected: want one 500 ms buzz, got %q", away)
 	}
-	if count(away, "notify 2") != 0 {
+	if count(away, doubleTap) != 0 {
 		t.Errorf("a double-tap with no phone connected reached a phone: %q", away)
 	}
 	near := run(t, bin, script(true, recorded["double-tap"]))
-	if count(near, "notify 2") != 1 {
+	if count(near, doubleTap) != 1 {
 		t.Errorf("a double-tap with a phone connected: want one double-tap notification, got %q", near)
 	}
 	if count(near, "haptic 500") != 0 {
@@ -162,6 +173,29 @@ func TestLongBuzzOnlyDisconnected(t *testing.T) {
 	}
 }
 
+// MR-2: with no phone connected, every recorded tap sequence does on the patched firmware
+// what it does on the stock one, plus one long buzz for each double-tap the stock firmware
+// tells a phone of when one is connected; nothing else changes offline.
+func TestOfflineTapsMatchStockButTheLongBuzz(t *testing.T) {
+	stock, ours := harness(t, "omi/button.c"), harness(t, patched(t))
+	buzzed := 0
+	for name, taps := range recorded {
+		want, got := run(t, stock, script(false, taps)), run(t, ours, script(false, taps))
+		rest := slices.DeleteFunc(slices.Clone(got), func(l string) bool { return l == "haptic 500" })
+		if !slices.Equal(want, rest) {
+			t.Errorf("%s with no phone connected, the long buzz aside: stock %q, patched %q", name, want, got)
+		}
+		n, heard := len(got)-len(rest), count(run(t, stock, script(true, taps)), doubleTap)
+		if n != heard {
+			t.Errorf("%s with no phone connected: %d long buzzes for the %d double-taps stock tells a phone of", name, n, heard)
+		}
+		buzzed += n
+	}
+	if buzzed == 0 {
+		t.Fatal("no recorded sequence buzzed long: the relation compared nothing")
+	}
+}
+
 // MR-1: with the connection flag on, every recorded tap sequence gives the phone exactly
 // what the stock firmware gives it, and the pendant does exactly what it does.
 func TestConnectedTapsMatchStock(t *testing.T) {
@@ -173,7 +207,7 @@ func TestConnectedTapsMatchStock(t *testing.T) {
 		if !slices.Equal(want, got) {
 			t.Errorf("%s: stock %q, patched %q", name, want, got)
 		}
-		heard += count(got, "notify 2")
+		heard += count(got, doubleTap)
 	}
 	if heard == 0 {
 		t.Fatal("no recorded sequence produced a double-tap: the relation compared nothing")

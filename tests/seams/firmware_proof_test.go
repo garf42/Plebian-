@@ -68,10 +68,27 @@ func TestFirmwareToProof(t *testing.T) {
 			t.Errorf("firmware/build.sh writes no %s", a)
 		}
 	}
-	// The JSON's fields are the ones the server reads (firmware.Meta).
-	for _, k := range []string{`"tag"`, `"commit"`, `"model"`, `"firmware"`} {
-		if !strings.Contains(build, k) {
-			t.Errorf("firmware/build.sh's JSON has no %s", k)
+	// The JSON is firmware/meta.py's, run on the tag's bootloader policy; its fields are the
+	// ones the server reads (firmware.Meta; tests/firmware/meta_test.go decodes it into one).
+	if !strings.Contains(build, `"$here/meta.py"`) || !strings.Contains(build, `"$policy" > "$work/`+firmware.Asset+`.json"`) {
+		t.Error("firmware/build.sh does not write the package's JSON with firmware/meta.py on the tag's policy")
+	}
+	meta := read(t, "../../firmware/meta.py")
+	for _, k := range []string{`"tag"`, `"commit"`, `"model"`, `"firmware"`, `"bootloaders"`} {
+		if !strings.Contains(meta, k) {
+			t.Errorf("firmware/meta.py's JSON has no %s", k)
 		}
+	}
+}
+
+// n.proof D98: the pin's probe reads firmware/omi.pin, so a push that moves the pin runs the
+// probes workflow and the move's own probe result is CI's, not a hand's.
+func TestPinMoveRunsItsProbe(t *testing.T) {
+	if !strings.Contains(read(t, "../probes/firmware/probe_pin.sh"), `. "$repo/firmware/omi.pin"`) {
+		t.Fatal("the pin's probe no longer reads firmware/omi.pin")
+	}
+	paths := regexp.MustCompile(`(?m)^  push:\n(?:    #.*\n)*    paths: \[(.*)\]$`).FindStringSubmatch(read(t, "../../.github/workflows/probes.yml"))
+	if paths == nil || !strings.Contains(paths[1], "'firmware/omi.pin'") {
+		t.Fatal("a push moving firmware/omi.pin does not run the probes workflow")
 	}
 }

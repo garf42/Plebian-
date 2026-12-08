@@ -1,6 +1,6 @@
 // The Omi above the transport: connect sequence, audio frames, buttons,
-// battery, charging status, firmware revision, time sync, haptic and offline
-// storage sync.
+// battery, charging status, firmware revision, bootloader identity, time sync,
+// haptic and offline storage sync.
 // The same code runs on the phone (BleTransport) and in tests (SimTransport,
 // in-memory transports).
 //
@@ -30,6 +30,11 @@ import 'transport.dart';
 /// silence ends a stalled read (sdcard_wal_sync.dart).
 const _answerWait = Duration(seconds: 5);
 const _stallWait = Duration(seconds: 15);
+
+/// Omi's app waits 3 s for the installed-bootloader identity and reads none after it
+/// (Omi_CV1_v3.0.26 app/lib/utils/bootloader_fingerprint.dart readBootloaderSha256), so a
+/// pendant that never answers it links all the same and is offered no package.
+const bootloaderReadWait = Duration(seconds: 3);
 
 /// A recording run inside a stored read: the Opus frames as the Omi stored
 /// them, each prefixed by its length (u16 LE) — the body /v1/audio/files
@@ -99,6 +104,10 @@ class OmiDevice {
   /// Whether the Omi is charging, as its settings service says; null: not known (a firmware
   /// without the characteristic, as Omi's app reads it: readChargingStatus).
   bool? charging;
+
+  /// The installed bootloader's SHA-256 (64 lowercase hex), as this link's Omi measures it;
+  /// null: unknown (no such characteristic, a failed read, or a value that fails a check).
+  String? bootloader;
   int clockOffsetMs = 0;
   late Stream<List<int>> _storage;
   final _subs = <StreamSubscription>[];
@@ -142,6 +151,7 @@ class OmiDevice {
   Future<void> link() async {
     firmware = utf8.decode(await _tryRead(infoService, firmwareRevision), allowMalformed: true).replaceAll('\u0000', '').trim();
     model = utf8.decode(await _tryRead(infoService, modelNumber), allowMalformed: true).replaceAll('\u0000', '').trim();
+    bootloader = parseBootloaderSha256(await _tryRead(diagnosticsService, bootloaderIdentity, bootloaderReadWait));
     _layout = null;
     final c = await _tryRead(omiService, audioCodec);
     if (c.isNotEmpty) codec = c[0];
@@ -174,9 +184,11 @@ class OmiDevice {
     await t.disconnect();
   }
 
-  Future<List<int>> _tryRead(String s, String c) async {
+  /// A read; empty when it fails, or when it takes longer than [within].
+  Future<List<int>> _tryRead(String s, String c, [Duration? within]) async {
     try {
-      return await t.read(s, c);
+      final r = t.read(s, c);
+      return await (within == null ? r : r.timeout(within));
     } catch (_) {
       return const [];
     }

@@ -50,6 +50,9 @@ class FakeApi implements Api {
   final socks = <String, FakeSock>{};
   final sockQueries = <String, Map<String, String>?>{};
 
+  /// The query of each GET, by path, the last one asked.
+  final queries = <String, Map<String, String>?>{};
+
   /// Every path read (GET, blob, socket), in order.
   final reads = <String>[];
 
@@ -70,8 +73,9 @@ class FakeApi implements Api {
   Future<dynamic> get(String path, [Map<String, String>? query]) async {
     if (down) throw const SocketException('down');
     reads.add(path);
+    queries[path] = query;
     final r = routes['GET $path'];
-    if (r == null) throw ApiError(404);
+    if (r == null || (path == '/v1/firmware' && !_named(query))) throw ApiError(404);
     return jsonDecode(jsonEncode(r));
   }
 
@@ -86,11 +90,22 @@ class FakeApi implements Api {
   }
 
   @override
-  Future<Uint8List> bytes(String path) async {
+  Future<Uint8List> bytes(String path, [Map<String, String>? query]) async {
+    if (down) throw const SocketException('down');
     reads.add(path);
     bytesRead.add(path);
+    queries[path] = query;
+    if (path.startsWith('/v1/firmware/images/')) {
+      final images = (routes['GET /v1/firmware'] as Map?)?['images'] as List? ?? const [];
+      if (!_named(query) || !images.any((im) => '${(im as Map)['image']}' == path.split('/').last)) throw ApiError(404);
+    }
     return blobs[path] ?? Uint8List.fromList(oggFixture);
   }
+
+  /// The server's gate on the package and on each image it holds (API.md): the request names a
+  /// bootloader the package names.
+  bool _named(Map<String, String>? query) =>
+      ((routes['GET /v1/firmware'] as Map?)?['bootloaders'] as List? ?? const []).contains(query?['bootloader']);
 
   @override
   Sock socket(String path, [Map<String, String>? query]) {

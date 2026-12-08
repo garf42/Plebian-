@@ -10,18 +10,19 @@ import 'package:plebian/device/smp.dart';
 
 import 'mem_transport.dart';
 
-/// An MCUboot image as imgtool lays one out: header, [body], TLV area with the SHA-256 of
-/// header and body. Returns the image and that hash.
-(Uint8List, Uint8List) signedImage(String version, List<int> body) {
+/// An MCUboot image as imgtool lays one out: header, [body], the [protected] TLV area when there
+/// is one, then the TLV area with the SHA-256 of all three. Returns the image and that hash.
+(Uint8List, Uint8List) signedImage(String version, List<int> body, {List<int> protected = const []}) {
   final v = [...version.split('.').map(int.parse), 0, 0, 0];
   final h = ByteData(32)
     ..setUint32(0, 0x96f3b83d, Endian.little)
     ..setUint16(8, 32, Endian.little)
+    ..setUint16(10, protected.length, Endian.little)
     ..setUint32(12, body.length, Endian.little)
     ..setUint8(20, v[0])
     ..setUint8(21, v[1])
     ..setUint16(22, v[2], Endian.little);
-  final img = [...h.buffer.asUint8List(), ...body];
+  final img = [...h.buffer.asUint8List(), ...body, ...protected];
   final sum = sha256.convert(img).bytes;
   final tlv = ByteData(8)
     ..setUint16(0, 0x6907, Endian.little)
@@ -157,11 +158,13 @@ class MemSmp {
 
   static String hex(List<int> b) => b.map((e) => e.toRadixString(16).padLeft(2, '0')).join();
 
-  /// GET /v1/firmware for a package holding [image] with [hash], built from [version].
-  static Map<String, Object?> meta(String version, Uint8List hash, int size) => {
+  /// GET /v1/firmware for a package holding [image] with [hash], built from [version], whose tag
+  /// approves [bootloaders].
+  static Map<String, Object?> meta(String version, Uint8List hash, int size, {List<String> bootloaders = approvedBootSha256}) => {
         'tag': 'Omi_CV1_v$version',
         'model': 'Omi CV 1',
         'firmware': version,
+        'bootloaders': bootloaders,
         'images': [
           {'image': 0, 'version': version, 'hash': hex(hash), 'size': size},
         ],

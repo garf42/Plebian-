@@ -281,7 +281,14 @@ class Link {
   // --- The Omi -------------------------------------------------------------
 
   final _omiSubs = <StreamSubscription>[];
-  Future<void>? _linking;
+
+  /// The link setup in flight, per Omi: one let go mid-setup neither holds up the next one's
+  /// nor, ending late, frees the next one's to run twice.
+  final _linking = Expando<Future<void>>();
+
+  /// Drops the transport has reported, whichever Omi's: a link's setup that one fell in is
+  /// not that link's (what it read can be the link before's).
+  int _drops = 0;
   OmiDevice? _asking;
 
   /// Holds the Omi through [t] and keeps it streaming to the server: every
@@ -300,6 +307,7 @@ class Link {
         if (up) {
           unawaited(_linked(d));
         } else {
+          _drops++;
           _lost(d);
         }
       }))
@@ -337,7 +345,8 @@ class Link {
     final d = omi;
     omi = null;
     omiConnected = false;
-    _linking = null;
+    _offer = null; // an offer is the Omi's it was made for
+    _changed.add(null); // the link and the offer shown were this Omi's
     for (final s in _omiSubs) {
       await s.cancel();
     }
@@ -348,16 +357,20 @@ class Link {
   /// One link up: MTU, subscriptions and the clock, then live audio on a new
   /// socket and what was recorded meanwhile. Called by the transport's link
   /// event and by a connect that returns; both share one setup.
-  Future<void> _linked(OmiDevice d) => _linking ??= _link(d).whenComplete(() => _linking = null);
+  Future<void> _linked(OmiDevice d) => _linking[d] ??= _link(d).whenComplete(() => _linking[d] = null);
 
   Future<void> _link(OmiDevice d) async {
     if (!identical(omi, d) || omiConnected) return;
+    final drops = _drops;
     try {
       await d.link();
     } catch (_) {
       return; // the link dropped while being set up, or carries no audio: asked again
     }
-    if (!identical(omi, d)) return;
+    // A drop while it was set up: the Omi's revision, bootloader and the rest can be read off
+    // the link before the one up now. Not this link's: asked again, set up from the start.
+    if (!identical(omi, d) || drops != _drops) return;
+    _links++;
     omiConnected = true;
     _changed.add(null);
     uplink
@@ -372,6 +385,7 @@ class Link {
   void _lost(OmiDevice d) {
     if (!identical(omi, d) || !omiConnected) return;
     omiConnected = false;
+    _changed.add(null); // the offer stood on this link
     unawaited(postOmiState());
     unawaited(_ask(d));
   }
@@ -452,7 +466,9 @@ class Link {
   /// Moves every stored stretch from the Omi to the server; each is deleted
   /// from the Omi only on the server's sha256 of exactly the bytes read.
   Future<void> syncStorage(OmiDevice d) async {
-    if (_syncing || _installing) return; // an update's link carries nothing else
+    // An update's link carries nothing else; an Omi let go since it was asked for is not synced
+    // (its link's setup can end late), and does not hold off the held one's sync.
+    if (_syncing || _installing || !identical(omi, d)) return;
     _syncing = true;
     try {
       while (omiConnected) {
@@ -486,30 +502,57 @@ class Link {
 
   // --- The Omi's firmware (n.firmware) --------------------------------------
 
-  /// The release's firmware package as the Omi page offers it; null when there is nothing to
-  /// offer: the release carries none, no Omi is linked, the linked Omi is not the model and
-  /// firmware revision the package is built from, or it already runs the package.
-  FirmwareOffer? firmware;
+  /// Links set up so far, whichever Omi (each link is one Omi's): an offer is bound to the one
+  /// it was made on.
+  int _links = 0;
+  FirmwareOffer? _offer;
   bool _installing = false;
 
-  /// What Omi's app asks Omi's servers for, asked of the owner's server, then matched against
-  /// the linked Omi: its DIS model and firmware revision (G004), and the image it runs.
+  /// The package whose install failed, per Omi: offered to that Omi again it shows as failed,
+  /// whatever its checks answered between.
+  final _failed = Expando<String>();
+
+  /// The release's firmware package as the Omi page offers it, while it is being installed or
+  /// while it can be: made on the link up now and naming the bootloader this link measured;
+  /// null otherwise. The card shows it and the install starts from it.
+  FirmwareOffer? get firmware {
+    final f = _offer;
+    return f == null || f.installing || _stands(f) ? f : null;
+  }
+
+  /// Whether [f] can go to the Omi now: made on the link up now, and naming the bootloader this
+  /// link measured.
+  bool _stands(FirmwareOffer f) => f.link == _links && omiConnected && f.bootloaders.contains(omi?.bootloader);
+
+  /// What Omi's app asks Omi's servers for, asked of the owner's server with the linked Omi's
+  /// measured bootloader (Omi_CV1_v3.0.26 app/lib/backend/http/api/device.dart sends
+  /// bootloader_sha256 only when it is valid; an unknown loader asks nothing), then matched
+  /// against the Omi: its DIS model and firmware revision (G004), its bootloader, which must be
+  /// one the package's tag approves (the tag's omi/firmware/bootloader/cv1-bootloader-policy.json
+  /// approved_boot_sha256, served as "bootloaders": on another loader an uploaded image can be
+  /// erased instead of installed, Omi_CV1_v3.0.26 omi/firmware/docs/cv1-bootloader.md), and the
+  /// image it runs. The answer is kept only for the link it was asked on.
   Future<void> checkFirmware() async {
-    final d = omi;
-    if (d == null || _installing) return;
+    final d = omi, n = _links;
+    final loader = d?.bootloader;
+    if (d == null || !omiConnected || _installing) return;
     FirmwareOffer? offer;
     try {
-      final f = await api.get('/v1/firmware') as Json;
-      if (omiConnected && f['model'] == d.model && f['firmware'] == d.firmware) {
-        offer = FirmwareOffer(f);
-        final running = (await d.smp.list()).where((s) => s.active);
-        if (offer.images.every((im) => running.any((s) => s.image == im.index && sameBytes(s.hash, im.hash)))) offer = null;
+      if (loader != null) {
+        final f = await api.get('/v1/firmware', {'bootloader': loader}) as Json;
+        if (f['model'] == d.model && f['firmware'] == d.firmware) {
+          offer = FirmwareOffer(f, n);
+          offer.failed = offer.package == _failed[d];
+          if (_installing || n != _links || !omiConnected) return; // the link it began on is gone: nothing is asked of its Omi
+          final running = (await d.smp.list()).where((s) => s.active);
+          if (offer.images.every((im) => running.any((s) => s.image == im.index && sameBytes(s.hash, im.hash)))) offer = null;
+        }
       }
     } catch (_) {
       offer = null; // no package, no server, or no SMP on this Omi: nothing to install
     }
-    if (_installing) return;
-    firmware = offer;
+    if (_installing || n != _links || !omiConnected) return; // asked on a link gone since
+    _offer = offer;
     _changed.add(null);
   }
 
@@ -518,7 +561,7 @@ class Link {
   /// its image list read afresh; only a running image with the package's hash counts.
   Future<void> installFirmware() async {
     final f = firmware, d = omi;
-    if (f == null || d == null || _installing || !omiConnected || !f.batteryAllows(d.battery, d.charging)) return;
+    if (f == null || d == null || _installing || !f.batteryAllows(d.battery, d.charging)) return;
     _installing = true;
     f
       ..failed = false
@@ -526,17 +569,28 @@ class Link {
       ..installing = true;
     _changed.add(null);
     try {
-      final images = [for (final im in f.images) FirmwareImage(im.index, im.hash, await api.bytes('/v1/firmware/images/${im.index}'))];
+      final images = <FirmwareImage>[];
+      for (final im in f.images) {
+        final image = FirmwareImage(im.index, im.hash, await api.bytes('/v1/firmware/images/${im.index}', {'bootloader': d.bootloader ?? ''}));
+        // The server can have updated since the offer: only the image the offer names goes up,
+        // as long as the offer says it is.
+        if (image.data.length != im.size || !image.whole) throw StateError('not the offered image');
+        images.add(image);
+      }
       final back = Completer<void>();
       var dropped = false;
       final sub = d.t.connection.listen((up) {
         if (!up) dropped = true;
       });
+      // The wait ends when the Omi is back on a link, or let go: it is not waited for then.
       final relinked = changed.listen((_) {
-        if (dropped && omiConnected && !back.isCompleted) back.complete();
+        if ((!identical(omi, d) || dropped && omiConnected) && !back.isCompleted) back.complete();
       });
       try {
-        await dfu(d.smp, images, progress: (p) {
+        // The images took time to come, and the upload takes more: every write asks whether the
+        // offer still stands. A drop ends that for good (the next link is another, measuring
+        // anew), and so does another Omi taking this one's place.
+        await dfu(d.smp, images, live: () => _stands(f), progress: (p) {
           f.progress = p;
           _changed.add(null);
         });
@@ -551,18 +605,26 @@ class Link {
         unawaited(sub.cancel());
         unawaited(relinked.cancel());
       }
+      // The link that ended the wait can be another Omi's, attached while this one restarted:
+      // what that one runs is not this update's answer, and nothing more is asked of this one.
+      if (!identical(omi, d)) throw StateError('the Omi was let go');
       final running = (await d.smp.list()).where((s) => s.active);
       if (!images.every((im) => running.any((s) => s.image == im.index && sameBytes(s.hash, im.hash)))) throw StateError('not installed');
-      firmware = null;
+      _offer = null;
     } catch (_) {
       f
         ..installing = false
         ..failed = true;
     } finally {
       _installing = false;
+      _failed[d] = f.failed ? f.package : null;
       _changed.add(null);
-      if (omi != null && omiConnected) unawaited(syncStorage(omi!));
     }
+    // The update restarted the Omi onto a new link (or failed on this one), or another Omi took
+    // its place while it ran, its link-time check skipped: what can be installed now is the
+    // held link's own check's answer.
+    if (f.failed || !identical(omi, d)) await checkFirmware();
+    if (omi != null && omiConnected) unawaited(syncStorage(omi!));
   }
 }
 
@@ -574,15 +636,26 @@ const firmwareMinBattery = 30;
 
 /// GET /v1/firmware as the card shows it, with the install's progress.
 class FirmwareOffer {
-  FirmwareOffer(Json j)
+  FirmwareOffer(Json j, this.link)
       : tag = j['tag'] as String? ?? '',
+        bootloaders = [for (final b in j['bootloaders'] as List? ?? const []) if (b is String) b],
         version = j['firmware'] as String? ?? '',
+        package = [for (final im in (j['images'] as List? ?? const []).cast<Json>()) '${im['image']}:${im['hash']}'].join(' '),
         images = [
           for (final im in (j['images'] as List? ?? const []).cast<Json>())
-            (index: (im['image'] as num).toInt(), hash: _hex(im['hash'] as String)),
+            (index: (im['image'] as num).toInt(), hash: _hex(im['hash'] as String), size: (im['size'] as num?)?.toInt()),
         ];
   final String tag, version;
-  final List<({int index, Uint8List hash})> images;
+
+  /// The images offered, as one string: two offers of one package share it.
+  final String package;
+
+  /// The installed-bootloader digests the package's tag approves (64 lowercase hex).
+  final List<String> bootloaders;
+  final List<({int index, Uint8List hash, int? size})> images;
+
+  /// The link it was made on (Link's count of links set up).
+  final int link;
   bool installing = false, failed = false;
   double progress = 0;
 

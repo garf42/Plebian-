@@ -1,5 +1,10 @@
 package omi
 
+import (
+	"encoding/hex"
+	"regexp"
+)
+
 // GATT characteristics the simulator serves, lowercase as the app names them.
 // Sources: omi/firmware/omi/src/lib/core/{transport.c,button.c,storage.c},
 // src/haptic.c, Zephyr's BAS and DIS services as omi.conf configures them.
@@ -19,6 +24,7 @@ const (
 	FirmwareRev   = "00002a26-0000-1000-8000-00805f9b34fb"
 	HardwareRev   = "00002a27-0000-1000-8000-00805f9b34fb"
 	Manufacturer  = "00002a29-0000-1000-8000-00805f9b34fb"
+	BootIdentity  = "19b10043-e8f2-537e-4f6c-d104768a1214" // read: 44 bytes on the diagnostics service 19b10040 (pin's docs/gatt-map.md "Installed bootloader identity"; src/boot_identity.h, transport.c)
 )
 
 // Numbers the firmware fixes.
@@ -53,6 +59,40 @@ const (
 	Press     = 4
 	Release   = 5
 )
+
+// The bootloaders the pin's policy names (Omi_CV1_v3.0.26
+// omi/firmware/bootloader/cv1-bootloader-policy.json): approved_boot_sha256 in its order, and
+// build_boot_sha256, the loader its release build carries.
+var ApprovedBootSHA256 = []string{
+	"6cfd4a70a715c8885dd86db96eb97286590852dd4b0f28d9f7374faad235cad1",
+	"c80cf2fd68b67328c9c7692391a21f87630b266698c2ae9e251967f3e43da086",
+}
+
+const BuildBootSHA256 = "6cfd4a70a715c8885dd86db96eb97286590852dd4b0f28d9f7374faad235cad1"
+
+// Bootloader identity statuses (boot_identity.h enum omi_boot_identity_status).
+const (
+	BootUnsupported = 0
+	BootMeasured    = 1
+	BootUnreadable  = 2
+	BootError       = 3
+	BootNotReady    = 4
+)
+
+// sha256Hex is a digest as the pin's policy and the package's JSON write it: 64 lowercase hex.
+var sha256Hex = regexp.MustCompile(`^[0-9a-f]{64}$`)
+
+// BootIdentityValue is the 44 bytes boot_identity.c writes: omi_boot_identity_status_packet
+// (schema 1, status, algorithm 1 = SHA-256, the region's length 0x00010000 LE at 8, start 0,
+// the rest zero) and, measured, the digest (hex) at 12.
+func BootIdentityValue(status byte, sha256Hex string) []byte {
+	v := make([]byte, 44)
+	v[0], v[1], v[2], v[10] = 1, status, 1, 1
+	if status == BootMeasured {
+		hex.Decode(v[12:], []byte(sha256Hex))
+	}
+	return v
+}
 
 // features is the u32 the features characteristic reads for omi.conf's
 // enabled set: button, battery, haptic, offline storage, and the always-on

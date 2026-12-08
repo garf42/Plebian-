@@ -29,7 +29,7 @@ abstract class Api {
 
   /// JSON body, or [raw] bytes sent exactly (signed admin actions, offline files).
   Future<dynamic> send(String method, String path, {Object? json, Uint8List? raw, Map<String, String> headers});
-  Future<Uint8List> bytes(String path);
+  Future<Uint8List> bytes(String path, [Map<String, String>? query]);
   Sock socket(String path, [Map<String, String>? query]);
 }
 
@@ -66,8 +66,8 @@ class HttpApi implements Api {
   }
 
   @override
-  Future<Uint8List> bytes(String path) async {
-    final r = await _c.get(_u(path), headers: _auth);
+  Future<Uint8List> bytes(String path, [Map<String, String>? query]) async {
+    final r = await _c.get(_u(path, query), headers: _auth);
     if (r.statusCode >= 400) throw ApiError(r.statusCode);
     return r.bodyBytes;
   }

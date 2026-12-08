@@ -66,8 +66,13 @@ The app's only surface on the server. JSON over HTTP; one WebSocket for events, 
 
 ## Omi firmware
 
-- `GET /v1/firmware` — the Omi firmware package the release carries (n.firmware): `{"tag": "Omi_CV1_v<ver>", "model": "<DIS model number>", "firmware": "<DIS firmware revision>", "images": [{"image": n, "version", "hash": "<hex SHA-256 TLV>", "size"}]}`. `model` and `firmware` are the device the package is for; `hash` is what the Omi's SMP image list reports for a slot holding that image. 404 when the release carries none (CI could not build it, or the build is not a release).
-- `GET /v1/firmware/images/{n}` — image `n`'s bytes (MCUboot-signed, as Omi's OTA zip holds them).
+- `GET /v1/firmware?bootloader=<64 lowercase hex>` — the Omi firmware package the release carries (n.firmware), for a pendant whose measured installed-bootloader SHA-256 (the digest in the 44 bytes the Omi reports on 19B10043, status 1) is `bootloader`, as Omi's app sends `bootloader_sha256` with its firmware lookup (Omi_CV1_v3.0.26 `app/lib/backend/http/api/device.dart`): `{"tag": "Omi_CV1_v<ver>", "model": "<DIS model number>", "firmware": "<DIS firmware revision>", "bootloaders": ["<64 lowercase hex>", …], "images": [{"image": n, "version", "hash": "<hex SHA-256 TLV>", "size"}]}`.
+  - 200 only when the release carries a package and `bootloader` is one of its `bootloaders`.
+  - Every other request (no `bootloader`, a malformed one, one the package does not name, a package naming none) and a release carrying no package (CI could not build it, or the build is not a release) get one answer, byte for byte: 404, `text/plain`, a body of one newline. An app that sends no digest is offered no package.
+  - `model` and `firmware` are the device the package is for; `bootloaders` are the installed-bootloader SHA-256s it may go to (the package's JSON's, from the Omi tag's `cv1-bootloader-policy.json` `approved_boot_sha256`, in its order); `hash` is what the Omi's SMP image list reports for a slot holding that image.
+  - On a CV1 with a stock MCUboot an image uploaded over Bluetooth can be erased instead of installed, with no repair over Bluetooth.
+- `GET /v1/firmware/images/{n}?bootloader=<64 lowercase hex>` — image `n`'s bytes (MCUboot-signed, as Omi's OTA zip holds them), to a request naming a bootloader the package names; every other request reads as a release carrying no package, as above.
+- The omi skill's live state carries the package as `firmware_package` (the 200 body above, `bootloaders` `[]` when the JSON names none), whatever any pendant's bootloader.
 
 ## This week and Setup
 

@@ -24,7 +24,8 @@ class FakeServer {
   int liveFrames = 0;
   final _changed = StreamController<void>.broadcast();
 
-  /// The release's Omi firmware package (GET /v1/firmware and its images); none: 404.
+  /// The release's Omi firmware package (GET /v1/firmware and its images); none: 404. As the
+  /// server does, GET /v1/firmware answers it only to a bootloader it names (?bootloader=).
   Map<String, Object?>? firmware;
   final firmwareImages = <int, Uint8List>{};
 
@@ -68,7 +69,8 @@ class FakeServer {
     if (path.startsWith('/v1/firmware')) {
       final image = path.startsWith('/v1/firmware/images/') ? firmwareImages[int.tryParse(path.split('/').last)] : null;
       final f = firmware;
-      if (f == null || (path != '/v1/firmware' && image == null)) {
+      final named = (f?['bootloaders'] as List? ?? const []).contains(r.uri.queryParametersAll['bootloader']?.first);
+      if (f == null || !named || (path != '/v1/firmware' && image == null)) {
         r.response.statusCode = HttpStatus.notFound;
       } else if (image != null) {
         r.response.add(image);
@@ -118,6 +120,10 @@ class OmiControl {
   Future<dynamic> talk(List<Map<String, Object>> lines) => _call('POST', '/control/talk', {'lines': lines});
   Future<dynamic> clock(int deviceUnixMs) => _call('POST', '/control/clock', {'device_unix_ms': deviceUnixMs});
   Future<dynamic> battery(int level) => _call('POST', '/control/battery', {'level': level});
+
+  /// The installed-bootloader identity the Omi serves from its next link: [status] (1 measured,
+  /// with [sha256]; any other, none).
+  Future<dynamic> boot(int status, [String? sha256]) => _call('POST', '/control/boot', {'status': status, 'sha256': ?sha256});
   Future<Map<String, dynamic>> state() async => await _call('GET', '/control/state') as Map<String, dynamic>;
   Future<Map<String, dynamic>> storage() async => await _call('GET', '/control/storage') as Map<String, dynamic>;
   Future<List<dynamic>> writes() async {

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -34,7 +35,10 @@ func TestOmiLiveState(t *testing.T) {
 			Charging                   *bool
 			WaitingFiles               int `json:"waiting_files"`
 		}
-		Package *struct{ Tag, Model, Firmware string } `json:"firmware_package"`
+		Package *struct {
+			Tag, Model, Firmware string
+			Bootloaders          []string
+		} `json:"firmware_package"`
 	}
 	read := func(dir string) state {
 		var s state
@@ -46,6 +50,8 @@ func TestOmiLiveState(t *testing.T) {
 	}
 	if s := read(dir); s.Omi != nil || s.Package == nil || s.Package.Tag != "Omi_CV1_v3.0.24" || s.Package.Model != "Omi CV 1" {
 		t.Fatalf("before any report: %+v", s)
+	} else if !slices.Equal(s.Package.Bootloaders, boots) {
+		t.Fatalf("the live state's firmware_package names bootloaders %q; the package names %q", s.Package.Bootloaders, boots)
 	}
 	code, _ := p.do("POST", "/v1/omi/state", `{"connected":true,"battery":41,"charging":true,"model":"Omi CV 1","firmware":"3.0.24","clock_offset_ms":-1200,"waiting_files":2}`, false)
 	s := read(dir)

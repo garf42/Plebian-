@@ -7,7 +7,8 @@ name: firmware
 on:
   push:
     branches: ['**']
-    paths: ['firmware/**', 'tests/firmware/**', '.github/workflows/firmware.yml']
+    # The agent's omi skill cites the tag's files, and the build fails on a path the tag lacks.
+    paths: ['firmware/**', 'tests/firmware/**', 'server/tools/skills/omi/**', '.github/workflows/firmware.yml']
   workflow_dispatch:
   workflow_call:
     inputs:
@@ -50,10 +51,15 @@ jobs:
           name: firmware
           path: dist/plebian-omi-firmware*
           if-no-files-found: error
-      - name: Omi's packaging evidence (simulator report, provenance, factory images)
+      # The second path is the tag's proof that two clean MCUboot builds gave the one boot
+      # region its policy pins (Omi's workflow keeps it the same way: "Upload custom MCUboot
+      # qualification evidence").
+      - name: Omi's packaging evidence (simulator report, provenance, factory images, bootloader proof)
         if: always()
         uses: actions/upload-artifact@v7
         with:
           name: firmware-evidence
-          path: ${{ runner.temp }}/omi-fw/assets/*
+          path: |
+            ${{ runner.temp }}/omi-fw/assets/*
+            ${{ runner.temp }}/omi-fw/omi/omi/firmware/v2.9.0/build/cv1-bootloader/*
           if-no-files-found: ignore
