@@ -91,6 +91,7 @@ class FakeApi implements Api {
 
   @override
   Future<Uint8List> bytes(String path, [Map<String, String>? query]) async {
+    if (down) throw const SocketException('down');
     reads.add(path);
     bytesRead.add(path);
     queries[path] = query;

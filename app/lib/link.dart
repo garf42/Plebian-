@@ -508,6 +508,10 @@ class Link {
   FirmwareOffer? _offer;
   bool _installing = false;
 
+  /// The package whose install failed, per Omi: offered to that Omi again it shows as failed,
+  /// whatever its checks answered between.
+  final _failed = Expando<String>();
+
   /// The release's firmware package as the Omi page offers it, while it is being installed or
   /// while it can be: made on the link up now and naming the bootloader this link measured;
   /// null otherwise. The card shows it and the install starts from it.
@@ -527,8 +531,7 @@ class Link {
   /// one the package's tag approves (the tag's omi/firmware/bootloader/cv1-bootloader-policy.json
   /// approved_boot_sha256, served as "bootloaders": on another loader an uploaded image can be
   /// erased instead of installed, Omi_CV1_v3.0.26 omi/firmware/docs/cv1-bootloader.md), and the
-  /// image it runs. The answer is kept only for the link it was asked on; an install that
-  /// failed stays shown as failed on the offer that follows it.
+  /// image it runs. The answer is kept only for the link it was asked on.
   Future<void> checkFirmware() async {
     final d = omi, n = _links;
     final loader = d?.bootloader;
@@ -538,7 +541,8 @@ class Link {
       if (loader != null) {
         final f = await api.get('/v1/firmware', {'bootloader': loader}) as Json;
         if (f['model'] == d.model && f['firmware'] == d.firmware) {
-          offer = FirmwareOffer(f, n)..failed = _offer?.failed ?? false;
+          offer = FirmwareOffer(f, n);
+          offer.failed = offer.package == _failed[d];
           if (_installing || n != _links || !omiConnected) return; // the link it began on is gone: nothing is asked of its Omi
           final running = (await d.smp.list()).where((s) => s.active);
           if (offer.images.every((im) => running.any((s) => s.image == im.index && sameBytes(s.hash, im.hash)))) offer = null;
@@ -613,6 +617,7 @@ class Link {
         ..failed = true;
     } finally {
       _installing = false;
+      _failed[d] = f.failed ? f.package : null;
       _changed.add(null);
     }
     // The update restarted the Omi onto a new link (or failed on this one), or another Omi took
@@ -635,11 +640,15 @@ class FirmwareOffer {
       : tag = j['tag'] as String? ?? '',
         bootloaders = [for (final b in j['bootloaders'] as List? ?? const []) if (b is String) b],
         version = j['firmware'] as String? ?? '',
+        package = [for (final im in (j['images'] as List? ?? const []).cast<Json>()) '${im['image']}:${im['hash']}'].join(' '),
         images = [
           for (final im in (j['images'] as List? ?? const []).cast<Json>())
             (index: (im['image'] as num).toInt(), hash: _hex(im['hash'] as String), size: (im['size'] as num?)?.toInt()),
         ];
   final String tag, version;
+
+  /// The images offered, as one string: two offers of one package share it.
+  final String package;
 
   /// The installed-bootloader digests the package's tag approves (64 lowercase hex).
   final List<String> bootloaders;

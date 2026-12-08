@@ -620,6 +620,99 @@ void main() {
     expect(aw, 0, reason: 'a storage command to an Omi let go');
     expect(bw, greaterThan(0), reason: "the held Omi's stored audio was not asked for");
   });
+
+  // n.app_device D30 kill test: nor of one let go for another that has linked since.
+  test('a check asks nothing of an Omi let go for another linked while the server answers', () async {
+    final api = _api();
+    final (a, asmp) = _omi();
+    final link = _link(api);
+    await link.attachOmi(a);
+    await link.checkFirmware();
+    asmp.asked.clear();
+    final held = api.gate = Completer<void>();
+    final check = link.checkFirmware();
+    await _settle();
+    final (b, _) = _omi();
+    await link.attachOmi(b); // A let go; B links, its own check answered at once
+    expect(identical(link.omi!.t, b) && link.omiConnected, isTrue);
+    held.complete();
+    await check;
+    await _settle();
+    expect(asmp.asked, isEmpty, reason: 'asked of an Omi let go');
+  });
+
+  // n.app_device D30 kill test: nor of the held one while an update runs on its link.
+  test('a check answered while an update runs asks the Omi nothing', () async {
+    final api = _api();
+    final (a, asmp) = _omi();
+    final link = _link(api);
+    await link.attachOmi(a);
+    await link.checkFirmware();
+    asmp.asked.clear();
+    final held = api.gate = Completer<void>();
+    final check = link.checkFirmware();
+    await _settle();
+    final images = api.bytesGate = Completer<void>();
+    final install = link.installFirmware(); // its images held at the server: nothing asked of the Omi yet
+    await _settle();
+    held.complete();
+    await check;
+    await _settle();
+    expect(asmp.asked, isEmpty, reason: "asked in an update's place");
+    images.complete();
+    await install;
+    expect(link.firmware, isNull, reason: 'the update itself went on');
+  });
+
+  // n.app_device D32 kill test: the mark is kept apart from the offer a failed check drops.
+  test('a failed install shows as failed once the server, unreachable since, answers again', () async {
+    final api = _api();
+    final (a, _) = _omi();
+    final link = _link(api);
+    await link.attachOmi(a);
+    await link.checkFirmware();
+    expect(link.firmware, isNotNull);
+    api.down = true;
+    await link.installFirmware(); // the images do not come, nor does the answer to the check after it
+    expect(link.firmware, isNull);
+    api.down = false;
+    await link.checkFirmware();
+    expect(link.firmware?.failed, isTrue);
+  });
+
+  // n.app_device D32 kill test: the mark is the package's.
+  test('a package offered after another failed to install is not shown as failed', () async {
+    final api = _api();
+    final (a, _) = _omi();
+    final link = _link(api);
+    await link.attachOmi(a);
+    await link.checkFirmware();
+    api.blobs['/v1/firmware/images/0'] = Uint8List(3); // not the offered image
+    await link.installFirmware();
+    expect(link.firmware?.failed, isTrue);
+    final next = signedImage('3.0.24', List.generate(8000, (i) => i * 5 & 0xFF));
+    api.routes['GET /v1/firmware'] = MemSmp.meta('3.0.24', next.$2, next.$1.length);
+    await link.checkFirmware();
+    expect(link.firmware?.failed, isFalse);
+  });
+
+  // n.app_device D32 kill test: an install that worked ends it.
+  test('a package installed after a failed try is not shown as failed when offered again', () async {
+    final api = _api();
+    final (a, asmp) = _omi();
+    final link = _link(api);
+    await link.attachOmi(a);
+    await link.checkFirmware();
+    api.blobs['/v1/firmware/images/0'] = Uint8List(3); // not the offered image
+    await link.installFirmware();
+    expect(link.firmware?.failed, isTrue);
+    api.blobs['/v1/firmware/images/0'] = _package.$1;
+    await link.installFirmware();
+    expect(link.firmware, isNull, reason: 'installed');
+    asmp.running = _stock; // moved back by another app
+    await link.checkFirmware();
+    expect(link.firmware?.failed, isFalse);
+  });
 }
 
 /// A server whose next Omi state report waits on [stateGate] when one is set, as a slow server's would.
