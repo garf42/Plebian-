@@ -171,16 +171,18 @@ func TestBelowMinimalMTUAudioGoesToStorage(t *testing.T) {
 	}
 }
 
+// A double tap with no audio streaming is the pinned firmware's 12 bytes (button.c send_tap):
+// the words (2, 0) and a marker of 0, sent at once.
 func TestButtonHapticTimeSync(t *testing.T) {
-	d := device(t, "3.0.24", speech.Codec21, 0)
+	d := device(t, "3.0.26", speech.Codec21, 0)
 	p := attach(t, d)
 	must(t, d.Subscribe(Button))
 	if !d.DoubleTap() {
 		t.Fatal("tap not heard")
 	}
 	evs := p.wait(t, func(evs []Event) bool { return len(on(evs, Button, 0)) == 1 })
-	if v := on(evs, Button, 0)[0]; !bytes.Equal(v, []byte{DoubleTap, 0, 0, 0, 0, 0, 0, 0}) {
-		t.Fatalf("button value %v", v)
+	if v := on(evs, Button, 0)[0]; !bytes.Equal(v, []byte{DoubleTap, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}) {
+		t.Fatalf("button value %v, want the pin's 12 bytes, marker 0", v)
 	}
 	for _, level := range []byte{1, 2, 3} {
 		must(t, d.Write(Haptic, []byte{level}))
@@ -204,13 +206,45 @@ func TestButtonHapticTimeSync(t *testing.T) {
 	if got := binary.LittleEndian.Uint32(v); err != nil || got < sync || got > sync+1 {
 		t.Fatalf("device time %d", got)
 	}
-	if fw, _ := d.Read(FirmwareRev); string(fw) != "3.0.24" {
+	if fw, _ := d.Read(FirmwareRev); string(fw) != "3.0.26" {
 		t.Fatalf("firmware %q", fw)
 	}
 	d.SetRange(false)
 	p.wait(t, func(evs []Event) bool { return evs[len(evs)-1].Op == "disconnected" })
 	if d.DoubleTap() {
 		t.Fatal("a tap out of range reached the phone")
+	}
+}
+
+// While audio streams, a double tap waits for the frame being captured and follows its last
+// fragment, marked 0x10000 | that fragment's packet number (button.c button_audio_frame,
+// end_checkpoint.h end_checkpoint_marker), across the u16 wrap.
+func TestDoubleTapFollowsItsFrame(t *testing.T) {
+	d := device(t, "3.0.26", speech.Codec21, 0xFFFF-2)
+	d.cfg.FrameInterval = time.Duration(speech.Codec21.FrameMs()) * time.Millisecond
+	p := attach(t, d)
+	d.SetMTU(MinimalPacketSize)
+	must(t, d.Subscribe(AudioData))
+	must(t, d.Subscribe(Button))
+	talked := make(chan struct{})
+	go func() { d.Talk(frames(t, speech.Codec21)[:50]); close(talked) }()
+	p.wait(t, func(evs []Event) bool { return len(on(evs, AudioData, 0)) >= 3 })
+	if !d.DoubleTap() {
+		t.Fatal("tap not heard")
+	}
+	<-talked
+	evs := p.wait(t, func(evs []Event) bool { return len(on(evs, Button, 0)) == 1 })
+	i := 0
+	for evs[i].Char != Button {
+		i++
+	}
+	v, before := evs[i].Value, evs[i-1]
+	if len(v) != 12 || !bytes.Equal(v[:8], []byte{DoubleTap, 0, 0, 0, 0, 0, 0, 0}) || before.Char != AudioData ||
+		binary.LittleEndian.Uint32(v[8:]) != 0x10000|uint32(binary.LittleEndian.Uint16(before.Value)) {
+		t.Fatalf("the tap %v after %s %v: want 12 bytes, (2, 0) and 0x10000 | the packet number of the audio notification before it", v, before.Char, before.Value[:min(3, len(before.Value))])
+	}
+	if next := on(evs, AudioData, i+1); len(next) > 0 && next[0][2] != 0 {
+		t.Fatalf("the tap came inside a frame: the next fragment's index is %d", next[0][2])
 	}
 }
 

@@ -101,7 +101,7 @@ func TestSMPUpdateRunsTheUploadedImage(t *testing.T) {
 	if len(before) != 1 || !before[0].(map[string]any)["active"].(bool) {
 		t.Fatalf("image list before: %v", before)
 	}
-	img := SignedImage("3.0.24", bytes.Repeat([]byte{7}, 5000))
+	img := SignedImage(d.State().Firmware, bytes.Repeat([]byte{7}, 5000))
 	want := readImage(img).hash
 	for off := 0; off < len(img); {
 		n := min(2000, len(img)-off)
@@ -150,23 +150,23 @@ func TestSMPDowngradeIsNotBooted(t *testing.T) {
 	c.do(2, 0, 5, nil)
 	<-ev
 	<-ev
-	if d.State().Running != was || d.State().Firmware != "3.0.24" {
+	if d.State().Running != was || d.State().Firmware != DefaultConfig().Firmware {
 		t.Fatalf("a lower version booted: %+v", d.State())
 	}
 }
 
 // The release package the simulator is updated with holds one image of Omi's own release
 // size, which MCUboot reads as an image of the simulator's revision. The size is the
-// release's as measured (omi.signed.bin in Omi_CV1_OTA_v3.0.24.zip, sha256 ade1697c…69d73,
-// 2026-12-02), held here apart from ImageBytes so that lowering the constant is red; past
+// release's as measured (omi.signed.bin in Omi_CV1_OTA_v3.0.26.zip, sha256 57428891…d64c7,
+// 2026-12-08), held here apart from ImageBytes so that lowering the constant is red; past
 // 65,535 bytes, so the upload's offsets take CBOR's four-byte integers (RFC 8949 §3.1,
 // additional information 26) and its data two-byte lengths, which n.firmware D12 misorders.
 func TestPackageImageIsReleaseSize(t *testing.T) {
-	const release = 264724
+	const release = 269100
 	if ImageBytes != release || ImageBytes <= 0xFFFF {
 		t.Fatalf("ImageBytes is %d, the release's image %d bytes", ImageBytes, release)
 	}
-	base, err := Package(t.TempDir(), Config{Firmware: "3.0.24", Serial: "s"})
+	base, err := Package(t.TempDir(), Config{Firmware: "3.0.26", Serial: "s"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -181,7 +181,7 @@ func TestPackageImageIsReleaseSize(t *testing.T) {
 	}
 	img, _ := io.ReadAll(f)
 	m := readImage(img)
-	if len(img) != ImageBytes || m == nil || m.versionString() != "3.0.24" {
-		t.Fatalf("the package's image is %d bytes (want %d), an MCUboot image of 3.0.24: %v", len(img), ImageBytes, m != nil && m.versionString() == "3.0.24")
+	if len(img) != ImageBytes || m == nil || m.versionString() != "3.0.26" {
+		t.Fatalf("the package's image is %d bytes (want %d), an MCUboot image of 3.0.26: %v", len(img), ImageBytes, m != nil && m.versionString() == "3.0.26")
 	}
 }

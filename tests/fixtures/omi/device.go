@@ -46,11 +46,11 @@ type Config struct {
 	FrameInterval time.Duration
 }
 
-// DefaultConfig is the current consumer Omi: omi.conf's DIS strings and
-// config.h's codec 21.
+// DefaultConfig is the current consumer Omi: omi.conf's DIS strings at the pin
+// (firmware/omi.pin; CONFIG_BT_DIS_FW_REV_STR) and config.h's codec 21.
 // gap: the serial (any 16 uppercase hex, unit_id.h's shape) and the 100 % battery are picked; each unit reads its own.
 func DefaultConfig() Config {
-	return Config{Firmware: "3.0.24", Codec: speech.Codec21, Serial: "5045424C49414E31", Battery: 100,
+	return Config{Firmware: "3.0.26", Codec: speech.Codec21, Serial: "5045424C49414E31", Battery: 100,
 		FrameInterval: time.Duration(speech.Codec21.FrameMs()) * time.Millisecond}
 }
 
@@ -81,6 +81,7 @@ type Device struct {
 	queue      chan struct{} // closed when the last queued storage answer has gone out
 	flash      flash         // image 0's MCUboot slots (smp.go)
 	smpBuf     []byte        // an SMP packet being reassembled from writes
+	taps       []*sink       // double taps waiting for the frame being captured (button.c TAP_WAIT_FRAME)
 }
 
 // New returns a device in range with no phone connected.
@@ -426,17 +427,38 @@ func (d *Device) fragmentsLocked(frame []byte) [][]byte {
 	return out
 }
 
-// DoubleTap presses the button twice; a connected, subscribed phone hears it.
-func (d *Device) DoubleTap() bool { return d.button(DoubleTap) }
-
-func (d *Device) button(code int32) bool {
+// DoubleTap presses the button twice; a connected, subscribed phone hears it. While audio
+// streams the notification waits for the frame being captured and follows its fragments
+// (Talk); otherwise it goes at once, marked 0 (button.c notify_double_tap, button_audio_frame).
+// shortcut: every revision sends the pin's 12 bytes, where 3.0.24 and older send 8 (docs/gatt-map.md "Button end checkpoint"); upgrade when a test runs an older revision's button
+// shortcut: between talks the simulator captures nothing, as the mic in AAD sleep (omi.conf CONFIG_OMI_ENABLE_T5838_AAD), so a tap there is marked 0 where the firmware's silent frames within CONFIG_OMI_VAD_HOLD_MS of speech would mark one; upgrade when a test reads that marker
+func (d *Device) DoubleTap() bool {
 	d.mu.Lock()
 	s := d.notifyLocked(Button)
+	wait := s != nil && d.talking && d.streamingLocked()
+	if wait {
+		d.taps = append(d.taps, s)
+	}
 	d.mu.Unlock()
-	v := make([]byte, 8) // int final_button_state[2], little-endian
-	binary.LittleEndian.PutUint32(v, uint32(code))
-	emit(s, Event{Op: "notify", Char: Button, Value: v})
+	if !wait {
+		emit(s, doubleTap(0))
+	}
 	return s != nil
+}
+
+// doubleTap is the pinned firmware's double-tap notification (button.c send_tap):
+// uint8_t payload[12] = {DOUBLE_TAP}, the marker little-endian at 8.
+func doubleTap(marker uint32) Event {
+	v := make([]byte, 12)
+	v[0] = DoubleTap
+	binary.LittleEndian.PutUint32(v[8:], marker)
+	return Event{Op: "notify", Char: Button, Value: v}
+}
+
+// streamingLocked is transport_audio_streaming: connected, the audio subscribed and the
+// MTU at least MinimalPacketSize (the pusher's test).
+func (d *Device) streamingLocked() bool {
+	return d.connectedLocked() && d.mtu >= MinimalPacketSize && d.subs[AudioData]
 }
 
 // Talk plays frames as the microphone would: each goes to the phone as
@@ -454,16 +476,23 @@ func (d *Device) Talk(frames [][]byte) {
 		d.mu.Lock()
 		var s *sink
 		var notes [][]byte
-		if d.connectedLocked() && d.mtu >= MinimalPacketSize && d.subs[AudioData] {
+		marker := uint32(0) // end_checkpoint.h end_checkpoint_marker: 0 for a frame not sent
+		if d.streamingLocked() {
 			s, notes = d.phone, d.fragmentsLocked(f)
+			marker = 0x10000 | uint32(d.packetNext-1) // the validity bit and the frame's last fragment's packet number
 			// shortcut: the firmware drains a part-filled record after 1 s idle; draining at the first live frame lands the same record a moment sooner
 			d.store.flush()
 		} else {
 			d.store.frame(f)
 		}
+		taps := d.taps
+		d.taps = nil
 		d.mu.Unlock()
 		for _, n := range notes {
 			emit(s, Event{Op: "notify", Char: AudioData, Value: n})
+		}
+		for _, t := range taps {
+			emit(t, doubleTap(marker))
 		}
 		if d.cfg.FrameInterval > 0 {
 			next = next.Add(d.cfg.FrameInterval)
@@ -473,7 +502,12 @@ func (d *Device) Talk(frames [][]byte) {
 	d.mu.Lock()
 	d.store.flush() // the firmware's 1 s idle drain (STORAGE_PACK_IDLE_FLUSH_MS), taken when the talk ends
 	d.talking = false
+	taps := d.taps
+	d.taps = nil
 	d.mu.Unlock()
+	for _, t := range taps {
+		emit(t, doubleTap(0)) // no frame left to follow: sent unmarked, as at the 2 s capture deadline (button.c service_taps)
+	}
 }
 
 // State is a summary for scenarios.

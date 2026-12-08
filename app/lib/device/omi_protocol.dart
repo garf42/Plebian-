@@ -105,7 +105,8 @@ class FrameAssembler {
   }
 }
 
-/// Button notifications carry `int[2]` little-endian; the first is the code.
+/// Button notifications start with `int[2]` little-endian; the first is the code (a double
+/// tap from 3.0.26 on appends a u32 marker, button.c send_tap).
 int parseButton(List<int> v) {
   if (v.length >= 4) return ByteData.sublistView(Uint8List.fromList(v)).getInt32(0, Endian.little);
   return v.isEmpty ? 0 : v[0];
