@@ -23,7 +23,8 @@ const Asset = "plebian-omi-firmware"
 const ImageBytes = 269100
 
 // Package lays a release's firmware assets in dir as the release publishes them (the zip,
-// its .sha256, the JSON naming tag, commit, model and revision): one image of ImageBytes
+// its .sha256, the JSON naming tag, commit, model, revision and the bootloaders the tag
+// approves): one image of ImageBytes
 // built for the simulator's model and DIS revision, whose body differs from the image it
 // boots with, so the app offers it and the simulator, once updated, runs it. It returns the
 // base FetchFirmware takes.
@@ -39,7 +40,9 @@ func Package(dir string, cfg Config) (string, error) {
 	if err := w.Close(); err != nil {
 		return "", err
 	}
-	meta, _ := json.Marshal(map[string]string{"tag": "Omi_CV1_v" + cfg.Firmware, "commit": "simulator", "model": "Omi CV 1", "firmware": cfg.Firmware})
+	// "bootloaders": the tag's policy's approved loaders, as firmware/build.sh writes them.
+	meta, _ := json.Marshal(map[string]any{"tag": "Omi_CV1_v" + cfg.Firmware, "commit": "simulator", "model": "Omi CV 1", "firmware": cfg.Firmware,
+		"bootloaders": ApprovedBootSHA256})
 	sum := sha256.Sum256(z.Bytes())
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return "", err

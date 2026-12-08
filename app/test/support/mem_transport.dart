@@ -20,6 +20,10 @@ class MemTransport implements DeviceTransport {
   /// The charging status byte the Omi serves; null: a firmware without the characteristic.
   int? charging;
 
+  /// The bootloader identity the Omi serves (19B10043); null: a firmware without it. By default
+  /// measured, the pinned tag's release loader.
+  List<int>? boot = bootIdentity(buildBootSha256);
+
   /// A subscribe to the charging status is answered with it at once, inside the link's setup
   /// (omi@2fd0a9d transport.c charging_status_ccc_config_changed_handler); false: a subscribe
   /// the Omi does not answer.
@@ -94,6 +98,7 @@ class MemTransport implements DeviceTransport {
         audioCodec => [codec],
         batteryLevel => [battery],
         chargingStatus when charging != null => [charging!],
+        bootloaderIdentity when boot != null => boot!,
         timeRead => u32le(deviceClockS),
         storageControl => storageList,
         _ => throw StateError('no characteristic $c'),
@@ -138,3 +143,20 @@ List<List<int>> fragment(List<List<int>> frames, {required int mtu, int first = 
   }
   return out;
 }
+
+/// The bootloaders the pinned tag's policy approves, in its order, and the one its release
+/// build carries (Omi_CV1_v3.0.26 omi/firmware/bootloader/cv1-bootloader-policy.json
+/// approved_boot_sha256, build_boot_sha256).
+const approvedBootSha256 = [
+  '6cfd4a70a715c8885dd86db96eb97286590852dd4b0f28d9f7374faad235cad1',
+  'c80cf2fd68b67328c9c7692391a21f87630b266698c2ae9e251967f3e43da086',
+];
+const buildBootSha256 = '6cfd4a70a715c8885dd86db96eb97286590852dd4b0f28d9f7374faad235cad1';
+
+/// The 44-byte bootloader identity as the pinned firmware serves it (gatt-map.md "Installed
+/// bootloader identity"; boot_identity.c): schema 1, [status], SHA-256, reserved 0, start 0 and
+/// length 65536 (u32 LE), the digest; a status other than measured carries a zero digest.
+List<int> bootIdentity(String sha256, {int status = 1}) => [
+      1, status, 1, 0, 0, 0, 0, 0, 0, 0, 1, 0, //
+      for (var i = 0; i < 64; i += 2) status == 1 ? int.parse(sha256.substring(i, i + 2), radix: 16) : 0,
+    ];

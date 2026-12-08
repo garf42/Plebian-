@@ -1,6 +1,6 @@
 // The Omi above the transport: connect sequence, audio frames, buttons,
-// battery, charging status, firmware revision, time sync, haptic and offline
-// storage sync.
+// battery, charging status, firmware revision, bootloader identity, time sync,
+// haptic and offline storage sync.
 // The same code runs on the phone (BleTransport) and in tests (SimTransport,
 // in-memory transports).
 //
@@ -99,6 +99,10 @@ class OmiDevice {
   /// Whether the Omi is charging, as its settings service says; null: not known (a firmware
   /// without the characteristic, as Omi's app reads it: readChargingStatus).
   bool? charging;
+
+  /// The installed bootloader's SHA-256 (64 lowercase hex), as this link's Omi measures it;
+  /// null: unknown (no such characteristic, a failed read, or a value that fails a check).
+  String? bootloader;
   int clockOffsetMs = 0;
   late Stream<List<int>> _storage;
   final _subs = <StreamSubscription>[];
@@ -142,6 +146,7 @@ class OmiDevice {
   Future<void> link() async {
     firmware = utf8.decode(await _tryRead(infoService, firmwareRevision), allowMalformed: true).replaceAll('\u0000', '').trim();
     model = utf8.decode(await _tryRead(infoService, modelNumber), allowMalformed: true).replaceAll('\u0000', '').trim();
+    bootloader = parseBootloaderSha256(await _tryRead(diagnosticsService, bootloaderIdentity));
     _layout = null;
     final c = await _tryRead(omiService, audioCodec);
     if (c.isNotEmpty) codec = c[0];

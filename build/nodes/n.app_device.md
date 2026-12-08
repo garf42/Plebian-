@@ -1,12 +1,12 @@
 # node: n.app_device
 
-spec: PL-02, PL-04; constitution src.omi; Omi app device code (MIT) `app/lib/services/devices/` (UUIDs in `models.dart`, `connectors/omi_connection.dart`), Omi firmware `button.c`, `haptic.c`, docs.omi.me/doc/developer/Protocol
+spec: PL-02, PL-04; constitution src.omi; Omi app device code (MIT) `app/lib/services/devices/` (UUIDs in `models.dart`, `connectors/omi_connection.dart`), Omi firmware `button.c`, `haptic.c`, docs.omi.me/doc/developer/Protocol; at Omi_CV1_v3.0.26 `omi/firmware/docs/gatt-map.md` ("Installed bootloader identity"), `omi/firmware/bootloader/cv1-bootloader-policy.json`, `app/lib/utils/bootloader_fingerprint.dart`
 
 ## assume
 [BINDING] origin: specified
 - in: src.omi — the Omi over BLE: audio service 19B10000-E8F2-537E-4F6C-D104768A1214 (data …0001, codec …0002), button 23BA7924-0000-1000-7450-346EAC492E92 (trigger …7925), storage 30295780-4301-EABD-2904-2849ADFEAE43 (data …5781, control …5782), time sync 19B10030-… (write …0031, read …0032), haptic CAB1AB95-2EA5-4F4D-BB56-874B72CFC984 (…AB96), settings 19B10010-… (charging status …0013), battery 0x180F, device information 0x180A
 - in: n.app — the server's sha256 acknowledgement of each offline file
-- in: n.firmware — the Omi firmware package, through the server: GET /v1/firmware (tag, DIS model, firmware revision, image hashes) and the image bytes, offered only to an Omi of the package's model and revision
+- in: n.firmware — the Omi firmware package, through the server: GET /v1/firmware (tag, DIS model, firmware revision, the tag's approved bootloader digests, image hashes) and the image bytes, offered only to an Omi of the package's model and revision whose measured bootloader the tag approves
 
 ## guarantee
 [BINDING] origin: specified
@@ -73,12 +73,26 @@ fixtures: the Omi simulator (`tests/fixtures/omi`) replaying synthetic speech as
   kill_test: app/test/app_device/device_test.dart ("a double-tap while connected (the pinned firmware's 12 bytes, marked) makes one tap (how omi) and writes haptic level 1"); app/test/app_device/fixture_seam_test.dart (against the Omi simulator, which sends the twelve bytes)
   negative_check: seen red (2026-12-08, TZ=UTC flutter test test/app_device/device_test.dart in a copy of app/, parseButton reading getInt32(v.length >= 12 ? 8 : 0)) — device_test.dart 55:5: Expected: an object with length of <1> Actual: [] Which: has length of <0>; the same parser against the simulator (TZ=UTC flutter test test/app_device/fixture_seam_test.dart with the server and fixtures CLI built from this tree): four A05 RESULT lines red, app_tap_written "a double-tap wrote no tap on the server", app_one_tap "0 taps written for one double-tap", app_tap_from_omi "the newest tap came by null", app_buzzes_100ms "no 100 ms haptic written to the Omi"; both green unmutated
   status: killed
+- D12: the offer ignores the bootloader: a linked Omi of the package's model and revision is offered the package whatever loader it runs, so a pendant on a loader the pin's policy does not approve (cv1-bootloader-policy.json approved_boot_sha256), on which an uploaded image can be erased instead of installed (Omi_CV1_v3.0.26 omi/firmware/docs/cv1-bootloader.md), gets the install circle
+  kill_test: app/test/app_device/test_firmware_update_test.dart ("the card offers the package only to an Omi on a bootloader the package's tag approves")
+  negative_check: seen red (2026-12-08, TZ=UTC flutter test test/app_device/test_firmware_update_test.dart test/app_device/test_bootloader_identity_test.dart in a copy of the tree, checkFirmware's two bootloader conditions replaced by true) — test_firmware_update_test.dart 74:5: Expected: null Actual: <Instance of 'FirmwareOffer'> "a loader the policy does not approve"; green unmutated
+  status: killed
+- D13: the parser accepts a bootloader identity that fails a client check (gatt-map.md "Installed bootloader identity": schema, status, algorithm, reserved byte, range, 44 bytes) and uses its digest
+  kill_test: app/test/app_device/test_bootloader_identity_test.dart
+  negative_check: seen red (2026-12-08, TZ=UTC flutter test test/app_device/test_firmware_update_test.dart test/app_device/test_bootloader_identity_test.dart in a copy of the tree, each mutant of parseBootloaderSha256 alone) — status not checked: test_bootloader_identity_test.dart 36:7: Expected: null Actual: '0000000000000000000000000000000000000000000000000000000000000000' "status 0", and 67:7 (the link's read of a not-ready identity) Expected: <null> Actual: '0000…0000'; length taken from 12 bytes up: 44:7: Expected: null Actual: '' "length 12", and 67:7 Expected: <null> Actual: '6cfd4a70a715c8885dd86db96eb97286590852dd4b0f28d9f7374faa' (a 40-byte value's digest); start and length not checked: 49:7: Expected: null Actual: '6cfd4a70a715c8885dd86db96eb97286590852dd4b0f28d9f7374faad235cad1' "start (byte 4)"; green unmutated
+  status: killed
+- D14: an offer outlives the Omi it was made for: attaching another pendant keeps the last one's offer until the new link's check answers, so the circle installs on an Omi whose loader was never checked
+  kill_test: app/test/app_device/test_firmware_update_test.dart ("an offer is the attached Omi's: attaching another withdraws it until that one's own link offers")
+  negative_check: seen red (2026-12-08, TZ=UTC flutter test test/app_device/test_firmware_update_test.dart in a copy of the tree, `firmware = null` taken out of Link._detachOmi) — test_firmware_update_test.dart 98:5: Expected: null Actual: <Instance of 'FirmwareOffer'> "the offer went with the Omi it was made for"; green unmutated
+  status: killed
 
 ## clauses
 - [BINDING] origin: derived — C1: wall time of stored audio = X-Omi-File-Timestamp + X-Omi-Clock-Offset-Ms, the offset read from the device clock before the time sync writes the phone's (D4) kill_test: app/test/app_device/test_clock_offset_before_sync_test.dart
 - [BINDING] origin: derived — C2: the phone's transport keeps at most one connection ask open per Omi: the first direct, later ones a single autoConnect Android holds through drops (D5) kill_test: app/test/app_device/test_ble_one_ask_test.dart
 - [BINDING] origin: derived — C3: a link is announced only after service discovery; a link whose discovery fails is retired, and one whose audio notifications cannot be turned on is not counted as connected (D6) kill_test: app/test/app_device/test_ble_one_ask_test.dart
 - [BINDING] origin: derived — C4: every link, the first included, gets the same setup (firmware revision and storage layout, codec, battery, MTU, CCC writes, time sync), and the link is asked for again until it is up, at once when Bluetooth comes back on (D7, D8) kill_test: app/test/app_device/test_relink_test.dart
+
+- [BINDING] origin: derived — C6: every link reads the diagnostics service's installed-bootloader identity (19B10040/19B10043, Omi_CV1_v3.0.26 gatt-map.md "Installed bootloader identity"); its digest is used only when the value is 44 bytes of schema 1, status 1 (measured), algorithm 1, reserved 0, start 0 and length 65536 (Omi's app's BootloaderFingerprint.parse); anything else, no characteristic or a failed read is unknown and the link is set up all the same; the firmware package is offered only to the attached Omi when its digest, as 64 lowercase hex, is in GET /v1/firmware's "bootloaders" (the pin's policy's approved_boot_sha256), and an offer goes with the Omi it was made for (D12, D13, D14) kill_test: app/test/app_device/test_firmware_update_test.dart; app/test/app_device/test_bootloader_identity_test.dart
 
 - [BINDING] origin: derived — C5: every link reads the settings service's charging status (19B10010/19B10013, one byte, 1 while charging; Omi's app's readChargingStatus) and subscribes to it in the tolerant list; an empty or failed read is null (a firmware without it), and each notification sets it and goes out to the app (D10) kill_test: app/test/app_device/test_omi_report_test.dart
 

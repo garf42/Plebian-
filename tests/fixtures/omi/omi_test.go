@@ -6,11 +6,13 @@ import (
 	"crypto/rand"
 	"encoding/base64"
 	"encoding/binary"
+	"encoding/hex"
 	"encoding/json"
 	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"sync"
 	"testing"
@@ -214,6 +216,65 @@ func TestButtonHapticTimeSync(t *testing.T) {
 	if d.DoubleTap() {
 		t.Fatal("a tap out of range reached the phone")
 	}
+}
+
+// The pin's bootloader identity as its firmware serves it (Omi_CV1_v3.0.26 docs/gatt-map.md
+// "Installed bootloader identity", boot_identity.c): by default measured, the release build's
+// loader (cv1-bootloader-policy.json build_boot_sha256); a config gives another loader, another
+// status or none; read only. The release package's JSON names the policy's approved loaders in
+// its order, as firmware/build.sh writes them.
+func TestBootloaderIdentity(t *testing.T) {
+	const release = "6cfd4a70a715c8885dd86db96eb97286590852dd4b0f28d9f7374faad235cad1"
+	head, _ := hex.DecodeString("010101000000000000000100") // schema 1, measured, SHA-256, 0, start 0, length 65536 LE
+	for _, c := range []struct {
+		name string
+		boot []byte
+		want []byte // nil: no such characteristic
+	}{
+		{"default", DefaultConfig().Boot, append(head, must32(t, release)...)},
+		{"unapproved", BootIdentityValue(BootMeasured, strings.Repeat("ab", 32)), append(append([]byte{}, head...), bytes.Repeat([]byte{0xab}, 32)...)},
+		{"not ready", BootIdentityValue(BootNotReady, release), append([]byte{1, 4}, append(head[2:], make([]byte, 32)...)...)},
+		{"none", nil, nil},
+	} {
+		cfg := DefaultConfig()
+		cfg.Boot = c.boot
+		d, err := New(cfg)
+		must(t, err)
+		attach(t, d)
+		v, err := d.Read(BootIdentity)
+		if c.want == nil {
+			if err == nil || err.Error() != ErrNotFound {
+				t.Fatalf("%s: read %x, %v; want %s", c.name, v, err, ErrNotFound)
+			}
+			continue
+		}
+		if err != nil || !bytes.Equal(v, c.want) {
+			t.Fatalf("%s: read %x, %v; want the pin's 44 bytes %x", c.name, v, err, c.want)
+		}
+		if err := d.Write(BootIdentity, []byte{1}); err == nil || err.Error() != ErrWriteNotPermitted {
+			t.Fatalf("%s: write to the bootloader identity: %v", c.name, err)
+		}
+	}
+	base, err := Package(t.TempDir(), DefaultConfig())
+	must(t, err)
+	raw, err := os.ReadFile(base + ".json")
+	must(t, err)
+	var meta struct {
+		Bootloaders []string `json:"bootloaders"`
+	}
+	must(t, json.Unmarshal(raw, &meta))
+	if want := []string{release, "c80cf2fd68b67328c9c7692391a21f87630b266698c2ae9e251967f3e43da086"}; strings.Join(meta.Bootloaders, " ") != strings.Join(want, " ") {
+		t.Fatalf("the package's bootloaders %q, want the policy's approved_boot_sha256 %q", meta.Bootloaders, want)
+	}
+}
+
+func must32(t *testing.T, s string) []byte {
+	t.Helper()
+	b, err := hex.DecodeString(s)
+	if err != nil || len(b) != 32 {
+		t.Fatalf("%q is not a SHA-256", s)
+	}
+	return b
 }
 
 // While audio streams, a double tap waits for the frame being captured and follows its last

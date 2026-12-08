@@ -157,11 +157,13 @@ class MemSmp {
 
   static String hex(List<int> b) => b.map((e) => e.toRadixString(16).padLeft(2, '0')).join();
 
-  /// GET /v1/firmware for a package holding [image] with [hash], built from [version].
-  static Map<String, Object?> meta(String version, Uint8List hash, int size) => {
+  /// GET /v1/firmware for a package holding [image] with [hash], built from [version], whose tag
+  /// approves [bootloaders].
+  static Map<String, Object?> meta(String version, Uint8List hash, int size, {List<String> bootloaders = approvedBootSha256}) => {
         'tag': 'Omi_CV1_v$version',
         'model': 'Omi CV 1',
         'firmware': version,
+        'bootloaders': bootloaders,
         'images': [
           {'image': 0, 'version': version, 'hash': hex(hash), 'size': size},
         ],

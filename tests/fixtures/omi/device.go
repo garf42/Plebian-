@@ -41,17 +41,21 @@ type Config struct {
 	Serial      string       // DIS serial: 16 uppercase hex, the nRF FICR device ID
 	Battery     int          // percent
 	PacketStart uint16       // packet counter at boot (the firmware starts at 0)
+	// Boot is what the bootloader identity (BootIdentity) reads, 44 bytes; nil: a firmware
+	// that serves no such characteristic.
+	Boot []byte
 	// FrameInterval paces Talk; zero means as fast as the phone reads, otherwise
 	// the codec's frame duration plays it in real time.
 	FrameInterval time.Duration
 }
 
 // DefaultConfig is the current consumer Omi: omi.conf's DIS strings at the pin
-// (firmware/omi.pin; CONFIG_BT_DIS_FW_REV_STR) and config.h's codec 21.
+// (firmware/omi.pin; CONFIG_BT_DIS_FW_REV_STR), config.h's codec 21, and the bootloader the
+// pin's release build carries, measured.
 // gap: the serial (any 16 uppercase hex, unit_id.h's shape) and the 100 % battery are picked; each unit reads its own.
 func DefaultConfig() Config {
 	return Config{Firmware: "3.0.26", Codec: speech.Codec21, Serial: "5045424C49414E31", Battery: 100,
-		FrameInterval: time.Duration(speech.Codec21.FrameMs()) * time.Millisecond}
+		FrameInterval: time.Duration(speech.Codec21.FrameMs()) * time.Millisecond, Boot: BootIdentityValue(BootMeasured, BuildBootSHA256)}
 }
 
 type sink struct {
@@ -293,6 +297,10 @@ func (d *Device) Read(char string) ([]byte, error) {
 		return []byte("5.0"), nil
 	case Manufacturer:
 		return []byte("Based Hardware"), nil
+	case BootIdentity:
+		if d.cfg.Boot != nil {
+			return append([]byte{}, d.cfg.Boot...), nil
+		}
 	case TimeSyncWrite, Haptic, StorageData, SMP:
 		return nil, errors.New(ErrReadNotPermitted)
 	}
@@ -391,6 +399,10 @@ func (d *Device) readableLocked(char string) (bool, error) {
 	case AudioData, AudioCodec, Features, TimeSyncRead, Button, StorageRead, BatteryLevel,
 		ModelNumber, SerialNumber, FirmwareRev, HardwareRev, Manufacturer:
 		return true, nil
+	case BootIdentity:
+		if d.cfg.Boot != nil {
+			return true, nil
+		}
 	}
 	return false, errors.New(ErrNotFound)
 }
