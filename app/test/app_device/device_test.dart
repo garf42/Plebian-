@@ -45,9 +45,11 @@ void main() {
     expect(big, small);
   });
 
-  test('a double-tap while connected makes one tap (how omi) and writes haptic level 1', () async {
+  // The pinned firmware's double-tap (button.c send_tap): the words (2, 0), then a u32 marker,
+  // 0x10000 | the packet number of the audio frame's last fragment (end_checkpoint.h).
+  test('a double-tap while connected (the pinned firmware\'s 12 bytes, marked) makes one tap (how omi) and writes haptic level 1', () async {
     final (t, _, api) = await attached();
-    t.notify(buttonTrigger, [buttonDouble, 0, 0, 0, 0, 0, 0, 0]);
+    t.notify(buttonTrigger, [buttonDouble, 0, 0, 0, 0, 0, 0, 0, 0xFF, 0xFF, 0x01, 0x00]);
     await Future<void>.delayed(const Duration(milliseconds: 50));
     final taps = api.sent('/v1/taps');
     expect(taps, hasLength(1));
