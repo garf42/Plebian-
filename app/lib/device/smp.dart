@@ -311,6 +311,7 @@ const uploadAlignment = 4;
 /// isCurrent: the same connection, connected, the same connectionEpoch). What a link's end can
 /// still let through is the one write already handed to the transport.
 Future<void> dfu(Smp smp, List<FirmwareImage> images, {required bool Function() live, void Function(DfuStage)? stage, void Function(double)? progress}) async {
+  if (smp._live != null) throw StateError('an update holds this link');
   smp._live = live;
   try {
     await _dfu(smp, images, stage, progress);

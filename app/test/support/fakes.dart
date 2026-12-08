@@ -75,7 +75,7 @@ class FakeApi implements Api {
     reads.add(path);
     queries[path] = query;
     final r = routes['GET $path'];
-    if (r == null) throw ApiError(404);
+    if (r == null || (path == '/v1/firmware' && !_named(query))) throw ApiError(404);
     return jsonDecode(jsonEncode(r));
   }
 
@@ -94,13 +94,17 @@ class FakeApi implements Api {
     reads.add(path);
     bytesRead.add(path);
     queries[path] = query;
-    // An image goes to a request naming a bootloader the package names, as the package does (API.md).
     if (path.startsWith('/v1/firmware/images/')) {
-      final named = (routes['GET /v1/firmware'] as Map?)?['bootloaders'] as List? ?? const [];
-      if (!named.contains(query?['bootloader'])) throw ApiError(404);
+      final images = (routes['GET /v1/firmware'] as Map?)?['images'] as List? ?? const [];
+      if (!_named(query) || !images.any((im) => '${(im as Map)['image']}' == path.split('/').last)) throw ApiError(404);
     }
     return blobs[path] ?? Uint8List.fromList(oggFixture);
   }
+
+  /// The server's gate on the package and on each image it holds (API.md): the request names a
+  /// bootloader the package names.
+  bool _named(Map<String, String>? query) =>
+      ((routes['GET /v1/firmware'] as Map?)?['bootloaders'] as List? ?? const []).contains(query?['bootloader']);
 
   @override
   Sock socket(String path, [Map<String, String>? query]) {

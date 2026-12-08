@@ -559,12 +559,14 @@ class Link {
       ..installing = true;
     _changed.add(null);
     try {
-      final images = [
-        for (final im in f.images)
-          FirmwareImage(im.index, im.hash, await api.bytes('/v1/firmware/images/${im.index}', {'bootloader': d.bootloader ?? ''})),
-      ];
-      // The server can have updated since the offer: only the bytes the offer names go up.
-      if (!images.every((im) => im.whole)) throw StateError('not the offered images');
+      final images = <FirmwareImage>[];
+      for (final im in f.images) {
+        final image = FirmwareImage(im.index, im.hash, await api.bytes('/v1/firmware/images/${im.index}', {'bootloader': d.bootloader ?? ''}));
+        // The server can have updated since the offer: only the image the offer names goes up,
+        // as long as the offer says it is.
+        if (image.data.length != im.size || !image.whole) throw StateError('not the offered image');
+        images.add(image);
+      }
       final back = Completer<void>();
       var dropped = false;
       final sub = d.t.connection.listen((up) {
@@ -592,6 +594,9 @@ class Link {
         unawaited(sub.cancel());
         unawaited(relinked.cancel());
       }
+      // The link that ended the wait can be another Omi's, attached while this one restarted:
+      // what that one runs is not this update's answer, and nothing more is asked of this one.
+      if (!identical(omi, d)) throw StateError('the Omi was let go');
       final running = (await d.smp.list()).where((s) => s.active);
       if (!images.every((im) => running.any((s) => s.image == im.index && sameBytes(s.hash, im.hash)))) throw StateError('not installed');
       _offer = null;
@@ -624,13 +629,13 @@ class FirmwareOffer {
         version = j['firmware'] as String? ?? '',
         images = [
           for (final im in (j['images'] as List? ?? const []).cast<Json>())
-            (index: (im['image'] as num).toInt(), hash: _hex(im['hash'] as String)),
+            (index: (im['image'] as num).toInt(), hash: _hex(im['hash'] as String), size: (im['size'] as num?)?.toInt()),
         ];
   final String tag, version;
 
   /// The installed-bootloader digests the package's tag approves (64 lowercase hex).
   final List<String> bootloaders;
-  final List<({int index, Uint8List hash})> images;
+  final List<({int index, Uint8List hash, int? size})> images;
 
   /// The link it was made on (Link's count of links set up).
   final int link;

@@ -64,12 +64,16 @@ class HoldT extends MemTransport {
   }
   int _drops = 0;
   Future<void> Function(List<int> v)? hold;
+
+  /// Awaited after each SMP write the transport has taken, before the write returns.
+  Future<void> Function()? took;
   @override
   Future<void> write(String service, String c, List<int> value, {bool withoutResponse = false}) async {
     final drops = _drops;
     if (c == smpChar && hold != null) await hold!(value);
     if (drops != _drops) throw StateError('the link dropped');
-    return super.write(service, c, value, withoutResponse: withoutResponse);
+    await super.write(service, c, value, withoutResponse: withoutResponse);
+    if (c == smpChar) await took?.call();
   }
 }
 
@@ -286,6 +290,33 @@ void main() {
     }
   }
 
+  // n.app_device D23 kill test: the guard is asked before every write, not once a request. At
+  // the smallest ATT MTU a request is many writes; the link drops once the transport has taken
+  // one of an upload request's, the app hears of it before that write returns, and MemTransport
+  // takes whatever is written after.
+  test('nothing more is written once the link drops between two writes of one request', () async {
+    final (a, smp) = _heldOmi();
+    a.deviceMtu = 23;
+    final link = _link(_api());
+    await link.attachOmi(a);
+    await link.checkFirmware();
+    expect(link.firmware, isNotNull);
+    var into = 0; // writes of the request after the first chunk's
+    int? after;
+    a.took = () async {
+      if (after != null) {
+        after = after! + 1;
+      } else if (smp.asked.contains('upload 0') && ++into == 2) {
+        after = 0;
+        a.setConnected(false);
+        await _settle();
+      }
+    };
+    await link.installFirmware().timeout(const Duration(seconds: 30));
+    expect(after, 0, reason: 'written after the drop, within the request the drop fell in');
+    expect(link.firmware, isNull);
+  });
+
   // n.app_device D23 kill test: the offer stands on no link once another Omi is held.
   test('an update writes nothing more to an Omi the app let go for another', () async {
     final (a, asmp) = _heldOmi();
@@ -307,6 +338,33 @@ void main() {
     expect(then, isNotNull);
     expect(asmp.asked.sublist(then!), isEmpty, reason: 'written to an Omi no longer held');
     expect(identical(link.omi!.t, a), isFalse);
+  });
+
+  // n.app_device D27 kill test: the wait for the Omi to come back after its reset is that Omi's.
+  test('another Omi attached while the first restarts ends the update: the first is asked nothing more, the second has its own check', () async {
+    final (a, asmp) = _omi();
+    final link = _link(_api());
+    await link.attachOmi(a);
+    await link.checkFirmware();
+    expect(link.firmware, isNotNull);
+    final (b, bsmp) = _omi(); // running the stock image on a loader the package names
+    int? then;
+    a.beforeRead = (c) async {
+      if (then != null || !asmp.asked.contains('reset')) return; // the first read of A's link after its reset
+      then = asmp.asked.length;
+      final up = link.changed.firstWhere((_) => identical(link.omi?.t, b) && link.omiConnected);
+      unawaited(link.attachOmi(b));
+      await up.timeout(const Duration(seconds: 5));
+      await _settle();
+    };
+    await link.installFirmware().timeout(const Duration(seconds: 30));
+    await _settle();
+    expect(then, isNotNull);
+    expect(asmp.asked.sublist(then!), isEmpty, reason: 'asked of an Omi let go for another');
+    expect(identical(link.omi!.t, b), isTrue);
+    expect(bsmp.asked, ['list'], reason: "B's own check");
+    expect(link.firmware, isNotNull, reason: 'B runs the stock image on a loader the package names');
+    expect(link.firmware!.failed, isFalse, reason: "A's update is not B's");
   });
 
   // n.app_device D24 kill test: a link's setup that a drop fell in read the Omi's bootloader on
@@ -350,6 +408,7 @@ void main() {
       Uint8List.fromList([..._package.$1]..[5000] ^= 1), // a byte changed on the way
       Uint8List.sublistView(_package.$1, 0, 9000), // cut short
       Uint8List(0),
+      Uint8List.fromList([..._package.$1, ...List.filled(4096, 0xEE)]), // the offered image and more
     ]) {
       api.blobs['/v1/firmware/images/0'] = other;
       smp.asked.clear();
@@ -362,16 +421,35 @@ void main() {
     expect(_uploads(smp), isNotEmpty, reason: 'the offered image goes up');
   });
 
+  // n.app_device D25 kill test: imgtool's protected TLV area is hashed with the header and the body.
+  test('an image with protected TLVs is the one its hash names', () {
+    final (img, hash) = signedImage('3.0.24', List.generate(5000, (i) => i & 0xFF), protected: [0x08, 0x69, 12, 0, 0x50, 0, 4, 0, 1, 2, 3, 4]);
+    expect(FirmwareImage(0, hash, img).whole, isTrue);
+    expect(FirmwareImage(0, hash, Uint8List.fromList([...img]..[5032 + 8] ^= 1)).whole, isFalse, reason: 'a protected TLV byte changed');
+  });
+
+  // n.app_device D28 kill test: Smp holds one update's predicate; a second would take the first's place.
+  test('a second update on an SMP client is refused while one runs, and the first goes on', () async {
+    final (a, smp) = _omi();
+    final s = Smp(a, a.notifications(smpChar).asBroadcastStream(), mtu: () => 247);
+    final image = FirmwareImage(0, _package.$2, _package.$1);
+    final first = dfu(s, [image], live: () => true);
+    await expectLater(dfu(s, [image], live: () => false), throwsStateError);
+    await first;
+    expect(sameBytes(smp.running, _package.$2), isTrue, reason: 'the first installed');
+  });
+
   // n.app_device D26 kill test: the server hands an image only to a request naming a bootloader
-  // the package names (n.api D24); FakeApi refuses alike.
+  // the package names (n.api D24); FakeApi refuses alike. The Omi is on the second loader the
+  // package names: the first is not what its link measured.
   test("each image is asked for with the link's measured bootloader", () async {
     final api = _api();
-    final (a, smp) = _omi();
+    final (a, smp) = _omi(bootIdentity(approvedBootSha256[1]));
     final link = _link(api);
     await link.attachOmi(a);
     await link.checkFirmware();
     await link.installFirmware();
-    expect(api.queries['/v1/firmware/images/0'], {'bootloader': buildBootSha256});
+    expect(api.queries['/v1/firmware/images/0'], {'bootloader': approvedBootSha256[1]});
     expect(_uploads(smp), isNotEmpty);
   });
 }
