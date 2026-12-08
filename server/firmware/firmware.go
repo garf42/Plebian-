@@ -1,8 +1,9 @@
 // Package firmware reads the Omi firmware package a release carries (n.firmware): the OTA
 // zip Omi's own packaging makes (cv1_release.py: manifest.json and MCUboot-signed images),
 // built by CI from the Omi tag firmware/omi.pin names with Plebian's one change, beside a
-// JSON naming that tag, the commit built, and the DIS model and firmware revision the
-// package is for (firmware/build.sh writes both).
+// JSON naming that tag, the commit built, the DIS model and firmware revision the package is
+// for, and the bootloaders a pendant may run to be offered it (firmware/build.sh writes both).
+// A JSON without "bootloaders" names none, so its package is offered to no pendant.
 package firmware
 
 import (
@@ -15,6 +16,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
 )
 
@@ -27,7 +29,16 @@ type Meta struct {
 	Commit   string `json:"commit"`
 	Model    string `json:"model"`    // the DIS model number the package is for
 	Firmware string `json:"firmware"` // the DIS firmware revision it is for
+	// The bootloaders a pendant may run to be offered the package: the SHA-256 of the installed
+	// bootloader region, as 64 lowercase hex characters, that the tag's
+	// omi/firmware/bootloader/cv1-bootloader-policy.json approves (approved_boot_sha256), in
+	// its order. The pendant reports its own on 19B10043 (omi/firmware/docs/gatt-map.md,
+	// "Installed bootloader identity").
+	Bootloaders []string `json:"bootloaders"`
 }
+
+// sha256Hex is a SHA-256 digest (32 bytes) as 64 lowercase hex characters.
+var sha256Hex = regexp.MustCompile(`^[0-9a-f]{64}$`)
 
 // Image is one MCUboot image of the package, as the Omi's SMP image list reports a slot.
 type Image struct {
@@ -94,6 +105,11 @@ func Parse(zipBytes, metaJSON []byte) (*Package, error) {
 	}
 	if p.Tag == "" || p.Model == "" || p.Firmware == "" {
 		return nil, fmt.Errorf("%s.json names no tag, model or firmware revision", Asset)
+	}
+	for _, d := range p.Bootloaders {
+		if !sha256Hex.MatchString(d) {
+			return nil, fmt.Errorf("%s.json names a bootloader %q, not a SHA-256 in lowercase hex", Asset, d)
+		}
 	}
 	zr, err := zip.NewReader(bytes.NewReader(zipBytes), int64(len(zipBytes)))
 	if err != nil {

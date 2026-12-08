@@ -195,7 +195,7 @@ Each tool is one line in the tool band (TP-04): a name and what it does. Each st
 - Downloads at install:
   - The speech models, by pinned checksums.
   - The release's browser bundle: Node.js, Playwright MCP and the Chromium it pins, built by CI from `server/browser/bundle`. It is checked by the sum stamped into the program and the `.sha256` beside it.
-  - The release's Omi firmware package, when CI built one (PL-06): Omi's OTA zip, checked by the `.sha256` beside it, and the JSON naming the Omi tag, model and firmware revision it is for, under the root's `firmware/`. A release without it leaves none there.
+  - The release's Omi firmware package, when CI built one (PL-06): Omi's OTA zip, checked by the `.sha256` beside it, and the JSON naming the Omi tag, model and firmware revision it is for and the bootloaders it may go to, under the root's `firmware/`. A release without it leaves none there.
 - Hosts: 64-bit Debian-family Linux with systemd and glibc 2.35 or newer (the release is built on Ubuntu 22.04): Raspberry Pi OS (64-bit) on Debian 12 or 13, Debian 12 or 13, Ubuntu 22.04 or newer. CI installs each build's arm64 artifact in Debian 12 and Debian 13 systemd containers, as on the Pi, and drives the owner's path there: install, pairing, the model, a message whose turn runs a sandboxed step, update, uninstall, and the tailnet sign-in.
 - Cloud: the same command on any such machine; audio and originals optionally in the owner's S3-compatible bucket.
 - The app: an APK on the repository's Releases, signed with the project's release key; CI builds it from the tagged commit.

@@ -66,7 +66,7 @@ The app's only surface on the server. JSON over HTTP; one WebSocket for events, 
 
 ## Omi firmware
 
-- `GET /v1/firmware` — the Omi firmware package the release carries (n.firmware): `{"tag": "Omi_CV1_v<ver>", "model": "<DIS model number>", "firmware": "<DIS firmware revision>", "images": [{"image": n, "version", "hash": "<hex SHA-256 TLV>", "size"}]}`. `model` and `firmware` are the device the package is for; `hash` is what the Omi's SMP image list reports for a slot holding that image. 404 when the release carries none (CI could not build it, or the build is not a release).
+- `GET /v1/firmware` — the Omi firmware package the release carries (n.firmware): `{"tag": "Omi_CV1_v<ver>", "model": "<DIS model number>", "firmware": "<DIS firmware revision>", "bootloaders": ["<64 lowercase hex>", …], "images": [{"image": n, "version", "hash": "<hex SHA-256 TLV>", "size"}]}`. `model` and `firmware` are the device the package is for; `bootloaders` are the installed-bootloader SHA-256s it may go to (the package's JSON's, from the Omi tag's bootloader policy; `[]` when the JSON names none), compared with what the Omi reports on 19B10043; `hash` is what the Omi's SMP image list reports for a slot holding that image. 404 when the release carries none (CI could not build it, or the build is not a release).
 - `GET /v1/firmware/images/{n}` — image `n`'s bytes (MCUboot-signed, as Omi's OTA zip holds them).
 
 ## This week and Setup

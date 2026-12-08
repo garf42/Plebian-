@@ -68,10 +68,15 @@ func TestFirmwareToProof(t *testing.T) {
 			t.Errorf("firmware/build.sh writes no %s", a)
 		}
 	}
-	// The JSON's fields are the ones the server reads (firmware.Meta).
-	for _, k := range []string{`"tag"`, `"commit"`, `"model"`, `"firmware"`} {
-		if !strings.Contains(build, k) {
-			t.Errorf("firmware/build.sh's JSON has no %s", k)
+	// The JSON is firmware/meta.py's, run on the tag's bootloader policy; its fields are the
+	// ones the server reads (firmware.Meta; tests/firmware/meta_test.go decodes it into one).
+	if !strings.Contains(build, `"$here/meta.py"`) || !strings.Contains(build, `"$policy" > "$work/`+firmware.Asset+`.json"`) {
+		t.Error("firmware/build.sh does not write the package's JSON with firmware/meta.py on the tag's policy")
+	}
+	meta := read(t, "../../firmware/meta.py")
+	for _, k := range []string{`"tag"`, `"commit"`, `"model"`, `"firmware"`, `"bootloaders"`} {
+		if !strings.Contains(meta, k) {
+			t.Errorf("firmware/meta.py's JSON has no %s", k)
 		}
 	}
 }

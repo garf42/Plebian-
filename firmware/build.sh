@@ -6,9 +6,10 @@
 #   firmware/build.sh OUT_DIR
 #
 # Writes OUT_DIR/plebian-omi-firmware.zip (the OTA zip Omi's packaging makes), its .sha256, and
-# plebian-omi-firmware.json (the tag, the commit built, and the DIS model and firmware revision
-# the package is for). OMI_WORK (default: a temporary directory) keeps the Omi checkout, its
-# nRF Connect SDK workspace and the simulator's cache between runs.
+# plebian-omi-firmware.json (firmware/meta.py: the tag, the commit built, the DIS model and
+# firmware revision the package is for, and the bootloaders the tag's policy approves). OMI_WORK
+# (default: a temporary directory) keeps the Omi checkout, its nRF Connect SDK workspace and the
+# simulator's cache between runs.
 set -euo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)
@@ -31,8 +32,9 @@ git -C "$src" clean -qfdx -e /omi/firmware/v2.9.0/
 built=$(git -C "$src" rev-parse HEAD)
 [ "$built" = "$OMI_COMMIT" ] || { echo "$OMI_TAG is at $built, not the pinned $OMI_COMMIT" >&2; exit 1; }
 
-# 2. The host oracle (tests/firmware) tests the tag's own files, and the agent's omi skill
-#    states the values of these (tests/firmware/skill_test.go).
+# 2. The host oracle (tests/firmware) tests the tag's own files, the agent's omi skill states
+#    the values of these (tests/firmware/skill_test.go), and firmware/meta.py is tested on the
+#    tag's bootloader policy (tests/firmware/meta_test.go).
 core=$src/omi/firmware/omi/src/lib/core
 cmp "$repo/tests/firmware/omi/button.c" "$core/button.c"
 cmp "$repo/tests/firmware/omi/button.h" "$core/button.h"
@@ -41,6 +43,8 @@ cmp "$repo/tests/firmware/omi/battery_guard.h" "$core/battery_guard.h"
 for f in main.c haptic.c safe_mode.c; do cmp "$repo/tests/firmware/omi/$f" "$src/omi/firmware/omi/src/$f"; done
 cmp "$repo/tests/firmware/omi/transport.c" "$core/transport.c"
 cmp "$repo/tests/firmware/omi/dock_wake.c" "$src/omi/firmware/omi/src/dock_wake.c"
+policy=$src/omi/firmware/bootloader/cv1-bootloader-policy.json
+cmp "$repo/tests/firmware/omi/cv1-bootloader-policy.json" "$policy"
 
 # 3. The one change, as a commit on the tag (dated as the tag's commit, so its id is the same each run).
 git -C "$src" apply "$here/long-buzz.patch"
@@ -61,6 +65,9 @@ python3 omi/firmware/scripts/ci/cv1_release.py prepare
 ver=$(sed -n 's/^ver=//p' "$GITHUB_OUTPUT")
 image=$(sed -n 's/^ *CI_IMAGE: *//p' .github/workflows/firmware_release.yml)
 [ -n "$ver" ] && [ -n "$image" ] || { echo "the tag's workflow names no version or image" >&2; exit 1; }
+# The package's JSON before the long build, so a policy naming no bootloader stops it here.
+model=$(sed -n 's/^CONFIG_BT_DIS_MODEL="\(.*\)"$/\1/p' omi/firmware/omi/omi.conf)
+python3 -I -B "$here/meta.py" "$OMI_TAG" "$built" "$model" "$ver" "$policy" > "$work/plebian-omi-firmware.json"
 docker run --rm -v "$src/omi/firmware:/omi/firmware" -e CMAKE_PREFIX_PATH=/opt/toolchains "$image" \
   bash /omi/firmware/scripts/ci/build-cv1.sh
 if [ "$(stat -c %u omi/firmware/v2.9.0)" != "$(id -u)" ]; then sudo chown -R "$(id -u):$(id -g)" omi/firmware; fi
@@ -72,8 +79,7 @@ BUILD=omi/firmware/v2.9.0/build SIM_REPORT=$work/sim-report.json OUT=$work/asset
   python3 omi/firmware/scripts/ci/cv1_release.py stage
 
 # 5. Plebian's release assets.
-model=$(sed -n 's/^CONFIG_BT_DIS_MODEL="\(.*\)"$/\1/p' omi/firmware/omi/omi.conf)
 cp "$work/assets/Omi_CV1_OTA_v$ver.zip" "$out/plebian-omi-firmware.zip"
 (cd "$out" && sha256sum plebian-omi-firmware.zip > plebian-omi-firmware.zip.sha256)
-printf '{"tag":"%s","commit":"%s","model":"%s","firmware":"%s"}\n' "$OMI_TAG" "$built" "$model" "$ver" > "$out/plebian-omi-firmware.json"
+cp "$work/plebian-omi-firmware.json" "$out/plebian-omi-firmware.json"
 ls -l "$out"

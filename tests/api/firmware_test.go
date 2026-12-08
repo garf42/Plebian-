@@ -18,6 +18,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"plebian/server/api"
@@ -44,9 +45,21 @@ func mcuboot(body []byte) ([]byte, []byte) {
 	return append(img, sum[:]...), sum[:]
 }
 
+// boots are the bootloaders the release's JSON names: two SHA-256s in lowercase hex (any two:
+// the server carries what the JSON names, in its order).
+var boots = func() []string {
+	a, b := sha256.Sum256([]byte("loader two")), sha256.Sum256([]byte("loader one"))
+	return []string{hex.EncodeToString(a[:]), hex.EncodeToString(b[:])}
+}()
+
 // release lays a release's firmware assets in dir, as firmware/build.sh and the release
 // workflow publish them, and returns the base FetchFirmware takes.
 func release(t *testing.T, dir string, img []byte) string {
+	return releaseMeta(t, dir, img, `{"tag":"Omi_CV1_v3.0.24","commit":"5c25452e","model":"Omi CV 1","firmware":"3.0.24","bootloaders":["`+boots[0]+`","`+boots[1]+`"]}`)
+}
+
+// releaseMeta is release with the package's JSON given.
+func releaseMeta(t *testing.T, dir string, img []byte, meta string) string {
 	var z bytes.Buffer
 	w := zip.NewWriter(&z)
 	f, _ := w.Create("omi.signed.bin")
@@ -59,7 +72,7 @@ func release(t *testing.T, dir string, img []byte) string {
 	for name, b := range map[string][]byte{
 		".zip":        z.Bytes(),
 		".zip.sha256": []byte(hex.EncodeToString(sum[:]) + "  " + firmware.Asset + ".zip\n"),
-		".json":       []byte(`{"tag":"Omi_CV1_v3.0.24","commit":"5c25452e","model":"Omi CV 1","firmware":"3.0.24"}`),
+		".json":       []byte(meta),
 	} {
 		if err := os.WriteFile(base+name, b, 0o644); err != nil {
 			t.Fatal(err)
@@ -119,6 +132,7 @@ func TestFirmwareServedAsTheReleaseCarries(t *testing.T) {
 	code, b := get(t, url+"/v1/firmware", token)
 	var got struct {
 		Tag, Model, Firmware string
+		Bootloaders          []string
 		Images               []struct {
 			Image   int
 			Version string
@@ -133,11 +147,33 @@ func TestFirmwareServedAsTheReleaseCarries(t *testing.T) {
 		got.Images[0].Hash != hex.EncodeToString(hash) || got.Images[0].Version != "3.0.24" || got.Images[0].Size != len(img) {
 		t.Fatalf("GET /v1/firmware: %s", b)
 	}
+	// n.api D21: the bootloaders the package's JSON names, every one, in its order.
+	if !slices.Equal(got.Bootloaders, boots) {
+		t.Fatalf("GET /v1/firmware serves bootloaders %q; the package names %q: %s", got.Bootloaders, boots, b)
+	}
 	if code, b := get(t, url+"/v1/firmware/images/0", token); code != 200 || !bytes.Equal(b, img) {
 		t.Fatalf("image 0: %d, %d bytes", code, len(b))
 	}
 	if code, _ := get(t, url+"/v1/firmware/images/1", token); code != http.StatusNotFound {
 		t.Fatalf("an image the package does not hold: %d", code)
+	}
+}
+
+// n.api D21: a package whose JSON names no bootloader (a release built before the key) is
+// served with an empty list, never null or without the key, so the app's comparison finds
+// no bootloader and offers it to no pendant.
+func TestFirmwareNamingNoBootloaderServesEmptyList(t *testing.T) {
+	img, _ := mcuboot([]byte{1, 2, 3})
+	dir := filepath.Join(t.TempDir(), "firmware")
+	base := releaseMeta(t, t.TempDir(), img, `{"tag":"Omi_CV1_v3.0.24","commit":"5c25452e","model":"Omi CV 1","firmware":"3.0.24"}`)
+	if err := ops.FetchFirmware(context.Background(), base, dir); err != nil {
+		t.Fatal(err)
+	}
+	url, token := firmwareServer(t, dir)
+	code, b := get(t, url+"/v1/firmware", token)
+	var got map[string]json.RawMessage
+	if code != 200 || json.Unmarshal(b, &got) != nil || string(got["bootloaders"]) != "[]" {
+		t.Fatalf("GET /v1/firmware of a package naming no bootloader: %d %s", code, b)
 	}
 }
 

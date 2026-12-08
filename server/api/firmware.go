@@ -39,7 +39,10 @@ func packageJSON(p *firmware.Package) map[string]any {
 	for _, im := range p.Images {
 		images = append(images, image{im.Index, im.Version, hex.EncodeToString(im.Hash), len(im.Data)})
 	}
-	return map[string]any{"tag": p.Tag, "model": p.Model, "firmware": p.Firmware, "images": images}
+	// bootloaders: an array always, empty when the package's JSON names none (the app offers
+	// the package only to a pendant whose bootloader digest is in it).
+	return map[string]any{"tag": p.Tag, "model": p.Model, "firmware": p.Firmware, "images": images,
+		"bootloaders": append([]string{}, p.Bootloaders...)}
 }
 
 func (a *Server) firmware(w http.ResponseWriter, r *http.Request, _ string) {
