@@ -45,6 +45,25 @@ cmp "$repo/tests/firmware/omi/transport.c" "$core/transport.c"
 cmp "$repo/tests/firmware/omi/dock_wake.c" "$src/omi/firmware/omi/src/dock_wake.c"
 policy=$src/omi/firmware/bootloader/cv1-bootloader-policy.json
 cmp "$repo/tests/firmware/omi/cv1-bootloader-policy.json" "$policy"
+cmp "$repo/tests/firmware/omi/Kconfig" "$src/omi/firmware/omi/Kconfig"
+# Every file the omi skill cites under omi@<commit> (a backticked path after an omi@ citation,
+# up to a plebian: one on the same line) is in the tag's tree. The checkout is sparse, so git's
+# tree is asked, not the disk.
+cited=$(python3 -I -B - "$repo/server/tools/skills/omi/SKILL.md" <<'PY'
+import re, sys
+for line in open(sys.argv[1]):
+    omi = False
+    for m in re.finditer(r"`([^`]*)`|omi@[0-9a-f]+|plebian:", line):
+        if m.group(1) is None:
+            omi = m.group(0) != "plebian:"
+        elif omi and "/" in m.group(1) and not re.search(r"\s", m.group(1)):
+            print(m.group(1))
+PY
+)
+[ -n "$cited" ] || { echo "the omi skill cites no file of $OMI_TAG" >&2; exit 1; }
+for p in $cited; do
+  git -C "$src" cat-file -e "$OMI_COMMIT:$p" 2>/dev/null || { echo "the omi skill cites $p, which $OMI_TAG does not have" >&2; exit 1; }
+done
 
 # 3. The one change, as a commit on the tag (dated as the tag's commit, so its id is the same each run).
 git -C "$src" apply "$here/long-buzz.patch"
@@ -68,7 +87,10 @@ image=$(sed -n 's/^ *CI_IMAGE: *//p' .github/workflows/firmware_release.yml)
 # The package's JSON before the long build, so a policy naming no bootloader stops it here.
 model=$(sed -n 's/^CONFIG_BT_DIS_MODEL="\(.*\)"$/\1/p' omi/firmware/omi/omi.conf)
 python3 -I -B "$here/meta.py" "$OMI_TAG" "$built" "$model" "$ver" "$policy" > "$work/plebian-omi-firmware.json"
-docker run --rm -v "$src/omi/firmware:/omi/firmware" -e CMAKE_PREFIX_PATH=/opt/toolchains "$image" \
+# The MCUboot proof's report names the commit built and the run, as the tag's workflow passes
+# them (omi/firmware/scripts/ci/prove_cv1_bootloader.py source_sha, run_id, run_attempt).
+docker run --rm -v "$src/omi/firmware:/omi/firmware" -e CMAKE_PREFIX_PATH=/opt/toolchains \
+  -e GITHUB_SHA="$built" -e GITHUB_RUN_ID="${GITHUB_RUN_ID:-0}" -e GITHUB_RUN_ATTEMPT="${GITHUB_RUN_ATTEMPT:-0}" "$image" \
   bash /omi/firmware/scripts/ci/build-cv1.sh
 if [ "$(stat -c %u omi/firmware/v2.9.0)" != "$(id -u)" ]; then sudo chown -R "$(id -u):$(id -g)" omi/firmware; fi
 python3 omi/firmware/omi/sim/scenario_runner.py --cache "$work/cv1-sim" --jobs 4 --fuzz-seeds 40 \

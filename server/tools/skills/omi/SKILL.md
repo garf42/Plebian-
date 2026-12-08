@@ -18,7 +18,7 @@ The owner asks here about their Omi. Answer from the facts below and the `live:`
 
 ## Sources
 
-- `omi@23c002f`: github.com/BasedHardware/omi at commit 23c002fef0b5513b5d29e345dcf91c7c4102ee91, tag Omi_CV1_v3.0.26 (Plebian's `firmware/omi.pin`). Each path after it is a file at that commit, from the repository's root.
+- `omi@23c002f`: github.com/BasedHardware/omi at commit 23c002fef0b5513b5d29e345dcf91c7c4102ee91, tag Omi_CV1_v3.0.26 (plebian: `firmware/omi.pin`). Each path after it is a file at that commit, from the repository's root.
 - `plebian`: this release's own code and docs (`docs/plebian.md`, `app/lib/…`, `firmware/long-buzz.patch`).
 - The live state: the app's last report of the Omi to the server (`POST /v1/omi/state`) and the firmware package this release carries (`GET /v1/firmware`).
 
@@ -42,7 +42,7 @@ The owner asks here about their Omi. Answer from the facts below and the `live:`
 
 ## Pairing
 
-- One phone link at a time: the firmware allows one connection (omi@23c002f `omi/firmware/omi/omi.conf` CONFIG_BT_MAX_CONN=1). Another phone or Omi's own app holding it keeps Plebian from seeing it.
+- One phone link at a time: the firmware allows 1 connection (omi@23c002f `omi/firmware/omi/omi.conf` CONFIG_BT_MAX_CONN=1). Another phone or Omi's own app holding it keeps Plebian from seeing it.
 - Letting Omi's app go of it: in Omi's app, the device's settings → **Forget Device** ("Omi will stop connecting to this device"); its **Disconnect Device** drops the link but keeps the Omi saved there to connect again (omi@23c002f `app/lib/pages/settings/device_settings.dart` _forgetDevice, _disconnectDevice; `app/lib/l10n/app_en.arb` forgetDeviceConfirmMessage). Muted in Omi's app: unmute it there first (see Live audio and stored audio).
 - **Plebian:** the Omi page → **Pendants** asks for Android's Nearby devices permission (Location on Android 11 and older), lists each Omi in range by name and Bluetooth address, and its check pairs it; then Android asks to leave Plebian out of battery optimization; allowed, the link holds with the screen off and the app closed (plebian: `docs/plebian.md` PL-08 step 5). Omi's app asks for the same permissions (omi@23c002f `app/lib/services/devices/pairing_failure.dart` pairingBlockBeforeScan).
 - **Plebian:** the app asks for no Bluetooth bond and no code; at every link it sets the Omi's clock from the phone's, reads its charging status and turns on its audio, button, battery and charging notifications (plebian: `docs/plebian.md` PL-08 step 5; `app/lib/device/omi_device.dart` link, syncTime).
@@ -51,28 +51,29 @@ The owner asks here about their Omi. Answer from the facts below and the `live:`
 ## Turning it on and off
 
 - On: press the button; it buzzes once (100 ms) as it starts (omi@23c002f `omi/firmware/omi/src/main.c` play_haptic_milli(100) at boot). Omi's app words it "Press the button until Omi vibrates. A red light means it's on and ready to pair." (omi@23c002f `app/lib/l10n/app_en.arb` pairingDescOmi).
-- Off: hold the button 3000 ms (3 s): the light goes out, one 100 ms buzz, and it powers down; a press wakes it (omi@23c002f `omi/firmware/omi/src/lib/core/button.c` LONG_PRESS_TIME 3000, turnoff_all).
-- A hold of 10 s while it starts on the dock is not a longer power-on: it starts recovery mode (see Recovery mode).
+- Off: hold the button 3000 ms (3 s): the light goes out, one 100 ms buzz, and it powers down; a press wakes it (omi@23c002f `omi/firmware/omi/src/lib/core/button.c` LONG_PRESS_TIME 3000, turnoff_all play_haptic_milli(100)).
+- A hold of 10 s as it starts while it charges on the dock is not a longer power-on: it starts recovery mode (omi@23c002f `omi/firmware/omi/src/safe_mode.c` SAFE_ENTRY_HOLD_MS 10000; see Recovery mode).
 - It also powers itself off when the battery is critically low (see Battery and charging).
 
 ## The button and its buzzes
 
 - A press shorter than 300 ms is a tap; a second tap within 600 ms is a double-tap; a hold of 3000 ms powers off (omi@23c002f `omi/firmware/omi/src/lib/core/button.c` TAP_THRESHOLD 300, DOUBLE_TAP_WINDOW 600, LONG_PRESS_TIME 3000).
 - The Omi sends its taps to the phone only while a phone is linked (omi@23c002f `omi/firmware/omi/src/lib/core/button.c` notify_*: bt_gatt_notify on the current connection).
-- While audio streams, a double-tap reaches the phone once the audio recorded at the tap has gone out, at most 2 s after the tap; a send that fails is tried again up to 3 times, 100 ms apart (omi@23c002f `omi/firmware/omi/src/lib/core/button.c` notify_double_tap, send_tap).
+- While audio streams, a double-tap is first sent once the audio recorded at the tap has gone out, or 2 s after it is recognised at the latest; a send the link refuses as full is tried again up to 3 times, 100 ms apart, and any other refusal drops it (omi@23c002f `omi/firmware/omi/src/lib/core/button.c` notify_double_tap, send_tap, notify_can_retry).
 - The buzz motor has three lengths: 100, 300 and 500 ms (omi@23c002f `omi/firmware/omi/src/haptic.c` levels 1, 2, 3: play_haptic_milli(100), play_haptic_milli(300), play_haptic_milli(500)).
 - Omi's app runs a double-tap as the action the owner picks in its device settings (end conversation unless changed; mute, star) (omi@23c002f `app/lib/pages/settings/device_settings.dart` _doubleTapActionLabel, _pickDoubleTapAction).
 - **Plebian:** a double-tap in range is always a tap: written on the day's ribbon as it reaches the phone, and the app answers with the short buzz (100 ms). A single tap does nothing, so a bump can't tap (plebian: `docs/plebian.md` PL-02 step 2, PL-04; `app/lib/link.dart` attachOmi).
-- **Plebian:** out of range, Omi's own firmware gives no buzz and no tap is made; with Plebian's firmware the Omi gives itself the long buzz (500 ms), meaning the tap was not saved. The audio still records and syncs; long-pressing the line in the app later makes the tap (plebian: `firmware/long-buzz.patch`; `docs/plebian.md` PL-04).
+- **Plebian:** with no phone linked at the double-tap, Omi's own firmware gives no buzz and no tap is made; with Plebian's firmware the Omi gives itself the long buzz (500 ms), meaning the tap was not saved. The audio still records and syncs; long-pressing the line in the app later makes the tap (plebian: `firmware/long-buzz.patch`; `docs/plebian.md` PL-04).
+- **Plebian:** with a phone linked, the double-tap is queued and sent after its audio; a link that drops, or a send refused, before it goes out loses it with no buzz at all. Only the app's short buzz says a tap was saved (omi@23c002f `omi/firmware/omi/src/lib/core/button.c` send_tap, notify_can_retry; plebian: `firmware/long-buzz.patch`, which buzzes only when no phone is linked at the tap; `app/lib/link.dart` attachOmi).
 
 ## The light
 
-- The firmware sets the light once a second (omi@23c002f `omi/firmware/omi/src/main.c` set_led_state, the main loop's k_msleep(1000)):
-  - Solid blue: linked to a phone. Solid red: no phone (recording to its storage). Off: powered off.
+- The firmware sets the light every 1 s (omi@23c002f `omi/firmware/omi/src/main.c` set_led_state, the main loop's k_msleep(1000)):
+  - Solid blue: linked to a phone. Solid red: no phone (recording to its storage). Both off the charger (set_led_state: blue = is_connected, red = !is_connected). Off: powered off.
   - Red on one second, off the next (blue in the off second while a phone is linked; green steady while it charges): its clock has not been set, so stored audio is stamped with time since power-on (see Live audio and stored audio). The next link sets it.
   - Green blinking, with blue or red between: charging.
   - Solid green: on the dock with the level at 98% or more (BATTERY_FULL_THRESHOLD_PERCENT 98). On the dock the level holds at the last reading before it was docked (unless it started up on the dock), so a pendant docked below 98% blinks green until it leaves the dock (omi@23c002f `omi/firmware/omi/src/main.c`; `omi/firmware/omi/src/battery.c` battery_soc_policy; `omi/firmware/omi/src/lib/core/transport.c` broadcast_battery_level).
-- Powered off and set on the dock, it flashes green once, dim (10%), for 300 ms, and stays off to charge; a press during the flash starts it. Taken off the dock it stays dark (omi@23c002f `omi/firmware/omi/src/dock_wake.c` DOCK_WAKE_ACK_MS 300, DOCK_WAKE_LED_DUTY_PCT 10, play_dock_ack; `docs/snippets/pendant-guide.jsx` card 7, "Brief dim green (when off)").
+- Powered off and set on the dock, it flashes green once, dim (10%), for 300 ms, and stays off to charge; a press during the flash starts it. Taken off the dock it stays dark (omi@23c002f `omi/firmware/omi/src/dock_wake.c` DOCK_WAKE_ACK_MS 300, DOCK_WAKE_LED_DUTY_PCT 10, play_dock_ack, DOCK_WAKE_ACTION_SILENT_REARM; `docs/snippets/pendant-guide.jsx` card 7, "Brief dim green (when off)").
 - A short red flash (50 ms) once a second and nothing else: recovery mode (omi@23c002f `omi/firmware/omi/src/safe_mode.c` safe_mode_run). Not the unset clock, which is red a full second at a time.
 - Omi's guide: "Solid blue: Connected. Not proof that audio is reaching the phone." Solid red: "No phone. Saving to memory, which is fine." (omi@23c002f `docs/snippets/pendant-guide.jsx`, card 7). Its "Solid green: Charged." reads the light as full; the firmware's rule is the one above.
 - **Plebian:** blue is not proof that audio reaches the box either; the Omi page's `live` and the ribbon filling while the owner talks are (plebian: `docs/plebian.md` PL-02).
@@ -80,11 +81,11 @@ The owner asks here about their Omi. Answer from the facts below and the `live:`
 ## Recovery mode
 
 - The firmware's recovery mode (SAFE): it starts only Bluetooth with its firmware-update service and Device Information, holds the microphone off and records nothing (omi@23c002f `omi/firmware/omi/src/safe_mode.c` safe_mode_run "BLE DFU only"; `omi/firmware/omi/src/lib/core/transport.c` transport_start_safe).
-- It starts there when the button is held 10 s (SAFE_ENTRY_HOLD_MS 10000) as it powers on while on the dock, or by itself after more than 3 starts in a row that crashed before 60 s of running well (omi@23c002f `omi/firmware/omi/src/safe_mode.c` safe_mode_boot, safe_mode_early_boot, safe_mode_poll; `omi/firmware/omi/Kconfig` OMI_SAFE_MODE_BOOT_LIMIT default 3, OMI_SAFE_MODE_GOOD_UPTIME_S default 60).
+- It starts there when the button is held 10 s (SAFE_ENTRY_HOLD_MS 10000) as it powers on while it charges on the dock (the charger reporting charging throughout the hold; on the dock but not charging, it starts normally), or by itself after more than 3 starts in a row that crashed before 60 s of running well (omi@23c002f `omi/firmware/omi/src/safe_mode.c` safe_mode_boot, safe_mode_early_boot, safe_mode_poll; `omi/firmware/docs/safe-mode.md`; `omi/firmware/omi/Kconfig` OMI_SAFE_MODE_BOOT_LIMIT default 3, OMI_SAFE_MODE_GOOD_UPTIME_S default 60).
 - Leaving it: let go of the button, then hold it about 3 s: it powers off, and the next press starts it normally; any power cycle leaves it too (omi@23c002f `omi/firmware/omi/src/safe_mode.c` safe_mode_run, three one-second samples held; safe_mode_early_boot_apply "a user power cycle always leaves SAFE").
 - Back in recovery mode on its own after that: it is crashing at start; Omi's help center is the next step (help.omi.me).
 - In recovery mode it advertises its default `Omi XXXX` name even when a name was written to it (omi@23c002f `omi/firmware/omi/src/lib/core/transport.c` transport_start_safe).
-- **Plebian:** not proven on a real pendant: whether Pendants lists one in recovery mode (its advertisement names the audio service, as a running Omi's does: `omi/firmware/omi/src/lib/core/transport.c` bt_ad), and what the Omi page shows; it serves no audio, so the app cannot link it for audio.
+- **Plebian:** not proven on a real pendant: whether Pendants lists one in recovery mode (its advertisement names the audio service, as a running Omi's does: omi@23c002f `omi/firmware/omi/src/lib/core/transport.c` bt_ad), and what the Omi page shows; it serves no audio, so the app cannot link it for audio.
 
 ## Live audio and stored audio
 
@@ -105,7 +106,7 @@ The owner asks here about their Omi. Answer from the facts below and the `live:`
   - Omi's pendant guide at the pinned release: 150 mAh, about a day of use; about 17 to 20 hours if it never pauses for quiet; "estimates from the design and past measurements, not field data" (omi@23c002f `docs/snippets/pendant-guide.jsx`, "What's inside" and card 8).
   - Either way the battery runs out before the storage fills (omi@23c002f `docs/snippets/pendant-guide.jsx` card 8).
 - The level is read every 5 s while linked and every 10 s while not (omi@23c002f `omi/firmware/omi/src/lib/core/transport.c` BATTERY_REFRESH_INTERVAL_CONNECTED 5000, BATTERY_REFRESH_INTERVAL_DISCONNECTED 10000).
-- Off the charger, three readings in a row below 3500 mV power it off (omi@23c002f `omi/firmware/omi/src/lib/core/battery_guard.h` BATTERY_CRITICAL_MV 3500, BATTERY_CRITICAL_SAMPLES 3).
+- Off the charger, 3 readings in a row below 3500 mV power it off (omi@23c002f `omi/firmware/omi/src/lib/core/battery_guard.h` BATTERY_CRITICAL_MV 3500, BATTERY_CRITICAL_SAMPLES 3).
 - On the dock the reported level holds at the last reading before it was docked; started up on the dock, it is read off the charging curve from the voltage under charge, which is not the charge left; it reads again once off the dock (omi@23c002f `omi/firmware/omi/src/battery.c` battery_soc_policy).
 - The Omi says whether it is charging: one byte, 1 while charging, read at a link and sent at each change (omi@23c002f `omi/firmware/omi/src/lib/core/transport.c` settings_charging_status_read_handler, notify_charging_status).
 - Charging is on the magnetic dock; not charging is often the dock or cable not seated (omi@23c002f `docs/snippets/pendant-guide.jsx`, "When a user says"). Omi's app's charging help: an article in its in-app help where it has one, else the page omi.me/pages/charging-omi (omi@23c002f `app/lib/pages/settings/device_settings.dart` _openChargingHelp).
@@ -122,7 +123,9 @@ The owner asks here about their Omi. Answer from the facts below and the `live:`
 - **Plebian:** the Omi page shows **Firmware** (`PLEBIAN · <revision>`) only while the linked Omi is the package's model and revision, reports a bootloader the package names, and does not run it; its install circle shows at 30% battery or more, or while it charges, as Omi's app allows; the install runs Omi's app's update, settings erase included; while it installs the upload fills as a level; the Omi restarts on the new image and links again by itself, and the section goes (plebian: `docs/plebian.md` PL-06; `app/lib/link.dart` installFirmware; `app/lib/device/smp.dart`).
 - An update that uploads while the Omi comes back on its old firmware: Omi's app tells the owner of a CV1 pendant that it still works on its current firmware and to contact support rather than update again, and does not offer that release to it again; some CV1 pendants' bootloader drops an image uploaded over Bluetooth, and no safe repair over Bluetooth has been found (omi@23c002f `app/lib/pages/home/firmware_mixin.dart` firmwareNotInstalledMessage, FirmwareUpdateHold; `app/lib/l10n/app_en.arb` firmwareUpdateNotInstalledCv1Message; `omi/firmware/docs/cv1-manufacturing-and-field-recovery.md` "Fielded stock 3.0.21 units").
 - The firmware at this tag reports the SHA-256 of its installed bootloader (diagnostics characteristic 19B10043); a missing or failed reading means unknown, not a bad bootloader. Omi's app sends it with its firmware lookup, and Omi's servers decide (omi@23c002f `omi/firmware/docs/gatt-map.md` "Installed bootloader identity"; `app/lib/utils/bootloader_fingerprint.dart`; `app/lib/backend/http/api/device.dart` latestFirmwareVersionUri).
-- **Plebian:** a pendant whose bootloader the package does not name, or which reports none, is offered nothing: no **Firmware**. Omi's documents give a pendant with a stock MCUboot bootloader a wired bootloader reflash through Omi's support, or a return, not more updates over Bluetooth (help.omi.me) (plebian: `app/lib/link.dart` checkFirmware; omi@23c002f `omi/firmware/docs/cv1-bootloader.md`; `omi/firmware/docs/cv1-manufacturing-and-field-recovery.md` "Fielded stock 3.0.21 units").
+- The tag's policy approves 2 installed bootloaders: `6cfd4a70…`, the loader the tag builds (Omi's 3.0.19 release's), and `c80cf2fd…`, the factory loader of 3.0.7 and 3.0.8; of the loaders Omi's audit measured in its releases from 3.0.2 to 3.0.24, every other one is not approved (omi@23c002f `omi/firmware/bootloader/cv1-bootloader-policy.json` approved_boot_sha256; `omi/firmware/docs/cv1-bootloader.md`; `omi/firmware/docs/cv1-bootloader-release-audit.md`).
+- **Plebian:** a pendant whose bootloader the package does not name, or which reports none, is offered nothing: no **Firmware**, whichever other of Omi's loaders it runs (plebian: `app/lib/link.dart` checkFirmware).
+- For fielded pendants on Omi's stock 3.0.21 bootloader, Omi's firmware documents recommend a controlled wired bootloader reflash, or a return where that cannot be done, and no further updates over Bluetooth; for an owner that goes through Omi's support (help.omi.me) (omi@23c002f `omi/firmware/docs/cv1-manufacturing-and-field-recovery.md` "Fielded stock 3.0.21 units"; `omi/firmware/docs/cv1-bootloader.md`).
 - **Plebian:** an install that does not take shows **Failed** on **Firmware**, and its install circle shows again; Omi's support is the next step (help.omi.me) (plebian: `app/lib/link.dart` installFirmware; `app/lib/ui/admin.dart` OmiPane).
 - **Plebian:** a release CI could not build the package for carries none: `firmware_package` is null and nothing is offered (plebian: `docs/plebian.md` PL-06).
 - Moving the pin to a newer Omi release is a change the weekly brief proposes (plebian: `docs/plebian.md` PL-06).
@@ -143,7 +146,7 @@ The owner asks here about their Omi. Answer from the facts below and the `live:`
 - It died early: busy days drain it faster, and it powers itself off when critically low.
 - Solid green never shows on the dock: it was docked below 98%; it blinks green while charging (see The light).
 - One dim green flash on the dock, then dark: it is powered off and charging; a press starts it (see The light).
-- Double-tap gave no buzz: no phone was linked and it runs Omi's firmware (see Firmware and its update).
-- Double-tap gave a long buzz: Plebian's firmware with no phone linked; the tap was not saved, the audio was.
+- Double-tap gave no buzz: the tap was not saved. On Omi's firmware, no phone was linked; on Plebian's firmware in range, the link dropped, or the send was refused, before the tap went out. Only the app's short buzz says a tap was saved (see The button and its buzzes).
+- Double-tap gave a long buzz: Plebian's firmware with no phone linked at the tap; the tap was not saved, the audio was.
 - Pendants does not list it: another phone or Omi's app holds its one link, it is off, or Bluetooth or Nearby devices is off.
 - **Plebian:** of the Omi's own diagnostics the app reads only its bootloader's SHA-256, for **Firmware**, and does not report it, so the app's report is all Plebian knows of the Omi. Omi's firmware serves a diagnostics service and Omi's app has a **Diagnostics** row that sends a pendant's disconnect history and Bluetooth log to Omi's support (omi@23c002f `omi/firmware/omi/src/lib/core/transport.c` diagnostics_service; `app/lib/pages/settings/device_settings.dart` Diagnostics; `app/lib/pages/settings/device_diagnostics.dart` _sendToSupport).

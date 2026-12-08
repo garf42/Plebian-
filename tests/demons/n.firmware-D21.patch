@@ -1,0 +1,11 @@
+--- a/server/tools/skills/omi/SKILL.md
++++ b/server/tools/skills/omi/SKILL.md
+@@ -73,7 +73,7 @@
+   - Red on one second, off the next (blue in the off second while a phone is linked; green steady while it charges): its clock has not been set, so stored audio is stamped with time since power-on (see Live audio and stored audio). The next link sets it.
+   - Green blinking, with blue or red between: charging.
+   - Solid green: on the dock with the level at 98% or more (BATTERY_FULL_THRESHOLD_PERCENT 98). On the dock the level holds at the last reading before it was docked (unless it started up on the dock), so a pendant docked below 98% blinks green until it leaves the dock (omi@23c002f `omi/firmware/omi/src/main.c`; `omi/firmware/omi/src/battery.c` battery_soc_policy; `omi/firmware/omi/src/lib/core/transport.c` broadcast_battery_level).
+-- Powered off and set on the dock, it flashes green once, dim (10%), for 300 ms, and stays off to charge; a press during the flash starts it. Taken off the dock it stays dark (omi@23c002f `omi/firmware/omi/src/dock_wake.c` DOCK_WAKE_ACK_MS 300, DOCK_WAKE_LED_DUTY_PCT 10, play_dock_ack, DOCK_WAKE_ACTION_SILENT_REARM; `docs/snippets/pendant-guide.jsx` card 7, "Brief dim green (when off)").
++- Powered off and set on the dock, it flashes green once, dim (10%), for 300 ms, and stays off to charge; a press during the flash starts it. Taken off the dock it stays dark (omi@23c002f `omi/firmware/omi/src/lib/core/dock_wake.c` DOCK_WAKE_ACK_MS 300, DOCK_WAKE_LED_DUTY_PCT 10, play_dock_ack, DOCK_WAKE_ACTION_SILENT_REARM; `docs/snippets/pendant-guide.jsx` card 7, "Brief dim green (when off)").
+ - A short red flash (50 ms) once a second and nothing else: recovery mode (omi@23c002f `omi/firmware/omi/src/safe_mode.c` safe_mode_run). Not the unset clock, which is red a full second at a time.
+ - Omi's guide: "Solid blue: Connected. Not proof that audio is reaching the phone." Solid red: "No phone. Saving to memory, which is fine." (omi@23c002f `docs/snippets/pendant-guide.jsx`, card 7). Its "Solid green: Charged." reads the light as full; the firmware's rule is the one above.
+ - **Plebian:** blue is not proof that audio reaches the box either; the Omi page's `live` and the ribbon filling while the owner talks are (plebian: `docs/plebian.md` PL-02).
