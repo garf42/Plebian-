@@ -556,4 +556,82 @@ void main() {
     expect(api.queries['/v1/firmware/images/0'], {'bootloader': approvedBootSha256[1]});
     expect(_uploads(smp), isNotEmpty);
   });
+
+  // n.app_device D29 kill test: the setup in flight is the attached device's, not its transport's.
+  test('the same Omi attached again while its link is set up is set up at once', () async {
+    final (a, _) = _omi();
+    final link = _link(_api());
+    final aIn = Completer<void>(), aGo = Completer<void>();
+    a.beforeRead = (c) async {
+      if (aIn.isCompleted) return;
+      aIn.complete();
+      await aGo.future;
+    };
+    unawaited(link.attachOmi(a));
+    await aIn.future.timeout(const Duration(seconds: 5)); // the first attach's setup, held on its first read
+    unawaited(link.attachOmi(a)); // attached again: a new device on the same transport
+    await _settle();
+    expect(link.omiConnected, isTrue, reason: 'waited for the setup of the device let go');
+    aGo.complete();
+    await _settle();
+    expect(link.omiConnected, isTrue);
+  });
+
+  // n.app_device D30 kill test: a check's image list is asked on the link the check began on.
+  test('a check asks nothing of an Omi let go while the server answers', () async {
+    final api = _api();
+    final (a, asmp) = _omi();
+    final link = _link(api);
+    await link.attachOmi(a);
+    await link.checkFirmware();
+    asmp.asked.clear();
+    final held = api.gate = Completer<void>();
+    final check = link.checkFirmware();
+    await _settle();
+    final (b, _) = _omi();
+    b.inRange = false;
+    unawaited(link.attachOmi(b)); // A let go for an Omi out of range: no link since
+    await _settle();
+    held.complete();
+    await check;
+    await _settle();
+    expect(asmp.asked, isEmpty, reason: 'asked of an Omi let go');
+    expect(link.firmware, isNull);
+  });
+
+  // n.app_device D31 kill test: the stored audio's sync is the held Omi's.
+  test('an Omi let go while its link is reported is not synced, and the next one is', () async {
+    final api = StateGateApi();
+    final (a, _) = _omi();
+    final (b, _) = _omi();
+    var aw = 0, bw = 0;
+    a.onStorage = (_) => aw++;
+    b.onStorage = (_) => bw++;
+    final link = _link(api);
+    final held = api.stateGate = Completer<void>();
+    unawaited(link.attachOmi(a)); // links; its report is held at the server
+    await _settle();
+    expect(link.omiConnected, isTrue);
+    unawaited(link.attachOmi(b)); // A let go; B links, its report behind A's
+    await _settle();
+    expect(identical(link.omi!.t, b) && link.omiConnected, isTrue);
+    held.complete();
+    await _settle();
+    expect(aw, 0, reason: 'a storage command to an Omi let go');
+    expect(bw, greaterThan(0), reason: "the held Omi's stored audio was not asked for");
+  });
+}
+
+/// A server whose next Omi state report waits on [stateGate] when one is set, as a slow server's would.
+class StateGateApi extends FakeApi {
+  Completer<void>? stateGate;
+  @override
+  Future<dynamic> send(String method, String path, {Object? json, Uint8List? raw, Map<String, String> headers = const {}}) async {
+    final g = path == '/v1/omi/state' ? stateGate : null;
+    if (g != null) {
+      stateGate = null;
+      await g.future;
+    }
+    return super.send(method, path, json: json, raw: raw, headers: headers);
+  }
 }

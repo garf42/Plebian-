@@ -466,7 +466,9 @@ class Link {
   /// Moves every stored stretch from the Omi to the server; each is deleted
   /// from the Omi only on the server's sha256 of exactly the bytes read.
   Future<void> syncStorage(OmiDevice d) async {
-    if (_syncing || _installing) return; // an update's link carries nothing else
+    // An update's link carries nothing else; an Omi let go since it was asked for is not synced
+    // (its link's setup can end late), and does not hold off the held one's sync.
+    if (_syncing || _installing || !identical(omi, d)) return;
     _syncing = true;
     try {
       while (omiConnected) {
@@ -537,6 +539,7 @@ class Link {
         final f = await api.get('/v1/firmware', {'bootloader': loader}) as Json;
         if (f['model'] == d.model && f['firmware'] == d.firmware) {
           offer = FirmwareOffer(f, n)..failed = _offer?.failed ?? false;
+          if (_installing || n != _links || !omiConnected) return; // the link it began on is gone: nothing is asked of its Omi
           final running = (await d.smp.list()).where((s) => s.active);
           if (offer.images.every((im) => running.any((s) => s.image == im.index && sameBytes(s.hash, im.hash)))) offer = null;
         }
