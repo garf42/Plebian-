@@ -452,11 +452,7 @@ class StageState extends State<Stage> with SingleTickerProviderStateMixin {
     _live(glass, cur);
     _show(glass);
     if (World.moving(all)) {
-      if (!_ticker.isActive) {
-        _last = null;
-        _cont = false;
-        _ticker.start();
-      }
+      _run();
     }
     _draw(still: !World.moving(all));
   }
@@ -506,6 +502,15 @@ class StageState extends State<Stage> with SingleTickerProviderStateMixin {
 
   // --- Motion: the frame loop -----------------------------------------------------------
 
+  /// Starts the ticker unless it runs: a run's elapsed time counts from zero.
+  void _run() {
+    if (_ticker.isActive) return;
+    _last = null;
+    _cont = false;
+    _cycleAt = Duration.zero;
+    _ticker.start();
+  }
+
   void _tick(Duration elapsed) {
     final ts = elapsed.inMicroseconds / 1e6;
     var dt = _last == null ? 0.0 : ts - _last!;
@@ -526,9 +531,9 @@ class StageState extends State<Stage> with SingleTickerProviderStateMixin {
       if (gone.isNotEmpty) _live(glass, _current);
       _show(glass);
     }
-    // The ticker restarts from zero; the day keeps its own count, of the
-    // ticks the cycle was on for.
-    final since = elapsed >= _cycleAt ? elapsed - _cycleAt : elapsed;
+    // The day keeps its own count across the ticker's runs, of the time the
+    // cycle was on for.
+    final since = elapsed - _cycleAt;
     _cycleAt = elapsed;
     if (cycle) {
       _cycle += since;
@@ -579,11 +584,7 @@ class StageState extends State<Stage> with SingleTickerProviderStateMixin {
         after();
       };
     _show(scene.glass.where((g) => g.moves));
-    if (!_ticker.isActive) {
-      _last = null;
-      _cont = false;
-      _ticker.start();
-    }
+    _run();
   }
 
   // --- Light: shadows, face light, slab light ----------------------------------------------
@@ -689,9 +690,7 @@ class StageState extends State<Stage> with SingleTickerProviderStateMixin {
       _relight();
       _uniforms = null;
     }
-    if (widget.tuned.cycleDay && !_ticker.isActive) {
-      _ticker.start();
-    }
+    if (widget.tuned.cycleDay) _run();
     return LightScope(
       light: _light,
       child: SceneScope(

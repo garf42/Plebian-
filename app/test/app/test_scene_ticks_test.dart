@@ -79,6 +79,22 @@ void main() {
     expect(st.light.hour, closeTo(5 + 2 * 1800 / 3600, 1e-9), reason: 'turned on again, the day starts again at 05:00');
   });
 
+  testWidgets('turned on after the boxes moved with it held, the day still starts at 05:00', (t) async {
+    // The boxes' arrival runs the stage's ticker and stops it; the cycle's
+    // own run then starts the ticker anew, and the day counts that run alone.
+    phone(t);
+    final m = await model(FakeApi());
+    await t.pumpWidget(host(m, const Shell(), tuned: still));
+    await t.pumpAndSettle();
+    m.setTab(4);
+    await t.pumpAndSettle();
+    expect(t.binding.transientCallbackCount, 0, reason: 'the page change has come to rest and the ticker stopped');
+    await t.pumpWidget(host(m, const Shell()));
+    // 7 h of the day at 1800 times the clock.
+    await t.pump(const Duration(seconds: 14));
+    expect(t.state<StageState>(find.byType(Stage)).light.hour, closeTo(12, 1e-9), reason: 'the day counts the cycle\'s own run, none of the boxes\' before it');
+  });
+
   testWidgets('while the app is off screen the cycling stage asks for no frame', (t) async {
     phone(t);
     await t.pumpWidget(staged(const SizedBox.expand(), look));
