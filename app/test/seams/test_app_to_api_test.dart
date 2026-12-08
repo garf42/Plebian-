@@ -72,6 +72,7 @@ void main() {
   RealServer? s;
   Lived? l;
   final made = <Made>[], read = <String>{}, readBytes = <String>{}, frames = <Object>[];
+  final readQueries = <String, Map<String, String>?>{}; // each read's query, as the app formed it
 
   setUpAll(() async {
     HttpOverrides.global = null; // the real network: this driver's other side is a real server
@@ -111,6 +112,7 @@ void main() {
       made.add((c.method, c.path, c.body, c.headers));
     }
     read.addAll(api.reads);
+    readQueries.addAll(api.queries);
     readBytes.addAll(api.bytesRead);
     for (final sk in api.socks.values) {
       frames.addAll(sk.sent);
@@ -219,7 +221,7 @@ void main() {
     for (final p in read) {
       if (p == '/v1/events' || p == '/v1/browser/live') continue; // sockets: below
       try {
-        await (readBytes.contains(p) ? h.bytes(p) : h.get(p));
+        await (readBytes.contains(p) ? h.bytes(p) : h.get(p, readQueries[p]));
       } on ApiError catch (e) {
         refused.add('GET $p → ${e.status}');
       }

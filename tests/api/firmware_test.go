@@ -18,7 +18,9 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
+	"strings"
 	"testing"
 
 	"plebian/server/api"
@@ -104,6 +106,18 @@ func firmwareServer(t *testing.T, dir string) (string, string) {
 }
 
 func get(t *testing.T, url, token string) (int, []byte) {
+	a := fetch(t, url, token)
+	return a.code, a.body
+}
+
+// answer is an HTTP answer as a client can tell answers apart: status, content type, body.
+type answer struct {
+	code  int
+	ctype string
+	body  []byte
+}
+
+func fetch(t *testing.T, url, token string) answer {
 	req, _ := http.NewRequest("GET", url, nil)
 	if token != "" {
 		req.Header.Set("Authorization", "Bearer "+token)
@@ -114,11 +128,28 @@ func get(t *testing.T, url, token string) (int, []byte) {
 	}
 	defer r.Body.Close()
 	b, _ := io.ReadAll(r.Body)
-	return r.StatusCode, b
+	return answer{r.StatusCode, r.Header.Get("content-type"), b}
 }
 
-// The package the release carries reaches the phone: the tag, the DIS model and firmware
-// revision it is for, and each image with the hash the Omi lists for a slot holding it.
+// noPackage is GET /v1/firmware's answer from a server whose release carries no package: what
+// every request the package is not offered to must read, byte for byte.
+func noPackage(t *testing.T) answer {
+	url, token := firmwareServer(t, filepath.Join(t.TempDir(), "none"))
+	a := fetch(t, url+"/v1/firmware?bootloader="+boots[0], token)
+	if a.code != http.StatusNotFound {
+		t.Fatalf("a release without a package answered %d %s", a.code, a.body)
+	}
+	return a
+}
+
+// offer is GET /v1/firmware for a pendant whose bootloader digest is boot.
+func offer(t *testing.T, url, token, boot string) answer {
+	return fetch(t, url+"/v1/firmware?bootloader="+boot, token)
+}
+
+// The package the release carries reaches a phone whose pendant runs a bootloader it names:
+// the tag, the DIS model and firmware revision it is for, and each image with the hash the
+// Omi lists for a slot holding it.
 func TestFirmwareServedAsTheReleaseCarries(t *testing.T) {
 	img, hash := mcuboot(bytes.Repeat([]byte{0x5A}, 4096))
 	dir := filepath.Join(t.TempDir(), "firmware")
@@ -126,31 +157,36 @@ func TestFirmwareServedAsTheReleaseCarries(t *testing.T) {
 		t.Fatal(err)
 	}
 	url, token := firmwareServer(t, dir)
-	if code, _ := get(t, url+"/v1/firmware", ""); code != http.StatusUnauthorized {
-		t.Fatalf("an unpaired client read the firmware package: %d", code)
+	if a := offer(t, url, "", boots[0]); a.code != http.StatusUnauthorized {
+		t.Fatalf("an unpaired client read the firmware package: %d", a.code)
 	}
-	code, b := get(t, url+"/v1/firmware", token)
-	var got struct {
-		Tag, Model, Firmware string
-		Bootloaders          []string
-		Images               []struct {
-			Image   int
-			Version string
-			Hash    string
-			Size    int
+	// Each bootloader the package names is offered it, the last as the first.
+	for _, boot := range boots {
+		a := offer(t, url, token, boot)
+		var got struct {
+			Tag, Model, Firmware string
+			Bootloaders          []string
+			Images               []struct {
+				Image   int
+				Version string
+				Hash    string
+				Size    int
+			}
+		}
+		if a.code != 200 || json.Unmarshal(a.body, &got) != nil {
+			t.Fatalf("GET /v1/firmware?bootloader=%s: %d %s", boot, a.code, a.body)
+		}
+		if got.Tag != "Omi_CV1_v3.0.24" || got.Model != "Omi CV 1" || got.Firmware != "3.0.24" || len(got.Images) != 1 ||
+			got.Images[0].Hash != hex.EncodeToString(hash) || got.Images[0].Version != "3.0.24" || got.Images[0].Size != len(img) {
+			t.Fatalf("GET /v1/firmware: %s", a.body)
+		}
+		// n.api D21: the bootloaders the package's JSON names, every one, in its order.
+		if !slices.Equal(got.Bootloaders, boots) {
+			t.Fatalf("GET /v1/firmware serves bootloaders %q; the package names %q: %s", got.Bootloaders, boots, a.body)
 		}
 	}
-	if code != 200 || json.Unmarshal(b, &got) != nil {
-		t.Fatalf("GET /v1/firmware: %d %s", code, b)
-	}
-	if got.Tag != "Omi_CV1_v3.0.24" || got.Model != "Omi CV 1" || got.Firmware != "3.0.24" || len(got.Images) != 1 ||
-		got.Images[0].Hash != hex.EncodeToString(hash) || got.Images[0].Version != "3.0.24" || got.Images[0].Size != len(img) {
-		t.Fatalf("GET /v1/firmware: %s", b)
-	}
-	// n.api D21: the bootloaders the package's JSON names, every one, in its order.
-	if !slices.Equal(got.Bootloaders, boots) {
-		t.Fatalf("GET /v1/firmware serves bootloaders %q; the package names %q: %s", got.Bootloaders, boots, b)
-	}
+	// The images are the package's, whoever asks: the app fetches them only for a package
+	// GET /v1/firmware offered it.
 	if code, b := get(t, url+"/v1/firmware/images/0", token); code != 200 || !bytes.Equal(b, img) {
 		t.Fatalf("image 0: %d, %d bytes", code, len(b))
 	}
@@ -159,10 +195,53 @@ func TestFirmwareServedAsTheReleaseCarries(t *testing.T) {
 	}
 }
 
+// n.api D22: the package goes only to a phone naming a bootloader the package names. An app
+// built before the gate (which names none), a pendant on an unapproved or unknown bootloader,
+// and any malformed digest read the answer of a release carrying no package, byte for byte,
+// so none of them is offered an image a stock MCUboot can erase instead of install.
+func TestFirmwareOfferedOnlyToANamedBootloader(t *testing.T) {
+	none := noPackage(t)
+	img, _ := mcuboot([]byte{1, 2, 3})
+	dir := filepath.Join(t.TempDir(), "firmware")
+	if err := ops.FetchFirmware(context.Background(), release(t, t.TempDir(), img), dir); err != nil {
+		t.Fatal(err)
+	}
+	url, token := firmwareServer(t, dir)
+	other := sha256.Sum256([]byte("a stock loader"))
+	for name, query := range map[string]string{
+		"no parameter (an older app)":    "",
+		"an empty digest":                "?bootloader=",
+		"a digest the package names not": "?bootloader=" + hex.EncodeToString(other[:]),
+		"an uppercase digest":            "?bootloader=" + strings.ToUpper(boots[0]),
+		"a digest one character short":   "?bootloader=" + boots[0][:63],
+		"a digest one character long":    "?bootloader=" + boots[0] + "0",
+		"a digest with spaces":           "?bootloader=%20" + boots[0],
+		"the digest under another name":  "?bootloader_sha256=" + boots[0],
+		"all zeroes (status 2, unread)":  "?bootloader=" + strings.Repeat("0", 64),
+	} {
+		if a := fetch(t, url+"/v1/firmware"+query, token); !reflect.DeepEqual(a, none) {
+			t.Errorf("%s: GET /v1/firmware%s answered %d %q %s, want the no-package answer %d %q %q",
+				name, query, a.code, a.ctype, a.body, none.code, none.ctype, none.body)
+		}
+	}
+	// The live state and the images are not the phone's offer: they stay the package's.
+	if code, b := get(t, url+"/v1/firmware/images/0", token); code != 200 || !bytes.Equal(b, img) {
+		t.Fatalf("image 0 without a digest: %d, %d bytes", code, len(b))
+	}
+	var live struct {
+		Package *struct{ Tag string } `json:"firmware_package"`
+	}
+	k := kit.New(t, "anthropic", model.Script{})
+	if json.Unmarshal((&api.Server{S: k.S, FirmwareDir: dir}).Omi(context.Background()), &live); live.Package == nil {
+		t.Fatal("the live state lost the firmware package")
+	}
+}
+
 // n.api D21: a package whose JSON names no bootloader (a release built before the key) is
-// served with an empty list, never null or without the key, so the app's comparison finds
-// no bootloader and offers it to no pendant.
+// offered to no pendant, whatever digest the phone names, and its live state carries an empty
+// list, never null or without the key.
 func TestFirmwareNamingNoBootloaderServesEmptyList(t *testing.T) {
+	none := noPackage(t)
 	img, _ := mcuboot([]byte{1, 2, 3})
 	dir := filepath.Join(t.TempDir(), "firmware")
 	base := releaseMeta(t, t.TempDir(), img, `{"tag":"Omi_CV1_v3.0.24","commit":"5c25452e","model":"Omi CV 1","firmware":"3.0.24"}`)
@@ -170,10 +249,16 @@ func TestFirmwareNamingNoBootloaderServesEmptyList(t *testing.T) {
 		t.Fatal(err)
 	}
 	url, token := firmwareServer(t, dir)
-	code, b := get(t, url+"/v1/firmware", token)
-	var got map[string]json.RawMessage
-	if code != 200 || json.Unmarshal(b, &got) != nil || string(got["bootloaders"]) != "[]" {
-		t.Fatalf("GET /v1/firmware of a package naming no bootloader: %d %s", code, b)
+	if a := offer(t, url, token, boots[0]); !reflect.DeepEqual(a, none) {
+		t.Fatalf("GET /v1/firmware of a package naming no bootloader: %d %s", a.code, a.body)
+	}
+	k := kit.New(t, "anthropic", model.Script{})
+	var got struct {
+		Package map[string]json.RawMessage `json:"firmware_package"`
+	}
+	b := (&api.Server{S: k.S, FirmwareDir: dir}).Omi(context.Background())
+	if json.Unmarshal(b, &got) != nil || string(got.Package["bootloaders"]) != "[]" {
+		t.Fatalf("the live state of a package naming no bootloader: %s", b)
 	}
 }
 
@@ -189,8 +274,8 @@ func TestReleaseWithoutPackageServesNone(t *testing.T) {
 		t.Fatal("a release without the package fetched one")
 	}
 	url, token := firmwareServer(t, dir)
-	if code, b := get(t, url+"/v1/firmware", token); code != http.StatusNotFound {
-		t.Fatalf("a release without the package offers one: %d %s", code, b)
+	if a := offer(t, url, token, boots[0]); a.code != http.StatusNotFound {
+		t.Fatalf("a release without the package offers one: %d %s", a.code, a.body)
 	}
 	// A package that does not match its published sha256 is not kept either.
 	rel := t.TempDir()
@@ -199,7 +284,30 @@ func TestReleaseWithoutPackageServesNone(t *testing.T) {
 	if err := ops.FetchFirmware(context.Background(), base, dir); err == nil {
 		t.Fatal("a package whose sha256 does not match was taken")
 	}
-	if code, _ := get(t, url+"/v1/firmware", token); code != http.StatusNotFound {
-		t.Fatalf("a package whose sha256 does not match is offered: %d", code)
+	if a := offer(t, url, token, boots[0]); a.code != http.StatusNotFound {
+		t.Fatalf("a package whose sha256 does not match is offered: %d", a.code)
+	}
+}
+
+// A release whose JSON names a bootloader that is not a SHA-256 in lowercase hex (n.firmware's
+// Parse refuses it) carries no package, whatever an earlier release laid: the fetch fails and
+// a phone naming a bootloader the JSON also names, well formed, is offered nothing.
+func TestReleaseWithMalformedBootloadersServesNone(t *testing.T) {
+	none := noPackage(t)
+	img, _ := mcuboot([]byte{1, 2, 3})
+	dir := filepath.Join(t.TempDir(), "firmware")
+	if err := ops.FetchFirmware(context.Background(), release(t, t.TempDir(), img), dir); err != nil {
+		t.Fatal(err)
+	}
+	url, token := firmwareServer(t, dir)
+	if a := offer(t, url, token, boots[0]); a.code != 200 {
+		t.Fatalf("the earlier package is not offered: %d %s", a.code, a.body)
+	}
+	base := releaseMeta(t, t.TempDir(), img, `{"tag":"Omi_CV1_v3.0.24","commit":"5c25452e","model":"Omi CV 1","firmware":"3.0.24","bootloaders":["`+boots[0]+`","`+strings.ToUpper(boots[1])+`"]}`)
+	if err := ops.FetchFirmware(context.Background(), base, dir); err == nil {
+		t.Fatal("a release naming a malformed bootloader fetched its package")
+	}
+	if a := offer(t, url, token, boots[0]); !reflect.DeepEqual(a, none) {
+		t.Fatalf("after a release naming a malformed bootloader GET /v1/firmware answered %d %s", a.code, a.body)
 	}
 }

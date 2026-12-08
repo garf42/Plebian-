@@ -146,17 +146,47 @@ Future<void> a06OutOfRange(AppModel m, OmiControl omi, SeamChecks check) async {
       '${buzzed - haptics} haptics written for a double-tap out of range (the app held the Omi and lost it: $gone)');
 }
 
+/// The Omi out of range and back, so the app sets up a new link and reads the Omi afresh.
+Future<void> _relink(AppModel m, OmiControl omi) async {
+  await omi.range(false);
+  expect(await _poll(() async => !m.link.omiConnected), isTrue, reason: 'the link dropped');
+  await omi.range(true);
+  expect(await _poll(() async => m.link.omiConnected), isTrue, reason: 'the link is back');
+}
+
 /// n.firmware at the device seam: the server under test carries the release's package built
-/// for the simulator's own model and revision (fixture firmware, laid by serve.sh); the card
-/// offers it, and the update runs over the app's link against the simulator's SMP server and
-/// MCUboot until the Omi restarts running it.
+/// for the simulator's own model and revision (fixture firmware, laid by serve.sh) and its
+/// tag's approved bootloaders, the simulator's own among them; the card offers it, refuses it
+/// on a loader the package does not name and on an unreadable identity, and the update runs
+/// over the app's link against the simulator's SMP server and MCUboot until the Omi restarts
+/// running it.
 Future<void> firmwareUpdate(AppModel m, OmiControl omi) async {
-  final package = await m.api.get('/v1/firmware') as Json;
-  final hash = ((package['images'] as List).single as Json)['hash'] as String;
-  expect((await omi.state())['firmware'], package['firmware'], reason: 'the package is built for the revision the Omi runs');
   expect(await _poll(() async => m.link.omiConnected), isTrue);
+  final approved = m.link.omi!.bootloader;
+  expect(approved, isNotNull, reason: "the simulator serves its tag's release loader, measured");
+  final package = await m.api.get('/v1/firmware', {'bootloader': approved!}) as Json;
+  final hash = ((package['images'] as List).single as Json)['hash'] as String;
+  expect(package['bootloaders'], contains(approved));
+  expect((await omi.state())['firmware'], package['firmware'], reason: 'the package is built for the revision the Omi runs');
   await m.link.checkFirmware();
   expect(m.link.firmware?.version, package['firmware'], reason: 'offered to the Omi it is built for');
+
+  // The refusal through the server and the simulator: a measured loader the package does not
+  // name (the server answers it no package), then an identity the Omi could not read.
+  final unapproved = 'ab' * 32;
+  await expectLater(m.api.get('/v1/firmware', {'bootloader': unapproved}), throwsA(isA<ApiError>().having((e) => e.status, 'status', 404)));
+  for (final (status, sha) in [(1, unapproved), (2, null)]) {
+    await omi.boot(status, sha);
+    await _relink(m, omi);
+    expect(m.link.omi!.bootloader, sha, reason: 'the link read the identity afresh');
+    await m.link.checkFirmware();
+    expect(m.link.firmware, isNull, reason: 'no offer on bootloader status $status $sha');
+  }
+  await omi.boot(1, approved);
+  await _relink(m, omi);
+  await m.link.checkFirmware();
+  expect(m.link.firmware?.version, package['firmware'], reason: 'offered again on the approved loader');
+
   await m.link.installFirmware();
   expect(m.link.firmware, isNull, reason: 'installed: nothing left to offer');
   expect((await omi.state())['running'], hash, reason: 'the Omi runs the package');

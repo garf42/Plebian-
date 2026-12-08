@@ -86,6 +86,19 @@ void main() {
     expect(none.t.writesTo(timeWrite), hasLength(1), reason: 'the time sync after it');
   });
 
+  // n.app_device D18 kill test: the server answers only a phone naming a bootloader the
+  // package names (server/api firmware), as Omi's servers take bootloader_sha256
+  // (Omi_CV1_v3.0.26 app/lib/backend/http/api/device.dart, sent only when valid).
+  test('the phone asks for the package with the bootloader its link measured, and without one asks nothing', () async {
+    final r = await rig();
+    expect(r.api.queries['/v1/firmware'], {'bootloader': buildBootSha256});
+    for (final boot in [null, bootIdentity(buildBootSha256, status: 2)]) {
+      final none = await rig(boot: boot);
+      expect(none.api.reads, isNot(contains('/v1/firmware')), reason: 'an unknown loader: $boot');
+      expect(none.link.firmware, isNull);
+    }
+  });
+
   test("an offer is the attached Omi's: attaching another withdraws it until that one's own link offers", () async {
     final r = await rig();
     expect(r.link.firmware, isNotNull);
@@ -147,6 +160,12 @@ void main() {
     await r.link.installFirmware();
     expect(r.link.firmware?.failed, isTrue);
     expect(r.link.firmware?.installing, isFalse);
+    // n.app_device D19 kill test: the Omi came back on a new link; the card's offer is that
+    // link's own, so the circle installs again.
+    r.smp.refuseBoot = false;
+    await r.link.installFirmware();
+    expect(r.smp.running, r.hash, reason: 'installed on the retry');
+    expect(r.link.firmware, isNull);
   });
 
   test('the update waits for the battery Omi\'s app asks for', () async {

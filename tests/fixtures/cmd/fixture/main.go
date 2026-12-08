@@ -103,6 +103,9 @@ func main() {
 	//   POST /control/range      {"in": false} drops the link (disconnected), {"in": true} restores it (connected)
 	//   POST /control/clock      {"device_unix_ms"} sets the device clock (skew)
 	//   POST /control/battery    {"level"}
+	//   POST /control/boot       {"status": 0-4, "sha256": "<64 lowercase hex>"} -> {"value": the 44 bytes, base64}: what the
+	//                            bootloader identity (19b10043) reads; sha256 with status 1 (measured) only; the phone reads it
+	//                            at its next link ({"in": false} then {"in": true} on /control/range); else 400
 	//   GET  /control/writes     every phone write: {"time","char","value","note","error"}; note decodes it ("haptic 100 ms")
 	//   GET  /control/storage    what the device holds offline, in its protocol's layout
 	//   GET  /control/state      {"connected","in_range","mtu","subscribed","packet_next","firmware","codec","protocol","talking","clock_set"}

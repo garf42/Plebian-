@@ -114,9 +114,10 @@ class _OmiPaneState extends State<OmiPane> {
   }
 }
 
-/// The release's Omi firmware package (n.firmware), shown only while the linked Omi is the
-/// model and firmware revision it is built from, its measured bootloader is one the package's
-/// tag approves, and it does not run it yet (Link.checkFirmware): Plebian's build of
+/// The release's Omi firmware package (n.firmware), shown only while it installs or while the
+/// install could start (Link.firmware): offered on the link up now to an Omi of the model and
+/// firmware revision it is built from, on a measured bootloader the package's tag approves,
+/// that does not run it yet (Link.checkFirmware): Plebian's build of
 /// that revision, the circle that installs it over Bluetooth as Omi's app does (on a battery
 /// Omi's app would start an update on), and while it installs, the upload as a level.
 class _Firmware extends StatelessWidget {

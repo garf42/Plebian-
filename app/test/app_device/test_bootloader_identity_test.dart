@@ -2,6 +2,10 @@
 // the pinned firmware serves it and as gatt-map.md asks a client to check it before using the
 // digest (Omi_CV1_v3.0.26 omi/firmware/docs/gatt-map.md "Installed bootloader identity";
 // boot_identity.c; Omi's app's app/lib/utils/bootloader_fingerprint.dart and its test).
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:plebian/device/omi_device.dart';
 import 'package:plebian/device/omi_protocol.dart';
@@ -70,5 +74,27 @@ void main() {
       await d.link();
       expect(d.bootloader, boot == null ? 'ab' * 32 : null, reason: 'each link reads it afresh, never borrowing the last');
     }
+  });
+
+  // n.app_device D20 kill test.
+  testWidgets("an identity the Omi never answers is unknown after Omi's app's 3 s, and the link is set up", (tester) async {
+    final t = MemTransport(firmware: '3.0.26')..beforeRead = (c) => c == bootloaderIdentity ? Completer<void>().future : Future.value();
+    final d = OmiDevice(t);
+    var linked = false;
+    unawaited(d.start().then((_) => linked = true));
+    await tester.pump(bootloaderReadWait - const Duration(milliseconds: 1));
+    expect(linked, isFalse, reason: 'still waiting for the identity');
+    await tester.pump(const Duration(milliseconds: 1));
+    expect(linked, isTrue, reason: 'the read ended at 3 s');
+    expect(d.bootloader, isNull);
+    expect(t.subscribed, contains(audioData));
+  });
+
+  // n.proof D96 kill test: the test support's loaders are the pin's policy (the tag's
+  // omi/firmware/bootloader/cv1-bootloader-policy.json, whose copy tests/firmware checks).
+  test("the test support's bootloaders are the pinned policy's", () {
+    final policy = jsonDecode(File('../tests/firmware/omi/cv1-bootloader-policy.json').readAsStringSync()) as Map<String, dynamic>;
+    expect(approvedBootSha256, policy['approved_boot_sha256'], reason: 'approved_boot_sha256, in its order');
+    expect(buildBootSha256, policy['build_boot_sha256']);
   });
 }

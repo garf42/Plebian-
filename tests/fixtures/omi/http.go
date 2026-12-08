@@ -130,6 +130,22 @@ func Handler(d *Device) http.Handler {
 		d.SetBattery(*q.Level)
 		fixtures.WriteJSON(w, 200, d.State())
 	})
+	mux.HandleFunc("POST /control/boot", func(w http.ResponseWriter, r *http.Request) {
+		var q struct {
+			Status *int   `json:"status"`
+			SHA256 string `json:"sha256"`
+		}
+		if !fixtures.ReadJSON(w, r, &q) {
+			return
+		}
+		// boot_identity.h's statuses; the firmware fills the digest only when measured.
+		if q.Status == nil || *q.Status < BootUnsupported || *q.Status > BootNotReady ||
+			(*q.Status == BootMeasured) != (q.SHA256 != "") || q.SHA256 != "" && !sha256Hex.MatchString(q.SHA256) {
+			fixtures.WriteJSON(w, 400, map[string]string{"error": "status is 0 to 4; sha256 is 64 lowercase hex with status 1 and absent otherwise"})
+			return
+		}
+		fixtures.WriteJSON(w, 200, map[string][]byte{"value": d.SetBoot(byte(*q.Status), q.SHA256)})
+	})
 	mux.HandleFunc("GET /control/writes", func(w http.ResponseWriter, r *http.Request) { fixtures.WriteJSON(w, 200, d.Writes()) })
 	mux.HandleFunc("GET /control/storage", func(w http.ResponseWriter, r *http.Request) { fixtures.WriteJSON(w, 200, d.Storage()) })
 	mux.HandleFunc("GET /control/state", func(w http.ResponseWriter, r *http.Request) { fixtures.WriteJSON(w, 200, d.State()) })

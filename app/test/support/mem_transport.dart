@@ -1,5 +1,8 @@
 // An Omi in memory behind the device seam: tests push raw characteristic
 // bytes in and read what the phone wrote. Everything above it is app code.
+// It answers reads, writes and notifications whatever the link's state, where a
+// phone's radio fails them on a dropped link: what the app must not do on a link
+// gone or an Omi let go, its own guards keep it from, and tests see those guards.
 import 'dart:async';
 
 import 'package:plebian/device/omi_protocol.dart';
