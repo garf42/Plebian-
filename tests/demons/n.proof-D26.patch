@@ -1,9 +1,9 @@
 diff --git a/app/lib/link.dart b/app/lib/link.dart
-index f49ff62..ba15170 100644
+index 8e3e7a0..360237e 100644
 --- a/app/lib/link.dart
 +++ b/app/lib/link.dart
-@@ -357,6 +357,7 @@ class Link {
-   Future<void> _linked(OmiDevice d) => _linking ??= _link(d).whenComplete(() => _linking = null);
+@@ -360,6 +360,7 @@ class Link {
+   Future<void> _linked(OmiDevice d) => _linking[d] ??= _link(d).whenComplete(() => _linking[d] = null);
  
    Future<void> _link(OmiDevice d) async {
 +    if (identical(omi, d)) return; // DEMON n.proof D26: the app never links the Omi it holds
