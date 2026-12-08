@@ -62,12 +62,18 @@ func packageJSON(p *firmware.Package) map[string]any {
 // never offers a package to an app that does not check the pendant's bootloader. Parse admits
 // only 64 lowercase hex digests, so no malformed or empty value can match one.
 func (a *Server) firmware(w http.ResponseWriter, r *http.Request, _ string) {
-	boot := r.URL.Query().Get("bootloader")
-	p, ok := a.firmwarePackage(w, func(p *firmware.Package) bool { return slices.Contains(p.Bootloaders, boot) })
+	p, ok := a.firmwarePackage(w, named(r))
 	if !ok {
 		return
 	}
 	writeJSON(w, packageJSON(p))
+}
+
+// named is the one gate the package and its images pass: the request names a bootloader digest
+// the package names.
+func named(r *http.Request) func(*firmware.Package) bool {
+	boot := r.URL.Query().Get("bootloader")
+	return func(p *firmware.Package) bool { return slices.Contains(p.Bootloaders, boot) }
 }
 
 // Omi is the Omi's live state as the agent's omi skill reads it (n.tools, `use`): the app's
@@ -84,10 +90,11 @@ func (a *Server) Omi(ctx context.Context) []byte {
 	return b
 }
 
-// firmwareImage serves an image of the package the release carries to any paired phone: the
-// app fetches images only for a package GET /v1/firmware offered it.
+// firmwareImage serves an image of the package to the phones the package goes to (named): an
+// app built before the gate can still show an offer the release before made it, and fetches
+// that offer's images with no digest once the server has updated under it.
 func (a *Server) firmwareImage(w http.ResponseWriter, r *http.Request, _ string) {
-	p, ok := a.firmwarePackage(w, func(*firmware.Package) bool { return true })
+	p, ok := a.firmwarePackage(w, named(r))
 	if !ok {
 		return
 	}

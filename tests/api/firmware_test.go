@@ -185,12 +185,13 @@ func TestFirmwareServedAsTheReleaseCarries(t *testing.T) {
 			t.Fatalf("GET /v1/firmware serves bootloaders %q; the package names %q: %s", got.Bootloaders, boots, a.body)
 		}
 	}
-	// The images are the package's, whoever asks: the app fetches them only for a package
-	// GET /v1/firmware offered it.
-	if code, b := get(t, url+"/v1/firmware/images/0", token); code != 200 || !bytes.Equal(b, img) {
-		t.Fatalf("image 0: %d, %d bytes", code, len(b))
+	// The images go to the same phones the package does: one naming a bootloader it names.
+	for _, boot := range boots {
+		if code, b := get(t, url+"/v1/firmware/images/0?bootloader="+boot, token); code != 200 || !bytes.Equal(b, img) {
+			t.Fatalf("image 0 for %s: %d, %d bytes", boot, code, len(b))
+		}
 	}
-	if code, _ := get(t, url+"/v1/firmware/images/1", token); code != http.StatusNotFound {
+	if code, _ := get(t, url+"/v1/firmware/images/1?bootloader="+boots[0], token); code != http.StatusNotFound {
 		t.Fatalf("an image the package does not hold: %d", code)
 	}
 }
@@ -219,15 +220,16 @@ func TestFirmwareOfferedOnlyToANamedBootloader(t *testing.T) {
 		"the digest under another name":  "?bootloader_sha256=" + boots[0],
 		"all zeroes (status 2, unread)":  "?bootloader=" + strings.Repeat("0", 64),
 	} {
-		if a := fetch(t, url+"/v1/firmware"+query, token); !reflect.DeepEqual(a, none) {
-			t.Errorf("%s: GET /v1/firmware%s answered %d %q %s, want the no-package answer %d %q %q",
-				name, query, a.code, a.ctype, a.body, none.code, none.ctype, none.body)
+		// n.api D24: the images too. An app built before the gate that still shows an offer
+		// made by the release before (the server updated under it) fetches them with no digest.
+		for _, path := range []string{"/v1/firmware", "/v1/firmware/images/0"} {
+			if a := fetch(t, url+path+query, token); !reflect.DeepEqual(a, none) {
+				t.Errorf("%s: GET %s%s answered %d %q %d bytes, want the no-package answer %d %q %q",
+					name, path, query, a.code, a.ctype, len(a.body), none.code, none.ctype, none.body)
+			}
 		}
 	}
-	// The live state and the images are not the phone's offer: they stay the package's.
-	if code, b := get(t, url+"/v1/firmware/images/0", token); code != 200 || !bytes.Equal(b, img) {
-		t.Fatalf("image 0 without a digest: %d, %d bytes", code, len(b))
-	}
+	// The live state is not the phone's offer: it stays the package's.
 	var live struct {
 		Package *struct{ Tag string } `json:"firmware_package"`
 	}
