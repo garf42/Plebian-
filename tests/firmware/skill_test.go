@@ -187,7 +187,7 @@ func TestOmiSkillMatchesPin(t *testing.T) {
 	stated("characteristic "+uuid, "a missing or failed reading means unknown, not a bad bootloader", "gatt-map.md", "Installed bootloader identity")
 	stated("whose bootloader the package does not name, or which reports none, is offered nothing: no **Firmware**", "`app/lib/link.dart` checkFirmware, Link.firmware",
 		"the server answers the package and its images only to one the package names", "`server/api/API.md`")
-	stated("an update belongs to the link it began on", "a drop while it uploads, or another Omi attached, ends it as **Failed** with nothing more written", "`app/lib/device/smp.dart` dfu")
+	stated("an update belongs to the link it began on", "a drop while it uploads ends it as **Failed** with nothing more written", "another Omi attached ends it too, with nothing more written to the first", "`app/lib/device/smp.dart` dfu")
 	stated("recommend a controlled wired bootloader reflash, or a return where that cannot be done, and no further updates over Bluetooth", "for an owner that goes through Omi's support", "cv1-manufacturing-and-field-recovery.md", `"Fielded stock 3.0.21 units"`)
 
 	// Every Omi citation names the pinned commit; every cited file is named by its path from
