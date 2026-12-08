@@ -337,6 +337,7 @@ class Link {
     final d = omi;
     omi = null;
     omiConnected = false;
+    firmware = null; // an offer is the Omi's it was made for
     _linking = null;
     for (final s in _omiSubs) {
       await s.cancel();
@@ -486,21 +487,32 @@ class Link {
 
   // --- The Omi's firmware (n.firmware) --------------------------------------
 
-  /// The release's firmware package as the Omi page offers it; null when there is nothing to
-  /// offer: the release carries none, no Omi is linked, the linked Omi is not the model and
-  /// firmware revision the package is built from, or it already runs the package.
+  /// The release's firmware package as the Omi page offers it, to the Omi attached when it was
+  /// made; null when there is nothing to offer: the release carries none, no Omi is linked, the
+  /// linked Omi is not the model and firmware revision the package is built from, its measured
+  /// bootloader is not one the package's tag approves (or is unknown), or it already runs the
+  /// package.
   FirmwareOffer? firmware;
   bool _installing = false;
 
   /// What Omi's app asks Omi's servers for, asked of the owner's server, then matched against
-  /// the linked Omi: its DIS model and firmware revision (G004), and the image it runs.
+  /// the linked Omi: its DIS model and firmware revision (G004), its installed bootloader's
+  /// measured digest, which must be one of the package's tag's approved loaders (the tag's
+  /// omi/firmware/bootloader/cv1-bootloader-policy.json approved_boot_sha256, served as
+  /// "bootloaders": on another loader an uploaded image can be erased instead of installed,
+  /// Omi_CV1_v3.0.26 omi/firmware/docs/cv1-bootloader.md), and the image it runs.
   Future<void> checkFirmware() async {
     final d = omi;
     if (d == null || _installing) return;
     FirmwareOffer? offer;
     try {
       final f = await api.get('/v1/firmware') as Json;
-      if (omiConnected && f['model'] == d.model && f['firmware'] == d.firmware) {
+      final loader = d.bootloader;
+      if (omiConnected &&
+          f['model'] == d.model &&
+          f['firmware'] == d.firmware &&
+          loader != null &&
+          (f['bootloaders'] as List? ?? const []).contains(loader)) {
         offer = FirmwareOffer(f);
         final running = (await d.smp.list()).where((s) => s.active);
         if (offer.images.every((im) => running.any((s) => s.image == im.index && sameBytes(s.hash, im.hash)))) offer = null;
