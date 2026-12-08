@@ -39,6 +39,8 @@ cmp "$repo/tests/firmware/omi/button.h" "$core/button.h"
 cmp "$repo/tests/firmware/omi/omi.conf" "$src/omi/firmware/omi/omi.conf"
 cmp "$repo/tests/firmware/omi/battery_guard.h" "$core/battery_guard.h"
 for f in main.c haptic.c safe_mode.c; do cmp "$repo/tests/firmware/omi/$f" "$src/omi/firmware/omi/src/$f"; done
+cmp "$repo/tests/firmware/omi/transport.c" "$core/transport.c"
+cmp "$repo/tests/firmware/omi/dock_wake.c" "$src/omi/firmware/omi/src/dock_wake.c"
 
 # 3. The one change, as a commit on the tag (dated as the tag's commit, so its id is the same each run).
 git -C "$src" apply "$here/long-buzz.patch"
