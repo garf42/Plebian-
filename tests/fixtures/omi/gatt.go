@@ -1,6 +1,9 @@
 package omi
 
-import "encoding/hex"
+import (
+	"encoding/hex"
+	"regexp"
+)
 
 // GATT characteristics the simulator serves, lowercase as the app names them.
 // Sources: omi/firmware/omi/src/lib/core/{transport.c,button.c,storage.c},
@@ -75,6 +78,9 @@ const (
 	BootError       = 3
 	BootNotReady    = 4
 )
+
+// sha256Hex is a digest as the pin's policy and the package's JSON write it: 64 lowercase hex.
+var sha256Hex = regexp.MustCompile(`^[0-9a-f]{64}$`)
 
 // BootIdentityValue is the 44 bytes boot_identity.c writes: omi_boot_identity_status_packet
 // (schema 1, status, algorithm 1 = SHA-256, the region's length 0x00010000 LE at 8, start 0,

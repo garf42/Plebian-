@@ -189,11 +189,16 @@ func (d *Device) onConnectLocked() {
 	d.store.connected()
 }
 
-// onDisconnectLocked forgets what a link held: subscriptions, MTU, a running transfer.
+// onDisconnectLocked forgets what a link held: subscriptions, MTU, a running transfer, and
+// the double taps waiting for a frame. The firmware keeps each pending tap's own connection
+// and notifies only that one (button.c notify_double_tap, send_tap), so a tap whose link
+// dropped is lost, never sent on a later link, nor marked by a later link's packets
+// (button_audio_frame marks 0 unless tap->conn == conn).
 func (d *Device) onDisconnectLocked() {
 	d.subs = map[string]bool{}
 	d.mtu = AttDefaultMTU
 	d.smpBuf = nil
+	d.taps = nil
 	d.store.disconnected()
 }
 
@@ -216,6 +221,16 @@ func (d *Device) SetRange(in bool) {
 	} else if !was && now {
 		emit(s, Event{Op: "connected"})
 	}
+}
+
+// SetBoot changes what the bootloader identity reads (BootIdentityValue's 44 bytes), as
+// another pendant would report it. A phone reads it at each link, so it takes effect for the
+// phone at the next one (SetRange(false), then SetRange(true)).
+func (d *Device) SetBoot(status byte, sha256Hex string) []byte {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.cfg.Boot = BootIdentityValue(status, sha256Hex)
+	return append([]byte{}, d.cfg.Boot...)
 }
 
 // SetMTU is the phone's ATT MTU exchange: the result is the smaller of both sides'.
