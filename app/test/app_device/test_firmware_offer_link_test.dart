@@ -8,6 +8,8 @@ import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:plebian/api.dart';
+import 'package:plebian/device/omi_protocol.dart';
+import 'package:plebian/device/smp.dart';
 import 'package:plebian/link.dart';
 
 import '../support/fakes.dart';
@@ -30,11 +32,11 @@ class GateApi extends FakeApi {
   /// Set, the next image download waits on it, as a slow server's would.
   Completer<void>? bytesGate;
   @override
-  Future<Uint8List> bytes(String path) async {
+  Future<Uint8List> bytes(String path, [Map<String, String>? query]) async {
     final g = bytesGate;
     bytesGate = null;
     if (g != null) await g.future;
-    return super.bytes(path);
+    return super.bytes(path, query);
   }
 }
 
@@ -52,6 +54,35 @@ GateApi _api() => GateApi()
     ..boot = boot ?? bootIdentity(buildBootSha256);
   return (t, MemSmp(t, running: _stock, runningVersion: '3.0.24'));
 }
+
+/// A MemTransport whose SMP writes can be held: Smp awaits each write, so holding one holds its
+/// request without reordering its fragments. A write whose link dropped while it was held
+/// fails, as a radio's does; every other write MemTransport takes, whatever its link.
+class HoldT extends MemTransport {
+  HoldT() : super(firmware: '3.0.24') {
+    connection.listen((up) => _drops += up ? 0 : 1);
+  }
+  int _drops = 0;
+  Future<void> Function(List<int> v)? hold;
+  @override
+  Future<void> write(String service, String c, List<int> value, {bool withoutResponse = false}) async {
+    final drops = _drops;
+    if (c == smpChar && hold != null) await hold!(value);
+    if (drops != _drops) throw StateError('the link dropped');
+    return super.write(service, c, value, withoutResponse: withoutResponse);
+  }
+}
+
+/// [_omi] on a transport whose SMP writes can be held.
+(HoldT, MemSmp) _heldOmi() {
+  final t = HoldT()
+    ..onStorage = (_) {}
+    ..boot = bootIdentity(buildBootSha256);
+  return (t, MemSmp(t, running: _stock, runningVersion: '3.0.24'));
+}
+
+/// The first write of an SMP params request (group 0, id 6): the update's first request.
+bool _params(List<int> v) => v.length >= 8 && v[4] == 0 && v[5] == 0 && v[7] == 6;
 
 Link _link(Api api) => Link(api: api, dir: Directory.systemTemp.createTempSync('plebian'), notifier: FakeNotifier());
 
@@ -210,4 +241,137 @@ void main() {
       expect(link.firmware, isNull, reason: 'this link measured $name');
     });
   }
+
+  // n.app_device D23 kill test: the update is its link's from its first request to its reset.
+  // Only the write in flight at the drop fails by the transport (HoldT); MemTransport takes every
+  // later one whatever its link, so what stops those is the app's own guard (Smp's, asked
+  // before every write).
+  for (final (at, trip) in <(String, bool Function(MemSmp, List<int>))>[
+    ('as the update begins', (s, v) => _params(v)),
+    ('after the first chunk', (s, v) => s.asked.contains('upload 0')),
+  ]) {
+    for (final (name, boot, offered) in [
+      ('one the offer does not name', bootIdentity('ab' * 32), false),
+      ('no bootloader', null, false),
+      ('the same bootloader', bootIdentity(buildBootSha256), true),
+    ]) {
+      test('nothing more goes up once the link drops $at, the next link measuring $name', () async {
+        final (a, smp) = _heldOmi();
+        final link = _link(_api());
+        await link.attachOmi(a);
+        await link.checkFirmware();
+        expect(link.firmware, isNotNull);
+        int? then;
+        a.hold = (v) async {
+          if (then != null || !trip(smp, v)) return;
+          then = -1;
+          a.setConnected(false);
+          await _settle();
+          a.boot = boot;
+          a.setConnected(true);
+          await link.changed.firstWhere((_) => link.omiConnected).timeout(const Duration(seconds: 5));
+          await _settle();
+          then = smp.asked.length;
+        };
+        smp.asked.clear();
+        await link.installFirmware().timeout(const Duration(seconds: 30));
+        expect(then, isNotNull, reason: 'the link dropped $at');
+        expect(smp.asked.sublist(then!).where((x) => x != 'params' && x != 'list'), isEmpty,
+            reason: 'the update went on over the link after its own');
+        expect(sameBytes(smp.running, _stock), isTrue);
+        // The next link's own check answers for it: offered again, as failed, only on a loader the package names.
+        expect(link.firmware?.failed, offered ? isTrue : isNull);
+        expect(link.firmware?.installing ?? false, isFalse);
+      });
+    }
+  }
+
+  // n.app_device D23 kill test: the offer stands on no link once another Omi is held.
+  test('an update writes nothing more to an Omi the app let go for another', () async {
+    final (a, asmp) = _heldOmi();
+    final link = _link(_api());
+    await link.attachOmi(a);
+    await link.checkFirmware();
+    expect(link.firmware, isNotNull);
+    int? then;
+    a.hold = (v) async {
+      if (then != null || !asmp.asked.contains('upload 0')) return;
+      then = -1;
+      final (b, _) = _omi(); // on a loader the package names, as the first is
+      await link.attachOmi(b);
+      await _settle();
+      then = asmp.asked.length;
+    };
+    asmp.asked.clear();
+    await link.installFirmware().timeout(const Duration(seconds: 30));
+    expect(then, isNotNull);
+    expect(asmp.asked.sublist(then!), isEmpty, reason: 'written to an Omi no longer held');
+    expect(identical(link.omi!.t, a), isFalse);
+  });
+
+  // n.app_device D24 kill test: a link's setup that a drop fell in read the Omi's bootloader on
+  // the connection before the one up now.
+  test("a link whose setup a drop fell in is set up again: the bootloader held is the link's up now", () async {
+    final (a, _) = _omi();
+    final link = _link(_api());
+    await link.attachOmi(a);
+    await _settle();
+    a.setConnected(false);
+    await _settle();
+    var once = false;
+    a.beforeRead = (c) async {
+      if (c != audioCodec || once) return; // the bootloader is read by now, on a link about to drop
+      once = true;
+      a.setConnected(false);
+      await _settle();
+      a.boot = bootIdentity('ab' * 32);
+      a.setConnected(true);
+      await _settle();
+    };
+    a.setConnected(true);
+    await link.changed.firstWhere((_) => link.omiConnected).timeout(const Duration(seconds: 10));
+    await _settle();
+    await link.checkFirmware();
+    expect(once, isTrue);
+    expect(link.omi!.bootloader, 'ab' * 32, reason: 'what the link up now serves');
+    expect(link.firmware, isNull, reason: 'offered on a bootloader read before the drop');
+  });
+
+  // n.app_device D25 kill test: the server can have updated between the offer and the fetch.
+  test('nothing goes up when the images that come are not the ones the offer names', () async {
+    final api = _api();
+    final (a, smp) = _omi();
+    final link = _link(api);
+    await link.attachOmi(a);
+    await link.checkFirmware();
+    expect(link.firmware, isNotNull);
+    for (final other in [
+      signedImage('3.0.24', List.generate(10000, (i) => i * 11 & 0xFF)).$1, // another release's image
+      Uint8List.fromList([..._package.$1]..[5000] ^= 1), // a byte changed on the way
+      Uint8List.sublistView(_package.$1, 0, 9000), // cut short
+      Uint8List(0),
+    ]) {
+      api.blobs['/v1/firmware/images/0'] = other;
+      smp.asked.clear();
+      await link.installFirmware();
+      expect(smp.asked.where((x) => x != 'list'), isEmpty, reason: '${other.length} bytes that are not the offered image');
+      expect(link.firmware?.failed, isTrue);
+    }
+    api.blobs['/v1/firmware/images/0'] = _package.$1;
+    await link.installFirmware();
+    expect(_uploads(smp), isNotEmpty, reason: 'the offered image goes up');
+  });
+
+  // n.app_device D26 kill test: the server hands an image only to a request naming a bootloader
+  // the package names (n.api D24); FakeApi refuses alike.
+  test("each image is asked for with the link's measured bootloader", () async {
+    final api = _api();
+    final (a, smp) = _omi();
+    final link = _link(api);
+    await link.attachOmi(a);
+    await link.checkFirmware();
+    await link.installFirmware();
+    expect(api.queries['/v1/firmware/images/0'], {'bootloader': buildBootSha256});
+    expect(_uploads(smp), isNotEmpty);
+  });
 }

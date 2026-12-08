@@ -221,7 +221,7 @@ void main() {
     for (final p in read) {
       if (p == '/v1/events' || p == '/v1/browser/live') continue; // sockets: below
       try {
-        await (readBytes.contains(p) ? h.bytes(p) : h.get(p, readQueries[p]));
+        await (readBytes.contains(p) ? h.bytes(p, readQueries[p]) : h.get(p, readQueries[p]));
       } on ApiError catch (e) {
         refused.add('GET $p → ${e.status}');
       }

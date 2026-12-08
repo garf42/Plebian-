@@ -70,7 +70,7 @@ class FakeServer {
       final image = path.startsWith('/v1/firmware/images/') ? firmwareImages[int.tryParse(path.split('/').last)] : null;
       final f = firmware;
       final named = (f?['bootloaders'] as List? ?? const []).contains(r.uri.queryParameters['bootloader']);
-      if (f == null || (path == '/v1/firmware' ? !named : image == null)) {
+      if (f == null || !named || (path != '/v1/firmware' && image == null)) {
         r.response.statusCode = HttpStatus.notFound;
       } else if (image != null) {
         r.response.add(image);

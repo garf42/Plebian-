@@ -90,9 +90,15 @@ class FakeApi implements Api {
   }
 
   @override
-  Future<Uint8List> bytes(String path) async {
+  Future<Uint8List> bytes(String path, [Map<String, String>? query]) async {
     reads.add(path);
     bytesRead.add(path);
+    queries[path] = query;
+    // An image goes to a request naming a bootloader the package names, as the package does (API.md).
+    if (path.startsWith('/v1/firmware/images/')) {
+      final named = (routes['GET /v1/firmware'] as Map?)?['bootloaders'] as List? ?? const [];
+      if (!named.contains(query?['bootloader'])) throw ApiError(404);
+    }
     return blobs[path] ?? Uint8List.fromList(oggFixture);
   }
 

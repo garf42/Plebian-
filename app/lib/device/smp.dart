@@ -159,6 +159,13 @@ class SmpError implements Exception {
   String toString() => 'SmpError(rc $rc${group == null ? '' : ', group $group'})';
 }
 
+/// An update's link is gone: the request was not written.
+class Unlinked implements Exception {
+  const Unlinked();
+  @override
+  String toString() => 'the link the update began on is gone';
+}
+
 /// Nordic's waits (McuManager DEFAULT_TIMEOUT, MEDIUM_TIMEOUT, SHORT_TIMEOUT).
 const smpDefaultWait = Duration(seconds: 40), smpMediumWait = Duration(seconds: 5), smpShortWait = Duration(milliseconds: 2500);
 
@@ -180,6 +187,11 @@ class Smp {
   int get maxPacket => _buf ?? mtu() - 3;
   int _seq = 0;
   Future<void> _last = Future.value();
+
+  /// Asked before each write of each request while an update runs (dfu holds it for its
+  /// length): false fails the request there with [Unlinked], so nothing of an update is
+  /// written once its link is gone, whatever link is up since.
+  bool Function()? _live;
 
   /// Sends one request and returns its response body; a device error throws SmpError.
   Future<Map<String, Object?>> request(int op, int group, int id, Map<String, Object?>? body, Duration wait) {
@@ -208,6 +220,7 @@ class Smp {
     try {
       final step = mtu() - 3;
       for (var o = 0; o < packet.length; o += step) {
+        if (_live?.call() == false) throw const Unlinked();
         await t.write(smpService, smpChar, packet.sublist(o, o + step < packet.length ? o + step : packet.length), withoutResponse: true);
       }
       final m = await got.future.timeout(wait);
@@ -266,6 +279,16 @@ class FirmwareImage {
   FirmwareImage(this.index, this.hash, this.data);
   final int index;
   final Uint8List hash, data;
+
+  /// Whether [data] is the image [hash] names: MCUboot's digest of an image is the SHA-256 of
+  /// its header, body and protected TLVs (bootutil image.h image_header: ih_hdr_size at 8,
+  /// ih_protect_tlv_size at 10, ih_img_size at 12, little-endian; bootutil_img_hash).
+  bool get whole {
+    if (data.length < 16) return false;
+    final h = ByteData.sublistView(data);
+    final end = h.getUint16(8, Endian.little) + h.getUint32(12, Endian.little) + h.getUint16(10, Endian.little);
+    return end <= data.length && sameBytes(sha256.convert(Uint8List.sublistView(data, 0, end)).bytes, hash);
+  }
 }
 
 /// The stages the update passes through, as the library reports them (FirmwareUpgradeManager.State).
@@ -281,8 +304,22 @@ const uploadAlignment = 4;
 /// (FirmwareUpgradeConfiguration: estimatedSwapTime 0, eraseAppSettings true, pipelineDepth 1,
 /// fourByte alignment, confirmOnly). Returns once the device has taken the reset; returns at
 /// once when the device already runs every image confirmed. [progress] is the upload's
-/// fraction sent.
-Future<void> dfu(Smp smp, List<FirmwareImage> images, {void Function(DfuStage)? stage, void Function(double)? progress}) async {
+/// fraction sent. Every write of every request it makes first asks [live], in one place
+/// (Smp._request): once it answers false the update fails with [Unlinked] and writes nothing
+/// more. The update is bound to its link as Omi's app binds the bootloader it read to its
+/// connection (Omi_CV1_v3.0.26 app/lib/services/devices/firmware_device_session.dart
+/// isCurrent: the same connection, connected, the same connectionEpoch). What a link's end can
+/// still let through is the one write already handed to the transport.
+Future<void> dfu(Smp smp, List<FirmwareImage> images, {required bool Function() live, void Function(DfuStage)? stage, void Function(double)? progress}) async {
+  smp._live = live;
+  try {
+    await _dfu(smp, images, stage, progress);
+  } finally {
+    smp._live = null;
+  }
+}
+
+Future<void> _dfu(Smp smp, List<FirmwareImage> images, void Function(DfuStage)? stage, void Function(double)? progress) async {
   stage?.call(DfuStage.validate);
   await smp.params();
   final slots = await smp.list();
@@ -364,6 +401,8 @@ Future<void> _upload(Smp smp, FirmwareImage im, void Function(double)? progress)
     try {
       rsp = await smp.request(opWrite, groupImage, idImageUpload, req, wait);
     } on SmpError {
+      rethrow;
+    } on Unlinked {
       rethrow;
     } catch (e) {
       if ((failures[off] = (failures[off] ?? 0) + 1) >= maxChunkFailures) rethrow;

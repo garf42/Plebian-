@@ -282,6 +282,10 @@ class Link {
 
   final _omiSubs = <StreamSubscription>[];
   Future<void>? _linking;
+
+  /// Drops the transport has reported, whichever Omi's: a link's setup that one fell in is
+  /// not that link's (what it read can be the link before's).
+  int _drops = 0;
   OmiDevice? _asking;
 
   /// Holds the Omi through [t] and keeps it streaming to the server: every
@@ -300,6 +304,7 @@ class Link {
         if (up) {
           unawaited(_linked(d));
         } else {
+          _drops++;
           _lost(d);
         }
       }))
@@ -353,12 +358,15 @@ class Link {
 
   Future<void> _link(OmiDevice d) async {
     if (!identical(omi, d) || omiConnected) return;
+    final drops = _drops;
     try {
       await d.link();
     } catch (_) {
       return; // the link dropped while being set up, or carries no audio: asked again
     }
-    if (!identical(omi, d)) return;
+    // A drop while it was set up: the Omi's revision, bootloader and the rest can be read off
+    // the link before the one up now. Not this link's: asked again, set up from the start.
+    if (!identical(omi, d) || drops != _drops) return;
     _links++;
     omiConnected = true;
     _changed.add(null);
@@ -551,10 +559,12 @@ class Link {
       ..installing = true;
     _changed.add(null);
     try {
-      final images = [for (final im in f.images) FirmwareImage(im.index, im.hash, await api.bytes('/v1/firmware/images/${im.index}'))];
-      // The images took time to come: the link the offer was made on can have dropped and
-      // another come up, measuring anew. Nothing goes up on a link the offer does not stand on.
-      if (!_stands(f)) throw StateError('the link changed');
+      final images = [
+        for (final im in f.images)
+          FirmwareImage(im.index, im.hash, await api.bytes('/v1/firmware/images/${im.index}', {'bootloader': d.bootloader ?? ''})),
+      ];
+      // The server can have updated since the offer: only the bytes the offer names go up.
+      if (!images.every((im) => im.whole)) throw StateError('not the offered images');
       final back = Completer<void>();
       var dropped = false;
       final sub = d.t.connection.listen((up) {
@@ -564,7 +574,10 @@ class Link {
         if (dropped && omiConnected && !back.isCompleted) back.complete();
       });
       try {
-        await dfu(d.smp, images, progress: (p) {
+        // The images took time to come, and the upload takes more: every write asks whether the
+        // offer still stands. A drop ends that for good (the next link is another, measuring
+        // anew), and so does another Omi taking this one's place.
+        await dfu(d.smp, images, live: () => _stands(f), progress: (p) {
           f.progress = p;
           _changed.add(null);
         });

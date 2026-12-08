@@ -164,7 +164,8 @@ class Recording implements Api {
       _run(Exchange(method, path, null, raw ?? json, headers), () => inner.send(method, path, json: json, raw: raw, headers: headers));
 
   @override
-  Future<Uint8List> bytes(String path) => _run(Exchange('GET', path, null, null, const {}), () => inner.bytes(path));
+  Future<Uint8List> bytes(String path, [Map<String, String>? query]) =>
+      _run(Exchange('GET', path, query, null, const {}), () => inner.bytes(path, query));
 
   @override
   Sock socket(String path, [Map<String, String>? query]) {
