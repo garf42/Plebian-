@@ -92,7 +92,7 @@ The nav is a slab pill at the top left. Collapsed it shows the wordmark (*plebia
 ## PL-04 · Taps
 
 - Two ways to make a tap, both writing one row: double-tap the Omi, or long-press any line in the app. The row holds a time, the stretch of talk around it, and an optional note.
-- A double-tap reaches the phone at once, so the tap is on the day's ribbon right away. Short buzz: saved. Long buzz: the phone was out of range — the audio still syncs, and long-pressing the line later makes the tap. The two buzzes are the Omi's own shortest and longest (100 and 500 ms). On Omi's own firmware, out of range there is no buzz.
+- A double-tap reaches the phone within moments, so the tap is on the day's ribbon right away: the Omi's firmware sends it behind the audio recorded at the tap while audio streams (first sent 2 s after the tap at the latest), and at once when none does (`button.c` notify_double_tap). Short buzz: saved. Long buzz: no phone was linked at the tap — the audio still syncs, and long-pressing the line later makes the tap. No buzz: the link dropped while the tap waited to go out; it was not saved, and long-pressing the line later makes it. The two buzzes are the Omi's own shortest and longest (100 and 500 ms). On Omi's own firmware, out of range there is no buzz.
 - The night's read reports every tap; that line becomes the tap's title, so search finds a tap by what was said.
 - Three ways back to a tap: Journal → Taps, newest first; its mark on each day's ribbon; or search.
 - A tap says the moment mattered, not that the words were heard right. Heard words still wait until the owner has said something about them.
@@ -267,9 +267,10 @@ Every step can be redone any time from Settings. Nothing is required except Serv
 ## Sources
 
 - Omi app–device protocol (BLE services, codecs, packet header): docs.omi.me/doc/developer/Protocol.
-- Omi firmware `button.c` (tap under 300 ms; second tap within 600 ms is a double; 3 s hold powers off; taps notify only while a phone is connected) and `haptic.c` (1/2/3 → 100/300/500 ms): github.com/BasedHardware/omi.
+- Omi firmware `button.c` (tap under 300 ms; second tap within 600 ms is a double; 3 s hold powers off; taps notify only while a phone is connected; a double-tap follows the audio captured at it while audio streams, first sent within 2 s) and `haptic.c` (1/2/3 → 100/300/500 ms): github.com/BasedHardware/omi.
 - Omi app device code (MIT): `app/lib/services/devices/` — BLE UUIDs, storage list/read/delete commands, time sync, haptic write.
 - Omi app firmware update (MIT): `app/lib/pages/home/firmware_mixin.dart` (mcumgr_flutter, confirm-only, app settings erased, pipeline depth 1), `firmware_install_verification.dart` (installed only when the device comes back on it, within three minutes), `firmware_update_battery.dart` (30%, or charging).
+- Omi CV1 bootloader (MIT): `omi/firmware/docs/cv1-bootloader.md` and `cv1-manufacturing-and-field-recovery.md` (a stock MCUboot can erase an uploaded image; a wired reflash, no repair over Bluetooth), `omi/firmware/docs/gatt-map.md` "Installed bootloader identity" (characteristic 19B10043, 44 bytes, the checks a client makes), `omi/firmware/bootloader/cv1-bootloader-policy.json` (`approved_boot_sha256`), Omi's app `app/lib/utils/bootloader_fingerprint.dart` (the reading, bounded to 3 s, sent with its firmware lookup).
 - Omi firmware release (MIT): `.github/workflows/firmware_release.yml`, `omi/firmware/scripts/ci/` (`build-cv1.sh`, `cv1_release.py`), `omi/firmware/omi/BUILD.md` (nRF Connect SDK v2.9.0); tags `Omi_CV1_v<version>`.
 - Nordic nRF Connect Device Manager for Android (BSD-3-Clause): `FirmwareUpgradeManager` tasks, `ImageUploader`, `McuMgrBleTransport`; Zephyr's mcumgr as nRF Connect SDK v2.9.0 carries it (SMP over Bluetooth, image and OS groups, storage erase).
 - Omi hardware: nRF5340, 512 MB on-board storage; offline recording 10–14 h per charge (omi.me).
