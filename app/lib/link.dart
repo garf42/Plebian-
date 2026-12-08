@@ -281,7 +281,10 @@ class Link {
   // --- The Omi -------------------------------------------------------------
 
   final _omiSubs = <StreamSubscription>[];
-  Future<void>? _linking;
+
+  /// The link setup in flight, per Omi: one let go mid-setup neither holds up the next one's
+  /// nor, ending late, frees the next one's to run twice.
+  final _linking = Expando<Future<void>>();
 
   /// Drops the transport has reported, whichever Omi's: a link's setup that one fell in is
   /// not that link's (what it read can be the link before's).
@@ -343,7 +346,7 @@ class Link {
     omi = null;
     omiConnected = false;
     _offer = null; // an offer is the Omi's it was made for
-    _linking = null;
+    _changed.add(null); // the link and the offer shown were this Omi's
     for (final s in _omiSubs) {
       await s.cancel();
     }
@@ -354,7 +357,7 @@ class Link {
   /// One link up: MTU, subscriptions and the clock, then live audio on a new
   /// socket and what was recorded meanwhile. Called by the transport's link
   /// event and by a connect that returns; both share one setup.
-  Future<void> _linked(OmiDevice d) => _linking ??= _link(d).whenComplete(() => _linking = null);
+  Future<void> _linked(OmiDevice d) => _linking[d] ??= _link(d).whenComplete(() => _linking[d] = null);
 
   Future<void> _link(OmiDevice d) async {
     if (!identical(omi, d) || omiConnected) return;
@@ -572,8 +575,9 @@ class Link {
       final sub = d.t.connection.listen((up) {
         if (!up) dropped = true;
       });
+      // The wait ends when the Omi is back on a link, or let go: it is not waited for then.
       final relinked = changed.listen((_) {
-        if (dropped && omiConnected && !back.isCompleted) back.complete();
+        if ((!identical(omi, d) || dropped && omiConnected) && !back.isCompleted) back.complete();
       });
       try {
         // The images took time to come, and the upload takes more: every write asks whether the
@@ -608,9 +612,10 @@ class Link {
       _installing = false;
       _changed.add(null);
     }
-    // The update restarted the Omi onto a new link (or failed on this one): what can be
-    // installed now is that link's own check's answer.
-    if (f.failed) await checkFirmware();
+    // The update restarted the Omi onto a new link (or failed on this one), or another Omi took
+    // its place while it ran, its link-time check skipped: what can be installed now is the
+    // held link's own check's answer.
+    if (f.failed || !identical(omi, d)) await checkFirmware();
     if (omi != null && omiConnected) unawaited(syncStorage(omi!));
   }
 }

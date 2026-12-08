@@ -349,9 +349,39 @@ void main() {
     expect(link.firmware, isNotNull);
     final (b, bsmp) = _omi(); // running the stock image on a loader the package names
     int? then;
+    Future<void>? up;
     a.beforeRead = (c) async {
       if (then != null || !asmp.asked.contains('reset')) return; // the first read of A's link after its reset
       then = asmp.asked.length;
+      up = link.changed.firstWhere((_) => identical(link.omi?.t, b) && link.omiConnected);
+      unawaited(link.attachOmi(b));
+      await up!.timeout(const Duration(seconds: 5));
+      await _settle();
+    };
+    await link.installFirmware().timeout(const Duration(seconds: 30));
+    expect(then, isNotNull);
+    await up!.timeout(const Duration(seconds: 5)); // the update ended when A was let go: B links after
+    await _settle();
+    expect(asmp.asked.sublist(then!), isEmpty, reason: 'asked of an Omi let go for another');
+    expect(identical(link.omi!.t, b), isTrue);
+    expect(bsmp.asked, ['list'], reason: "B's own check");
+    expect(link.firmware, isNotNull, reason: 'B runs the stock image on a loader the package names');
+    expect(link.firmware!.failed, isFalse, reason: "A's update is not B's");
+  });
+
+  // n.app_device D27 kill test: the Omi attached while the restarted one's image list is in
+  // flight had its link-time check skipped (an install ran): the install's end asks for it.
+  test('another Omi attached as the restarted one answers its image list has its own check', () async {
+    final (a, asmp) = _heldOmi();
+    final link = _link(_api());
+    await link.attachOmi(a);
+    await link.checkFirmware();
+    expect(link.firmware, isNotNull);
+    final (b, bsmp) = _omi();
+    var swapped = false;
+    a.took = () async {
+      if (swapped || !asmp.asked.contains('reset') || asmp.asked.last != 'list') return; // A's list after its restart, taken
+      swapped = true;
       final up = link.changed.firstWhere((_) => identical(link.omi?.t, b) && link.omiConnected);
       unawaited(link.attachOmi(b));
       await up.timeout(const Duration(seconds: 5));
@@ -359,12 +389,71 @@ void main() {
     };
     await link.installFirmware().timeout(const Duration(seconds: 30));
     await _settle();
-    expect(then, isNotNull);
-    expect(asmp.asked.sublist(then!), isEmpty, reason: 'asked of an Omi let go for another');
+    expect(swapped, isTrue);
+    expect(sameBytes(asmp.running, _package.$2), isTrue, reason: 'A runs the package');
     expect(identical(link.omi!.t, b), isTrue);
     expect(bsmp.asked, ['list'], reason: "B's own check");
     expect(link.firmware, isNotNull, reason: 'B runs the stock image on a loader the package names');
-    expect(link.firmware!.failed, isFalse, reason: "A's update is not B's");
+    expect(link.firmware!.failed, isFalse);
+  });
+
+  // n.app_device D27 kill test: the wait is for the Omi the update was written to; let go, it is over.
+  test('another Omi attached out of range while the first restarts ends the wait', () async {
+    final (a, asmp) = _omi();
+    final link = _link(_api());
+    await link.attachOmi(a);
+    await link.checkFirmware();
+    expect(link.firmware, isNotNull);
+    final (b, _) = _omi();
+    b.inRange = false;
+    int? then;
+    a.beforeRead = (c) async {
+      if (then != null || !asmp.asked.contains('reset')) return; // the first read of A's link after its reset
+      then = asmp.asked.length;
+      unawaited(link.attachOmi(b)); // asks for B's link until B is in range
+      await _settle();
+    };
+    await link.installFirmware().timeout(const Duration(seconds: 5));
+    expect(then, isNotNull);
+    await _settle();
+    expect(asmp.asked.sublist(then!), isEmpty, reason: 'asked of an Omi let go for another');
+    expect(identical(link.omi!.t, b), isTrue);
+    expect(link.omiConnected, isFalse);
+    expect(link.firmware, isNull);
+  });
+
+  // n.app_device D29 kill test: a link's setup in flight is its own Omi's. One let go mid-setup
+  // ends late; shared, its end frees the next Omi's setup, still in flight, to be begun again.
+  test("an Omi let go while its link is set up leaves the next one's link set up once", () async {
+    final (a, _) = _omi();
+    final (b, _) = _omi();
+    final link = _link(_api());
+    final aIn = Completer<void>(), aGo = Completer<void>(), bIn = Completer<void>(), bGo = Completer<void>();
+    a.beforeRead = (c) async {
+      if (aIn.isCompleted) return;
+      aIn.complete();
+      await aGo.future;
+    };
+    var models = 0;
+    b.beforeRead = (c) async {
+      if (c == modelNumber) models++;
+      if (bIn.isCompleted) return;
+      bIn.complete();
+      await bGo.future;
+    };
+    unawaited(link.attachOmi(a));
+    await aIn.future.timeout(const Duration(seconds: 5)); // A's setup, held on its first read
+    unawaited(link.attachOmi(b));
+    await bIn.future.timeout(const Duration(seconds: 5)); // B's began, A's still in flight
+    aGo.complete(); // A's ends, let go since
+    await _settle();
+    b.setConnected(true); // the transport reports B's link, as a radio does beside its connect
+    await _settle();
+    bGo.complete();
+    await _settle();
+    expect(identical(link.omi!.t, b), isTrue);
+    expect(link.omiConnected, isTrue);
+    expect(models, 1, reason: "B's link set up twice at once");
   });
 
   // n.app_device D24 kill test: a link's setup that a drop fell in read the Omi's bootloader on
@@ -419,6 +508,21 @@ void main() {
     api.blobs['/v1/firmware/images/0'] = _package.$1;
     await link.installFirmware();
     expect(_uploads(smp), isNotEmpty, reason: 'the offered image goes up');
+  });
+
+  // n.app_device D25 kill test: the length is the offer's to name.
+  test('nothing goes up on an offer that names no length', () async {
+    final api = _api();
+    ((api.routes['GET /v1/firmware'] as Map)['images'] as List).single.remove('size');
+    final (a, smp) = _omi();
+    final link = _link(api);
+    await link.attachOmi(a);
+    await link.checkFirmware();
+    expect(link.firmware, isNotNull);
+    smp.asked.clear();
+    await link.installFirmware();
+    expect(smp.asked.where((x) => x != 'list'), isEmpty);
+    expect(link.firmware?.failed, isTrue);
   });
 
   // n.app_device D25 kill test: imgtool's protected TLV area is hashed with the header and the body.
