@@ -51,8 +51,6 @@ struct gpio_callback {
 #define GPIO_INPUT 1
 #define GPIO_OUTPUT 2
 #define GPIO_INT_EDGE_BOTH 1
-#define GPIO_INT_LEVEL_HIGH 2
-#define GPIO_INT_LEVEL_LOW 3
 int gpio_pin_get_dt(const struct gpio_dt_spec *spec);
 int gpio_pin_configure_dt(const struct gpio_dt_spec *spec, int flags);
 int gpio_pin_interrupt_configure_dt(const struct gpio_dt_spec *spec, int flags);
@@ -60,11 +58,15 @@ void gpio_init_callback(struct gpio_callback *cb, gpio_callback_handler_t handle
 int gpio_add_callback(const struct device *port, struct gpio_callback *cb);
 int gpio_remove_callback(const struct device *port, struct gpio_callback *cb);
 
-/* Kernel */
+/* Kernel. A delayable work item is queued on the harness's clock (harness.c runs the
+ * queue as Zephyr's system work queue does: by due time, ties in submission order). */
+#define MIN(a, b) (((a) < (b)) ? (a) : (b))
+#define CLAMP(val, low, high) (((val) <= (low)) ? (low) : MIN(val, high))
 typedef struct {
     int64_t ticks;
 } k_timeout_t;
 #define K_MSEC(ms) ((k_timeout_t) {(ms)})
+#define K_NO_WAIT ((k_timeout_t) {0})
 #define K_FOREVER ((k_timeout_t) {-1})
 struct k_work {
     int unused;
@@ -73,22 +75,38 @@ typedef void (*k_work_handler_t)(struct k_work *work);
 struct k_work_delayable {
     struct k_work work;
     k_work_handler_t handler;
+    int64_t due;
+    struct k_work_delayable *next;
 };
 #define K_WORK_DELAYABLE_DEFINE(name, fn) struct k_work_delayable name = {.handler = (fn)}
 int k_work_reschedule(struct k_work_delayable *dwork, k_timeout_t delay);
 int k_work_schedule(struct k_work_delayable *dwork, k_timeout_t delay);
 int k_msleep(int32_t ms);
+int32_t k_sleep(k_timeout_t timeout);
+int64_t k_uptime_get(void);
 struct k_msgq {
     int unused;
 };
-unsigned int irq_lock(void);
-void irq_unlock(unsigned int key);
-void sys_poweroff(void);
+struct k_spinlock {
+    int unused;
+};
+typedef int k_spinlock_key_t;
+static inline k_spinlock_key_t k_spin_lock(struct k_spinlock *l) { (void) l; return 0; }
+static inline void k_spin_unlock(struct k_spinlock *l, k_spinlock_key_t key) { (void) l; (void) key; }
+typedef long atomic_t;
+static inline atomic_t atomic_get(const atomic_t *a) { return *a; }
+static inline atomic_t atomic_inc(atomic_t *a) { return (*a)++; }
+static inline atomic_t atomic_dec(atomic_t *a) { return (*a)--; }
+static inline void sys_put_le32(uint32_t val, uint8_t dst[4])
+{
+    for (int i = 0; i < 4; i++) dst[i] = (uint8_t) (val >> (8 * i));
+}
 
 /* Bluetooth */
 struct bt_conn {
     int unused;
 };
+void bt_conn_unref(struct bt_conn *conn);
 struct bt_uuid {
     uint8_t type;
 };
@@ -132,8 +150,13 @@ ssize_t bt_gatt_attr_read(struct bt_conn *conn,
 int bt_gatt_service_register(struct bt_gatt_service *svc);
 
 /* The rest of the firmware (transport.h, haptic.h, led.h, mic.h, sd_card.h,
- * wdog_facade.h, imu.h) */
+ * wdog_facade.h, imu.h, dock_wake.h, end_checkpoint.h) */
 struct bt_conn *get_current_connection(void);
+struct bt_conn *get_current_connection_ref(void);
+bool transport_audio_streaming(struct bt_conn *conn);
+uint32_t mic_capture_frame(void);
+uint32_t end_checkpoint_marker(bool submitted, uint16_t next_packet);
+int dock_wake_enter_system_off(bool button_still_held);
 void play_haptic_milli(uint32_t duration);
 void haptic_off(void);
 void led_off(void);
