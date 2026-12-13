@@ -3,6 +3,7 @@
 // the token the open answers is drawn once, copied only on the owner's tap, and kept
 // nowhere: not in the vault, the outbox, the thread or a file, not after the card is left,
 // and never read from the server.
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -12,6 +13,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:plebian/model.dart';
 import 'package:plebian/services.dart';
 import 'package:plebian/strings.dart';
+import 'package:plebian/ui/admin.dart';
+import 'package:plebian/ui/common.dart';
 import 'package:plebian/ui/kit.dart';
 import 'package:plebian/ui/shell.dart';
 
@@ -102,6 +105,14 @@ void main() {
     m.setTab(AppModel.settingsPage);
     await t.pumpAndSettle();
     expect(token, findsNothing, reason: 'Settings left and come back to, the card shows no token');
+    await press(t, revoke);
+    await press(t, connect);
+    expect(token, findsOneWidget);
+    unawaited(push(t.element(revoke), const ArchivePage()));
+    await t.pumpAndSettle();
+    Navigator.of(t.element(find.byType(ArchivePage))).pop();
+    await t.pumpAndSettle();
+    expect(token, findsNothing, reason: 'a page pushed over Settings and popped, the card shows no token');
 
     // A server that sent a token on its card would not have it drawn.
     setDoor(api, {'status': 'connected', 'url': doorUrl, 'token': 'zZleakedTokenFromTheCard'});
