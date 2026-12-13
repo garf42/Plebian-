@@ -1,0 +1,753 @@
+{
+  "browser_marker": "browser/MARKER",
+  "clock": {
+    "end": "2026-12-04T16:00:00Z",
+    "running": false,
+    "start": "2026-12-01T15:00:00Z",
+    "zone": "UTC"
+  },
+  "counts": {
+    "audio_files": 0,
+    "bands": 0,
+    "brief": 0,
+    "budget": 1,
+    "calls": 5,
+    "classes": 0,
+    "clock_opened": 0,
+    "counts": 1,
+    "decoys": 0,
+    "devices": 1,
+    "drafts": 3,
+    "events": 107,
+    "feeds": 3,
+    "fragment_symbols": 4265,
+    "fragments": 2255,
+    "frames": 1479,
+    "heard": 54,
+    "heard_symbols": 43887,
+    "inbounds": 2,
+    "inks": 4042,
+    "jobs": 0,
+    "loops": 3,
+    "near_matches": 4,
+    "nonces": 1,
+    "outcomes": 3,
+    "owner_messages": 8,
+    "pair_codes": 1,
+    "pairs": 17935,
+    "schema_version": 17,
+    "settings": 12,
+    "signals": 40,
+    "speech": 0,
+    "spend": 3,
+    "stand_ins": 116,
+    "standing": 4,
+    "step_runs": 2,
+    "sub_readings": 1,
+    "symbols": 8349,
+    "taps": 0,
+    "trust": 0,
+    "turns": 15,
+    "uses": 48168,
+    "voices": 0
+  },
+  "cue": {
+    "lights_heard_row": 54,
+    "line": "Can I bring the gravel Wednesday?",
+    "words": "is Dale bringing the gravel wednesday?"
+  },
+  "days": [
+    "2026-11-24",
+    "2026-11-25",
+    "2026-11-26",
+    "2026-11-27",
+    "2026-11-28",
+    "2026-11-29",
+    "2026-11-30",
+    "2026-12-01",
+    "2026-12-02",
+    "2026-12-03"
+  ],
+  "device": {
+    "id": "5AQ5NM7KLNBMB6E3",
+    "name": "fixture phone",
+    "private_key_file": "device_key.pem",
+    "public_key_der_b64": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEmEo04HW1g4fr3CDZ0Xy0wsdXHDwVlyRDqq8oMQVnP3vZ/ozyTrbVHIcdlPw/pmwIuN4JHTnyS0S9j3E+juupWQ==",
+    "token": "CVDI2YAWS4SK7VY3PMJ64AVRXDEUR5VB47FNVRSX33EFT2ZI5DAQ"
+  },
+  "draft_ids_by_tool": {
+    "browser_send": [
+      3
+    ],
+    "mail_send": [
+      1
+    ],
+    "text_send": [
+      2
+    ]
+  },
+  "drafts": [
+    {
+      "call": "{\"to\":\"Dale \u003cdale@quarry.example\u003e\",\"body\":\"Wednesday works.\",\"in_reply_to\":54}",
+      "id": 1,
+      "shown_at": "2026-12-03T15:02:00Z",
+      "state": "waiting",
+      "step": "mail_send Dale",
+      "tool": "mail_send",
+      "turn": 12
+    },
+    {
+      "call": "{\"conversation_id\":\"c-dale\",\"text\":\"10 is fine.\"}",
+      "id": 2,
+      "shown_at": "2026-12-03T15:02:00Z",
+      "state": "waiting",
+      "step": "text_send c-dale",
+      "tool": "text_send",
+      "turn": 13
+    },
+    {
+      "call": "{\"held\":3}",
+      "id": 3,
+      "shown_at": "2026-12-03T15:02:00Z",
+      "state": "waiting",
+      "step": "browser_send",
+      "tool": "browser_send",
+      "turn": 15
+    }
+  ],
+  "fakes": {
+    "google_password": "fixture-google-password-not-a-secret",
+    "mail_password": "fixture-mail-password-not-a-secret",
+    "mail_user": "owner@example.com",
+    "model_key": "fixture-model-key-not-a-secret",
+    "search_url": "https://search.example/html/?q=",
+    "sub_model_key": "fixture-sub-key-not-a-secret"
+  },
+  "feeds": [
+    {
+      "cursor": "{\"etag\":\"\\\"9f19399fdf22a1d934763dd5c9b321a01db06b0d5e99c6bab15ce6cad98c65a4\\\"\",\"last_modified\":\"Sun, 13 Dec 2026 20:48:42 GMT\"}",
+      "feed": "calendar",
+      "last_landing": "2026-12-01T15:00:00Z"
+    },
+    {
+      "cursor": "{\"account\":\"127.0.0.1:40065/owner@example.com\",\"uidvalidity\":1,\"uid\":52}",
+      "feed": "mail",
+      "last_landing": "2026-12-01T15:02:00Z"
+    },
+    {
+      "cursor": "2026-12-01T14:55:00Z",
+      "feed": "texts",
+      "last_landing": "2026-12-01T15:02:00Z"
+    }
+  ],
+  "grant_step": "text_send c-crew",
+  "heard_ids_by_source": {
+    "calendar": [
+      2
+    ],
+    "mail": [
+      1,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12,
+      13,
+      14,
+      15,
+      16,
+      17,
+      18,
+      19,
+      20,
+      21,
+      23,
+      24,
+      25,
+      26,
+      27,
+      28,
+      29,
+      30,
+      31,
+      32,
+      33,
+      34,
+      35,
+      36,
+      37,
+      38,
+      39,
+      40,
+      41,
+      42,
+      43,
+      44,
+      45,
+      46,
+      47,
+      48,
+      49,
+      50,
+      51,
+      52,
+      53,
+      54
+    ],
+    "text": [
+      22
+    ]
+  },
+  "heard_note": "heard_rows lists every row but the crew list's background mails (the heard body the lamp reads chances against); each row's sha256 is of its rebuilt bytes",
+  "heard_rows": [
+    {
+      "at": "2026-12-01T15:30:00Z",
+      "blob": "9f19399fdf22a1d934763dd5c9b321a01db06b0d5e99c6bab15ce6cad98c65a4",
+      "ext": "entry/gravel-1@fixture",
+      "id": 2,
+      "sha256": "f8e791087126d0d72124ae26b4a7a53f93d3faa085b348fa1b5327543a3676cc",
+      "source": "calendar",
+      "text": "plebian-heard 1\nsource calendar\nline calendar 2026%2D12%2D01T15:30:00Z 15\nGravel delivery\nline calendar 2026%2D12%2D01T15:30:00Z 51\nwhen: 2026-12-01T15:30:00Z – 2026-12-01T16:30:00Z\nline calendar 2026%2D12%2D01T15:30:00Z 18\nwhere: the culvert\n"
+    },
+    {
+      "at": "2026-12-01T14:55:00Z",
+      "blob": "d8d43d2f34c1cbdf999653bf727a9a74f0d19c611ac53b830a0c4190f50c0821",
+      "ext": "c-dale/m1",
+      "id": 22,
+      "sha256": "b4db670f4b0cf71a3cc54307b3f5640540dae1525181e3269876c0f2b242faaf",
+      "source": "text",
+      "text": "plebian-heard 1\nsource text\nline Dale 2026%2D12%2D01T14:55:00Z 25\nrunning late, there by 10\n"
+    },
+    {
+      "at": "2026-12-01T14:10:00Z",
+      "blob": "5723b0c9b539b29fbc42e91f773a252e5bbbd0eeb3d7f1b96b64fde34527b792",
+      "ext": "127.0.0.1:40065/owner@example.com/INBOX/5723b0c9b539b29fbc42e91f773a252e5bbbd0eeb3d7f1b96b64fde34527b792",
+      "id": 53,
+      "sha256": "cbd12c73760db7f76517faf897a7d9da9ee2b96d6628325b883e5d96824280ea",
+      "source": "mail",
+      "text": "plebian-heard 1\nsource mail\nline Vendor%20AP%20\u003cap@vendor.example\u003e 2026%2D12%2D01T14:10:00Z 21\nSubject: Invoice 1042\nline Vendor%20AP%20\u003cap@vendor.example\u003e 2026%2D12%2D01T14:10:00Z 34\nPlease find invoice 1042 attached.\nline Vendor%20AP%20\u003cap@vendor.example\u003e 2026%2D12%2D01T14:10:00Z 52\nattachment: invoice.pdf (application/pdf, 560 bytes)\n"
+    },
+    {
+      "at": "2026-12-01T14:20:00Z",
+      "blob": "e096dad6577e6ee21eea30d6b7bc11c92c0be127dd275d597b1c232f6c5f1c93",
+      "ext": "127.0.0.1:40065/owner@example.com/INBOX/e096dad6577e6ee21eea30d6b7bc11c92c0be127dd275d597b1c232f6c5f1c93",
+      "id": 54,
+      "sha256": "e4b3c029ee9c8e4fd79cd55b22a52c6ce743e2bf7a25f11261367ee651acbd0f",
+      "source": "mail",
+      "text": "plebian-heard 1\nsource mail\nline Dale%20\u003cdale@quarry.example\u003e 2026%2D12%2D01T14:20:00Z 15\nSubject: Gravel\nline Dale%20\u003cdale@quarry.example\u003e 2026%2D12%2D01T14:20:00Z 33\nCan I bring the gravel Wednesday?\n"
+    }
+  ],
+  "held_draft_id": 3,
+  "inbounds": [
+    {
+      "at": "2026-12-01T15:04:00Z",
+      "done": 1,
+      "id": 1,
+      "kind": "question"
+    },
+    {
+      "at": "2026-12-02T15:02:00Z",
+      "done": 1,
+      "id": 2,
+      "kind": "wheel"
+    }
+  ],
+  "install_root": {
+    "config_json": {
+      "clock_source": "http://127.0.0.1:41243/now",
+      "tailnet": false,
+      "texts_source": "http://127.0.0.1:36451",
+      "tz": "UTC"
+    },
+    "config_note": "clock_source and texts_source name loopback ports of the generator's fixtures, gone now: rewrite clock_source to a time fixture before starting; texts_source left as is fails to connect, as a box whose link is down",
+    "layout": {
+      "blobs": "data/blobs/\u003csha[:2]\u003e/\u003csha\u003e",
+      "browser": "browser",
+      "config": "config.json",
+      "firmware": "firmware",
+      "outside": "workspace/outside",
+      "secrets": "secrets/secrets.json",
+      "server_home": "home/server",
+      "store": "data/store.db",
+      "tools_home": "home/tools"
+    },
+    "omitted": [
+      "bin/plebian (the v0.1.3 program: lay the release's, or build 5f04db9)",
+      "run/ (a running server's sockets and api.json; made at start)"
+    ],
+    "tar": "state.tar.gz, paths relative to the install root"
+  },
+  "loops": [
+    {
+      "closed_turn": 11,
+      "due_at": null,
+      "id": 1,
+      "kind": "redline",
+      "opened_turn": 5,
+      "step": "read cat",
+      "text": "read {\"command\":\"cat plans/culvert.txt\"} → read by a sub-agent (this tool has no readings yet); its notes:\nThe agent's call: read {\"command\":\"cat plans/culvert.txt\"}\nExit code: 1\nWhat it returned follows.\ncat: plans/culvert.txt: No such file or directory"
+    },
+    {
+      "closed_turn": null,
+      "due_at": "2026-12-07T15:00:00Z",
+      "id": 2,
+      "kind": "order",
+      "opened_turn": 7,
+      "step": "",
+      "text": "pay the vendor invoice on monday"
+    },
+    {
+      "closed_turn": null,
+      "due_at": null,
+      "id": 3,
+      "kind": "question",
+      "opened_turn": 14,
+      "step": "",
+      "text": "Which day does the crew start on the north culvert?"
+    }
+  ],
+  "mail_rows": {
+    "dale": 54,
+    "invoice_with_pdf": 53
+  },
+  "mail_with_pdf": {
+    "attachment": "invoice.pdf",
+    "blob": "5723b0c9b539b29fbc42e91f773a252e5bbbd0eeb3d7f1b96b64fde34527b792",
+    "original": "data/blobs/57/5723b0c9b539b29fbc42e91f773a252e5bbbd0eeb3d7f1b96b64fde34527b792",
+    "outside_copy": "workspace/outside/53/invoice.pdf",
+    "row": 53
+  },
+  "outside_file": "workspace/outside/53/invoice.pdf",
+  "owner_messages": [
+    {
+      "client_msg_id": "gen-msg-1",
+      "device": "5AQ5NM7KLNBMB6E3",
+      "id": 1,
+      "text": "morning. what's on today?",
+      "turn": 1
+    },
+    {
+      "client_msg_id": "gen-msg-2",
+      "device": "5AQ5NM7KLNBMB6E3",
+      "id": 2,
+      "text": "crew meeting notes:\na dinner there warm drive right job when job fine\nwhen good truck they just just shop think well\ntoday dinner game job a time how think\nyou home game going later yard yard have\nto home home going when yard cold shop dinner when got coffee\nhave back crew home good is there we\nthat load was boss right there what going boss shop\nhere okay okay back work when think well is drive you later weather\nit about like lunch dinner home of to here is\nboss going crew it boss yeah this right just cold\nthat home coffee work well week well have fine this\nday a and going was rain good time truck of and they today\nyeah work well good going day dinner they and\nweather here of morning think you tomorrow what right\nwas is cold today time tomorrow today okay load of job\nright tomorrow week week they boss truck right crew home this\nwork is kids they what week week there\nlater drive okay that it just load there there drive well is\nday dinner this they lunch have kids okay think cold of here week\nlunch load coffee day and got morning going going\nokay later later a tomorrow to tomorrow boss time of\nthere a later good yard think call have like load it tomorrow\nweather okay road today fine we they it kids truck\nwarm got today yeah rain work load day yeah got\njust rain to know to tomorrow morning when boss\nboss a going road here fine morning call going dinner of\nfine good drive to this going right truck drive road is\nrain tomorrow home okay is a call to got that home cold good\nlike crew they there about about home time there\nlike work how tomorrow here a what call here\nthere time boss yard dinner know is home day call\nof is truck truck was kids well morning warm we of like here\ngood truck work yeah dinner dinner right yard\nabout how boss later kids load load home they load okay later going\ntime know to this load coffee later of warm\nweek shop here drive going there time call to about yard of\nabout of today fine got right the about shop drive the back call\nboss road crew to the yeah they a truck that\ngame right load we lunch yeah you okay\nthey load time lunch think they what road\ngot yard shop like of to yeah kids\ntime and morning what they like cold it lunch\nof tomorrow know we truck about think crew to right is\nto road load dinner yard game is work morning\nmorning job yard and boss crew good how yard truck\njust truck is kids the they time know think today warm\nshop like you how here here fine road is yard truck like yeah\nday coffee of lunch week right tomorrow we they morning\nto home dinner tomorrow here right tomorrow they tomorrow\nwhen shop have home home just just dinner crew drive tomorrow game\nlunch boss day coffee shop it how and home\nthink load lunch this here cold shop just they you today yeah yard\nthink day good good job like think there a week\nlike today and call they game the what you back it\nthis well know how we was yard you rain have going\nwell the here well just that day later\ntoday know weather how warm drive morning and yard it\nwhat fine week when the just right going here going\nyard here and time there later truck tomorrow this week\ncold how of load today truck think coffee today day weather\nthe drive road about shop kids lunch when\nyard a is just dinner today rain that dinner day about\ndinner yard was fine fine that you you to game day coffee home\nboss day about lunch just week fine just coffee later game\nright yeah you have know you when day back rain was\ncold just about is rain time think week work the load drive\nthink warm game just week coffee they this\nhere here warm crew got fine time right\nthink was of to job here dinner know that yard\nhome later what the morning tomorrow of a cold\ncoffee boss crew later home you and well we\nmorning the know later weather day right have well you here\nhow drive to work time a back game\nand you load today call cold call right just game\ngood here back today kids yard truck day\nwas to kids know about kids of going rain\nthe truck what the know like and yard think have they cold truck\nabout it to how job the fine right work know here\nboss got have rain about home lunch rain week time right fine what\njust about right know the boss time about it\na weather that home crew going got to rain to of coffee yard\nhere work about how this home work got\nabout later call job to game week know rain weather what warm yard\nthat morning call yard we when right coffee warm have there time\ntomorrow think we there boss how right cold\nright what is drive warm work yard the there that\njust crew yeah there work when what job\nload know they well call okay the warm you well dinner\nwhat tomorrow back fine is coffee is right\ncoffee here what they coffee have to cold about a\nit think well well shop truck coffee road tomorrow fine have\nokay here right like work yard warm know like\ngot boss the back back home it tomorrow have boss week a dinner\nhere home shop day today week what is yeah drive it morning a\nokay day when and dinner to drive okay it got you\nhave morning yard load just well how there\nokay truck call think a road drive we right coffee\nto load road truck weather well right just that\nhere work have job there you here there\nwhen later you call know well about good call yard truck tomorrow\ncall they later call like they is how kids well the was\nroad load know good work load have tomorrow truck was here the\nof yard road was day and about what dinner you time tomorrow\nback rain this crew crew here this road later drive\nwas have and truck what yard good fine\ntoday cold that this this tomorrow time about about\nrain back lunch here this you tomorrow have the\nwarm right when how know job cold load time road okay\nthat a road yeah lunch crew rain cold\nlunch okay dinner week back they the good\nshop just was we think the to shop back back warm\nto yard drive yeah warm we fine crew time\nand coffee here this okay yard okay they know here the got\nback how of rain dinner shop like that road weather right kids\nweek how to yeah fine this drive got today good was\nwarm here truck yard when is good rain back load today\nand home is this this morning there coffee there morning you drive yeah\nhave we drive about you we dinner time just today\ncall good truck home tomorrow tomorrow this you\nlater how that load of good week boss\nfine lunch is coffee what week yeah yeah was how rain\nweek of shop you later about here week work is\nto rain later drive yeah call there about\nthe later okay here cold how cold drive think how\nhome tomorrow day like job got call warm just weather okay call here\ntruck day okay kids kids going yeah road drive today here\nwas truck we cold day weather morning well here\ntoday to is a today game the you weather know\ntime job later we rain when what boss day\nit good crew is later tomorrow know tomorrow lunch time fine have\nwe work to dinner got and truck okay load home\ndinner week call back know coffee warm later later this\nthis tomorrow day kids we load cold going drive what fine\nit boss we warm got week job call just home week job have\ntomorrow like what what job home morning the know later time what the\nright back home was tomorrow and what a coffee you\nhere tomorrow kids that warm time call just\ngoing job time here week day we morning just it think we rain\ncold road good coffee truck going just work dinner have yeah truck week\ndinner time they boss game is okay well cold\nday day right is coffee road drive job job cold that we how\nthey to good home there cold rain rain kids drive to day and\nlike of game tomorrow there week drive time week the right to\nyeah and work and of call back home truck\nokay they today week home is how time well work kids today\ndrive well this just going here this job here\nwas game job warm got you game when that\nmorning later kids got week today today think rain cold morning week\nlater morning got well lunch truck drive drive here about today\ngame and this home time a there yeah home got\nlater today warm going about know how think back load today\nthe what they truck boss here when what morning warm well well\ngood to just day lunch that know know rain\nhave crew home warm you right of week\ndinner drive this when know that call just kids\nrain of kids have fine going week drive home how\nroad tomorrow rain coffee cold morning okay day\na home what how back call right load right coffee\njust was there and you yard back well got and\nwas drive you job dinner we how they when right day morning time",
+      "turn": 3
+    },
+    {
+      "client_msg_id": "gen-msg-3",
+      "device": "5AQ5NM7KLNBMB6E3",
+      "id": 3,
+      "text": "is Dale bringing the gravel wednesday?",
+      "turn": 4
+    },
+    {
+      "client_msg_id": "gen-msg-4",
+      "device": "5AQ5NM7KLNBMB6E3",
+      "id": 4,
+      "text": "what did I write in the culvert plan?",
+      "turn": 5
+    },
+    {
+      "client_msg_id": "gen-msg-5",
+      "device": "5AQ5NM7KLNBMB6E3",
+      "id": 5,
+      "text": "remind me to pay the vendor invoice on monday",
+      "turn": 7
+    },
+    {
+      "client_msg_id": "gen-msg-7",
+      "device": "5AQ5NM7KLNBMB6E3",
+      "id": 6,
+      "text": "order the 18 inch culvert pipe from the supply shop",
+      "turn": 9
+    },
+    {
+      "client_msg_id": "gen-msg-8",
+      "device": "5AQ5NM7KLNBMB6E3",
+      "id": 7,
+      "text": "what's the gravel total?",
+      "turn": 11
+    },
+    {
+      "client_msg_id": "gen-msg-9",
+      "device": "5AQ5NM7KLNBMB6E3",
+      "id": 8,
+      "text": "plan next week's deliveries: reply to Dale that Wednesday works, and text him that 10 is fine",
+      "turn": 12
+    }
+  ],
+  "search_url": "https://search.example/html/?q=",
+  "secret_names": [
+    "calendar",
+    "mail",
+    "provider:anthropic:http://127.0.0.1:33217/anthropic",
+    "provider:anthropic:http://127.0.0.1:46625/anthropic",
+    "texts"
+  ],
+  "settings_keys": [
+    {
+      "key": "brief_seen"
+    },
+    {
+      "key": "budget_outcomes"
+    },
+    {
+      "key": "counter"
+    },
+    {
+      "key": "cover_zero"
+    },
+    {
+      "key": "median_word"
+    },
+    {
+      "key": "providers"
+    },
+    {
+      "key": "route:sub"
+    },
+    {
+      "key": "routes"
+    },
+    {
+      "key": "search_url"
+    },
+    {
+      "key": "sweep_at"
+    },
+    {
+      "key": "tz"
+    },
+    {
+      "key": "usual_gap"
+    }
+  ],
+  "standing": [
+    {
+      "as_drafted": 0,
+      "changed": 0,
+      "drafts": 1,
+      "grant_id": null,
+      "granted_tau": null,
+      "has_standing": 0,
+      "step": "browser_send",
+      "turned_down": 0
+    },
+    {
+      "as_drafted": 0,
+      "changed": 0,
+      "drafts": 1,
+      "grant_id": null,
+      "granted_tau": null,
+      "has_standing": 0,
+      "step": "mail_send Dale",
+      "turned_down": 0
+    },
+    {
+      "as_drafted": 0,
+      "changed": 0,
+      "drafts": 0,
+      "grant_id": "5AQ5NM7KLNBMB6E3:gen-6",
+      "granted_tau": 0.5,
+      "has_standing": 1,
+      "step": "text_send c-crew",
+      "turned_down": 0
+    },
+    {
+      "as_drafted": 0,
+      "changed": 0,
+      "drafts": 1,
+      "grant_id": null,
+      "granted_tau": null,
+      "has_standing": 0,
+      "step": "text_send c-dale",
+      "turned_down": 0
+    }
+  ],
+  "tool_bands": {
+    "d7c68b6f54fa6816d52607023ff7a1fae01f5b8b12ead183d6b9e949ae3aa3ae": {
+      "tools": [
+        "ask",
+        "browse",
+        "browser_send",
+        "entry",
+        "fetch",
+        "keep",
+        "lookup",
+        "mail_send",
+        "propose",
+        "read",
+        "run",
+        "search",
+        "text_send",
+        "use"
+      ],
+      "turns": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        7,
+        9,
+        10,
+        11,
+        12
+      ]
+    }
+  },
+  "turn_ids_by_kind": {
+    "cue_lit_mail": [
+      4
+    ],
+    "drafts_and_open_question": [
+      12,
+      13,
+      14,
+      15
+    ],
+    "failed_step": [
+      5,
+      6
+    ],
+    "kept_order": [
+      7,
+      8
+    ],
+    "mail_quiet_question": [
+      2
+    ],
+    "owner_answered": [
+      1
+    ],
+    "owner_before_wheel": [
+      9
+    ],
+    "owner_day2": [
+      11
+    ],
+    "owner_notes": [
+      3
+    ],
+    "wheel": [
+      10
+    ]
+  },
+  "turn_ids_by_opener": {
+    "owner": [
+      1,
+      3,
+      4,
+      5,
+      7,
+      9,
+      11,
+      12
+    ],
+    "question": [
+      2
+    ],
+    "tool": [
+      6,
+      8,
+      13,
+      14,
+      15
+    ],
+    "wheel": [
+      10
+    ]
+  },
+  "turns": [
+    {
+      "at": "2026-12-01T15:03:00Z",
+      "bytes": 235,
+      "id": 1,
+      "opener": "owner",
+      "parts": [
+        "owner",
+        "agent"
+      ],
+      "sealed_sha_matches": true,
+      "sha256": "5a44bc7193ff64c5be5e0f41bd3932b039f23123bfe382aa37d1119655eda578"
+    },
+    {
+      "at": "2026-12-01T15:04:00Z",
+      "bytes": 246,
+      "id": 2,
+      "opener": "question",
+      "parts": [
+        "question",
+        "agent"
+      ],
+      "sealed_sha_matches": true,
+      "sha256": "4d51628bc273176e61b4f4e8229da4e118709757668cb76df02d19cf2b40fdba"
+    },
+    {
+      "at": "2026-12-01T15:05:00Z",
+      "bytes": 8558,
+      "id": 3,
+      "opener": "owner",
+      "parts": [
+        "owner",
+        "agent"
+      ],
+      "sealed_sha_matches": true,
+      "sha256": "1fb92fce65e89fbded0af7ab4dc2fbb565667b6731b73cc23c790738af8a127e"
+    },
+    {
+      "at": "2026-12-01T15:07:00Z",
+      "bytes": 234,
+      "id": 4,
+      "opener": "owner",
+      "parts": [
+        "owner",
+        "agent"
+      ],
+      "sealed_sha_matches": true,
+      "sha256": "81cd99890077467c2bd887462e8d49b898eacd9474c436178770895869f7e3c1"
+    },
+    {
+      "at": "2026-12-01T15:09:00Z",
+      "bytes": 234,
+      "id": 5,
+      "opener": "owner",
+      "parts": [
+        "owner",
+        "call"
+      ],
+      "sealed_sha_matches": true,
+      "sha256": "f273fd4d60e9173fc91c0cda6a32bc3ed69461c3a1f9c8e8f83a084cf39ebebb"
+    },
+    {
+      "at": "2026-12-01T15:09:00Z",
+      "bytes": 413,
+      "id": 6,
+      "opener": "tool",
+      "parts": [
+        "reading",
+        "agent"
+      ],
+      "sealed_sha_matches": true,
+      "sha256": "fd4324a79451613691d6022eaf523bb8759f44f7eea5ad71b0400162babde145"
+    },
+    {
+      "at": "2026-12-01T15:11:00Z",
+      "bytes": 279,
+      "id": 7,
+      "opener": "owner",
+      "parts": [
+        "owner",
+        "call"
+      ],
+      "sealed_sha_matches": true,
+      "sha256": "a00fb713e35d8fc3c810dc398e892a330451d63285d942985b3cc10a612bd7a2"
+    },
+    {
+      "at": "2026-12-01T15:11:00Z",
+      "bytes": 181,
+      "id": 8,
+      "opener": "tool",
+      "parts": [
+        "reading",
+        "agent"
+      ],
+      "sealed_sha_matches": true,
+      "sha256": "d7a2cbd5c4b7095d5561fb19a18bb0102aefb8a260711419797e651dae3c8750"
+    },
+    {
+      "at": "2026-12-02T15:02:00Z",
+      "bytes": 260,
+      "id": 9,
+      "opener": "owner",
+      "parts": [
+        "owner",
+        "agent"
+      ],
+      "sealed_sha_matches": true,
+      "sha256": "df4ea16e6b890383e2b074c92c0b910b7869bdf970b7b98deb779aa860e2cb86"
+    },
+    {
+      "at": "2026-12-02T15:02:00Z",
+      "bytes": 250,
+      "id": 10,
+      "opener": "wheel",
+      "parts": [
+        "wheel",
+        "agent"
+      ],
+      "sealed_sha_matches": true,
+      "sha256": "165bdaba2f198ff3d95962b4bed75bf5f31a6251e027fbede3370d076898cb48"
+    },
+    {
+      "at": "2026-12-02T15:03:00Z",
+      "bytes": 198,
+      "id": 11,
+      "opener": "owner",
+      "parts": [
+        "owner",
+        "agent"
+      ],
+      "sealed_sha_matches": true,
+      "sha256": "cfe44b580239eed7ff940da07f9afa38c32dd938a28b424f5ee68a696a5fc832"
+    },
+    {
+      "at": "2026-12-03T15:02:00Z",
+      "bytes": 338,
+      "id": 12,
+      "opener": "owner",
+      "parts": [
+        "owner",
+        "call"
+      ],
+      "sealed_sha_matches": true,
+      "sha256": "f6380ee6ee36d91e69a291afac6a9b56d88edbbd793b8bda976df59baa37bd97"
+    },
+    {
+      "at": "2026-12-03T15:02:00Z",
+      "bytes": 342,
+      "id": 13,
+      "opener": "tool",
+      "parts": [
+        "reading",
+        "call"
+      ],
+      "sealed_sha_matches": true,
+      "sha256": "1392e59956693bb14f5f4355e609ce40b196152d0c66933c8fc0a5bb92c2f062"
+    },
+    {
+      "at": "2026-12-03T15:02:00Z",
+      "bytes": 353,
+      "id": 14,
+      "opener": "tool",
+      "parts": [
+        "reading",
+        "call"
+      ],
+      "sealed_sha_matches": true,
+      "sha256": "8677db0ec7bb1689dd62290ab4125c62f411675cc3c2511289afc90f37e94ad8"
+    },
+    {
+      "at": "2026-12-03T15:02:00Z",
+      "bytes": 309,
+      "id": 15,
+      "opener": "tool",
+      "parts": [
+        "reading",
+        "agent"
+      ],
+      "sealed_sha_matches": true,
+      "sha256": "41810f78c70ba40e97645131a524f018e91758e15dd9e6eed90e7d358236717b"
+    }
+  ],
+  "written_by": {
+    "commit": "5f04db9",
+    "how": "v0.1.3's serve() in-process on the root, fixture servers in-process, the tools runner as v0.1.3's own `plebian runner` (see generator.go.txt)",
+    "release": "v0.1.3"
+  }
+}
