@@ -130,7 +130,7 @@ func TestCallerGoneExchangeSeals(t *testing.T) {
 	}()
 	select {
 	case <-asked:
-	case <-time.After(30 * time.Second):
+	case <-time.After(within):
 		t.Fatal("the exchange never asked the model")
 	}
 	cancel()
@@ -138,7 +138,7 @@ func TestCallerGoneExchangeSeals(t *testing.T) {
 		t.Fatal("a caller that went got an answer")
 	}
 	close(release)
-	kit.Until(t, 30*time.Second, "the exchange of a caller that went to seal", func() bool {
+	kit.Until(t, within, "the exchange of a caller that went to seal", func() bool {
 		rs := b.rows()
 		return len(rs) == 1 && rs[0].ended >= rs[0].turn && rs[0].turn > 0
 	})
@@ -168,7 +168,9 @@ func TestRetryAttaches(t *testing.T) {
 		err error
 	}
 	call := func(out chan<- answer) {
-		res, err := cs.CallTool(context.Background(), &mcp.CallToolParams{Name: "message", Arguments: map[string]any{"text": "how is the pump"}})
+		ctx, cancel := context.WithTimeout(context.Background(), within)
+		defer cancel()
+		res, err := cs.CallTool(ctx, &mcp.CallToolParams{Name: "message", Arguments: map[string]any{"text": "how is the pump"}})
 		out <- answer{res, err}
 	}
 	first, retry := make(chan answer, 1), make(chan answer, 1)
@@ -300,7 +302,9 @@ func TestProgressOnlyOnToken(t *testing.T) {
 	}
 	p := &mcp.CallToolParams{Name: "message", Arguments: map[string]any{"text": "how is the pump"}}
 	p.SetProgressToken("p1")
-	if _, err := cs.CallTool(context.Background(), p); err != nil {
+	ctx, cancel := context.WithTimeout(context.Background(), within)
+	defer cancel()
+	if _, err := cs.CallTool(ctx, p); err != nil {
 		t.Fatal(err)
 	}
 	want := steps(b.rows()[1])

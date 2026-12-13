@@ -215,10 +215,16 @@ func claude(t *testing.T, u, token string, opts *mcp.ClientOptions) *mcp.ClientS
 	return cs
 }
 
+// within bounds every wait on the door in these tests, so a call left waiting fails its test
+// instead of hanging the package (a test's bound, not the door's: the door has none).
+const within = 30 * time.Second
+
 // say calls the door's tool with text and returns the result.
 func say(t *testing.T, cs *mcp.ClientSession, text string) *mcp.CallToolResult {
 	t.Helper()
-	res, err := cs.CallTool(context.Background(), &mcp.CallToolParams{Name: "message", Arguments: map[string]any{"text": text}})
+	ctx, cancel := context.WithTimeout(context.Background(), within)
+	defer cancel()
+	res, err := cs.CallTool(ctx, &mcp.CallToolParams{Name: "message", Arguments: map[string]any{"text": text}})
 	if err != nil {
 		t.Fatalf("call: %v", err)
 	}
