@@ -75,8 +75,11 @@ func TestMigration12Moves(t *testing.T) {
 	var latest int
 	s.DB.QueryRow(`SELECT MAX(v) FROM schema_version`).Scan(&latest)
 	for _, q := range []string{
-		// Migration 17's index and columns, 16's column, 15's and 14's tables and 13's
-		// indexes, so the store is the one version 11 left, with a call and a job in it.
+		// Migration 20's table, 19's indexes and column, 18's table and triggers, 17's index and
+		// columns, 16's column, 15's and 14's tables and 13's indexes, so the store is the one
+		// version 11 left, with a call and a job in it.
+		`DROP TABLE entry_lines`, `DROP INDEX owner_messages_taking`, `DROP INDEX owner_messages_open`, `ALTER TABLE owner_messages DROP COLUMN ended`,
+		`DROP TRIGGER devices_id_fixed`, `DROP TRIGGER devices_not_doors`, `DROP TABLE doors`,
 		`DROP INDEX IF EXISTS jobs_call`, `ALTER TABLE calls DROP COLUMN redone`, `ALTER TABLE calls DROP COLUMN held_id`, `ALTER TABLE calls DROP COLUMN held_turn`,
 		`ALTER TABLE calls DROP COLUMN taught`, `DROP TABLE signals`, `DROP TABLE decoys`,
 		`INSERT INTO calls(turn, call_id, tool, class, state) VALUES(900, 'old', 'run', 'read', 'failed')`,

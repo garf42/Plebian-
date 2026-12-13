@@ -123,7 +123,7 @@ func (a *Server) events(w http.ResponseWriter, r *http.Request, _ string) {
 	sub, cancel := a.S.Hub.Subscribe()
 	defer cancel()
 	for {
-		evs, err := a.S.EventsAfter(ctx, after, 500)
+		evs, err := a.S.EventsAfter(ctx, after, store.EventsPage)
 		if err != nil {
 			return
 		}
@@ -137,7 +137,7 @@ func (a *Server) events(w http.ResponseWriter, r *http.Request, _ string) {
 			}
 			after = e.ID
 		}
-		if len(evs) == 500 {
+		if len(evs) == store.EventsPage {
 			continue
 		}
 		select {
@@ -318,10 +318,14 @@ func (a *Server) entry(ctx context.Context, start, end time.Time) ([]map[string]
 		}
 	}
 	rows.Close()
-	// A line is held until the owner answers it: a message quoting it settles it.
+	// A line is held until the owner answers it: a message quoting it, or the owner's words
+	// retracing it (n.loop's settleLines), settles it.
 	for _, l := range out {
 		var n int
 		a.S.DB.QueryRowContext(ctx, `SELECT COUNT(*) FROM owner_messages WHERE quote != '' AND json_extract(quote, '$.kind')='line' AND json_extract(quote, '$.id')=?`, l["id"]).Scan(&n)
+		if n == 0 {
+			a.S.DB.QueryRowContext(ctx, `SELECT COUNT(*) FROM entry_lines WHERE id=? AND settled_turn IS NOT NULL`, l["id"]).Scan(&n)
+		}
 		l["held"] = n == 0
 	}
 	return out, nil

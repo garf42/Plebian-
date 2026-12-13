@@ -196,6 +196,11 @@ func (g *G) Index(ctx context.Context, turn int64, sh core.Sheet, heardOpened bo
 		}
 	}
 	offs := sh.TextOffsets()
+	// The round trip is fitted to how the owner types (near-matches, the change a misspelling
+	// is written as): owner words that came through the door are indexed exactly as written,
+	// never fitted into the phone's (G300). Which way they came is the store's to say, never
+	// the sheet's.
+	typed := !g.S.DoorTurn(ctx, turn)
 	for pi, part := range sh.Parts {
 		writes := part.Writer == core.Owner || part.Writer == core.Agent
 		if part.Kind == core.PartCall {
@@ -231,7 +236,7 @@ func (g *G) Index(ctx context.Context, turn int64, sh core.Sheet, heardOpened bo
 			// The round trip runs against the words the thread used before this turn; a word
 			// recorded as a near-match is a use of the word it misspells, not of itself.
 			matched := map[int64]bool{}
-			if part.Writer == core.Owner {
+			if part.Writer == core.Owner && typed {
 				nm, si, err := g.roundTrip(ctx, text, Thread, now, p)
 				if err != nil {
 					return out, err

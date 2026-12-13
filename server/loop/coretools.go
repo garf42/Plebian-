@@ -193,8 +193,15 @@ func entry(s *store.Store) tools.Tool {
 			var turn int64
 			var now string
 			s.DB.QueryRowContext(ctx, `SELECT id, at FROM turns ORDER BY id DESC LIMIT 1`).Scan(&turn, &now)
-			if _, err := s.Emit(ctx, now, "entry", e.Lines, turn); err != nil {
+			ev, err := s.Emit(ctx, now, "entry", e.Lines, turn)
+			if err != nil {
 				return tools.Result{}, err
+			}
+			// Each line is held by its id on the page until the owner settles it (settleLines).
+			for i, l := range e.Lines {
+				if _, err := s.DB.ExecContext(ctx, `INSERT INTO entry_lines(id, text) VALUES(?,?)`, fmt.Sprintf("%d.%d", ev, i), l.Text); err != nil {
+					return tools.Result{}, err
+				}
 			}
 			for _, l := range e.Lines {
 				if l.Tap != "" {

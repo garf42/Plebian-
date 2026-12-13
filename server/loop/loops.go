@@ -44,9 +44,13 @@ func (l *Loop) resolve(ctx context.Context, n int64, ids []int64) (closed int) {
 			tx.Rollback()
 			continue
 		}
-		if err := heldSample(ctx, tx, key, end.Sub(start)); err != nil {
-			tx.Rollback()
-			continue
+		// A question's open time is the owner's time to answer, fitted from the phone alone:
+		// one a door message answered is closed, but no sample (G300).
+		if kind != "question" || !l.exDoor {
+			if err := heldSample(ctx, tx, key, end.Sub(start)); err != nil {
+				tx.Rollback()
+				continue
+			}
 		}
 		if err := tx.Commit(); err != nil {
 			l.Log.Printf("loop %d: %v", id, err)
@@ -346,6 +350,39 @@ func (l *Loop) answered(ctx context.Context, n int64, reply []byte) (drafts []in
 		return nil, open
 	}
 	return l.closeAsked(ctx, n, closed), nil
+}
+
+// settleLines settles the night's entry lines still held that the owner's words at turn n
+// answer (TP-09, Plebian bindings): a line a message of this exchange quotes, and a line
+// the words retrace as a reply retraces a question (TP-07: at least FollowedShare of its
+// information, read in labels). A door message carries no quote, so it settles a line by
+// retracing it; a phone's does either.
+// shortcut: reads every line still held, as the question rule reads every open question;
+// bound it by the lamp's symbol index if held lines run to thousands.
+func (l *Loop) settleLines(ctx context.Context, n int64, rows []int64, reply []byte) {
+	for _, id := range rows {
+		l.S.DB.ExecContext(ctx, `UPDATE entry_lines SET settled_turn=? WHERE settled_turn IS NULL AND id=(SELECT json_extract(quote, '$.id') FROM owner_messages
+			WHERE id=? AND quote != '' AND json_extract(quote, '$.kind')='line')`, n, id)
+	}
+	if l.R == nil || len(bytes.TrimSpace(reply)) == 0 {
+		return
+	}
+	type line struct{ id, text string }
+	var held []line
+	if rs, err := l.S.DB.QueryContext(ctx, `SELECT id, text FROM entry_lines WHERE settled_turn IS NULL`); err == nil {
+		for rs.Next() {
+			var h line
+			if rs.Scan(&h.id, &h.text) == nil {
+				held = append(held, h)
+			}
+		}
+		rs.Close()
+	}
+	for _, h := range held {
+		if l.R.Retraces(ctx, []byte(h.text), reply) >= l.P.FollowedShare {
+			l.S.DB.ExecContext(ctx, `UPDATE entry_lines SET settled_turn=? WHERE id=? AND settled_turn IS NULL`, n, h.id)
+		}
+	}
 }
 
 // newestOpen closes what a reply too short to retrace anything answers: the newest of the

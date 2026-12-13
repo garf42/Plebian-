@@ -90,3 +90,12 @@ func (t *Tailnet) Serve(ctx context.Context, port int, h http.Handler) error {
 		return hs.Serve(ln)
 	}
 }
+
+// ListenDoor is the door's listener on this tailnet: Funnel's public 443, serving the door's
+// handler alone (AG-10; ListenFunnel("tcp", ":443", tsnet.FunnelOnly()) on t.srv once it is
+// up, its URL https://<the node's first certificate domain>/mcp, a tailnet's refusal mapped to
+// a Refusal word: "HTTPS must be enabled" HTTPSOff, the funnel node attribute NoFunnel, a
+// port not allowed for funnel PortRefused, anything else FunnelRefused).
+// shortcut: Funnel is not built yet, so with the tailnet on the door's card reads "no
+// tailnet" and the door has no listener; this is where the Funnel listener goes.
+func (t *Tailnet) ListenDoor() (net.Listener, string, error) { return nil, "", NoTailnet }

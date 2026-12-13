@@ -16,16 +16,19 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 	"unicode/utf8"
 
 	"plebian/server/clock"
+	"plebian/server/door"
 	"plebian/server/store"
 	"plebian/server/watch"
 )
@@ -59,6 +62,14 @@ type Server struct {
 	Clock       clock.Clock
 	Hooks       Hooks
 	Log         *log.Logger
+	// Door is the door's handler and its open and close (n.door); nil, no door. DoorListen is
+	// where its listener comes from (nil: DoorLocalhost); OnDoorURL is told its URL as its
+	// listener opens, and "" as it closes.
+	Door       *door.Door
+	DoorListen func() (net.Listener, string, error)
+	OnDoorURL  func(url string)
+	doorMu     sync.Mutex
+	door       doorPort
 }
 
 const maxBody = 1 << 20
@@ -170,6 +181,7 @@ var adminFields = map[string][]string{
 	"approve": {"item", "nonce", "at"},
 	"skip":    {"item", "nonce", "at"},
 	"deploy":  {"item", "candidate", "nonce", "at"},
+	"door":    {"door", "nonce", "at"},
 }
 
 func writeJSON(w http.ResponseWriter, v any) {
@@ -282,24 +294,18 @@ func (a *Server) postMessage(w http.ResponseWriter, r *http.Request, dev string)
 		return
 	}
 	ctx := r.Context()
-	res, err := a.S.DB.ExecContext(ctx, `INSERT INTO owner_messages(device, client_msg_id, text, quote, sent_at, received_at) VALUES(?,?,?,?,?,?)
-		ON CONFLICT(device, client_msg_id) DO NOTHING`, dev, m.ClientMsgID, m.Text, quote, m.SentAt, a.now())
-	if err != nil {
+	var shown any
+	if q != nil {
+		shown = q
+	}
+	// The one way an owner message is written, the phone's here and the door's (n.loop).
+	id, fresh, err := a.S.OwnerMessage(ctx, dev, m.ClientMsgID, m.Text, quote, shown, m.SentAt, a.now())
+	if err != nil && !fresh {
 		http.Error(w, "", http.StatusInternalServerError)
 		return
 	}
-	var id int64
-	a.S.DB.QueryRowContext(ctx, `SELECT id FROM owner_messages WHERE device=? AND client_msg_id=?`, dev, m.ClientMsgID).Scan(&id)
-	if n, _ := res.RowsAffected(); n == 1 {
-		body := map[string]any{"from": "owner", "text": m.Text, "client_msg_id": m.ClientMsgID, "notify": false}
-		if q != nil {
-			body["quote"] = q // the message carries what it answered, as the owner saw it
-		}
-		ev, _ := a.S.Emit(ctx, a.now(), "message", body, 0)
-		a.S.DB.ExecContext(ctx, `UPDATE owner_messages SET event=? WHERE id=?`, ev, id)
-		if a.Hooks.Wake != nil {
-			a.Hooks.Wake()
-		}
+	if fresh && a.Hooks.Wake != nil {
+		a.Hooks.Wake()
 	}
 	writeJSON(w, map[string]any{"id": fmt.Sprint(id)})
 }
@@ -404,8 +410,21 @@ func (a *Server) admin(w http.ResponseWriter, r *http.Request, dev string) {
 			return
 		}
 	}
+	var act struct {
+		Door string `json:"door"`
+	}
+	if action == "door" {
+		if json.Unmarshal(body, &act) != nil || act.Door != "open" && act.Door != "close" {
+			http.Error(w, `door is "open" or "close"`, http.StatusBadRequest)
+			return
+		}
+	}
 	if _, err := a.S.DB.ExecContext(r.Context(), `INSERT INTO nonces(device, nonce) VALUES(?,?)`, dev, v.Nonce); err != nil {
 		w.WriteHeader(http.StatusForbidden) // a replayed nonce
+		return
+	}
+	if action == "door" {
+		a.doorAct(w, r, act.Door, dev)
 		return
 	}
 	var it struct {
@@ -597,16 +616,15 @@ func (a *Server) spend(ctx context.Context) []map[string]any {
 }
 
 func (a *Server) setupCards(w http.ResponseWriter, r *http.Request, _ string) {
-	if a.Hooks.SetupCards == nil {
-		writeJSON(w, map[string]any{"cards": []any{}})
-		return
+	var v any = map[string]any{"cards": []any{}}
+	if a.Hooks.SetupCards != nil {
+		var err error
+		if v, err = a.Hooks.SetupCards(r.Context()); err != nil {
+			http.Error(w, "", http.StatusInternalServerError)
+			return
+		}
 	}
-	v, err := a.Hooks.SetupCards(r.Context())
-	if err != nil {
-		http.Error(w, "", http.StatusInternalServerError)
-		return
-	}
-	writeJSON(w, v)
+	writeJSON(w, a.withDoorCard(r.Context(), v))
 }
 
 func (a *Server) blob(w http.ResponseWriter, r *http.Request, _ string) {

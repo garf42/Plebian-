@@ -36,6 +36,7 @@ import (
 	"plebian/server/clock"
 	"plebian/server/config"
 	"plebian/server/core"
+	"plebian/server/door"
 	"plebian/server/feeds"
 	"plebian/server/firmware"
 	"plebian/server/grammar"
@@ -615,7 +616,7 @@ func serve(args []string) error {
 	hs := &http.Server{Handler: srv.Handler(), ReadHeaderTimeout: 30 * time.Second}
 	go hs.Serve(ln)
 	var apiMu sync.Mutex
-	apiState := map[string]string{"addr": ln.Addr().String(), "tailnet": "", "login": ""}
+	apiState := map[string]string{"addr": ln.Addr().String(), "tailnet": "", "login": "", "door": ""}
 	writeAPI := func(k, v string) error {
 		apiMu.Lock()
 		defer apiMu.Unlock()
@@ -631,6 +632,10 @@ func serve(args []string) error {
 		return err
 	}
 	logger.Printf("serving on %s", ln.Addr())
+	// The door (n.door): Claude's way in, on a listener of its own serving its handler alone,
+	// open while a door is open; with the tailnet off, a free localhost port.
+	srv.Door = door.New(s, lp)
+	srv.OnDoorURL = func(u string) { writeAPI("door", u) }
 	if cfg.Tailnet {
 		key := ""
 		if cfg.AuthKeyFile != "" {
@@ -641,6 +646,7 @@ func serve(args []string) error {
 		tn := &api.Tailnet{Dir: r.Tailnet(), Hostname: "plebian", AuthKey: key, ControlURL: cfg.ControlURL, Log: logger,
 			OnLogin: func(u string) { writeAPI("login", u) },
 			OnUp:    func(a string) { writeAPI("login", ""); writeAPI("tailnet", a) }}
+		srv.DoorListen = tn.ListenDoor
 		go func() {
 			// HTTP's default port (RFC 9110 §4.2.1) on the tailnet's own netstack: the
 			// address the phone paired with stays the same across restarts and updates.
@@ -649,6 +655,7 @@ func serve(args []string) error {
 			}
 		}()
 	}
+	srv.StartDoor(ctx)
 	// What v0.1.3 left for parts the server no longer has, settled once it is serving, before
 	// the loop takes a turn (G306).
 	if err := ops.Pulled(ctx, r, lp, secrets); err != nil {
