@@ -1,8 +1,7 @@
 diff --git a/server/ops/deploy.go b/server/ops/deploy.go
-index 92cfc34..3d760c3 100644
 --- a/server/ops/deploy.go
 +++ b/server/ops/deploy.go
-@@ -352,6 +352,12 @@ func DeployHelper(r Root, from, expect string, replayed int) error {
+@@ -387,6 +387,12 @@
  		return ownManager(exec.Command("systemctl", "--user", "restart", "plebian.service")).Run()
  	}
  	version := strings.TrimSpace(expect)
@@ -12,6 +11,6 @@ index 92cfc34..3d760c3 100644
 +			return restart()
 +		}
 +	}
- 	if err := swapIn(from, string(r)); err == nil {
+ 	if err := swapIn(from, string(r), program...); err == nil {
  		restart()
  		if started(r, expect, 60*time.Second) {

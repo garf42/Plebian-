@@ -184,6 +184,26 @@ func Install(o InstallOptions) (err error) {
 			err = fmt.Errorf("%w\nrolling back: %v", err, e)
 		}
 	}()
+	// Over an installed root, what the install replaces is kept first: the program and its
+	// libraries, the settings, the two unit files and the firmware package. Until the new
+	// server answers as this program nothing else of the root changes (the store, the secrets,
+	// the browser directory), so any failure from here on puts the kept files back and starts
+	// the program they hold, through the deploy's own swap and start check (G306).
+	if !fresh {
+		was := commitOf(r.Bin(), r.P("lib"))
+		kept := append(append([]string(nil), program...), "config.json", serverUnit, runnerUnit, "firmware")
+		prev, kerr := keep(r, kept...)
+		if kerr != nil {
+			return fmt.Errorf("keeping the program this update replaces: %w", kerr)
+		}
+		defer func() {
+			if err == nil {
+				os.RemoveAll(prev)
+				return
+			}
+			err = fmt.Errorf("%w\n%s", err, putBack(r, prev, was, kept))
+		}()
+	}
 	// The server joins the tools group so it can reach the runner's socket; the tools
 	// user joins no group of the server's, so the store and secrets stay out of its reach.
 	if err := ensureUser(ToolsUser, r.ToolsHome()); err != nil {
@@ -231,31 +251,18 @@ func Install(o InstallOptions) (err error) {
 		return err
 	}
 	exe, _ = filepath.EvalSymlinks(exe)
-	if exe != r.Bin() {
+	// A release (plebian/bin: the program, the sandbox's bubblewrap, the backup tool;
+	// plebian/lib: the speech libraries) is laid as a deploy lays it (swapIn); a program
+	// built on its own is copied alone.
+	if rel := filepath.Dir(filepath.Dir(exe)); filepath.Base(rel) == "plebian" && filepath.Base(filepath.Dir(exe)) == "bin" {
+		if rel != string(r) {
+			if err := swapIn(rel, string(r), program...); err != nil {
+				return err
+			}
+		}
+	} else if exe != r.Bin() {
 		if err := copyFile(exe, r.Bin(), 0o755); err != nil {
 			return err
-		}
-	}
-	// The sandbox's bubblewrap ships beside the program in the release.
-	// Programs shipped beside it in the release: the sandbox and the backup tool.
-	for _, name := range []string{"bwrap", "restic"} {
-		if src := filepath.Join(filepath.Dir(exe), name); src != r.P("bin", name) {
-			if _, err := os.Stat(src); err == nil {
-				if err := copyFile(src, r.P("bin", name), 0o755); err != nil {
-					return err
-				}
-			}
-		}
-	}
-	// Shared libraries shipped beside the program in the release (speech).
-	if libs, _ := filepath.Glob(filepath.Join(filepath.Dir(filepath.Dir(exe)), "lib", "*")); len(libs) > 0 {
-		for _, l := range libs {
-			dst := r.P("lib", filepath.Base(l))
-			if l != dst {
-				if err := copyFile(l, dst, 0o644); err != nil {
-					return err
-				}
-			}
 		}
 	}
 	// The Omi firmware package, when CI built one for this release; the app offers it on
@@ -290,11 +297,11 @@ func Install(o InstallOptions) (err error) {
 	if err := writeFile(r.Config(), cb, 0o644, 0, 0); err != nil {
 		return err
 	}
-	if err := writeFile(filepath.Join(r.ServerHome(), ".config/systemd/user/plebian.service"),
+	if err := writeFile(r.P(serverUnit),
 		[]byte(unit("Plebian server", r.Bin()+" serve", r, true)), 0o644, suid, sgid); err != nil {
 		return err
 	}
-	if err := writeFile(filepath.Join(r.ToolsHome(), ".config/systemd/user/plebian-runner.service"),
+	if err := writeFile(r.P(runnerUnit),
 		[]byte(unit("Plebian tools runner", r.Bin()+" runner", r, false)), 0o644, tuid, tgid); err != nil {
 		return err
 	}
@@ -360,6 +367,35 @@ func Install(o InstallOptions) (err error) {
 		}
 	}
 	return nil
+}
+
+// serverUnit and runnerUnit are the two user services' unit files, under the root.
+const (
+	serverUnit = "home/server/.config/systemd/user/plebian.service"
+	runnerUnit = "home/tools/.config/systemd/user/plebian-runner.service"
+)
+
+// putBack is a failed update's way back: what keep kept is swapped back in and both
+// services restart on it, as a failed deploy's start is undone (DeployHelper); it says
+// whether the program the update replaced (commit was) answers again.
+func putBack(r Root, prev, was string, kept []string) string {
+	if err := swapIn(prev, string(r), kept...); err != nil {
+		return "the program this update replaced could not be put back: " + err.Error()
+	}
+	os.Remove(r.APIFile())
+	for _, s := range []struct{ user, unit string }{{ToolsUser, "plebian-runner.service"}, {ServerUser, "plebian.service"}} {
+		userCtl(s.user, "daemon-reload")
+		// A program that keeps failing hits systemd's start limit; clear it first.
+		userCtl(s.user, "reset-failed", s.unit)
+		if err := userCtl(s.user, "restart", s.unit); err != nil {
+			return "the program this update replaced is back but did not restart: " + err.Error()
+		}
+	}
+	if !started(r, was, 60*time.Second) {
+		return "the program this update replaced is back but does not answer; see: journalctl --user-unit plebian.service (as " + ServerUser + ")"
+	}
+	os.RemoveAll(prev)
+	return "the program this update replaced is back and serving (" + was + ")"
 }
 
 // accountRoot is the root a Plebian account lives in, read from its home (<root>/home/server

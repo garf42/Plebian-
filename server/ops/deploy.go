@@ -16,6 +16,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"time"
 
 	"plebian/server/store"
@@ -280,31 +281,75 @@ func ownManager(cmd *exec.Cmd) *exec.Cmd {
 	return cmd
 }
 
-func swapIn(from, root string) error {
-	for _, sub := range []string{"bin", "lib"} {
-		ents, err := os.ReadDir(filepath.Join(from, sub))
+// program is what a release lays in a root and a deploy or an update swaps: the files of its
+// bin/ and lib/.
+var program = []string{"bin", "lib"}
+
+// swapIn lays each of paths (relative to both trees: a directory's own files, or one file)
+// from the tree at from into the tree at root, each file whole (written beside, then renamed
+// over), with its mode and, run as root, its owner. A path from does not hold is skipped.
+func swapIn(from, root string, paths ...string) error {
+	for _, p := range paths {
+		fi, err := os.Stat(filepath.Join(from, p))
+		if os.IsNotExist(err) {
+			continue
+		}
 		if err != nil {
-			if os.IsNotExist(err) {
-				continue
-			}
 			return err
 		}
-		for _, e := range ents {
-			if e.IsDir() {
-				continue
-			}
-			src, dst := filepath.Join(from, sub, e.Name()), filepath.Join(root, sub, e.Name())
-			fi, _ := os.Stat(src)
-			tmp := dst + ".new"
-			if err := copyFile(src, tmp, fi.Mode()&0o755); err != nil {
+		files := []string{p}
+		if fi.IsDir() {
+			ents, err := os.ReadDir(filepath.Join(from, p))
+			if err != nil {
 				return err
 			}
-			if err := os.Rename(tmp, dst); err != nil {
+			files = nil
+			for _, e := range ents {
+				if !e.IsDir() && !strings.HasSuffix(e.Name(), ".new") {
+					files = append(files, filepath.Join(p, e.Name()))
+				}
+			}
+		}
+		for _, f := range files {
+			src, dst := filepath.Join(from, f), filepath.Join(root, f)
+			fi, err := os.Stat(src)
+			if err != nil {
 				return err
+			}
+			if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
+				return err
+			}
+			if err := copyFile(src, dst, fi.Mode()&0o755); err != nil {
+				return err
+			}
+			if st, ok := fi.Sys().(*syscall.Stat_t); ok && os.Geteuid() == 0 {
+				if err := os.Lchown(dst, int(st.Uid), int(st.Gid)); err != nil {
+					return err
+				}
 			}
 		}
 	}
 	return nil
+}
+
+// keep copies paths of the root into run/previous, which a start that fails swaps back in.
+func keep(r Root, paths ...string) (string, error) {
+	prev := r.P("run", "previous")
+	if err := os.RemoveAll(prev); err != nil {
+		return "", err
+	}
+	return prev, swapIn(string(r), prev, paths...)
+}
+
+// commitOf is what the program at bin reports as its commit (`version`), "" when it reports none.
+func commitOf(bin, lib string) string {
+	cmd := exec.Command(bin, "version")
+	cmd.Env = append(os.Environ(), "LD_LIBRARY_PATH="+lib)
+	out, _ := cmd.Output()
+	if f := strings.Fields(string(out)); len(f) > 1 {
+		return f[1]
+	}
+	return ""
 }
 
 func started(r Root, expect string, d time.Duration) bool {
@@ -331,19 +376,9 @@ func started(r Root, expect string, d time.Duration) bool {
 // DeployHelper keeps the running program, puts the candidate's in its place, restarts
 // the server and waits for it; a failed start puts the kept program back.
 func DeployHelper(r Root, from, expect string, replayed int) error {
-	prev := r.P("run", "previous")
-	os.RemoveAll(prev)
-	for _, sub := range []string{"bin", "lib"} {
-		os.MkdirAll(filepath.Join(prev, sub), 0o755)
-		ents, _ := os.ReadDir(r.P(sub))
-		for _, e := range ents {
-			if !e.IsDir() && !strings.HasSuffix(e.Name(), ".new") {
-				fi, _ := e.Info()
-				if err := copyFile(r.P(sub, e.Name()), filepath.Join(prev, sub, e.Name()), fi.Mode()&0o755); err != nil {
-					return err
-				}
-			}
-		}
+	prev, err := keep(r, program...)
+	if err != nil {
+		return err
 	}
 	restart := func() error {
 		os.Remove(r.APIFile())
@@ -352,7 +387,7 @@ func DeployHelper(r Root, from, expect string, replayed int) error {
 		return ownManager(exec.Command("systemctl", "--user", "restart", "plebian.service")).Run()
 	}
 	version := strings.TrimSpace(expect)
-	if err := swapIn(from, string(r)); err == nil {
+	if err := swapIn(from, string(r), program...); err == nil {
 		restart()
 		if started(r, expect, 60*time.Second) {
 			writeDeploy(r, DeployState{State: "deployed", Version: version, Detail: fmt.Sprintf("replayed %d pages and requests identical", replayed)})
@@ -361,7 +396,7 @@ func DeployHelper(r Root, from, expect string, replayed int) error {
 			return nil
 		}
 	}
-	if err := swapIn(prev, string(r)); err != nil {
+	if err := swapIn(prev, string(r), program...); err != nil {
 		return err
 	}
 	writeDeploy(r, DeployState{State: "rolled back", Version: version, Detail: "the candidate did not start; the previous program is back"})

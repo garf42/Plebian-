@@ -1,8 +1,7 @@
 diff --git a/server/ops/deploy.go b/server/ops/deploy.go
-index 92cfc34..00c2a74 100644
 --- a/server/ops/deploy.go
 +++ b/server/ops/deploy.go
-@@ -331,6 +331,14 @@ func started(r Root, expect string, d time.Duration) bool {
+@@ -376,6 +376,14 @@
  // DeployHelper keeps the running program, puts the candidate's in its place, restarts
  // the server and waits for it; a failed start puts the kept program back.
  func DeployHelper(r Root, from, expect string, replayed int) error {
@@ -14,6 +13,6 @@ index 92cfc34..00c2a74 100644
 +		}
 +		return nil
 +	}
- 	prev := r.P("run", "previous")
- 	os.RemoveAll(prev)
- 	for _, sub := range []string{"bin", "lib"} {
+ 	prev, err := keep(r, program...)
+ 	if err != nil {
+ 		return err

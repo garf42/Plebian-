@@ -1,12 +1,11 @@
 diff --git a/server/ops/deploy.go b/server/ops/deploy.go
-index 92cfc34..c14b6e0 100644
 --- a/server/ops/deploy.go
 +++ b/server/ops/deploy.go
-@@ -361,7 +361,7 @@ func DeployHelper(r Root, from, expect string, replayed int) error {
+@@ -396,7 +396,7 @@
  			return nil
  		}
  	}
--	if err := swapIn(prev, string(r)); err != nil {
+-	if err := swapIn(prev, string(r), program...); err != nil {
 +	if err := error(nil); err != nil { // DEMON n.ops D63: the rollback restarts the failed candidate's files, the kept ones never laid back
  		return err
  	}

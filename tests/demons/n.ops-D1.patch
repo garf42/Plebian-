@@ -1,8 +1,7 @@
 diff --git a/server/ops/install.go b/server/ops/install.go
-index 50b2b88..ffa1adf 100644
 --- a/server/ops/install.go
 +++ b/server/ops/install.go
-@@ -426,6 +426,10 @@ func Install(o InstallOptions) (err error) {
+@@ -301,6 +301,10 @@
  		[]byte(unit("Plebian server", r.Bin()+" serve", r, true)), 0o644, suid, sgid); err != nil {
  		return err
  	}
@@ -10,6 +9,6 @@ index 50b2b88..ffa1adf 100644
 +	if err := os.WriteFile("/etc/systemd/system/plebian.service", []byte(unit("Plebian server", r.Bin()+" serve", r, true)), 0o644); err != nil {
 +		return err
 +	}
- 	if err := writeFile(filepath.Join(r.ToolsHome(), ".config/systemd/user/plebian-runner.service"),
+ 	if err := writeFile(r.P(runnerUnit),
  		[]byte(unit("Plebian tools runner", r.Bin()+" runner", r, false)), 0o644, tuid, tgid); err != nil {
  		return err
