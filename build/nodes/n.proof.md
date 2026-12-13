@@ -433,8 +433,8 @@ fixtures: the manifest itself; CI history of `first_red`
   negative_check: pending
   status: open
 - D103: A27 runs with the emulator's OS route to the box open, so an app that never joins the tailnet by itself passes
-  kill_test: app/integration_test/tailnet_test.dart
-  negative_check: pending
+  kill_test: app/integration_test/tailnet_test.dart ("A27: the box over the app's own node, with no OS route; a message, its reply and a heard row", its first expectation: a plain Socket.connect to the box's tailnet ip:port throws a SocketException within joinWait, 60 s), run on the emulator by tests/seams/emulator.sh in the world tests/seams/tailnet.sh sets up
+  negative_check: pending (the test has not run on an emulator)
   status: open
 - D104: a door scenario sends its question through the phone's API and reads the answer there, so the door's own path is never driven
   kill_test: tests/acceptance A21 answered_in_the_call
@@ -497,7 +497,7 @@ fixtures: the manifest itself; CI history of `first_red`
 - [BINDING] origin: derived — the manifest lists exactly A01–A10, A13 and A15–A28 (D100) (kill_test: tests/acceptance/manifest_test.go TestManifest)
 - [BINDING] origin: derived — A21–A26 reach the door only through tests/acceptance's door client, which speaks MCP streamable HTTP as Claude's custom connector does: POST to `/mcp` on the door's listener, initialize, tools/list, tools/call `message`, the bearer token in Authorization on every request, `Accept: application/json, text/event-stream`, no session id, no GET (D101, D104) (kill_test: tests/acceptance/door_client_test.go TestDoorClientSpeaksAsConnector; tests/acceptance A21 answered_in_the_call)
 - [BINDING] origin: derived — A28's root is installed by v0.1.3's release artifact and filled through v0.1.3's own surfaces with v0.1.3's fixtures (mail, calendar, texts, the browser's opened turn), then updated by the artifact under test (D102) (kill_test: tests/acceptance A28 root_made_by_v013)
-- [BINDING] origin: derived — A27 runs on the emulator with its OS route to the box refused and the control, DERP and STUN fixtures on the host; the app joins through its node's login URL against the control fixture (D103) (kill_test: app/integration_test/tailnet_test.dart)
+- [BINDING] origin: derived — A27 runs on the emulator against tests/seams/tailnet.sh's world on the host, reached as 10.0.2.2: the test tailnet (app/tailnet/cmd/testnet -auth -host 10.0.2.2 -no-box: control, DERP and STUN, logins required, a GET of a login URL signs a node in), the server under test joined to it through its own tsnet (serve.sh with TAILNET_CONTROL, its join bounded by joinWait), a pairing link naming the box's tailnet address, the model fixture and an Omi simulator; the test first proves a plain socket to the box's tailnet address does not connect within joinWait, then joins through the Pair page's Control field and join circle (the login URL opened by a GET, as a browser would), waits for the node to run with the phone's network handed in, pairs over the node and runs the skeleton's story (a message, its reply, the Omi's audio landing as a heard row), the node's target the box the link names; with SEAMS set a missing world fails it, never skips it (G323, G324, G325) (D103) (kill_test: app/integration_test/tailnet_test.dart)
 - [BINDING] origin: derived — A24 is not met by an unfitted gap: it first fits the usual gap from at least ColdStart phone messages and asserts the fit is not the cold start's minute, then sends door messages and asserts the settings row "usual_gap" is byte-identical (D106) (kill_test: tests/acceptance A24 gap_fitted_before_door, gap_unmoved_by_door)
 - [BINDING] origin: derived — A26's "clock-opened exchange" is every clock turn but the sweep's: turns of inbound kind `sweep` are the "only the sweep's" half, and every other clock turn (the night's read, Laplace's clock, a kept order) is held to the owner band (D107) (kill_test: tests/acceptance A26 owner_band_every_kind, sweep_band_only)
 - [BINDING] origin: derived — the web fixture the sweep reads listens on an address of RFC 5737's TEST-NET-1 (192.0.2.0/24) bound on the box's own interface, a range the web reads' refusal list (loopback, unspecified, link-local, RFC 1918, RFC 4193, RFC 6598) does not hold, so the sweep's `search` and `fetch` reach it through the same dialer as on the owner's box, with no exception for tests; whether the CI box may bind that address is checked at the first build (D108) (kill_test: tests/acceptance A26 sweep_read_logged)
@@ -523,3 +523,6 @@ fixtures: the manifest itself; CI history of `first_red`
 - G293 — A13 begun in the three minutes or so before the acceptance harness's day turns looks for the third night's window a page on
 - G306 — the old store
 - G310 — the predicate's revision
+- G323 — A27's and serve.sh's waits are the acceptance harness's joinWait
+- G324 — A27's sign-in is a GET of the login URL, not a browser
+- G325 — the test tailnet's DERP region lists loopback, then the emulator's name for the host

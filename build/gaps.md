@@ -1670,6 +1670,7 @@ Decisions taken by default. Reviewed in batch at phase boundaries, never mid-bui
   How Claude proves to the door that the owner authorised it. Claude's custom connectors take OAuth, a static request header, or nothing (research 2026-12-12, claude.com/docs and support.claude.com). OAuth needs a sign-in page and metadata endpoints that answer a client nobody has authorised, and tokens Claude must keep refreshing.
   Assumed: a static header, `Authorization: Bearer <token>`: 32 bytes from crypto/rand, minted by a device-key-signed action, shown once on the phone, stored only as its SHA-256. A request without it gets no HTTP response. Nothing in it expires, so nothing is asked again; revoking ends it. A request with the token but another method than POST is dropped like any other, where the MCP transport would have a server answer 405; better form: let the stateless handler answer a tokened GET. Whether every plan's connector form offers the header field is a first-run check. Reversible: yes (one handler in front of the MCP server).
   Blocks: A25 on n.door; the first-run checks door.reach and door.connect on n.ops.
+  Amended (2026-12-13): (a) the app drops the token when the Claude card is closed, Settings is left or a page is pushed over it (n.app D51), but not when the app goes to the background, so the owner can switch to Claude to paste it. (b) Flutter's Clipboard.setData cannot mark a clip sensitive (Android 13+ ClipDescription EXTRA_IS_SENSITIVE), so the system's clipboard preview may show the token after a copy; a copy through a platform channel with that flag would close it. Neither checked on a device.
 
 - G295 — node: n.door — volatility: high — last_reviewed: phase-6
   Claude gives a connector's tool call 240 seconds on claude.ai and the desktop app (support.claude.com, read 2026-12-12); whether progress notifications lengthen it there is not documented, and Duet's own limit is not stated anywhere. An agent exchange is one or more model calls and has no upper bound.
@@ -1705,6 +1706,7 @@ Decisions taken by default. Reviewed in batch at phase boundaries, never mid-bui
   How the app reaches the box with the Tailscale app off. pub.dev's `tailscale` (0.9.0) is pre-1.0 from an unverified publisher and keeps node keys in a store needing Android 12; `libtailscale` (1.2.0) needs Android 15; both pin a tsnet other than the box's.
   Assumed: the app's own Go library, the box's pinned tsnet built c-shared per ABI and loaded by dart:ffi: userspace, no VPN slot, interfaces fed from Kotlin, a unix socket in the app's private storage forwarded to the paired box, reached by every client through one `HttpOverrides` choke point that falls back to the OS route until the node runs. Joined by one login URL. minSdk stays 29. Reversible: yes (one connection factory).
   Blocks: A27 on n.app_device.
+  Amended (2026-12-13): as built (app/tailnet, app/lib/device/tailnet.dart, app/lib/node.dart). The node forwards over its own netstack only (node.go forward, netstack DialContextTCPWithBind): tsnet's Dial sends an address no peer holds out through the phone's own network (tsdial UserDial, v1.106.1). There is one unix socket per target, named after the box's ip:port, and it exists only while the node can carry a connection there (backend Running, an interface up, a netmap peer holding the address that control does not report offline). With no socket listening, the choke point takes the OS route only where a phone VPN's routes (TailnetNetwork's reports) cover the tailnet address, and otherwise fails at once: the plan's unconditional fallback would send a request meant for the tailnet, bearer token included, in plain HTTP over whatever route the OS has. The choke point uses no proxy, for the same reason (an http_proxy in the environment would carry it in the clear). WebSocket.connect keeps one HttpClient for the process (dart:_http websocket_impl.dart's static _httpClient), so each socket gets its own client made through the overrides; a WebSocket URL without a port reaches the factory as port 0, read as the scheme's port. Status changes reach Dart through one blocking export, plebian_tailnet_wait (it returns when the status version moves), waited on by one isolate per process however many listen, since an isolate blocked in the library cannot be killed (Tailnet.waiters). n.app_device D33 to D36, D42, D45, D46.
 
 - G302 — node: n.api — volatility: medium — last_reviewed: phase-6
   tsnet v1.106.1 runs no background certificate refresh for a Funnel-only listener (its refresh loop reads Web and TerminateTLS entries); a certificate is renewed when a handshake finds it due.
@@ -1735,6 +1737,7 @@ Decisions taken by default. Reviewed in batch at phase boundaries, never mid-bui
   What the app's own tailnet node costs the battery, and how much it adds to the APK, is not measured: this build has no phone.
   Assumed: acceptable while the node is held by the foreground service that already holds the Omi, uploads no logs, and wakes for Plebian's traffic and network changes only. Reversible: yes (the OS route still works with the Tailscale app on).
   Blocks: the first-run check tailnet.battery on n.ops.
+  Amended (2026-12-13): the stripped linux/amd64 library is 19,005,504 bytes (app/tailnet/build.sh linux). The three Android libraries as app CI built them (run 49165982557 on 49fdc3e, app/tailnet/build.sh android): arm64-v8a 17,198,320 bytes, armeabi-v7a 16,422,712, x86_64 18,489,712, together 52,110,744 bytes in the debug APK, uncompressed as the build lays native libraries. A phone installs one ABI's. The battery cost stays unmeasured: the build has no phone.
 
 - G308 — node: n.loop — volatility: medium — last_reviewed: phase-6
   The loop gathers the owner's messages that arrive within the usual gap into one exchange. A door call has to be answered in the call.
@@ -1760,6 +1763,12 @@ Decisions taken by default. Reviewed in batch at phase boundaries, never mid-bui
   tsnet uploads the client's own diagnostic logs to Tailscale by default, on the box since it joined a tailnet.
   Assumed: left as built on the box; off in the app, where each upload would wake the radio. Better form: off on both, one setting. Reversible: yes.
   Blocks: nothing.
+  Amended (2026-12-13): in the app the node's log upload is off: app/tailnet/node.go calls envknob.SetNoLogsNoSupport() before the node starts, held by app/test/app_device/test_tailnet_state_test.dart "the node starts with log upload off" (n.app_device D39, seen red). On the box it stays on as assumed: the server under test's tsnet, joined to A27's test tailnet, was seen dialling log.tailscale.com:443 (2026-12-13, refused by the build box's proxy).
+
+- G313 — node: n.app_device — volatility: medium — last_reviewed: phase-6
+  The app's foreground service starts with nothing opened: BootReceiver (app/android/app/src/main/kotlin/org/plebian/app/BootReceiver.kt, not exported) takes BOOT_COMPLETED and MY_PACKAGE_REPLACED and starts LinkService (type connectedDevice), which holds the engine, the Omi link, the server link and the node. Both broadcasts are exemptions from the limits on starting a foreground service from the background, and connectedDevice is not among the types Android 15 forbids a BOOT_COMPLETED receiver to start (dataSync, camera, mediaPlayback, phoneCall, mediaProjection, microphone; developer.android.com as BootReceiver.kt cites it, not fetched again). LOCKED_BOOT_COMPLETED is not taken: the app's state and the secure vault need the user unlocked.
+  Assumed: the receiver starts LinkService on every boot and every update, on an unpaired phone too, which then shows the ongoing notification with nothing linked. A start the platform refuses (ForegroundServiceStartNotAllowedException, an IllegalStateException) is caught, so it cannot crash the app at every boot; the server's silence watch is the backstop until the owner opens the app. A SecurityException (a connectedDevice prerequisite missing) is not caught; the prerequisite relied on is CHANGE_NETWORK_STATE, granted at install. None of it has been compiled or run on a device or an emulator. Reversible: yes (one receiver).
+  Blocks: n.app_device D38 on a device; the first-run check that the Omi lands with the Tailscale app off, on n.ops.
 
 - G314 — node: n.app — volatility: medium — last_reviewed: phase-6
   The box and the phone update separately, so for a while one is ahead of the other.
@@ -1769,4 +1778,64 @@ Decisions taken by default. Reviewed in batch at phase boundaries, never mid-bui
 - G315 — node: n.proof — volatility: low — last_reviewed: phase-6
   The probes workflow's in-use job keeps `timeout-minutes: 120`, whose only ground was the mail probe (a year of mail landed twice); that probe is gone.
   Assumed: the number stays until a probes run of the remaining in-use probes gives their durations to fit it from. Reversible: yes (one line of probes.yml).
+  Blocks: nothing.
+
+- G316 — node: n.app_device — volatility: low — last_reviewed: phase-6
+  The node's tailnet hostname is deviceName() (app/lib/services.dart: the platform's name and Platform.localHostname), the name the phone also gives the box at pairing. On Android localHostname is usually `localhost`, so a phone's node joins as `android localhost` and two phones, or a re-install, look alike in the tailnet's admin console. No spec names the hostname.
+  Assumed: accepted for one owner with one phone. Better form: `plebian-` and a short form of the device key's fingerprint, which needs the signer in PhoneNode. Reversible: yes (one argument of the node's start).
+  Blocks: nothing.
+
+- G317 — node: n.app_device — volatility: low — last_reviewed: phase-6
+  On Android, when the noBackupDir channel gives no directory (it fails, or answers nothing), PhoneNode.install makes no node: the choke point alone, and nothing to join.
+  Assumed: no node rather than a node in a temporary or cache directory, so the node's key is never kept where a backup restores it on another phone or a cache clear loses it. Reversible: yes.
+  Blocks: nothing.
+
+- G318 — node: n.app_device — volatility: low — last_reviewed: phase-6
+  Off Android (the host's tests) there is no no-backup directory and no library: PhoneNode.install puts the choke point's socket directory in a new temporary directory (a commented shortcut in app/lib/node.dart).
+  Assumed: the app runs on Android only, so only tests take this path. Reversible: yes.
+  Blocks: nothing.
+
+- G319 — node: n.app_device — volatility: medium — last_reviewed: phase-6
+  The join waits on the node's first status that is Running or carries a login URL with no bound (PhoneNode.join, a commented shortcut): a control server that never answers leaves the press waiting until the next press, which starts again.
+  Assumed: no number for the bound has a source; the status row shows the node's state meanwhile. Upgrade if a press must end on its own. Reversible: yes.
+  Blocks: nothing.
+
+- G320 — node: n.app_device — volatility: medium — last_reviewed: phase-6
+  Until TailnetNetwork's first report reaches Dart (org.plebian.app/network, sent at once when the app starts), the choke point holds no phone VPN routes, so on an updated phone still on the Tailscale app and not yet joined, the first calls to the box's tailnet address fail at once until the report arrives.
+  Assumed: the link retries, so this costs a retry and loses nothing. Not measured on a phone. Reversible: yes.
+  Blocks: nothing.
+
+- G321 — node: n.app — volatility: low — last_reviewed: phase-6
+  Settings → Claude offers its connect circle only while the door card carries no URL and its revoke circle only while it carries one (by the URL, not the status word: a door open with its listener down shows its URL and the revoke circle). From the phone a new token is therefore a revoke, then a connect; the server's open while a door is open (revoke and a new token) is reached by no circle.
+  Assumed: two circles that each do one thing, as conventions.md's Claude card draws them. The URL row shows the open's answer until the card is fetched again, then the card's URL. Reversible: yes.
+  Blocks: nothing.
+
+- G322 — node: n.app — volatility: low — last_reviewed: phase-6
+  The wire shape the server and the app built to put `via: "door"` on the owner's door message and on the agent's replies in that exchange, and said the app labels both; docs/plebian.md PL-01 and conventions.md label only the owner's message.
+  Assumed: the docs' reading is built: sourced() (app/lib/ui/kit.dart) labels a message only when it is via the door and from the owner; the server may keep `via` on the replies. The label goes at the end of the STAMP line: `07:02 · CLAUDE` on the day page, after the date in the thread, whose STAMP line carries one. Reversible: yes (one condition).
+  Blocks: nothing.
+
+- G323 — node: n.proof — volatility: low — last_reviewed: phase-6
+  A27's waits: the proof of no OS route (a plain Socket.connect to the box's tailnet ip:port with timeout 60 s), the wait for the node to run after the join (60 s) and serve.sh's wait for the box's tailnet address when TAILNET_CONTROL is set (60 s, counted from the server's start and covering the sign-in; on timeout it prints serve.log and fails) are each tests/acceptance/tailnet_test.go's joinWait, the 60 s the harness allows the server for any reaction. The story's own waits are the skeleton's.
+  Assumed: an emulator on a CI runner joins and fails a dead route within the harness's reaction bound; a red that is only slowness shows as a timeout. Reversible: yes (one constant each).
+  Blocks: nothing.
+
+- G324 — node: n.proof — volatility: low — last_reviewed: phase-6
+  A27 signs the phone's node in through an opener the test hands to PhoneNode.install: a GET of the login URL from the test, as a browser's request would be (app/tailnet/internal/testnet serves /auth/ for it, cmd/testnet -auth). No browser on the emulator is driven.
+  Assumed: the browser's part of a sign-in is that request; whether a phone's browser opens an http login URL from the join method (ACTION_VIEW) is not checked anywhere. Reversible: yes.
+  Blocks: nothing.
+
+- G325 — node: n.proof — volatility: low — last_reviewed: phase-6
+  The test tailnet's DERP region lists 127.0.0.1 and then the -host name (10.0.2.2 on the emulator), relying on derphttp dialling a region's nodes in order, so the server on the host and the phone on the emulator reach one relay at the addresses each can reach.
+  Assumed: the order holds at tailscale.com v1.106.1; a loopback alias for 10.0.2.2 on the host would serve too and is not used. Whether the node joins over it on the emulator (its interfaces, DERP via 10.0.2.2, STUN through the emulator's NAT) is unproven until A27 runs there. Reversible: yes.
+  Blocks: A27 on n.proof.
+
+- G326 — node: n.app_device — volatility: low — last_reviewed: phase-6
+  When the node starts is not specified. As built (app/lib/node.dart): at the app's start only if its state directory exists (it joined before), otherwise when the join circle is pressed; a press while a node of another configuration runs stops that node (its state kept) and starts it with the control server asked for; the control server is kept in the secure vault under `control` and fills the Control field.
+  Assumed: a phone that never joined starts no node and reaches the box as before (the OS route under a VPN's routes). Reversible: yes.
+  Blocks: nothing.
+
+- G327 — node: n.app_device — volatility: low — last_reviewed: phase-6
+  The tailnet row's word from the node's state is not specified past conventions' four words. As built (tailnetWord in app/lib/ui/admin.dart): a key expiry not after now reads key expired, first; Running reads joined; Starting or NeedsMachineAuth (waiting on the tailnet admin's approval) reads joining; anything else not joined. The Control field and the join circle show while the word is not joined or key expired.
+  Assumed: an expired key is told before the state the node reports, and a node waiting on approval is joining, not to be joined again. Reversible: yes (one function).
   Blocks: nothing.

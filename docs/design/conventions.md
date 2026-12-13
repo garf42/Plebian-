@@ -115,7 +115,7 @@
 
 ## Component grammar
 - **Message:** a square in its source colour. TEXT, then a STAMP line 2 below. Plebian's are left-aligned; yours are right-aligned.
-  - a message you sent through Claude is yours: orange, right-aligned; its STAMP line names its source after the time, `07:02 · CLAUDE`, in the thread and on the day page
+  - a message you sent through Claude is yours: orange, right-aligned; its STAMP line names its source at its end, `07:02 · CLAUDE` on the day page, after the date in the thread (`07:02 · SUN NOV 15 · CLAUDE`); the agent's answers to it carry no source
 - **Quote:** an inner box in the source's colour. A LAB "who" with a STAMP "when" beside it, then TEXT (clamped to 2 lines in the composer).
 - **Status item** (task, proposal, draft, claim):
   - a box in its status colour: a bubble while open, a square once settled
@@ -247,15 +247,15 @@
   - no extra box and no helper text
 - **Worked example — the Claude card** (Settings):
   - a grow bubble titled `CLAUDE`, with a key/value grid inside
-  - `STATUS` / the door card's status, one of: `CONNECTED`, `NOT CONNECTED`, `HTTPS OFF` (the library's `HTTPS must be enabled`), `NO FUNNEL` (`"funnel" node attribute not set`, and a Headscale tailnet), `PORT REFUSED` (`port … is not allowed for funnel`), `FUNNEL REFUSED` (any other refusal), `CERTIFICATE FAILED` (a renewal that failed); no library text is shown
+  - `STATUS` / the door card's status, one of: `CONNECTED`, `NOT CONNECTED`, `HTTPS OFF` (the library's `HTTPS must be enabled`), `NO FUNNEL` (`"funnel" node attribute not set`, and a Headscale tailnet), `PORT REFUSED` (`port … is not allowed for funnel`), `FUNNEL REFUSED` (any other refusal), `CERTIFICATE FAILED` (a renewal that failed), `NO TAILNET` (the box's tailnet off or not joined); no library text is shown
   - not connected → a check circle connects (signed with the device key)
   - connected → the URL row: TEXT URL as written (its path is case-sensitive), copy circle on the right; it stays while the door is open
   - just connected, and only then → the token row: TEXT as written (its case carries meaning), copy circle on the right; it is not shown again
   - connected → an x circle revokes (signed with the device key)
   - circle labels: `Connect: Claude`, `Copy: URL`, `Copy: token`, `Revoke: Claude`
-- **Worked example — the tailnet** (Settings → Pair):
-  - a key/value row: `TAILNET` / the node's status, one of: `JOINED` (running), `JOINING` (starting), `NOT JOINED` (needs sign-in), `KEY EXPIRED`
-  - not joined → a field for the control server, placeholder `control` (empty joins Tailscale's), and a check circle that joins (opens the node's sign-in link); label `Join: tailnet`
+- **Worked example — the tailnet** (the first-run Pair page and Settings → Pair):
+  - a key/value row: `TAILNET` / the node's status, one of: `KEY EXPIRED` (the key's expiry has passed, whatever the state), `JOINED` (running), `JOINING` (starting, or waiting on the tailnet admin's approval), `NOT JOINED` (anything else: needs sign-in, stopped, never started)
+  - not joined or key expired → a field for the control server, placeholder `control` (empty joins Tailscale's), and a check circle that joins (opens the node's sign-in link); label `Join: tailnet`
   - each key with an expiry → a row `BOX KEY EXPIRES` or `PHONE KEY EXPIRES` / its date as STAMP; no expiry → no row
 - Every string in these two cards, statuses included, is at most four words.
 
