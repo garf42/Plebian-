@@ -14,7 +14,6 @@ import 'package:plebian/api.dart';
 import 'package:plebian/model.dart';
 import 'package:plebian/services.dart';
 import 'package:plebian/strings.dart';
-import 'package:plebian/ui/admin.dart';
 import 'package:plebian/ui/kit.dart';
 import 'package:plebian/ui/parts.dart';
 
@@ -28,15 +27,10 @@ import '../support/shape.dart';
 /// What the owner types into each field, by its form and label: the fixtures' own
 /// accounts, so the server can take what the screen sends. Empty stays empty.
 Map<String, String> typed(RealServer s, String disk) {
-  final mail = s.fixture('mail'), s3 = s.fixture('s3');
+  final s3 = s.fixture('s3');
   return {
     'model:${S.endpoint}': '${s.at('model', '/anthropic')}',
     'model:${S.key}': '${s.fixture('model')['key']}',
-    'mail:${S.imap}': '${mail['imap']}',
-    'mail:${S.smtp}': '${mail['smtp']}',
-    'mail:${S.user}': '${mail['user']}',
-    'mail:${S.password}': '${mail['password']}',
-    'calendar:${S.url}': '${s.at('ical', '/calendar.ics')}',
     'storage:${S.endpoint}': '${s.at('s3')}',
     'storage:${S.bucket}': 'plebian',
     'storage:${S.key}': '${s3['user']}',
@@ -61,17 +55,13 @@ String formOf(Element field) {
   return form;
 }
 
-/// A 16×10 JPEG (baseline, grey).
-const _frame =
-    '/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAFA3PEY8MlBGQUZaVVBfeMiCeG5uePWvuZHI////////////////////////////////////////////////////wAALCAAKABABAREA/8QAHwAAAQUBAQEBAQEAAAAAAAAAAAECAwQFBgcICQoL/8QAtRAAAgEDAwIEAwUFBAQAAAF9AQIDAAQRBRIhMUEGE1FhByJxFDKBkaEII0KxwRVS0fAkM2JyggkKFhcYGRolJicoKSo0NTY3ODk6Q0RFRkdISUpTVFVWV1hZWmNkZWZnaGlqc3R1dnd4eXqDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uHi4+Tl5ufo6erx8vP09fb3+Pn6/9oACAEBAAA/ALtFFFf/2Q==';
-
 /// One call a screen made.
 typedef Made = (String method, String path, Object? body, Map<String, String> headers);
 
 void main() {
   RealServer? s;
   Lived? l;
-  final made = <Made>[], read = <String>{}, readBytes = <String>{}, frames = <Object>[];
+  final made = <Made>[], read = <String>{}, readBytes = <String>{};
   final readQueries = <String, Map<String, String>?>{}; // each read's query, as the app formed it
 
   setUpAll(() async {
@@ -114,9 +104,6 @@ void main() {
     read.addAll(api.reads);
     readQueries.addAll(api.queries);
     readBytes.addAll(api.bytesRead);
-    for (final sk in api.socks.values) {
-      frames.addAll(sk.sent);
-    }
   }
 
   // The screens are listed once the day is lived; each is its own test.
@@ -141,44 +128,6 @@ void main() {
       }
     }, skip: realServerSkip != null);
   }
-
-  // The wheel: the owner takes it, the page's frame arrives, the owner's pointer and keys
-  // go to the page, the wheel is given back. Every frame the live view sends is one
-  // API.md names. (The live socket itself opens only on a box with its browser and a
-  // page open, n.browser's tests/browser/live_test.go.)
-  testWidgets('Browser: the owner holds the wheel', (t) async {
-    phone(t);
-    final api = FakeApi(l!.routes);
-    final m = await model(api);
-    await t.pumpWidget(host(m, const BrowserPage(), tuned: still));
-    await t.pumpAndSettle();
-    final sock = api.socks['/v1/browser/live']!;
-    sock.push(base64.decode(_frame)); // a 16×10 JPEG, as the page's screencast sends
-    await t.pump();
-    Act act(String label) => t.widget<Act>(find.byWidgetPredicate((w) => w is Act && w.label.startsWith(label)));
-    act(S.take).onTap();
-    await t.pumpAndSettle();
-    await t.dragFrom(t.getCenter(find.byType(Image)), const Offset(12, 0));
-    await t.pumpAndSettle();
-    await t.enterText(find.byType(EditableText), 'o');
-    await t.testTextInput.receiveAction(TextInputAction.done);
-    act(S.backspace).onTap();
-    act(S.give).onTap();
-    await t.pumpAndSettle();
-    final sent = [for (final f in sock.sent) jsonDecode(f as String) as Map];
-    expect({for (final f in sent) '${f['type']}${f['event'] ?? ''}${f['key'] ?? ''}'},
-        containsAll(['take', 'mousedown', 'mousemove', 'mouseup', 'key', 'keyEnter', 'keyBackspace', 'give']),
-        reason: 'the wheel sends every kind of frame: $sent');
-    frames.addAll(sock.sent);
-  }, skip: realServerSkip != null);
-
-  test('every frame the live view sends is one API.md names', () {
-    final named = liveFrames();
-    expect(named, isNotEmpty);
-    final strays = [for (final f in frames) if (!isFrame(jsonDecode(f as String) as Map, named)) f];
-    expect(frames, isNotEmpty);
-    expect(strays, isEmpty, reason: 'frames API.md does not name (it names $named)');
-  }, skip: realServerSkip);
 
   // n.api D6: a deploy the server cannot act on is answered when it is sent. Taken and
   // then dropped where the owner never looks, a body the app formed wrong passed every
@@ -219,7 +168,7 @@ void main() {
       answered.add('$method $path');
     }
     for (final p in read) {
-      if (p == '/v1/events' || p == '/v1/browser/live') continue; // sockets: below
+      if (p == '/v1/events') continue; // the events socket: the day read it live
       try {
         await (readBytes.contains(p) ? h.bytes(p, readQueries[p]) : h.get(p, readQueries[p]));
       } on ApiError catch (e) {
@@ -231,7 +180,7 @@ void main() {
         if (path == '/v1/messages' && body is Map && body['quote'] is Map) (body['quote'] as Map)['kind'],
     };
     expect(quoted, containsAll(['line', 'draft', 'question', 'tap', 'heard']), reason: 'the screens quote every kind of item into a message');
-    expect(answered, containsAll(['POST /v1/admin/approve', 'POST /v1/admin/skip', 'POST /v1/admin/grant', 'POST /v1/admin/deploy']),
+    expect(answered, containsAll(['POST /v1/admin/approve', 'POST /v1/admin/skip', 'POST /v1/admin/deploy']),
         reason: 'the brief offers every signed action over the real answers');
     expect(refused, isEmpty, reason: refused.join('\n'));
   }, skip: realServerSkip);

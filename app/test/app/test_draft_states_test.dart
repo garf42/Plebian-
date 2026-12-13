@@ -162,16 +162,14 @@ void main() {
       'released': (Kind.clear, false, 'DROPPED'),
       'superseded': (Kind.clear, false, 'DROPPED'),
     };
-    final mail = fx.thread.firstWhere((e) => e['draft_id'] == 12), cart = fx.thread.firstWhere((e) => e['draft_id'] == 13);
+    final e = fx.thread.firstWhere((e) => e['draft_id'] == 12);
     for (final s in DraftState.values) {
       final (kind, open, word) = expected[s.name] ?? (fail('no reading named for the draft state ${s.name}'));
-      for (final (e, text) in [(mail, mail['shown'] as String), (cart, 'item=deck-screws-3in&qty=2&pickup=monday')]) {
-        await t.pumpWidget(host(m, Scaffold(body: ListView(children: [EventItem({...e, 'state': s.name})])), tuned: still));
-        await t.pumpAndSettle();
-        final g = glassOf(t, text);
-        expect((g.kind, g.open), (kind, open), reason: '${e['step']} draft ${s.name}');
-        expect(find.text(word), findsOneWidget, reason: '${e['step']} draft ${s.name} reads $word');
-      }
+      await t.pumpWidget(host(m, Scaffold(body: ListView(children: [EventItem({...e, 'state': s.name})])), tuned: still));
+      await t.pumpAndSettle();
+      final g = glassOf(t, e['shown'] as String);
+      expect((g.kind, g.open), (kind, open), reason: '${e['step']} draft ${s.name}');
+      expect(find.text(word), findsOneWidget, reason: '${e['step']} draft ${s.name} reads $word');
     }
   });
 

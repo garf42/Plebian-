@@ -1,10 +1,10 @@
 // One day on the real server, lived through the app: paired from the server's own link,
-// the model connected, mail and a calendar entry landing, the Omi talking in two voices
-// with a double-tap and syncing what it heard out of range, owner messages (answering a
-// question and an entry line by quoting them), the agent asking, keeping an order,
-// proposing, drafting mail twice and writing the entry, a tap made in the app with its
-// note, and a candidate whose pages differ approved into one ready to deploy. Then every
-// projection the app reads, as the server answers it.
+// the model connected, the Omi talking in two voices with a double-tap and syncing what
+// it heard out of range, owner messages (answering a question and an entry line by
+// quoting them), the agent asking, keeping an order, proposing, drafting a local change
+// with the heard rows it looked up in view and writing the entry, a tap made in the app
+// with its note, and a candidate whose pages differ approved into one ready to deploy.
+// Then every projection the app reads, as the server answers it.
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -14,7 +14,6 @@ import 'package:plebian/api.dart';
 import 'package:plebian/main.dart';
 import 'package:plebian/model.dart';
 import 'package:plebian/services.dart';
-import 'package:plebian/ui/common.dart';
 import 'package:plebian/ui/journal.dart';
 import 'package:plebian/ui/shell.dart';
 
@@ -28,8 +27,7 @@ import 'screens.dart';
 /// that closes it. The drivers check each is still refused, so the day the server
 /// answers, its entry goes and the call is checked like every other.
 const pending = {
-  'POST /v1/setup/texts': 'the texts sign-in hand-over: the Texts card posts {} (API.md), and the server takes the Google cookies only '
-      'in the body until the live view hands them over (G027)',
+  'POST /v1/setup/texts': 'the texts hand-over: posted {}, the server takes the Google cookies only in the body (G027)',
 };
 
 /// Polls [test] until it holds or [within] passes.
@@ -83,12 +81,6 @@ Future<Lived> pairAndBoot(RealServer s) async {
   return l;
 }
 
-const _dale = 'From: Dale <dale@quarry.example>\r\nTo: owner@example.com\r\nSubject: Culvert pipe\r\nMessage-ID: <culvert-1@quarry.example>\r\n'
-    'Date: Sun, 15 Nov 2026 14:00:00 +0000\r\n\r\nThe twenty foot culvert pipe is three forty.\r\n';
-
-Map<String, Object?> _mail(String body) =>
-    {'name': 'mail_send', 'input': {'to': 'dale@quarry.example', 'subject': 'Culvert pipe', 'body': body}};
-
 /// The agent's side of the day, as the fixture model answers: each owner message by its
 /// words, everything else (landings, tool results) with a plain reply.
 Map<String, Object?> _script({String? tap, String? speaker}) => {
@@ -109,7 +101,17 @@ Map<String, Object?> _script({String? tap, String? speaker}) => {
               {'name': 'keep', 'input': {'words': 'hold them till monday'}},
               {'name': 'propose', 'input': {'lane': 'ideas', 'text': 'Search could suggest the taps near a day you open.'}},
               {'name': 'propose', 'input': {'lane': 'security', 'text': 'Tailscale has a security patch out.'}},
-              _mail('Twenty foot, please.'),
+              {'name': 'lookup', 'input': {'source': 'talk'}},
+            ],
+          },
+        },
+        {
+          // The heard rows the lookup found are in view: a local change is drafted, not run
+          // (the draft rule).
+          'match': r'(?m)^rows: [1-9]',
+          'reply': {
+            'tool_calls': [
+              {'name': 'run', 'input': {'command': 'echo "culvert pipe: twenty foot, fifty" >> orders.txt'}},
             ],
           },
         },
@@ -126,7 +128,6 @@ Map<String, Object?> _script({String? tap, String? speaker}) => {
                   ],
                 },
               },
-              _mail('Twenty foot, please, by Wednesday.'),
             ],
           },
         },
@@ -184,20 +185,6 @@ Future<Lived> liveTheDay(RealServer s) async {
   final listed = (model['models'] as List).cast<Json>();
   await api.send('POST', '/v1/setup/model/select', json: {'provider_id': model['provider_id'], 'model': listed.first['id'], 'role': 'main'});
 
-  // Mail and a calendar entry land as heard rows.
-  final now = await s.now();
-  await s.control('mail', '/control/append', {'raw': _dale, 'internal_date': now.subtract(const Duration(minutes: 40)).toIso8601String()});
-  final mail = s.fixture('mail');
-  await api.send('POST', '/v1/setup/mail', json: {'imap': mail['imap'], 'smtp': mail['smtp'], 'user': mail['user'], 'password': mail['password']});
-  String ics(DateTime t) => '${t.toUtc().toIso8601String().replaceAll(RegExp(r'[-:]'), '').split('.').first}Z';
-  await s.control(
-      'ical',
-      '/control/body',
-      'BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Plebian//Seam//EN\r\nBEGIN:VEVENT\r\nUID:gravel-1@seam\r\nDTSTAMP:20261120T090000Z\r\n'
-          'DTSTART:${ics(now.add(const Duration(minutes: 30)))}\r\nDTEND:${ics(now.add(const Duration(minutes: 90)))}\r\nSUMMARY:Gravel delivery\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n',
-      'text/calendar');
-  await api.send('POST', '/v1/setup/calendar', json: {'url': '${s.at('ical', '/calendar.ics')}'});
-
   // Backups to a second disk; updates without a token (no repository to reach).
   await api.send('POST', '/v1/setup/backups', json: {'second_disk': Directory.systemTemp.createTempSync('plebian-disk').path, 'offsite': ''});
   await api.send('POST', '/v1/setup/updates', json: {'github_token': '', 'mechanic': ''});
@@ -253,7 +240,7 @@ Future<Lived> liveTheDay(RealServer s) async {
 
   // The owner's word, and the agent's turn on it.
   await say(l, 'hold them till monday');
-  expect(await until(() => m.thread.any((e) => e['type'] == 'draft'), within: const Duration(seconds: 90)), isTrue, reason: 'the agent drafted a mail:\n${s.log}');
+  expect(await until(() => m.thread.any((e) => e['type'] == 'draft'), within: const Duration(seconds: 90)), isTrue, reason: 'the agent drafted a step with heard rows in view:\n${s.log}');
   final q = m.thread.lastWhere((e) => e['type'] == 'question');
   final talkRow = (await heard()).firstWhere((r) => r['source'] == 'talk');
   await s.control('model', '/control/script',
@@ -279,7 +266,6 @@ Future<Lived> liveTheDay(RealServer s) async {
   await signed(api, l.signer, '/v1/admin/approve', {'item': d['id']});
   expect(await until(() async => _brief(await _week(l)).any((b) => b['state'] == 'ready')), isTrue, reason: 'approved, the candidate is ready to deploy');
   await signed(api, l.signer, '/v1/admin/skip', {'item': _brief(await _week(l)).firstWhere((b) => b['lane'] == 'security')['id']});
-  expect(_brief(await _week(l)).any((b) => b['lane'] == 'standing' && b['state'] == 'offered'), isTrue, reason: 'a step drafted twice is offered standing');
   await until(() => l.m.link.outbox.items.isEmpty);
   return l;
 }
@@ -301,11 +287,10 @@ Future<void> readAll(Lived l) async {
 
 String pretty(Object? v) => const JsonEncoder.withIndent('  ').convert(v);
 
-/// The app's screens over the day's real answers: the day, its heard page and the mail
-/// draft's full view by their real ids, and the Omi page with the server's own omi event.
+/// The app's screens over the day's real answers: the day and its heard page by their
+/// real ids, and the Omi page with the server's own omi event.
 Map<String, Screen> realScreens(Lived l) {
   final date = ((l.routes['GET /v1/days'] as Json)['days'] as List).cast<Json>().first['date'] as String;
-  final draft = l.m.thread.firstWhere((e) => e['type'] == 'draft');
   final omi = l.events.lastWhere((e) => e['type'] == 'omi');
   return {
     ...screens,
@@ -317,6 +302,5 @@ Map<String, Screen> realScreens(Lived l) {
     ),
     'Day page': (() => DayPage(date), null),
     'Heard': (() => HeardPage(date), null),
-    'Cart': (() => CartPage('d:${draft['draft_id']}'), null),
   };
 }

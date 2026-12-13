@@ -48,7 +48,6 @@ class FakeApi implements Api {
   final Map<String, Object?> routes;
   final calls = <Call>[];
   final socks = <String, FakeSock>{};
-  final sockQueries = <String, Map<String, String>?>{};
 
   /// The query of each GET, by path, the last one asked.
   final queries = <String, Map<String, String>?>{};
@@ -109,7 +108,6 @@ class FakeApi implements Api {
 
   @override
   Sock socket(String path, [Map<String, String>? query]) {
-    sockQueries[path] = query;
     reads.add(path);
     return socks[path] = FakeSock();
   }

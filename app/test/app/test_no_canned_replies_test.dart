@@ -11,7 +11,7 @@ import '../support/expand.dart';
 import '../support/fakes.dart';
 import '../support/screens.dart';
 
-final conversation = {for (final k in const ['Chat', 'Cart', 'Tasks', 'Journal: taps', 'Journal: search', 'Day page', 'Heard', 'Archive']) k: screens[k]!};
+final conversation = {for (final k in const ['Chat', 'Tasks', 'Journal: taps', 'Journal: search', 'Day page', 'Heard', 'Archive']) k: screens[k]!};
 
 Future<(FakeApi, AppModel)> mount(WidgetTester t, Screen s) async {
   phone(t);
@@ -54,17 +54,17 @@ void main() {
 
   testWidgets('a quoted draft goes out with the owner\'s own words and the quote', (t) async {
     final (api, m) = await mount(t, conversation['Chat']!);
-    t.widget<Act>(find.byWidgetPredicate((w) => w is Act && w.label.startsWith('${S.draft}${S.dot}mail.send'))).onTap();
+    t.widget<Act>(find.byWidgetPredicate((w) => w is Act && w.label.startsWith('${S.draft}${S.dot}run echo'))).onTap();
     await t.pumpAndSettle();
     expect(m.quote?.kind, 'draft');
-    await t.enterText(find.byType(TextField), 'send it but say thirty foot');
+    await t.enterText(find.byType(TextField), 'run it but say thirty foot');
     t.widget<Act>(find.byWidgetPredicate((w) => w is Act && w.label == S.send)).onTap();
     await t.pumpAndSettle();
     final sent = api.sent('/v1/messages').single.body as Map;
-    expect(sent['text'], 'send it but say thirty foot');
+    expect(sent['text'], 'run it but say thirty foot');
     expect(sent['quote'], containsPair('kind', 'draft'));
     expect(sent['quote'], containsPair('id', '12'));
-    expect(sent['quote'], containsPair('text', 'To: dale@example.com\nSubject: culvert\n\nTwenty foot, please.'), reason: 'carried as the owner saw it');
+    expect(sent['quote'], containsPair('text', '{"command":"echo \'culvert pipe: twenty foot, fifty\' >> orders.txt"}'), reason: 'carried as the owner saw it');
     expect(sent['quote'], containsPair('tone', Kind.yellow.name));
   });
 }

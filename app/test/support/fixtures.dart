@@ -1,8 +1,8 @@
 // Fixture JSON in the shapes of server/api/API.md: one Sunday, a thread with a
-// message each way (the owner's answering a quote), a mail draft, a question,
-// a browser step and the browser's held order, two heard rows, taps, Open,
-// search (said, heard and taps), the week's brief with pending and decided
-// items, and Setup with the model's roles.
+// message each way (the owner's answering a quote), a drafted local change, a
+// question, a held step, two heard rows, taps, Open, search (said, heard and
+// taps), the week's brief with pending and decided items, and Setup with the
+// model's roles.
 import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
@@ -41,18 +41,12 @@ final thread = [
   {'id': '1', 'at': '2026-11-15T07:02:00-05:00', 'type': 'message', 'from': 'agent', 'text': 'Morning. 28 orders wait on your word.', 'notify': true},
   {'id': '2', 'at': '2026-11-15T07:10:00-05:00', 'type': 'message', 'from': 'owner', 'text': 'hold them till monday', 'notify': false, 'client_msg_id': 'c1'},
   {
-    'id': '3', 'at': '2026-11-15T07:11:00-05:00', 'type': 'draft', 'draft_id': 12, 'step': 'mail.send',
-    'shown': 'To: dale@example.com\nSubject: culvert\n\nTwenty foot, please.',
+    'id': '3', 'at': '2026-11-15T07:11:00-05:00', 'type': 'draft', 'draft_id': 12, 'step': 'run echo',
+    'shown': '{"command":"echo \'culvert pipe: twenty foot, fifty\' >> orders.txt"}',
     'record': {'as_drafted': 6, 'changed': 1, 'turned_down': 0}, 'state': 'waiting',
   },
   {'id': '4', 'at': '2026-11-15T07:12:00-05:00', 'type': 'question', 'question_id': 7, 'text': 'Who is the second voice at 2:09?', 'state': 'open'},
-  {'id': '5', 'at': '2026-11-15T07:13:00-05:00', 'type': 'step', 'tool': 'browser', 'summary': 'example.com/order', 'state': 'held', 'browser': true},
-  {
-    'id': '6', 'at': '2026-11-15T16:05:00-05:00', 'type': 'draft', 'draft_id': 13, 'step': 'browser_send',
-    'shown': 'POST https://lumberyard.example/cart\ncontent-type: application/x-www-form-urlencoded\norigin: https://lumberyard.example\n\n'
-        'item=deck-screws-3in&qty=2&pickup=monday',
-    'record': {'as_drafted': 0, 'changed': 0, 'turned_down': 0}, 'state': 'waiting',
-  },
+  {'id': '5', 'at': '2026-11-15T07:13:00-05:00', 'type': 'step', 'tool': 'run', 'summary': 'held: the same call just failed', 'state': 'held'},
   {
     'id': '7', 'at': '2026-11-15T20:15:00-05:00', 'type': 'message', 'from': 'owner', 'text': 'he said fifty', 'notify': false, 'client_msg_id': 'c2',
     'quote': {'kind': 'line', 'id': 'e1', 'who': 'heard · dale', 'text': 'Dale quoted the culvert pipe.', 'tone': 'yellow'},
@@ -101,7 +95,7 @@ Map<String, Object?> fixtures({bool empty = false}) => {
         'questions': empty ? [] : [{'id': 'q1', 'kind': 'question', 'text': 'Who is the second voice at 2:09?', 'at': '2026-11-15T07:12:00-05:00'}],
         'drafts': empty
             ? []
-            : [{'id': 'd1', 'kind': 'draft', 'text': 'Mail to Dale', 'at': '2026-11-15T07:11:00-05:00', 'shown': 'Twenty foot, please.'}],
+            : [{'id': 'd1', 'kind': 'draft', 'text': '{"command":"echo \'culvert pipe: twenty foot, fifty\' >> orders.txt"}', 'at': '2026-11-15T07:11:00-05:00', 'shown': '{"command":"echo \'culvert pipe: twenty foot, fifty\' >> orders.txt"}'}],
         'orders': empty ? [] : [{'id': 'o1', 'kind': 'order', 'text': 'When Dale brings up gravel, ask about the pipe', 'at': '2026-11-10T09:00:00-05:00'}],
       },
       'GET /v1/search': empty
@@ -125,7 +119,6 @@ Map<String, Object?> fixtures({bool empty = false}) => {
             ? []
             : [
                 {'id': 'b1', 'lane': 'breakage', 'text': 'The transcriber labels speakers differently.', 'replay': '3 pages differ', 'state': 'ready'},
-                {'id': 's1', 'lane': 'standing', 'text': 'mail.send to Dale', 'replay': '', 'state': 'offered'},
                 {'id': 'p1', 'lane': 'security', 'text': 'Tailscale has a security patch out.', 'replay': 'no pages change', 'state': 'proposed'},
                 {'id': 'p2', 'lane': 'ideas', 'text': 'Search could suggest the taps near a day you open.', 'replay': 'no pages change', 'state': 'approved'},
                 {'id': 'p3', 'lane': 'security', 'text': 'An Omi firmware update is out.', 'replay': 'no pages change', 'state': 'skipped'},
@@ -133,7 +126,7 @@ Map<String, Object?> fixtures({bool empty = false}) => {
         'health': empty
             ? {}
             : {
-                'feeds': [{'feed': 'mail', 'last_landing': '2026-11-15T07:00:00Z'}],
+                'feeds': [{'feed': 'texts', 'last_landing': '2026-11-15T07:00:00Z'}],
                 'model': {'last_answer': '2026-11-15T20:16:00Z', 'last_failure': ''},
                 'backup': 'last backup 2026-11-15T09:00:00Z',
                 'restore_drill': 'ok 2026-11-09T09:10:00Z: 41 turns and 12 heard rows rebuilt byte-exact from the backup',
@@ -144,14 +137,12 @@ Map<String, Object?> fixtures({bool empty = false}) => {
       'GET /v1/setup': {
         'cards': [
           for (final (id, req) in const [
-            ('server', true), ('pair', true), ('model', true), ('omi', false), ('mail', false), ('calendar', false),
-            ('texts', false), ('storage', false), ('backups', false), ('updates', false),
+            ('server', true), ('pair', true), ('model', true), ('omi', false), ('texts', false), ('storage', false), ('backups', false), ('updates', false),
           ])
             {
               'id': id,
               'status': empty ? '' : 'connected',
               'required': req,
-              if (id == 'texts') 'sign_in': true,
               if (id == 'model' && !empty) ...{
                 'roles': {'main': 'm1'},
                 'models': [{'provider_id': 'p1', 'id': 'm1', 'context': 200000}, {'provider_id': 'p1', 'id': 'm2', 'context': 100000}],

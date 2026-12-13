@@ -2,7 +2,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:plebian/model.dart';
 import 'package:plebian/ui/admin.dart';
-import 'package:plebian/ui/common.dart';
 import 'package:plebian/ui/journal.dart';
 import 'package:plebian/ui/shell.dart';
 
@@ -54,8 +53,6 @@ final Map<String, Screen> screens = {
   }),
   'Day page': (() => const DayPage('2026-11-15'), null),
   'Heard': (() => const HeardPage('2026-11-15'), null),
-  'Cart': (() => const CartPage('d:13'), null),
   'Archive': (() => const ArchivePage(), null),
   'Pair': (() => PairPage(onPaired: (_) {}), null),
-  'Browser': (() => const BrowserPage(), null),
 };

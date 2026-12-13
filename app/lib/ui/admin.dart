@@ -1,8 +1,6 @@
 // Omi (the pendant's state and pairing), Settings (proposals, model, pair,
-// feeds, system, spend), first-run pairing, and the browser live view.
+// feeds, system, spend), and first-run pairing.
 import 'dart:async';
-import 'dart:convert';
-import 'dart:typed_data';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
@@ -167,10 +165,10 @@ class _Firmware extends StatelessWidget {
 
 // --- Settings ---------------------------------------------------------------------------
 
-const _lanes = {'breakage': S.breakage, 'security': S.security, 'ideas': S.idea, 'standing': S.standing};
+const _lanes = {'breakage': S.breakage, 'security': S.security, 'ideas': S.idea};
 
 /// A brief item the owner has decided (API.md: GET /v1/week).
-const _decided = {'approved', 'skipped', 'granted', 'deployed'};
+const _decided = {'approved', 'skipped', 'deployed'};
 bool _isDecided(Json b) => _decided.contains(b['state']);
 
 /// A decided item's colour and word: skipped is denied, red; the rest stand, green.
@@ -178,8 +176,6 @@ bool _isDecided(Json b) => _decided.contains(b['state']);
 
 /// The fields each setup form posts and the endpoint it posts to.
 const _forms = <String, (String, List<(String, String, bool)>)>{
-  'mail': ('/v1/setup/mail', [('imap', S.imap, false), ('smtp', S.smtp, false), ('user', S.user, false), ('password', S.password, true)]),
-  'calendar': ('/v1/setup/calendar', [('url', S.url, true)]),
   'storage': ('/v1/setup/storage', [('endpoint', S.endpoint, false), ('bucket', S.bucket, false), ('key', S.key, false), ('secret', S.secret, true), ('region', S.region, false)]),
   'backups': ('/v1/setup/backups', [('second_disk', S.secondDisk, false), ('offsite', S.offsite, false)]),
   'updates': ('/v1/setup/updates', [('github_token', S.githubToken, true), ('mechanic', S.mechanic, false)]),
@@ -187,7 +183,7 @@ const _forms = <String, (String, List<(String, String, bool)>)>{
 };
 
 const _names = {
-  'mail': S.mail, 'calendar': S.calendar, 'texts': S.texts, 'storage': S.storage, 'backups': S.backups, 'updates': S.updates,
+  'texts': S.texts, 'storage': S.storage, 'backups': S.backups, 'updates': S.updates,
 };
 
 /// A status string with a time in it, as (words, time).
@@ -240,16 +236,12 @@ class SettingsPane extends StatelessWidget {
             section('pair', S.pair, () => [_StatusRow(S.paired, status('pair')), const _PairField(nested: true)]),
             section('feeds', S.feeds, () => [
                   KV([
-                    for (final id in const ['mail', 'calendar', 'texts'])
-                      (_names[id]!, () {
-                        final (words, t) = splitTime(status(id));
-                        return Val(words, stamp: t);
-                      }()),
+                    (_names['texts']!, () {
+                      final (words, t) = splitTime(status('texts'));
+                      return Val(words, stamp: t);
+                    }()),
                   ]),
-                  for (final id in const ['mail', 'calendar']) _SetupForm(id),
-                  // The sign-in unless the server says it cannot open (no browser on the box,
-                  // API.md); a server that does not say is one from before it could.
-                  _SetupForm('texts', lead: [if (cards['texts']?['sign_in'] != false) const _GoogleSignIn()]),
+                  const _SetupForm('texts'),
                 ]),
             section('system', S.system, () {
               final disk = health['disk'] is Json ? health['disk'] as Json : null;
@@ -408,8 +400,8 @@ class _ProposalsState extends State<_Proposals> {
 }
 
 /// A brief item: tag and status, the change, its replay. Selected, its circles
-/// pop in: discuss, deny (the brief's skip) and approve (or grant a standing
-/// step, or deploy a ready change), the last two signed.
+/// pop in: discuss, deny (the brief's skip) and approve (or deploy a ready
+/// change), the last two signed.
 class _Proposal extends StatefulWidget {
   const _Proposal(this.b, {super.key, required this.onSwept});
   final Json b;
@@ -463,11 +455,7 @@ class _ProposalState extends State<_Proposal> with SingleTickerProviderStateMixi
     final text = b['text'] as String? ?? '';
     final tag = _lanes[b['lane']] ?? '${b['lane'] ?? ''}';
     void discuss() => quoteAndGo(context, 'line', id, text, who: tag, tone: kind);
-    final (verb, path, body) = switch ((b['lane'], b['state'])) {
-      (_, 'ready') => (S.deploy, '/v1/admin/deploy', <String, dynamic>{'item': id}),
-      ('standing', _) => (S.grant, '/v1/admin/grant', <String, dynamic>{'step': id}),
-      _ => (S.approve, '/v1/admin/approve', <String, dynamic>{'item': id}),
-    };
+    final (verb, path) = b['state'] == 'ready' ? (S.deploy, '/v1/admin/deploy') : (S.approve, '/v1/admin/approve');
     return StatusItem(
       id: 'set:p:$id',
       nested: true,
@@ -483,7 +471,7 @@ class _ProposalState extends State<_Proposal> with SingleTickerProviderStateMixi
           : [
               Disc(Glyph.reply, label: '${S.discuss}: $text', onTap: discuss),
               Disc(Glyph.x, label: '${S.deny}: $text', onTap: () => _act('/v1/admin/skip', {'item': id})),
-              Disc(Glyph.check, label: '$verb: $text', onTap: () => _act(path, body)),
+              Disc(Glyph.check, label: '$verb: $text', onTap: () => _act(path, {'item': id})),
             ],
     );
   }
@@ -613,11 +601,8 @@ class _ModelState extends State<_Model> {
 /// A setup form inside its section: a nested grow bubble of fields; the last
 /// field carries the check that saves.
 class _SetupForm extends StatefulWidget {
-  const _SetupForm(this.id, {this.lead = const []});
+  const _SetupForm(this.id);
   final String id;
-
-  /// What comes before the fields (Texts: the Google sign-in).
-  final List<Widget> lead;
   @override
   State<_SetupForm> createState() => _SetupFormState();
 }
@@ -665,7 +650,6 @@ class _SetupFormState extends State<_SetupForm> {
       open: _open,
       onToggle: () => setState(() => _open = !_open),
       children: () => [
-        ...widget.lead,
         for (final (i, (key, label, secret)) in fields.indexed)
           Field(
             label: label,
@@ -678,29 +662,6 @@ class _SetupFormState extends State<_SetupForm> {
         if (_status != null) Padding(padding: const EdgeInsets.symmetric(horizontal: G.inner), child: Lab(_status!)),
         if (_res?['key'] != null) KV([(S.backupKey, SelectableText('${_res!['key']}', style: T.lab()))]),
       ],
-    );
-  }
-}
-
-/// Texts' Google sign-in (PL-07, AG-04): the owner signs in by hand in the live view
-/// of a throwaway page; the server takes Messages' cookies, closes the page and the
-/// view, and the feeds row shows the emoji to tap on the phone.
-class _GoogleSignIn extends StatelessWidget {
-  const _GoogleSignIn();
-  @override
-  Widget build(BuildContext context) {
-    final m = AppModel.of(context);
-    return Glass(
-      kind: Kind.clear,
-      open: true,
-      padding: const EdgeInsets.fromLTRB(G.inner, G.rim, G.rim, G.rim),
-      child: Row(spacing: G.inner, children: [
-        const Expanded(child: Lab(S.google)),
-        Disc(Glyph.check, label: '${S.connect} ${S.texts.toLowerCase()}', onTap: () async {
-          await push(context, const BrowserPage(signIn: 'texts'));
-          m.refresh();
-        }),
-      ]),
     );
   }
 }
@@ -808,140 +769,4 @@ class _ScanPage extends StatelessWidget {
       }),
     );
   }
-}
-
-// --- Browser ---------------------------------------------------------------------------------
-
-/// The agent's browser, live: JPEG frames in; taps and keys out while the
-/// owner holds the wheel. Nothing typed is shown or kept.
-class BrowserPage extends StatefulWidget {
-  const BrowserPage({super.key, this.signIn});
-
-  /// A sign-in's throwaway page instead of the agent's (the wheel is the owner's from
-  /// the start); the page closes itself once the server has what the sign-in needs.
-  final String? signIn;
-  @override
-  State<BrowserPage> createState() => _BrowserPageState();
-}
-
-class _BrowserPageState extends State<BrowserPage> {
-  Sock? _sock;
-  StreamSubscription? _sub;
-  Uint8List? _frame;
-  Size? _size;
-  late bool _held = widget.signIn != null;
-  final _keys = TextEditingController();
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    if (_sock != null) return;
-    final s = _sock = AppModel.of(context).api.socket('/v1/browser/live', widget.signIn == null ? null : {'sign_in': widget.signIn!});
-    _sub = s.messages.listen((f) {
-      if (f is List<int> && mounted) {
-        final b = Uint8List.fromList(f);
-        setState(() {
-          _frame = b;
-          _size = jpegSize(b) ?? _size;
-        });
-      }
-    }, onError: (_) {}, onDone: () {
-      if (widget.signIn != null && mounted) Navigator.of(context).maybePop();
-    });
-  }
-
-  @override
-  void dispose() {
-    if (_held) _send({'type': 'give'});
-    // The page is going: the socket's end has nothing left to close.
-    _sub?.cancel();
-    _sock?.close();
-    _keys.dispose();
-    super.dispose();
-  }
-
-  void _send(Json m) => _sock?.add(jsonEncode(m));
-
-  void _mouse(Offset local, Size box, String event) {
-    final s = _size;
-    if (!_held || s == null) return;
-    _send({'type': 'mouse', 'x': (local.dx / box.width * s.width).round(), 'y': (local.dy / box.height * s.height).round(), 'event': event});
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final f = _frame, s = _size;
-    final pad = MediaQuery.paddingOf(context);
-    return Frame(
-      layer: 'browser',
-      child: Padding(
-        padding: EdgeInsets.fromLTRB(G.margin, G.top + pad.top, G.margin, G.margin + pad.bottom),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, spacing: look.gap, children: [
-          const PageHead(title: S.browser),
-          Expanded(
-            child: Center(
-              child: f == null || s == null
-                  ? const SizedBox.shrink()
-                  : AspectRatio(
-                      aspectRatio: s.width / s.height,
-                      child: LayoutBuilder(
-                        builder: (_, box) => Semantics(
-                          label: S.browser,
-                          image: true,
-                          child: Listener(
-                            onPointerDown: (e) => _mouse(e.localPosition, box.biggest, 'down'),
-                            onPointerMove: (e) => _mouse(e.localPosition, box.biggest, 'move'),
-                            onPointerUp: (e) => _mouse(e.localPosition, box.biggest, 'up'),
-                            child: Image.memory(f, gaplessPlayback: true, fit: BoxFit.fill),
-                          ),
-                        ),
-                      ),
-                    ),
-            ),
-          ),
-          Row(spacing: G.rim, children: [
-            Flexible(
-              child: Toggle(
-              state: '${S.wheel}${S.dot}${_held ? S.you : S.plebian}',
-              swapLabel: '${_held ? S.give : S.take}: ${S.wheel.toLowerCase()}',
-              onSwap: () {
-                setState(() => _held = !_held);
-                _send({'type': _held ? 'take' : 'give'});
-              },
-              ),
-            ),
-            if (_held)
-              Expanded(
-              child: Field(
-                label: S.keys,
-                placeholder: S.keysPh,
-                controller: _keys,
-                obscure: true,
-                onChanged: (v) {
-                  if (v.isNotEmpty) _send({'type': 'key', 'text': v});
-                  _keys.clear();
-                },
-                onSubmitted: (_) => _send({'type': 'key', 'key': 'Enter'}),
-                actions: [Disc(Glyph.x, label: '${S.backspace}: ${S.keys.toLowerCase()}', onTap: () => _send({'type': 'key', 'key': 'Backspace'}))],
-              ),
-            ),
-          ]),
-        ]),
-      ),
-    );
-  }
-}
-
-/// Width and height from a JPEG's start-of-frame marker (ITU T.81, B.2.2).
-Size? jpegSize(Uint8List b) {
-  var i = 2;
-  while (i + 9 < b.length) {
-    if (b[i] != 0xFF) return null;
-    final marker = b[i + 1], len = (b[i + 2] << 8) | b[i + 3];
-    if (marker >= 0xC0 && marker <= 0xCF && marker != 0xC4 && marker != 0xC8 && marker != 0xCC) {
-      return Size(((b[i + 7] << 8) | b[i + 8]).toDouble(), ((b[i + 5] << 8) | b[i + 6]).toDouble());
-    }
-    i += 2 + len;
-  }
-  return null;
 }
