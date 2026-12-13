@@ -282,24 +282,18 @@ func (a *Server) postMessage(w http.ResponseWriter, r *http.Request, dev string)
 		return
 	}
 	ctx := r.Context()
-	res, err := a.S.DB.ExecContext(ctx, `INSERT INTO owner_messages(device, client_msg_id, text, quote, sent_at, received_at) VALUES(?,?,?,?,?,?)
-		ON CONFLICT(device, client_msg_id) DO NOTHING`, dev, m.ClientMsgID, m.Text, quote, m.SentAt, a.now())
-	if err != nil {
+	var shown any
+	if q != nil {
+		shown = q
+	}
+	// The one way an owner message is written, the phone's here and the door's (n.loop).
+	id, fresh, err := a.S.OwnerMessage(ctx, dev, m.ClientMsgID, m.Text, quote, shown, m.SentAt, a.now())
+	if err != nil && !fresh {
 		http.Error(w, "", http.StatusInternalServerError)
 		return
 	}
-	var id int64
-	a.S.DB.QueryRowContext(ctx, `SELECT id FROM owner_messages WHERE device=? AND client_msg_id=?`, dev, m.ClientMsgID).Scan(&id)
-	if n, _ := res.RowsAffected(); n == 1 {
-		body := map[string]any{"from": "owner", "text": m.Text, "client_msg_id": m.ClientMsgID, "notify": false}
-		if q != nil {
-			body["quote"] = q // the message carries what it answered, as the owner saw it
-		}
-		ev, _ := a.S.Emit(ctx, a.now(), "message", body, 0)
-		a.S.DB.ExecContext(ctx, `UPDATE owner_messages SET event=? WHERE id=?`, ev, id)
-		if a.Hooks.Wake != nil {
-			a.Hooks.Wake()
-		}
+	if fresh && a.Hooks.Wake != nil {
+		a.Hooks.Wake()
 	}
 	writeJSON(w, map[string]any{"id": fmt.Sprint(id)})
 }

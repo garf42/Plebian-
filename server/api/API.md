@@ -36,7 +36,7 @@ The app's only surface on the server. JSON over HTTP; one WebSocket for events, 
 
 - `GET /v1/events?after=<event id>` — WebSocket. Server → app text frames, one `Event` each, in order. Backlog after `after` first, then live.
 - `Event`: `{"id", "at", "type", ...}`; `id` and `at` are the event's own (on a `heard` or `tap` event too: when it was written, not the row's or the tap's); `type` is one of:
-  - `message` — `{"from": "owner|agent", "text", "notify": bool, "client_msg_id"?, "quote"?: Quote}`; `notify` true for every message the agent starts (not a reply); an owner message carries the `client_msg_id` and the quote it was sent with.
+  - `message` — `{"from": "owner|agent", "text", "notify": bool, "client_msg_id"?, "quote"?: Quote}`; `notify` true for every message the agent starts (not a reply); an owner message carries the `client_msg_id` and the quote it was sent with. `"via": "door"` on a message the owner sent through the door and on the agent's messages in the exchange it opened (a door reply's `notify` is false); absent on everything else. The same body is a thread row and a day page row.
   - `draft` — `{"draft_id", "step", "shown": "<exact bytes as UTF-8, decoded for reading>", "record": {"as_drafted", "changed", "turned_down"}, "state": "waiting|ran|failed|declined|released|superseded"}`; a draft that changes state after it is shown sends `{"draft_id", "state"}` alone (`released`: past the question line; `superseded`: the agent drafted the same call again while it waited), and the app merges it into the draft by `draft_id`.
   - `question` — `{"question_id", "text", "state": "open|closed"}`.
   - `step` — `{"tool", "summary", "state": "running|done|failed|held|interrupted|announced"}`; each state is its own event; `announced`: a step with standing, before its stop window ends.
@@ -51,7 +51,7 @@ The app's only surface on the server. JSON over HTTP; one WebSocket for events, 
 ## Shapes
 
 - `Page`: `{"date", "cut": "<RFC 3339 start>", "entry": [Line], "thread": [Event], "taps": [Tap], "heard": [HeardRow], "ribbon": {"hours": [{"hour": 0-23, "seconds": n}], "taps": ["<RFC 3339>"]}}`.
-- `Line`: `{"id", "text", "tap"?: "<tap id>", "held": bool, "heard_by": "speaker"|null}` — `held` true until the owner settles it; `tap` the tap the line reports (the line is that tap's title).
+- `Line`: `{"id", "text", "tap"?: "<tap id>", "held": bool, "heard_by": "speaker"|null}` — `held` true until the owner settles it: a message quoting the line, or a message whose words retrace the line by the question rule, from the phone or the door; `tap` the tap the line reports (the line is that tap's title).
 - `HeardRow`: `{"id", "source": "talk|mail|text|calendar", "at", "end", "lines": [{"speaker", "text", "at"}], "settled": bool, "blob": "<sha256>"}`.
 - `Tap`: `{"id", "at", "how": "omi|app", "title": "...", "note": "...", "stretch_id": "..."|null}`.
 - `Item`: `{"id", "kind": "question|draft|order", "text", "at", "shown"?}`.
