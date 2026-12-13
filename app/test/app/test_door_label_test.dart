@@ -1,7 +1,7 @@
-// n.app D53 kill test: a message whose row or event carries `via: "door"` names its source
+// n.app D53 kill test: an owner message whose row or event carries `via: "door"` names its source
 // on its STAMP line after the time (conventions: `07:02 · CLAUDE`, the style a tap's line
 // names how it was made in), in the thread and on the day page; a message typed on the
-// phone, and the agent's answers to it, carry none.
+// phone, and the agent's answers to a door message, carry none.
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:plebian/strings.dart';
@@ -19,10 +19,11 @@ Map<String, bool> labelled(WidgetTester t) => {
     };
 
 void main() {
-  const door = ['what did dale quote for the culvert pipe', 'Three forty, at 2:09.'];
-  const phoneTyped = ['hold them till monday', 'he said fifty', 'Morning. 28 orders wait on your word.'];
+  const door = ['what did dale quote for the culvert pipe'];
+  // The agent's answer to the door message carries via too, and stands like any other (PL-01).
+  const phoneTyped = ['Three forty, at 2:09.', 'hold them till monday', 'he said fifty', 'Morning. 28 orders wait on your word.'];
 
-  testWidgets('a door message carries the Claude label in the thread and on the day page; a phone message carries none', (t) async {
+  testWidgets('a door message carries the Claude label in the thread and on the day page; a phone message and a reply carry none', (t) async {
     phone(t);
     final m = await model(FakeApi());
     for (final screen in [const Shell(), const DayPage('2026-11-15')]) {
