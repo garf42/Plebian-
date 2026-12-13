@@ -1121,15 +1121,6 @@ func (l *Loop) matchingDraft(ctx context.Context, name string, input []byte) (dr
 func (l *Loop) makeDraft(ctx context.Context, turn int64, id, name string, class tools.Class, input []byte) core.Part {
 	payload, shown := []byte(input), string(input)
 	at := l.now()
-	if t, ok := l.Tools.Get(name); ok {
-		if c, ok := t.(tools.Composer); ok {
-			p, sh, err := c.Compose(ctx, input)
-			if err != nil {
-				return reading(at, id, 2, class, false, false, []byte("not drafted: "+err.Error()))
-			}
-			payload, shown = p, sh
-		}
-	}
 	// The repeat that is drafted again supersedes the earlier waiting draft of the same call:
 	// closed unsettled, and its new state sent, as the release sends released (G202).
 	// The same call is read as matchingDraft reads it: canonically, however the model spaced it.

@@ -12,8 +12,7 @@ import (
 func TestTextsCardSignIn(t *testing.T) {
 	e := newEnv(t)
 	for _, can := range []bool{true, false} {
-		s := &feeds.Setup{Mail: &feeds.Mail{L: e.l, Secrets: e.sec}, Cal: &feeds.Calendar{L: e.l, Secrets: e.sec},
-			Texts: &feeds.Texts{L: e.l, Link: pairedLink{}}, SignIn: func() bool { return can }}
+		s := &feeds.Setup{Texts: &feeds.Texts{L: e.l, Link: pairedLink{}}, SignIn: func() bool { return can }}
 		var texts map[string]any
 		for _, c := range s.Cards(context.Background()) {
 			if c["id"] == "texts" {

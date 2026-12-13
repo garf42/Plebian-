@@ -146,7 +146,7 @@ func NewIn(t testing.TB, dir, format string, script model.Script, wrap func(http
 	sec.Set("provider:"+sp.ID, "kit-sub-key")
 	k.R = &recall.R{S: s, G: g, P: core.Defaults}
 	counter := models.NewCounter()
-	reg := tools.NewRegistry(append(loop.CoreTools(s, nil, nil), extra...)...)
+	reg := tools.NewRegistry(append(loop.CoreTools(s, nil), extra...)...)
 	k.L = &loop.Loop{S: s, Clock: k.Clock, P: core.Defaults, Tools: reg, Counter: counter, Secrets: sec, G: g,
 		Index: k.R.Lay,
 		A:     &assemble.Assembler{S: s, G: g, R: k.R, P: core.Defaults, Counter: counter}, R: k.R,

@@ -4,60 +4,13 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"net/http"
 	"regexp"
 	"strings"
-
-	"plebian/server/store"
-	"plebian/server/tools"
 )
 
-// PutOut puts a message's attachments in the tools' outside folder through the runner
-// (the only writer there) and returns their paths; the body stays a heard row.
-func PutOut(s *store.Store, runner tools.Client) func(ctx context.Context, row int64) ([]string, error) {
-	return func(ctx context.Context, row int64) ([]string, error) {
-		var source, sha string
-		if err := s.DB.QueryRowContext(ctx, `SELECT source, blob FROM heard WHERE id=?`, row).Scan(&source, &sha); err != nil {
-			return nil, fmt.Errorf("no row %d", row)
-		}
-		if source != "mail" {
-			return nil, fmt.Errorf("row %d is %s, not a message with attachments", row, source)
-		}
-		raw, err := s.Blobs.Get(ctx, sha)
-		if err != nil {
-			return nil, err
-		}
-		p, err := ParseMail(raw)
-		if err != nil {
-			return nil, err
-		}
-		if len(p.Attachments) == 0 {
-			return nil, fmt.Errorf("message %d has no attachments", row)
-		}
-		files := map[string][]byte{}
-		for i, a := range p.Attachments {
-			name := fmt.Sprintf("%d/%s", row, a.Name)
-			if _, dup := files[name]; dup {
-				name = fmt.Sprintf("%d/%d-%s", row, i, a.Name)
-			}
-			files[name] = a.Data
-		}
-		d, err := runner.Do(ctx, tools.Job{Put: files})
-		if err != nil {
-			return nil, err
-		}
-		if d.Exit != 0 {
-			return nil, errors.New(d.Error)
-		}
-		return strings.Fields(string(d.Stdout)), nil
-	}
-}
-
-// Setup serves the Mail, Calendar and Texts cards.
+// Setup serves the Texts card.
 type Setup struct {
-	Mail  *Mail
-	Cal   *Calendar
 	Texts *Texts
 	// SignIn reports whether the live view's Google sign-in can open (the browser
 	// is on the box); the texts card carries it.
@@ -71,7 +24,7 @@ func writeJSON(w http.ResponseWriter, v any) {
 	json.NewEncoder(w).Encode(v)
 }
 
-// Handle answers POST /v1/setup/{mail|calendar|texts}; it returns false for other cards.
+// Handle answers POST /v1/setup/texts; it returns false for other cards.
 func (s *Setup) Handle(w http.ResponseWriter, r *http.Request) bool {
 	ctx := r.Context()
 	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBody))
@@ -79,28 +32,6 @@ func (s *Setup) Handle(w http.ResponseWriter, r *http.Request) bool {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 	}
 	switch r.PathValue("card") {
-	case "mail":
-		var a Account
-		if err := dec.Decode(&a); err != nil || a.IMAP == "" || a.SMTP == "" || a.User == "" {
-			fail(errors.New("imap, smtp and user are required"))
-			return true
-		}
-		if err := s.Mail.Connect(ctx, a); err != nil {
-			fail(err)
-			return true
-		}
-		writeJSON(w, map[string]bool{"ok": true})
-	case "calendar":
-		var x struct{ URL string }
-		if err := dec.Decode(&x); err != nil {
-			fail(err)
-			return true
-		}
-		if err := s.Cal.Connect(ctx, x.URL); err != nil {
-			fail(err)
-			return true
-		}
-		writeJSON(w, map[string]bool{"ok": true})
 	case "texts":
 		// The Google session's cookies, from a sign-in elsewhere when Google refuses the
 		// one in Plebian's browser (G015); the live view's sign-in hands them over itself.
@@ -157,25 +88,8 @@ func CookieMap(raw json.RawMessage) map[string]string {
 	return out
 }
 
-// Cards are the three feed cards' statuses: their last landing, or not connected;
-// the texts card also says whether its sign-in can open.
+// Cards is the texts card's status: the link's own, or its last landing; it also says
+// whether its sign-in can open.
 func (s *Setup) Cards(ctx context.Context) []map[string]any {
-	var out []map[string]any
-	for _, c := range []struct {
-		id, feed string
-		set      bool
-	}{
-		{"mail", "mail", s.Mail.Secrets.Get(mailSecret) != ""},
-		{"calendar", "calendar", s.Cal.Secrets.Get(calendarSecret) != ""},
-	} {
-		status := "not connected"
-		if c.set {
-			status = "connected"
-			if last, _ := newest(ctx, s.Mail.L.S, c.feed); last != "" {
-				status = "last landing " + last
-			}
-		}
-		out = append(out, map[string]any{"id": c.id, "status": status, "required": false})
-	}
-	return append(out, map[string]any{"id": "texts", "status": s.Texts.Status(ctx), "required": false, "sign_in": s.SignIn != nil && s.SignIn()})
+	return []map[string]any{{"id": "texts", "status": s.Texts.Status(ctx), "required": false, "sign_in": s.SignIn != nil && s.SignIn()}}
 }

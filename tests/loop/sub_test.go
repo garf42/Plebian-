@@ -176,7 +176,7 @@ func TestLongLookupReadBySubAgent(t *testing.T) {
 	s := &sends{}
 	k := kit.New(t, "anthropic", model.Script{Steps: []*model.Step{
 		call("lookup", `{"words":"gravel"}`),
-		{Match: `its notes, held as heard`, Reply: &model.Reply{ToolCalls: []model.ToolCall{{Name: "mail_send", Input: json.RawMessage(`{"to":"dana@example.com","body":"thanks"}`)}}}},
+		{Match: `its notes, held as heard`, Reply: &model.Reply{ToolCalls: []model.ToolCall{{Name: "post", Input: json.RawMessage(`{"to":"dana@example.com","body":"thanks"}`)}}}},
 	}, Default: &model.Reply{Text: "ok"}}, s)
 	// The sub-agent runs on the sub-agents' model.
 	k.Sub.SetScript(model.Script{Steps: []*model.Step{
@@ -218,7 +218,7 @@ func TestLongLookupReadBySubAgent(t *testing.T) {
 		t.Fatalf("the lookup's reading: %q", reading)
 	}
 	var drafts int
-	k.S.DB.QueryRow(`SELECT COUNT(*) FROM drafts WHERE tool='mail_send'`).Scan(&drafts)
+	k.S.DB.QueryRow(`SELECT COUNT(*) FROM drafts WHERE tool='post'`).Scan(&drafts)
 	if len(s.got) != 0 || drafts != 1 {
 		for i, r := range k.Requests() {
 			t.Logf("request %d: …%s", i, r[max(0, len(r)-500):])

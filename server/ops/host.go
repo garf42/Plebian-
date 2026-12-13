@@ -77,12 +77,6 @@ func BrowserKept(ctx context.Context, url, browser string) bool {
 	return sumsMatch(browser, BrowserSums(browser), pin)
 }
 
-// hostPrograms are programs the box's own system provides to the tools sandbox (it
-// binds the host read-only), by the Debian package that ships each.
-var hostPrograms = []struct{ program, pkg string }{
-	{"pdftotext", "poppler-utils"}, // the agent reads a mailed PDF with it (A10)
-}
-
 // missingLibs lists the shared libraries the dynamic loader cannot find for bin.
 func missingLibs(bin string) ([]string, error) {
 	out, err := exec.Command("ldd", bin).CombinedOutput()
@@ -98,43 +92,13 @@ func missingLibs(bin string) ([]string, error) {
 	return miss, nil
 }
 
-func aptInstall(out io.Writer, pkgs ...string) error {
-	if _, err := exec.LookPath("apt-get"); err != nil {
-		return fmt.Errorf("no apt-get on this box; install %s with its package manager", strings.Join(pkgs, " "))
-	}
-	env := append(os.Environ(), "DEBIAN_FRONTEND=noninteractive")
-	for _, args := range [][]string{{"update", "-qq"}, append([]string{"install", "-y", "-qq", "--no-install-recommends"}, pkgs...)} {
-		cmd := exec.Command("apt-get", args...)
-		cmd.Env = env
-		var b bytes.Buffer
-		cmd.Stdout, cmd.Stderr = &b, &b
-		if err := cmd.Run(); err != nil {
-			return fmt.Errorf("apt-get %s: %v: %s", strings.Join(args, " "), err, strings.TrimSpace(b.String()))
-		}
-	}
-	fmt.Fprintln(out, "installed from the system's packages:", strings.Join(pkgs, " "))
-	return nil
-}
-
-// EnsureHost puts on the box what its programs need from the system: the host programs
-// above, and the libraries the browser bundle's Chromium links against (Playwright's own
-// list for this distribution, which also brings fonts and Xvfb), run only when the loader
-// finds some missing. browser is the bundle's directory (chromium/, node/, mcp/), checked
+// EnsureHost puts on the box what its programs need from the system: the libraries the
+// browser bundle's Chromium links against (Playwright's own list for this distribution,
+// which also brings fonts and Xvfb), run only when the loader finds some missing. browser is the bundle's directory (chromium/, node/, mcp/), checked
 // before it is handed to the server's account; empty when no browser is installed. It
 // changes nothing when everything is present. The packages stay when Plebian is
 // uninstalled: other software may use them.
 func EnsureHost(out io.Writer, browser string) error {
-	var pkgs []string
-	for _, h := range hostPrograms {
-		if _, err := exec.LookPath(h.program); err != nil {
-			pkgs = append(pkgs, h.pkg)
-		}
-	}
-	if len(pkgs) > 0 {
-		if err := aptInstall(out, pkgs...); err != nil {
-			return err
-		}
-	}
 	if browser == "" {
 		return nil
 	}

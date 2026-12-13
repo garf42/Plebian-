@@ -334,7 +334,7 @@ func Results(page []byte, base string) []SearchResult {
 }
 
 // Transport carries every HTTP request the agent's input steers: fetch, search and the
-// owner's MCP servers (and the calendar feed, which shares the program's client). Its
+// owner's MCP servers. Its
 // dialer is net/http's DefaultTransport's (30 s to connect, 30 s keep-alive) with the
 // loopback gate's check at connect time (Loopback.Dial), so no redirect and no name
 // that resolves to loopback reaches the browser's DevTools (G016). It names no proxy: a

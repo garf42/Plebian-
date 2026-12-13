@@ -105,15 +105,15 @@ func TestOverheardCallNotRedone(t *testing.T) {
 func TestChangedDraftFailed(t *testing.T) {
 	s := &sends{}
 	k := kit.New(t, "anthropic", model.Script{Steps: []*model.Step{
-		call("mail_send", `{"to":"bob@example.test","body":"invoice A"}`), say("Drafted."),
-		call("mail_send", `{"to":"bob@example.test","body":"invoice B"}`), say("Drafted again."),
+		call("post", `{"to":"bob@example.test","body":"invoice A"}`), say("Drafted."),
+		call("post", `{"to":"bob@example.test","body":"invoice B"}`), say("Drafted again."),
 	}}, s)
 	k.Say("mail bob the invoice")
 	k.Say("make it invoice B")
 	var first, changed int
 	var state string
 	k.S.DB.QueryRow(`SELECT id, state FROM drafts ORDER BY id LIMIT 1`).Scan(&first, &state)
-	k.S.DB.QueryRow(`SELECT changed FROM standing WHERE step='mail_send bob@example.test'`).Scan(&changed)
+	k.S.DB.QueryRow(`SELECT changed FROM standing WHERE step='post bob@example.test'`).Scan(&changed)
 	if state != "failed" || changed != 1 {
 		t.Fatalf("the owner changed draft %d: it is %q, its step's tally counts %d changed", first, state, changed)
 	}
@@ -132,8 +132,8 @@ func TestChangedDraftFailed(t *testing.T) {
 func TestOverheardDraftChanged(t *testing.T) {
 	s := &sends{}
 	k := kit.New(t, "anthropic", model.Script{Steps: []*model.Step{
-		call("mail_send", `{"to":"bob@example.test","body":"invoice A"}`), say("Drafted."),
-		call("mail_send", `{"to":"bob@example.test","body":"invoice C"}`), say("Drafted again."),
+		call("post", `{"to":"bob@example.test","body":"invoice A"}`), say("Drafted."),
+		call("post", `{"to":"bob@example.test","body":"invoice C"}`), say("Drafted again."),
 	}}, s)
 	k.L.Enqueue(ctx, "landing", "rows:\nlit: question 1")
 	k.Run()
@@ -141,7 +141,7 @@ func TestOverheardDraftChanged(t *testing.T) {
 	var state string
 	var changed int
 	k.S.DB.QueryRow(`SELECT state FROM drafts ORDER BY id LIMIT 1`).Scan(&state)
-	k.S.DB.QueryRow(`SELECT changed FROM standing WHERE step='mail_send bob@example.test'`).Scan(&changed)
+	k.S.DB.QueryRow(`SELECT changed FROM standing WHERE step='post bob@example.test'`).Scan(&changed)
 	if n, _ := redos(k); state != "failed" || changed != 1 || n != 0 {
 		t.Fatalf("the owner changed the draft a landing's turn wrote: it is %q, its step's tally counts %d changed, %d redo outcomes", state, changed, n)
 	}

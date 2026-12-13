@@ -374,8 +374,8 @@ func Install(o InstallOptions) (err error) {
 	} else if kept == len(SpeechFiles) {
 		fmt.Fprintln(o.Out, "speech models kept: as installed, by their pinned sums")
 	}
-	// What the box's own system must provide (Chromium's libraries, host programs the
-	// tools use) is installed through its package manager; without it the rest still runs.
+	// What the box's own system must provide (Chromium's libraries) is installed through
+	// its package manager; without it the rest still runs.
 	hostBrowser := browserFrom
 	if kept {
 		hostBrowser = r.Browser()

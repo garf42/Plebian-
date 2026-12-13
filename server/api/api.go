@@ -27,6 +27,7 @@ import (
 
 	"plebian/server/clock"
 	"plebian/server/store"
+	"plebian/server/watch"
 )
 
 // Commit, Version and Source are set at build time (-ldflags -X); Source is the
@@ -168,8 +169,6 @@ var cardFields = map[string][]string{
 	"model":        {"base_url", "api_key"},
 	"model/select": {"provider_id", "model", "role"},
 	"search":       {"url"},
-	"mail":         {"imap", "smtp", "user", "password"},
-	"calendar":     {"url"},
 	"storage":      {"bucket"},
 	"backups":      {"second_disk", "offsite"},
 	"updates":      {"github_token", "mechanic"},
@@ -555,7 +554,7 @@ func (a *Server) week(w http.ResponseWriter, r *http.Request, _ string) {
 	writeJSON(w, v)
 }
 
-// health is This week's health: each feed's last landing, the model's last answer and
+// health is This week's health: each landing feed's last landing, the model's last answer and
 // last failure, disk space and days left at the last week's rate, and the last backup.
 func (a *Server) health(ctx context.Context) map[string]any {
 	feeds := []map[string]any{}
@@ -563,7 +562,9 @@ func (a *Server) health(ctx context.Context) map[string]any {
 		for rows.Next() {
 			var f, l string
 			rows.Scan(&f, &l)
-			feeds = append(feeds, map[string]any{"feed": f, "last_landing": l})
+			if slices.Contains(watch.Landing, f) {
+				feeds = append(feeds, map[string]any{"feed": f, "last_landing": l})
+			}
 		}
 		rows.Close()
 	}

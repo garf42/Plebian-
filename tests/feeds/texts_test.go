@@ -352,7 +352,7 @@ func TestTextsRestartBeforeAnyText(t *testing.T) {
 
 // D23: a read-back that fails leaves the stream up and the cursor where it was, as the
 // bridge's (handlegmessages.go: go syncMissedEvents): a text pushed meanwhile lands at once,
-// never after the feed's retry (half the owner's usual time to answer; the fake clock
+// never after the feed's retry (the owner's usual time to answer; the fake clock
 // stands still), whether the phone answers the read-back with what the link cannot read or
 // never answers it (libgm gives up after 60 s); the next BROWSER_ACTIVE reads back from
 // the same cursor and lands the text the failed one missed.
@@ -492,8 +492,8 @@ func TestTextsStreamBackoff(t *testing.T) {
 	before := connects()
 	g.control(t, "/control/poll", map[string]int{"status": 403}, nil) // not a sign-out: the link stays paired
 	time.Sleep(3 * time.Second)
-	// One reconnect at most, on the wake the pairing's end left; the next waits for half
-	// an hour (Usual is an hour here).
+	// One reconnect at most, on the wake the pairing's end left; the next waits for an
+	// hour (Usual is an hour here).
 	if n := connects() - before; n > 1 {
 		t.Fatalf("the feed connected %d times in 3s after Google ended the stream", n)
 	}
@@ -548,3 +548,5 @@ func TestCookieMap(t *testing.T) {
 		}
 	}
 }
+
+func say(s string) *model.Step { return &model.Step{Reply: &model.Reply{Text: s}} }

@@ -384,9 +384,15 @@ func serve(args []string) error {
 	feedWatch := func(name string) *watch.Watch {
 		return &watch.Watch{S: s, Clock: clk, Feed: name, Ask: func(ctx context.Context, t string) error { return ask(ctx, t) }}
 	}
-	mailFeed := &feeds.Mail{L: lander, Watch: feedWatch("mail"), Secrets: secrets, Usual: usual, Log: logger}
-	calFeed := &feeds.Calendar{L: lander, Watch: feedWatch("calendar"), Secrets: secrets, HTTP: hc, Usual: usual, Log: logger,
-		Loc: func(ctx context.Context) *time.Location { return api.Location(ctx, s) }}
+	// The mail and calendar feeds' keys, from a box that had them: neither feed lands any
+	// more (G306); their landed rows stay.
+	for _, k := range []string{"mail", "calendar"} {
+		if secrets.Get(k) != "" {
+			if err := secrets.Set(k, ""); err != nil {
+				logger.Printf("secrets: %v", err)
+			}
+		}
+	}
 	gm := &feeds.Messages{Secrets: secrets, Source: cfg.TextsSource, Life: ctx, Log: logger}
 	textsFeed := &feeds.Texts{L: lander, Watch: feedWatch("texts"), Link: gm, Usual: usual, Log: logger}
 	gm.Changed = textsFeed.Kick
@@ -434,10 +440,9 @@ func serve(args []string) error {
 			b, _ := json.Marshal(append(kept, sv))
 			return s.SetSetting(ctx, "mcp_servers", string(b))
 		}}
-	reg := tools.NewRegistry(append(loop.CoreTools(s, an.Name, feeds.PutOut(s, runner)),
+	reg := tools.NewRegistry(append(loop.CoreTools(s, an.Name),
 		browser.Browse{B: box, Model: subModel{&lp}},
 		browser.Send{B: box},
-		feeds.SendTool{M: mailFeed, Clock: clk},
 		feeds.TextTool{T: textsFeed},
 		tools.Shell{Write: false, Runner: runner, Secrets: secrets},
 		tools.Shell{Write: true, Runner: runner, Secrets: secrets},
@@ -480,13 +485,9 @@ func serve(args []string) error {
 	an.Ask = ask
 	an.Watch = &watch.Watch{S: s, Clock: clk, Feed: "omi", Ask: ask}
 	go an.Watch.Run(ctx)
-	for _, w := range []*watch.Watch{mailFeed.Watch, calFeed.Watch, textsFeed.Watch} {
-		go w.Run(ctx)
-	}
-	go mailFeed.Run(ctx)
-	go calFeed.Run(ctx)
+	go textsFeed.Watch.Run(ctx)
 	go textsFeed.Run(ctx)
-	fs := &feeds.Setup{Mail: mailFeed, Cal: calFeed, Texts: textsFeed, SignIn: box.Installed}
+	fs := &feeds.Setup{Texts: textsFeed, SignIn: box.Installed}
 	bk := &ops.Backup{S: s, Root: r, Secrets: secrets, Clock: clk, Log: logger, Page: newestPage, Loc: func(ctx context.Context) *time.Location { return api.Location(ctx, s) }}
 	go bk.Run(ctx)
 	brief := &ops.Brief{S: s, Root: r, Clock: clk, Secrets: secrets, Runner: runner, HTTP: &http.Client{Timeout: 5 * time.Minute}, Repo: api.Source, Log: logger,

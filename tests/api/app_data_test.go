@@ -288,12 +288,10 @@ func TestBodyNamingAnUnreadFieldIsRefused(t *testing.T) {
 		{"POST", "/v1/omi/state", `{"connected":true,"battery":80,"firmware":"3.0.24","clock_offset_ms":0,"waiting_files":0,"x":1}`, false},
 		{"POST", "/v1/admin/approve", `{"item":"c1","nonce":"n1","at":"2026-11-15T20:00:00Z","x":1}`, true},
 		{"POST", "/v1/admin/skip", `{"item":"c1","nonce":"n2","at":"2026-11-15T20:00:00Z","x":1}`, true},
-		{"POST", "/v1/admin/grant", `{"step":"mail_send dale","nonce":"n3","at":"2026-11-15T20:00:00Z","x":1}`, true},
+		{"POST", "/v1/admin/grant", `{"step":"post dale","nonce":"n3","at":"2026-11-15T20:00:00Z","x":1}`, true},
 		{"POST", "/v1/admin/deploy", `{"item":"u1","nonce":"n4","at":"2026-11-15T20:00:00Z","x":1}`, true},
 		{"POST", "/v1/setup/model", `{"base_url":"","api_key":"k","x":1}`, false},
 		{"POST", "/v1/setup/model/select", `{"provider_id":"p","model":"m","role":"main","x":1}`, false},
-		{"POST", "/v1/setup/mail", `{"imap":"a:1","smtp":"b:2","user":"c","password":"d","x":1}`, false},
-		{"POST", "/v1/setup/calendar", `{"url":"https://example.com/c.ics","x":1}`, false},
 		{"POST", "/v1/setup/storage", `{"bucket":null,"x":1}`, false},
 		{"POST", "/v1/setup/backups", `{"second_disk":"/d","offsite":"","x":1}`, false},
 		{"POST", "/v1/setup/updates", `{"github_token":"","mechanic":"","x":1}`, false},
@@ -346,7 +344,7 @@ func TestTapCarriesItsStretch(t *testing.T) {
 // reporting it.
 func TestOpenFailsLoudly(t *testing.T) {
 	p := pairedServer(t, api.Hooks{})
-	if _, err := p.k.S.DB.Exec(`INSERT INTO drafts(turn, call_id, step, tool, call, payload, shown, state, shown_at) VALUES(1, 'toolu_1', 'mail_send bob@example.test', 'mail_send', '{}', '{}', 'to bob: the culvert invoice', 'waiting', '2026-11-27T10:00:00Z')`); err != nil {
+	if _, err := p.k.S.DB.Exec(`INSERT INTO drafts(turn, call_id, step, tool, call, payload, shown, state, shown_at) VALUES(1, 'toolu_1', 'post bob@example.test', 'post', '{}', '{}', 'to bob: the culvert invoice', 'waiting', '2026-11-27T10:00:00Z')`); err != nil {
 		t.Fatal(err)
 	}
 	if code, out := p.do("GET", "/v1/open", "", false); code != 200 || len(out["drafts"].([]any)) != 1 {

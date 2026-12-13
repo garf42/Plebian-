@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log"
+	"strings"
 	"sync"
 	"time"
 
@@ -21,6 +22,22 @@ type Text struct {
 	Sender         string
 	Text           string
 	At             time.Time // the phone's stamp
+}
+
+// Lines splits a message into heard lines, one per line of text that holds words, each from
+// its sender at its wall time: the lamp counts lines, and a message's lines are its own (the
+// original keeps every byte).
+func Lines(who string, at time.Time, text string) []underlay.Line {
+	var out []underlay.Line
+	for _, l := range strings.Split(text, "\n") {
+		if l = strings.TrimSpace(l); l != "" {
+			out = append(out, underlay.Line{Speaker: who, At: at.UTC().Format(time.RFC3339Nano), Text: l})
+		}
+	}
+	if len(out) == 0 {
+		out = append(out, underlay.Line{Speaker: who, At: at.UTC().Format(time.RFC3339Nano), Text: ""})
+	}
+	return out
 }
 
 // Link is the texts library's interface: pair from Google cookies plus an emoji the owner
