@@ -32,7 +32,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"sort"
 	"strings"
 	"syscall"
@@ -370,7 +369,14 @@ func TestGenerate(t *testing.T) {
 	}
 	defer mfs.Close()
 	cal := ical.New()
-	calS := httptest.NewServer(cal.Handler())
+	// The calendar's Last-Modified is the fixture clock's moment of the last Set: ical stamps
+	// Set with the host clock, which would land a date after the fixture's end in the feed's
+	// cursor. The ETag still decides the conditional (RFC 9110: If-None-Match first).
+	var calModified string
+	calH := cal.Handler()
+	calS := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calH.ServeHTTP(&lastModified{ResponseWriter: w, at: calModified}, r)
+	}))
 	defer calS.Close()
 	gm := texts.New(genUser, genGoogle)
 	tsrv := httptest.NewServer(gm.Handler())
@@ -410,32 +416,36 @@ func TestGenerate(t *testing.T) {
 	}
 	defer stop()
 	waitFor(t, 30*time.Second, "run/api.json", func() bool { _, err := os.Stat(root.APIFile()); return err == nil })
-	var api struct{ Addr string }
+	var served1 struct{ Addr string }
 	b, _ := os.ReadFile(root.APIFile())
-	json.Unmarshal(b, &api)
+	json.Unmarshal(b, &served1)
 	db, err := sql.Open("sqlite", "file:"+root.Store()+"?mode=ro&_pragma=busy_timeout(5000)")
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	c := &genClient{t: t, addr: api.Addr, clk: clk, key: genKey(t)}
+	c := &genClient{t: t, addr: served1.Addr, clk: clk, key: genKey(t)}
 	rec := map[string]any{}
 
-	// Pairing: `plebian pair` makes the code, the phone pairs with its key (POST /v1/pair).
-	pc := exec.Command(root.Bin(), "pair")
-	pc.Env = append(os.Environ(), "PLEBIAN_ROOT="+string(root))
-	po, err := pc.CombinedOutput()
+	// Pairing: v0.1.3's api.NewPairCode makes the code (what `plebian pair` calls, stamped
+	// here with the fixture clock rather than the host's), the phone pairs with its key
+	// (POST /v1/pair).
+	ps, err := store.Open(root.Store(), store.DirBlobs{Dir: root.Blobs()})
 	if err != nil {
-		t.Fatalf("pair: %v %s", err, po)
+		t.Fatal(err)
 	}
-	code := regexp.MustCompile(`Pairing code: (\S+)`).FindSubmatch(po)
+	code, err := api.NewPairCode(ctx, ps, c.now().Format(time.RFC3339Nano))
+	ps.Close()
+	if err != nil {
+		t.Fatalf("pair code: %v", err)
+	}
 	der, _ := x509.MarshalPKIXPublicKey(&c.key.PublicKey)
 	var paired struct {
 		DeviceID string `json:"device_id"`
 		Token    string `json:"token"`
 	}
-	if code == nil || c.do("POST", "/v1/pair", map[string]string{"code": string(code[1]), "public_key": base64.StdEncoding.EncodeToString(der), "name": "fixture phone"}, &paired) != 200 {
-		t.Fatalf("pairing failed: %s", po)
+	if c.do("POST", "/v1/pair", map[string]string{"code": code, "public_key": base64.StdEncoding.EncodeToString(der), "name": "fixture phone"}, &paired) != 200 {
+		t.Fatal("pairing failed")
 	}
 	c.token = paired.Token
 	rec["device"] = map[string]any{"id": paired.DeviceID, "name": "fixture phone", "token": paired.Token, "public_key_der_b64": base64.StdEncoding.EncodeToString(der)}
@@ -474,6 +484,7 @@ func TestGenerate(t *testing.T) {
 		t.Fatal("mail setup")
 	}
 	// Calendar: the gravel delivery, starting within the hour.
+	calModified = now.Add(-time.Hour).Format(http.TimeFormat)
 	cal.Set([]byte("BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Plebian//Fixture//EN\r\nBEGIN:VEVENT\r\nUID:gravel-1@fixture\r\nDTSTAMP:20261120T090000Z\r\n" +
 		"DTSTART:" + now.Add(30*time.Minute).Format("20060102T150405Z") + "\r\nDTEND:" + now.Add(90*time.Minute).Format("20060102T150405Z") +
 		"\r\nSUMMARY:Gravel delivery\r\nLOCATION:the culvert\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"))
@@ -564,6 +575,8 @@ func TestGenerate(t *testing.T) {
 		step(`No such file`, model.Reply{Text: "There is no culvert plan on the box."}),
 		call(`pay the vendor`, "keep", `{"words":"pay the vendor invoice on monday","at":"2026-12-07T15:00:00Z"}`),
 		step(`kept`, model.Reply{Text: "Kept: Monday."}),
+		call(`invoice's pdf`, "lookup", fmt.Sprintf(`{"row":%d}`, invoiceRow)),
+		step(`put out:`, model.Reply{Text: "The invoice's PDF is in the outside folder."}),
 	}, Default: &model.Reply{Text: "Noted."}})
 	f, l := c.say(db, "morning. what's on today?", "The vendor's invoice 1042 came in, and a delivery is on the calendar.")
 	turns["owner_answered"] = span(f, l)
@@ -589,6 +602,10 @@ func TestGenerate(t *testing.T) {
 	turns["failed_step"] = span(f, l)
 	f, l = c.say(db, "remind me to pay the vendor invoice on monday", "Kept: Monday.")
 	turns["kept_order"] = span(f, l)
+	// lookup's row put-out: v0.1.3's feeds.PutOut through the runner's Job{Put} writes the
+	// invoice's attachment under workspace/outside/<row>/.
+	f, l = c.say(db, "put the invoice's pdf in the outside folder", "The invoice's PDF is in the outside folder.")
+	turns["put_out_attachment"] = span(f, l)
 	// A standing grant, signed by the device key (This week's grant circle).
 	grantStep := "text_send c-crew"
 	if st := c.signed("/v1/admin/grant", map[string]any{"step": grantStep}); st != 200 {
@@ -643,12 +660,12 @@ func TestGenerate(t *testing.T) {
 	runner.Wait()
 	db.Close()
 
-	// The workspace's outside folder holds a file (as a put-out attachment once left one),
-	// and the browser's directory a marker; v0.1.3 keeps both under the root.
-	os.MkdirAll(root.P("workspace", "outside", fmt.Sprint(invoiceRow)), 0o755)
-	if err := os.WriteFile(root.P("workspace", "outside", fmt.Sprint(invoiceRow), "invoice.pdf"), attachment(t, root, invoiceRow), 0o644); err != nil {
-		t.Fatal(err)
+	// The put-out file is the runner's, byte-equal to the attachment v0.1.3's parser reads.
+	if got, err := os.ReadFile(root.P("workspace", "outside", fmt.Sprint(invoiceRow), "invoice.pdf")); err != nil || !bytes.Equal(got, attachment(t, root, invoiceRow)) {
+		t.Fatalf("the put-out invoice: %v", err)
 	}
+	// The browser's directory: placed by the generator, not by v0.1.3. v0.1.3 makes it only
+	// in install, with a Chromium bundle this box has none of; it stands in for that directory.
 	os.MkdirAll(root.P("browser", "profile"), 0o700)
 	os.WriteFile(root.P("browser", "MARKER"), []byte("v0.1.3 fixture: the box's browser directory (no Chromium in this fixture)\n"), 0o644)
 
@@ -658,11 +675,34 @@ func TestGenerate(t *testing.T) {
 	rec["cue"] = map[string]any{"words": cue, "lights_heard_row": daleRow, "line": "Can I bring the gravel Wednesday?"}
 	rec["mail_rows"] = map[string]any{"invoice_with_pdf": invoiceRow, "dale": daleRow}
 	rec["clock"] = map[string]any{"start": genStart.Format(time.RFC3339), "end": end.Format(time.RFC3339), "zone": genZone, "running": false}
-	rec["fakes"] = map[string]any{"mail_user": genUser, "mail_password": genMailPw, "google_password": genGoogle, "model_key": genModel, "sub_model_key": genSub, "search_url": "https://search.example/html/?q="}
+	rec["fakes"] = map[string]any{"mail_user": genUser, "mail_password": genMailPw, "google_password": genGoogle, "model_key": genModel, "sub_model_key": genSub, "search_url": "https://search.example/html/?q=",
+		"texts_session": "secrets.json's texts value: a Google Messages session minted by tests/fixtures/texts (the fake Google Messages server) at a loopback port now gone; every key, cookie and token in it is random test material"}
 	b, _ = json.MarshalIndent(rec, "", "  ")
 	os.WriteFile(filepath.Join(out, "gen-record.json"), b, 0o644)
 	kb, _ := x509.MarshalECPrivateKey(c.key)
 	os.WriteFile(filepath.Join(out, "device_key.pem"), pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: kb}), 0o600)
+}
+
+// lastModified replaces a response's Last-Modified with a fixed HTTP date.
+type lastModified struct {
+	http.ResponseWriter
+	at    string
+	wrote bool
+}
+
+func (w *lastModified) WriteHeader(code int) {
+	if !w.wrote && w.at != "" && w.Header().Get("Last-Modified") != "" {
+		w.Header().Set("Last-Modified", w.at)
+	}
+	w.wrote = true
+	w.ResponseWriter.WriteHeader(code)
+}
+
+func (w *lastModified) Write(b []byte) (int, error) {
+	if !w.wrote {
+		w.WriteHeader(200)
+	}
+	return w.ResponseWriter.Write(b)
 }
 
 // jsonStrings are every string a JSON body holds, decoded.
@@ -755,23 +795,23 @@ func TestManifest(t *testing.T) {
 			"config_json": cfg,
 			"config_note": "clock_source and texts_source name loopback ports of the generator's fixtures, gone now: rewrite clock_source to a time fixture before starting; texts_source left as is fails to connect, as a box whose link is down",
 		},
-		"device":       rec["device"],
-		"clock":        rec["clock"],
-		"fakes":        rec["fakes"],
-		"cue":          rec["cue"],
-		"grant_step":   rec["grant_step"],
-		"search_url":   f["search_url"],
-		"secret_names": f["secret_names"],
-		"feeds":        f["feeds"],
-		"standing":     f["standing"],
-		"loops":        f["loops"],
-		"counts":       f["counts"],
-		"turns":        f["turns"],
-		"drafts":       f["drafts"],
+		"device":         rec["device"],
+		"clock":          rec["clock"],
+		"fakes":          rec["fakes"],
+		"cue":            rec["cue"],
+		"grant_step":     rec["grant_step"],
+		"search_url":     f["search_url"],
+		"secret_names":   f["secret_names"],
+		"feeds":          f["feeds"],
+		"standing":       f["standing"],
+		"loops":          f["loops"],
+		"counts":         f["counts"],
+		"turns":          f["turns"],
+		"drafts":         f["drafts"],
 		"owner_messages": f["owner_messages"],
-		"inbounds":     f["inbounds"],
-		"days":         f["days"],
-		"settings_keys": f["settings_keys"],
+		"inbounds":       f["inbounds"],
+		"days":           f["days"],
+		"settings_keys":  f["settings_keys"],
 	}
 	m["device"].(map[string]any)["private_key_file"] = "device_key.pem"
 	// Turn ids by kind: the spans the generator recorded, and every turn by its opener.
@@ -852,6 +892,15 @@ func TestManifest(t *testing.T) {
 	m["tool_bands"] = band
 	m["outside_file"] = fmt.Sprintf("workspace/outside/%v/invoice.pdf", mails["invoice_with_pdf"])
 	m["browser_marker"] = "browser/MARKER"
+	m["placed_by_generator"] = map[string]any{
+		"paths": []string{"browser/MARKER", "browser/profile/"},
+		"note":  "v0.1.3 makes <root>/browser only in install, with a Chromium bundle; these stand in for that directory. Every other file under the root was written by v0.1.3's code (workspace/outside/<row>/ by its runner's put-out)."}
+	m["host_clock_stamps"] = map[string]any{
+		"fields": []string{"secrets/secrets.json texts.tachyon_expiry", "secrets/secrets.json texts.dest_phone_id"},
+		"note":   "tachyon_expiry is libgm's (in v0.1.3) host clock plus the token's TTL; dest_phone_id is the fake Google Messages server's phone id, its host clock in microseconds at start. Both carry the generating host's date, after clock.end; no check should read them as fixture times. Every other stored time is the fixture clock's."}
+	m["not_in_it"] = []string{
+		".browser-stage: v0.1.3's install removes it when it returns, so a box holds one only after an install died mid-way; a test of its removal plants one",
+		"speech/ (no Omi rows: no speech models on the generating box)", "tailscale/", "browser/chromium, browser/node, browser/mcp (no Chromium bundle)"}
 	b, _ = json.MarshalIndent(m, "", "  ")
 	if err := os.WriteFile(filepath.Join(out, "manifest.json"), append(b, '\n'), 0o644); err != nil {
 		t.Fatal(err)
@@ -994,8 +1043,12 @@ func TestVerify(t *testing.T) {
 			SHA256 string `json:"sha256"`
 		}
 		DraftIDsByTool map[string][]int64 `json:"draft_ids_by_tool"`
-		MailWithPDF    struct{ Blob string } `json:"mail_with_pdf"`
-		Cue            struct {
+		MailWithPDF    struct {
+			Row  int64
+			Blob string
+		} `json:"mail_with_pdf"`
+		OutsideFile string `json:"outside_file"`
+		Cue         struct {
 			Words string
 			Lit   int64 `json:"lights_heard_row"`
 			Line  string
@@ -1096,7 +1149,7 @@ func TestVerify(t *testing.T) {
 	}
 	db, _ := json.Marshal(days)
 	t.Logf("days: %.300s", db)
-	req, _ :=http.NewRequest("GET", "http://"+api.Addr+"/v1/blobs/"+man.MailWithPDF.Blob, nil)
+	req, _ := http.NewRequest("GET", "http://"+api.Addr+"/v1/blobs/"+man.MailWithPDF.Blob, nil)
 	req.Header.Set("Authorization", "Bearer "+man.Device.Token)
 	if resp, err := http.DefaultClient.Do(req); err != nil || resp.StatusCode != 200 {
 		t.Errorf("the invoice's original through /v1/blobs: %v %v", err, resp)
@@ -1118,6 +1171,10 @@ func TestVerify(t *testing.T) {
 	t.Logf("replay --verify: %s", bytes.TrimSpace(rb))
 	if err != nil || !bytes.Contains(rb, []byte(`"ok":true`)) {
 		t.Fatalf("replay --verify: %v", err)
+	}
+	// The put-out attachment is in the outside folder, equal to the invoice's PDF.
+	if got, err := os.ReadFile(filepath.Join(string(root), man.OutsideFile)); err != nil || !bytes.Equal(got, attachment(t, root, man.MailWithPDF.Row)) {
+		t.Errorf("outside file %s: %v", man.OutsideFile, err)
 	}
 	s, err := store.Open(root.Store(), store.DirBlobs{Dir: root.Blobs()})
 	if err != nil {
