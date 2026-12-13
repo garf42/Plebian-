@@ -285,12 +285,14 @@ void main() {
       prep?.call(a);
       await t.pumpWidget(host(a, screen(), tuned: still));
       await t.pumpAndSettle();
+      await onView[name]?.call(t);
       final first = tree(t);
       await t.pumpWidget(const SizedBox());
       final b = await model(FakeApi());
       prep?.call(b);
       await t.pumpWidget(host(b, screen(), tuned: still));
       await t.pumpAndSettle();
+      await onView[name]?.call(t);
       expect(tree(t), first);
     });
 
@@ -300,6 +302,7 @@ void main() {
       prep?.call(m);
       await t.pumpWidget(host(m, screen(), tuned: still));
       await t.pumpAndSettle();
+      await onView[name]?.call(t);
       expect(t.takeException(), isNull, reason: 'no overflow');
       for (final e in find.byType(Act).evaluate().toList()) {
         await t.ensureVisible(find.byWidget(e.widget));

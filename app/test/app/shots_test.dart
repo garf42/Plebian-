@@ -64,11 +64,14 @@ void main() {
       ..setTab(4)
       ..toggleSection('feeds')
       ..toggleSection('spend')),
+    'settings-claude': (() => const Shell(), (m) => m
+      ..setTab(4)
+      ..toggleSection('claude')),
     'pair': (() => PairPage(onPaired: (_) {}), null),
     'chat-2x': (() => const Shell(), null),
     'settings-2x': (() => const Shell(), (m) {
       m.setTab(4);
-      for (final s in const ['proposals', 'model', 'pair', 'feeds', 'system', 'spend']) {
+      for (final s in const ['proposals', 'model', 'pair', 'feeds', 'claude', 'system', 'spend']) {
         m.toggleSection(s);
       }
     }),

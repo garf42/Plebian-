@@ -11,6 +11,7 @@ import 'package:plebian/strings.dart';
 import 'package:plebian/ui/admin.dart';
 import 'package:plebian/ui/kit.dart';
 import 'package:plebian/ui/parts.dart';
+import 'package:plebian/ui/shell.dart';
 
 import '../support/fake_node.dart';
 import '../support/fakes.dart';
@@ -70,6 +71,26 @@ void main() {
       await t.pumpWidget(host(m, PairPage(onPaired: (_) {}), tuned: still, node: PhoneNode.held(fake, m.vault, (_) async {})));
       await t.pumpAndSettle();
       expect(rows, findsNWidgets(n), reason: '$exp');
+    }
+  });
+
+  testWidgets("the box key's expiry shows, with its date, only while the pair card carries one", (t) async {
+    phone(t);
+    final row = find.byWidgetPredicate((x) => x is Lab && x.text == S.boxKeyExpires);
+    for (final (exp, n) in [(null, 0), ('2027-05-14T09:00:00Z', 1)]) {
+      final routes = fixtures();
+      for (final c in ((routes['GET /v1/setup']! as Map)['cards'] as List).cast<Map>()) {
+        if (c['id'] == 'pair') exp == null ? c.remove('box_key_expires') : c['box_key_expires'] = exp;
+      }
+      final m = await model(FakeApi(routes));
+      m
+        ..setTab(4)
+        ..toggleSection('pair');
+      await t.pumpWidget(const SizedBox());
+      await t.pumpWidget(host(m, const Shell(), tuned: still));
+      await t.pumpAndSettle();
+      expect(row, findsNWidgets(n), reason: '$exp');
+      if (exp != null) expect(find.text(longDate(DateTime.parse(exp).toLocal()).toUpperCase()), findsOneWidget);
     }
   });
 

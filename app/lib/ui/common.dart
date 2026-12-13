@@ -395,7 +395,7 @@ class EventItem extends StatelessWidget {
           id: key,
           mine: mine,
           text: text,
-          stamp: at,
+          stamp: sourced(at, e),
           quote: mine ? quoteOn(Quote.from(e['quote'])) : null,
           onTap: () => quoteAndGo(context, 'line', id, text, who: mine ? S.you : S.plebian, when: at, tone: mine ? Kind.orange : Kind.clear),
           onLongPress: tap,

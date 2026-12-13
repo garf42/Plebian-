@@ -31,13 +31,18 @@ void main() {
     phone(t);
     final routes = fixtures();
     for (final c in (routes['GET /v1/setup'] as Map)['cards'] as List) {
-      if ((c as Map)['id'] == 'texts') c['status'] = 'emoji 🦊';
+      // The card's status word while Google waits on the tap, and the emoji it carries (api-door).
+      if ((c as Map)['id'] == 'texts') {
+        c
+          ..['status'] = 'emoji'
+          ..['emoji'] = '🦊';
+      }
     }
     final m = await model(FakeApi(routes));
     screens['Settings, open']!.$2!(m);
     await t.pumpWidget(host(m, screens['Settings, open']!.$1(), tuned: still));
     await t.pumpAndSettle();
     await expandAll(t);
-    expect(find.textContaining('🦊'), findsWidgets);
+    expect(find.text('EMOJI${S.dot}🦊'), findsOneWidget);
   });
 }

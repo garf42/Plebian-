@@ -102,9 +102,18 @@ void main() {
       prep?.call(m);
       await t.pumpWidget(host(m, screen(), tuned: still));
       await t.pumpAndSettle();
+      await onView[name]?.call(t);
+      // The server's own words the screen's door card was given (its status and URL) and the
+      // door's answer: data, not the app's.
+      final api = m.api as FakeApi;
+      final door = [
+        for (final c in ((api.routes['GET /v1/setup']! as Map)['cards'] as List).cast<Map>())
+          if (c['id'] == 'door') ...c.values.whereType<String>(),
+        ...(api.routes['POST /v1/admin/door']! as Map).values.whereType<String>(),
+      ];
       for (final w in t.widgetList<Text>(find.byType(Text))) {
         var rest = (w.data ?? w.textSpan?.toPlainText() ?? '').toLowerCase();
-        for (final k in known) {
+        for (final k in [...door.where((d) => d.isNotEmpty), ...known]) {
           rest = rest.replaceAll(k.toLowerCase(), ' ');
         }
         rest = rest.replaceAll(RegExp(r'\d+(\.\d+)*'), '').replaceAll(RegExp(r'[\s·:%–\-↳/]'), '');

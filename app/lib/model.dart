@@ -10,6 +10,7 @@ import 'api.dart';
 import 'device/transport.dart';
 import 'link.dart';
 import 'services.dart';
+import 'strings.dart';
 
 class Quote {
   const Quote(this.kind, this.id, this.text, {this.who = '', this.when = '', this.tone = 'clear'});
@@ -200,7 +201,7 @@ class AppModel extends ChangeNotifier {
     return [
       for (final (b, w) in [
         for (final a in _awaiting) (a, null),
-        for (final (e, w) in [for (final e in link.outbox.items) (e, 'queued'), for (final e in link.outbox.refused) (e, 'refused')])
+        for (final (e, w) in [for (final e in link.outbox.items) (e, S.queued), for (final e in link.outbox.refused) (e, S.refused)])
           if (e['path'] == '/v1/messages') (e['body'] as Json, w),
       ])
         if (!echoed.contains('${b['client_msg_id']}')) ('${b['client_msg_id']}', b['text'] as String, Quote.from(b['quote']), w),

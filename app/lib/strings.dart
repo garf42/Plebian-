@@ -37,7 +37,6 @@ abstract final class S {
   static const tap = 'tap';
   static const tapped = 'tapped';
   static const tapsCount = 'taps';
-  static const openCount = 'open';
   static const messages = 'messages';
   static const you = 'you';
   static const viaOmi = 'Omi';
@@ -73,7 +72,6 @@ abstract final class S {
   static const note = 'Note';
   static const notePh = 'note';
   static const saveNote = 'Save note';
-  static const removeNote = 'Remove note';
 
   static const battery = 'Battery';
   static const firmware = 'Firmware';
@@ -139,6 +137,16 @@ abstract final class S {
   static const control = 'Control';
   static const controlPh = 'control';
   static const join = 'Join';
+  static const boxKeyExpires = 'Box key expires';
+
+  // The door (Settings → Claude; conventions: the Claude card), and the source a message
+  // through it carries on its STAMP line.
+  static const claude = 'Claude';
+  static const status = 'Status';
+  static const revoke = 'Revoke';
+  static const copy = 'Copy';
+  static const url = 'URL';
+  static const token = 'Token';
 
   static const weekdays = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
   static const dows = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
@@ -149,14 +157,15 @@ abstract final class S {
   static const all = <String>[
     plebian, wordmark, menu, chat, journal, tasks, omi, settings, openTasks, back, open, close, live, syncing, outOfRange, charging,
     unreachable, queued, refused, days, taps, showDays, showTaps, search, searchPh, heard, heardTitle, said, tap, tapped,
-    tapsCount, openCount, messages, you, viaOmi, viaApp, message, messagePh, send, removeQuote, discuss, answer, pending,
+    tapsCount, messages, you, viaOmi, viaApp, message, messagePh, send, removeQuote, discuss, answer, pending,
     approved, denied, placed, dropped, failed, question, draft, kept, breakage, security, idea, replay, asDrafted,
-    changed, turnedDown, play, pause, note, notePh, saveNote, removeNote, battery, firmware, waiting, pendants, install, installing, proposals,
+    changed, turnedDown, play, pause, note, notePh, saveNote, battery, firmware, waiting, pendants, install, installing, proposals,
     archive, approve, deny, deploy, model, pair, paired, feeds, system, spend, tokensIn, tokensOut, cached, answered,
     server, texts, storage, backup, backups, restore, updates, gb, daysUnit, thousand, connect, save, change, code, codePh, scanCode,
     endpoint, key, bucket, secret, region, secondDisk, offsite, githubToken, mechanic,
     backupKey, cookies, roleMain, roleSub, roleStandIn, roleFallback,
-    tailnet, joined, joining, notJoined, keyExpired, phoneKeyExpires, control, controlPh, join,
+    tailnet, joined, joining, notJoined, keyExpired, phoneKeyExpires, control, controlPh, join, boxKeyExpires,
+    claude, status, revoke, copy, url, token,
     ...weekdays, ...dows, ...months, dot, none,
   ];
 }

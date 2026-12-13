@@ -46,7 +46,8 @@ class FakeSock implements Sock {
 }
 
 class FakeApi implements Api {
-  FakeApi([Map<String, Object?>? routes]) : routes = routes ?? fixtures();
+  // Its own map of the routes, so what a test or the door changes in it stays in this fake.
+  FakeApi([Map<String, Object?>? routes]) : routes = {...routes ?? fixtures()};
   final Map<String, Object?> routes;
   final calls = <Call>[];
   final socks = <String, FakeSock>{};
@@ -86,6 +87,7 @@ class FakeApi implements Api {
     calls.add(Call(method, path, raw ?? json, headers));
     if (path == '/v1/audio/files') return (onFile ?? (b) => {'sha256': sha256Hex(b)})(raw!);
     if (path == '/v1/omi/state' && !routes.containsKey('$method $path')) return omiKept(json! as Json);
+    if (path == '/v1/admin/door') return _door('${((raw == null ? json : jsonDecode(utf8.decode(raw))) as Map?)?['door']}');
     final r = routes['$method $path'];
     return r == null ? {'ok': true} : jsonDecode(jsonEncode(r));
   }
@@ -115,6 +117,24 @@ class FakeApi implements Api {
   }
 
   List<Call> sent(String path) => [for (final c in calls) if (c.path == path) c];
+
+  /// The door as the server keeps it (api-door): open answers the URL and a token once and
+  /// lists the door connected with its URL; close answers nothing and lists it not connected.
+  Object? _door(String act) {
+    setDoor(this, act == 'open' ? {'status': 'connected', 'url': doorUrl} : {'status': 'not connected'});
+    return act == 'open' ? jsonDecode(jsonEncode(routes['POST /v1/admin/door'])) : <String, dynamic>{};
+  }
+}
+
+/// The server's door card as [door] gives it (its id and required kept), every other card as it was.
+void setDoor(FakeApi api, Map<String, Object?> door) {
+  final setup = api.routes['GET /v1/setup']! as Map;
+  api.routes['GET /v1/setup'] = {
+    ...setup,
+    'cards': [
+      for (final c in setup['cards'] as List) (c as Map)['id'] == 'door' ? {'id': 'door', 'required': false, ...door} : c,
+    ],
+  };
 }
 
 /// POST /v1/omi/state's answer as the server gives it (server/audio OmiState): the report kept

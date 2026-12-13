@@ -2,6 +2,7 @@
 // feeds, system, spend), and first-run pairing.
 import 'dart:async';
 
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 
@@ -230,25 +231,33 @@ class SettingsPane extends StatelessWidget {
         final health = (w['health'] as Json?) ?? const {};
         final spend = (w['spend'] as List? ?? const []).cast<Json>();
         return Loaded('/v1/setup', builder: (c, s) {
+          // Only the cards the server lists are drawn (G314): a server of another version
+          // draws nothing it does not serve.
           final cards = {for (final card in (s['cards'] as List? ?? const []).cast<Json>()) card['id'] as String: card};
           String status(String id) => '${cards[id]?['status'] ?? ''}';
+          final boxKey = when(cards['pair']?['box_key_expires'])?.toLocal();
           return Pane(children: [
             _Proposals(brief),
             section('model', S.model, () => [_StatusRow(S.model, status('model')), _Model(cards['model'] ?? const {})]),
             section('pair', S.pair, () => [
                   _StatusRow(S.paired, status('pair')),
+                  if (boxKey != null) KV([(S.boxKeyExpires, Stamp(longDate(boxKey)))]),
                   if (Pairing.of(c)?.node?.node != null) const _Tailnet(nested: true),
                   const _PairField(nested: true),
                 ]),
-            section('feeds', S.feeds, () => [
-                  KV([
-                    (_names['texts']!, () {
-                      final (words, t) = splitTime(status('texts'));
-                      return Val(words, stamp: t);
-                    }()),
+            if (cards.containsKey('texts'))
+              section('feeds', S.feeds, () => [
+                    KV([
+                      (_names['texts']!, () {
+                        final (words, t) = splitTime(status('texts'));
+                        // The emoji Google asks the owner to tap on the phone, drawn as the card carries it.
+                        final emoji = '${cards['texts']?['emoji'] ?? ''}';
+                        return Val(emoji.isEmpty ? words : '$words${S.dot}$emoji', stamp: t);
+                      }()),
+                    ]),
+                    const _SetupForm('texts'),
                   ]),
-                  const _SetupForm('texts'),
-                ]),
+            if (cards['door'] case final door?) section('claude', S.claude, () => [_Door(door)]),
             section('system', S.system, () {
               final disk = health['disk'] is Json ? health['disk'] as Json : null;
               final model = health['model'] is Json ? health['model'] as Json : null;
@@ -267,7 +276,7 @@ class SettingsPane extends StatelessWidget {
                   ),
                   (S.backup, Val(backup, stamp: backupAt)),
                   (S.restore, Val(restore, stamp: restoreAt)),
-                  (S.updates, Lab(status('updates'))),
+                  if (cards.containsKey('updates')) (S.updates, Lab(status('updates'))),
                   if (model != null)
                     (
                       S.model,
@@ -276,7 +285,8 @@ class SettingsPane extends StatelessWidget {
                           : Val(S.answered, stamp: splitTime(model['last_answer']).$2)
                     ),
                 ]),
-                for (final id in const ['storage', 'backups', 'updates']) _SetupForm(id),
+                for (final id in const ['storage', 'backups', 'updates'])
+                  if (cards.containsKey(id)) _SetupForm(id),
               ];
             }),
             section('spend', S.spend, textEnd: true, () {
@@ -672,6 +682,80 @@ class _SetupFormState extends State<_SetupForm> {
   }
 }
 
+/// The door (PL-10, conventions: the Claude card): its status from the `door` card; not
+/// open, a circle that opens it; open, its URL with copy and a circle that revokes it. Both
+/// circles are signed with the device key, the act named in the signed body (AG-10). The
+/// token the open answers is drawn here, with copy, until the owner leaves the card, and
+/// kept nowhere else: not in the vault, the outbox, the model or any file, and never read
+/// from the server again (G294).
+class _Door extends StatefulWidget {
+  const _Door(this.card);
+  final Json card;
+  @override
+  State<_Door> createState() => _DoorState();
+}
+
+class _DoorState extends State<_Door> {
+  /// What the open answered: the URL, and the token, which no one sees again.
+  String? _url, _token;
+
+  /// The last circle's refusal, or that the box was unreachable.
+  String? _status;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // The page left, or another pushed over it: the token goes.
+    if (!Shown.of(context) || ModalRoute.of(context)?.isCurrent == false) _url = _token = null;
+  }
+
+  Future<void> _act(String door) async {
+    final m = AppModel.of(context);
+    try {
+      final r = await signed(m.api, m.signer, '/v1/admin/door', {'door': door});
+      if (!mounted) return;
+      setState(() {
+        _status = null;
+        final answer = door == 'open' && r is Json ? r : const <String, dynamic>{};
+        _url = answer['url'] as String?;
+        _token = answer['token'] as String?;
+      });
+    } on ApiError catch (e) {
+      if (mounted) setState(() => _status = '${S.refused} ${e.status}');
+    } catch (_) {
+      if (mounted) setState(() => _status = S.unreachable);
+    }
+    m.refresh();
+  }
+
+  /// A row of TEXT as written (its case carries meaning) and its copy circle (conventions:
+  /// the stamp row doubles as the action row).
+  Widget _copyRow(String text, String what) => Padding(
+        padding: const EdgeInsets.only(left: G.inner),
+        child: Row(spacing: G.inner, children: [
+          Expanded(child: Body(text)),
+          Disc(Glyph.check, label: '${S.copy}: $what', onTap: () => Clipboard.setData(ClipboardData(text: text))),
+        ]),
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    final url = _url ?? widget.card['url'] as String?;
+    final open = url != null && url.isNotEmpty;
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, spacing: G.rim, children: [
+      Row(spacing: G.inner, children: [
+        Expanded(child: KV([(S.status, Lab('${widget.card['status'] ?? ''}'))])),
+        open
+            ? Disc(Glyph.x, label: '${S.revoke}: ${S.claude}', onTap: () => _act('close'))
+            : Disc(Glyph.check, label: '${S.connect}: ${S.claude}', onTap: () => _act('open')),
+      ]),
+      if (open) _copyRow(url, S.url),
+      if (_token case final token?) _copyRow(token, S.token.toLowerCase()),
+      if (_status != null) Padding(padding: const EdgeInsets.symmetric(horizontal: G.inner), child: Lab(_status!)),
+    ]);
+  }
+}
+
 // --- Pairing -----------------------------------------------------------------------------
 
 /// What pairing needs, available before there is a server to talk to.
@@ -800,7 +884,7 @@ class _TailnetState extends State<_Tailnet> {
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, spacing: G.rim, children: [
       KV(inset: widget.nested ? G.inner : G.inset, [
         (S.tailnet, Lab(word)),
-        if (exp != null) (S.phoneKeyExpires, Stamp('${S.months[exp.month - 1]} ${exp.day} ${exp.year}')),
+        if (exp != null) (S.phoneKeyExpires, Stamp(longDate(exp))),
       ]),
       if (word != S.joined && word != S.joining)
         Field(
