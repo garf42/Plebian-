@@ -235,6 +235,35 @@ func TestLoginPath(t *testing.T) {
 	}
 }
 
+// The test tailnet as A27 runs it for an emulator (cmd/testnet -auth -host): the login
+// URL names the phone's name for the host, a GET of it signs the node in, as the phone's
+// browser does, and the DERP region still serves a node that reaches it by 127.0.0.1.
+// Here "localhost" stands in for the emulator's 10.0.2.2.
+func TestLoginByBrowser(t *testing.T) {
+	tn := testnet.StartWith(t, testnet.Options{RequireAuth: true, Host: "localhost", Dir: t.TempDir()})
+	if got := len(tn.Control.DERPMap.Regions[1].Nodes); got != 2 {
+		t.Fatalf("DERP nodes: %d", got)
+	}
+	dir := t.TempDir()
+	c := Config{Dir: filepath.Join(dir, "state"), Hostname: "phone", Control: tn.Control.BaseURL(),
+		Sockets: filepath.Join(dir, "sockets"), Target: tn.Box}
+	t.Cleanup(stop)
+	if err := start(c); err != nil {
+		t.Fatal(err)
+	}
+	s := waitFor(t, "a login URL in status", func(s Status) bool { return s.Login != "" })
+	if !strings.HasPrefix(s.Login, "http://localhost:") {
+		t.Fatalf("login URL %q does not name the phone's host", s.Login)
+	}
+	r, err := http.Get(s.Login)
+	if err != nil || r.StatusCode != http.StatusOK {
+		t.Fatalf("GET %s: %v %v", s.Login, r, err)
+	}
+	r.Body.Close()
+	waitFor(t, "running after the browser's sign-in", running)
+	forwarded(t, c, "/echo/1")
+}
+
 // hostNetwork is this host's interfaces in setInterfaces' form, as the Kotlin side
 // sends the phone's.
 func hostNetwork(t *testing.T) []byte {
