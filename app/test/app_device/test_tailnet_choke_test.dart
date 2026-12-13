@@ -86,7 +86,8 @@ void main() {
     expect(heard, ['node /v1/status', 'node /v1/messages', 'node /v1/blobs/b', 'node /v1/events', 'node /v1/audio']);
   });
 
-  test('before the node runs, calls take the OS route only where a VPN routes the box', () async {
+  // Only where a phone VPN (the Tailscale app) routes the box; otherwise the call fails at once.
+  test('before the node runs, calls take the OS route', () async {
     final none = HttpApi(Uri.parse('http://$_box:8080'), 't'); // no socket for :8080 yet
     final sw = Stopwatch()..start();
     await expectLater(watched(() => none.get('/v1/status')), throwsA(isA<SocketException>()));
@@ -98,16 +99,20 @@ void main() {
     expect(heard, ['os /v1/status', 'os /v1/messages', 'os /v1/blobs/b', 'os /v1/events', 'os /v1/audio']);
   });
 
-  test('the node forwards only to the box the pairing link names, and the pairing call goes through the node', () async {
+  test('the pairing call goes through the node', () async {
     final vault = MemoryVault();
     await watched(() => pair(vault, FakeSigner(), Uri.parse('http://$_box'), 'c', node: p));
-    expect(node.targets, ['$_box:80']);
     expect(heard, ['node /v1/pair']);
     expect(tcp, isEmpty);
     expect(await vault.read('token'), 't');
+  });
 
+  test('the node forwards only to the box the pairing link names', () async {
+    node.targets.clear();
+    await pair(MemoryVault(), FakeSigner(), Uri.parse('http://$_box'), 'c', node: p);
+    expect(node.targets, ['$_box:80']);
     // a box at another kind of address leaves the node as it is
-    await pair(vault, FakeSigner(), Uri.parse('http://127.0.0.1:${viaOs.port}'), 'c', node: p);
+    await pair(MemoryVault(), FakeSigner(), Uri.parse('http://127.0.0.1:${viaOs.port}'), 'c', node: p);
     expect(node.targets, ['$_box:80']);
     for (final other in ['http://10.0.2.2:8080', 'http://192.168.1.5:8080', 'http://localhost:8080']) {
       expect(PhoneNode.target(Uri.parse(other)), isNull, reason: other);
