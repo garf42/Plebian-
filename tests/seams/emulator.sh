@@ -13,8 +13,8 @@ defines=(--dart-define=PLEBIAN_COMMIT="$GITHUB_SHA" --dart-define=SEAMS=true
 	--dart-define=MODEL="$MODEL" --dart-define=MODEL_KEY="$MODEL_KEY"
 	--dart-define=OMI_SEAM_SIM="$OMI_SEAM_SIM" --dart-define=SEAM_SERVER="$SEAM_SERVER" --dart-define=SEAM_PAIR_CODE="$SEAM_PAIR_CODE"
 	--dart-define=KEY_PAIR_CODE="$KEY_PAIR_CODE"
-	--dart-define=TAILNET_CONTROL="$TAILNET_CONTROL" --dart-define=TAILNET_BOX="$TAILNET_BOX" --dart-define=TAILNET_PAIR_CODE="$TAILNET_PAIR_CODE"
-	--dart-define=TAILNET_OMI_SIM="$TAILNET_OMI_SIM" --dart-define=TAILNET_MODEL="$TAILNET_MODEL" --dart-define=TAILNET_MODEL_KEY="$TAILNET_MODEL_KEY")
+	--dart-define=TAILNET_CONTROL="${TAILNET_CONTROL:-}" --dart-define=TAILNET_BOX="${TAILNET_BOX:-}" --dart-define=TAILNET_PAIR_CODE="${TAILNET_PAIR_CODE:-}"
+	--dart-define=TAILNET_OMI_SIM="${TAILNET_OMI_SIM:-}" --dart-define=TAILNET_MODEL="${TAILNET_MODEL:-}" --dart-define=TAILNET_MODEL_KEY="${TAILNET_MODEL_KEY:-}")
 cd app || exit 1
 flutter test integration_test/skeleton_test.dart integration_test/device_seam_test.dart integration_test/tailnet_test.dart integration_test/platform_probe_test.dart -d emulator-5554 "${defines[@]}"
 tests=$?

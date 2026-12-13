@@ -78,9 +78,10 @@ addr=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["addr"])'
 # server as this host reaches it, then its tailnet address (api.json "tailnet") awaited.
 api() { python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get(sys.argv[2], ""))' "$root/run/api.json" "$1" 2>/dev/null || true; }
 if [ -n "${TAILNET_CONTROL:-}" ]; then
-	signed=""
+	# Bounded by tests/acceptance/tailnet_test.go's joinWait (60 s).
+	signed="" joined=$((SECONDS + 60))
 	while [ -z "$(api tailnet)" ]; do
-		kill -0 "${pids[-1]}" 2>/dev/null || { echo "$dir/serve.log:" >&2 && cat "$dir/serve.log" >&2 && exit 1; }
+		{ kill -0 "${pids[-1]}" 2>/dev/null && [ $SECONDS -lt $joined ]; } || { echo "$dir/serve.log:" >&2 && cat "$dir/serve.log" >&2 && exit 1; }
 		login=$(api login)
 		if [ -n "$login" ] && [ "$login" != "$signed" ]; then
 			curl -sSf -o /dev/null "$TAILNET_CONTROL/auth/${login##*/auth/}" && signed=$login
