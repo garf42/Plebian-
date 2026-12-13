@@ -53,6 +53,10 @@ type Runner struct {
 	Workspace string // <root>/workspace
 	Outside   string // <root>/workspace/outside
 	Bwrap     string // path to bwrap
+	// socket is the directory of the socket Serve accepts jobs on, hidden from every job:
+	// a pathname socket connects across network namespaces and through a read-only bind,
+	// so a job that saw it could hand its own runner a networked job (G298).
+	socket string
 }
 
 // Args builds the bubblewrap command line for a job.
@@ -67,6 +71,14 @@ func (r *Runner) Args(j Job) []string {
 			hidden = append(hidden, p)
 		}
 	}
+	// The runner's socket directory: hidden before the binds when the workspace lies inside
+	// it, so the workspace is bound over the tmpfs, and after them otherwise, so no bind of a
+	// folder holding it shows it again.
+	early := r.socket != "" && Within(r.socket, r.Workspace)
+	if early {
+		a = append(a, "--tmpfs", r.socket)
+		hidden = append(hidden, r.socket)
+	}
 	marked := j.Network || j.Outside
 	switch {
 	case j.Write && !marked:
@@ -77,6 +89,10 @@ func (r *Runner) Args(j Job) []string {
 		a = append(a, "--ro-bind", r.Workspace, r.Workspace, "--ro-bind", r.Outside, r.Outside)
 	default:
 		a = append(a, "--ro-bind", r.Workspace, r.Workspace, "--tmpfs", r.Outside, "--remount-ro", r.Outside)
+	}
+	if r.socket != "" && !early {
+		a = append(a, "--tmpfs", r.socket)
+		hidden = append(hidden, r.socket)
 	}
 	for _, p := range hidden {
 		a = append(a, "--remount-ro", p)
@@ -183,10 +199,15 @@ func (l *limited) Write(p []byte) (int, error) {
 }
 
 // Serve accepts jobs on the runner's socket, one JSON request and one JSON answer per
-// connection. Only the server (through the tools group) can reach the socket. A job
-// whose client closes its side (the call stopped, or the server is gone) is stopped, and
-// answered once its processes are gone.
+// connection. Only the server (through the tools group) can reach the socket, and no job
+// sees its directory. A job whose client closes its side (the call stopped, or the server
+// is gone) is stopped, and answered once its processes are gone.
 func (r *Runner) Serve(ctx context.Context, ln net.Listener) error {
+	if a, ok := ln.Addr().(*net.UnixAddr); ok && a.Name != "" && a.Name[0] != '@' {
+		rr := *r
+		rr.socket = filepath.Dir(a.Name)
+		r = &rr
+	}
 	go func() { <-ctx.Done(); ln.Close() }()
 	for {
 		c, err := ln.Accept()
