@@ -123,7 +123,7 @@ func (a *Server) events(w http.ResponseWriter, r *http.Request, _ string) {
 	sub, cancel := a.S.Hub.Subscribe()
 	defer cancel()
 	for {
-		evs, err := a.S.EventsAfter(ctx, after, 500)
+		evs, err := a.S.EventsAfter(ctx, after, store.EventsPage)
 		if err != nil {
 			return
 		}
@@ -137,7 +137,7 @@ func (a *Server) events(w http.ResponseWriter, r *http.Request, _ string) {
 			}
 			after = e.ID
 		}
-		if len(evs) == 500 {
+		if len(evs) == store.EventsPage {
 			continue
 		}
 		select {
