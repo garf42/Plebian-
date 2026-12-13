@@ -1,20 +1,27 @@
 # node: n.api
 
-spec: PL-01 … PL-09 (what each screen reads and writes); AG-05 (owner channel, egress); AG-09 (pairing, listener)
+spec: PL-01 … PL-08, PL-10 (what each screen reads and writes); AG-05 (owner channel, device-key only, ingress, egress); AG-06 (health); AG-09 (pairing, listener, version skew); AG-10 (the door's listener, its signed action, its card, its certificate, tailnet keys)
 
 ## assume
 [BINDING] origin: specified
 - in: n.loop — thread events, drafts, questions, owner-facing messages, notifications
 - in: n.store — read access for projections: day pages, journal, taps, open items, search with per-body counts
-- in: n.app — owner messages, audio frames and offline files, taps and notes, signed admin actions, wheel input
+- in: n.app — owner messages, audio frames and offline files, taps and notes, signed admin actions (approve, skip, deploy, the door's open and close)
 - in: n.audio — speech seconds per minute as audio arrives; each offline file's sha256 once it is durable in the blob store
+- in: n.door — the door's handler for its listener; the door's status and URL for its card; the token minted on `open`, answered once
 
 ## guarantee
 [BINDING] origin: specified
-- out: an authenticated API and event stream for the app; owner messages delivered to n.loop as the only owner channel; audio and taps delivered to n.audio; admin actions verified against the device key before they reach anything
-- listens only on its own tailnet address (Tailscale's embedded library, state under the root) and a free localhost port; until the tailnet sign-in completes (and in CI) it serves on localhost alone
+- out: an authenticated API and event stream for the app; the phone's owner messages delivered to n.loop, each with its device; audio and taps delivered to n.audio; admin actions verified against the device key before they reach anything; to n.door, a listener serving the door's handler alone, and the door's open and close once verified
+- the API listens only on its own tailnet address (Tailscale's embedded library, state under the root; HTTP's 80) and a free localhost port; until the tailnet sign-in completes (and in CI) it serves on localhost alone
+- the door's listener is Funnel's public 443 on the same tsnet (`ListenFunnel("tcp", ":443", FunnelOnly())`), serving the door's handler and nothing else: that handler is not the API's mux and shares no route with it; it exists only while an unrevoked door exists, opened on `open` and at start when one exists, closed on `close`; with the tailnet off it is a free localhost port, plain HTTP, the same handler; its URL `https://<the node's first certificate domain>/mcp` is written to `run/api.json` beside the API's; a tailnet that refuses Funnel (`HTTPS must be enabled`, `"funnel" node attribute not set`) puts its reason on the door's card as a status and changes nothing else; a Headscale tailnet has no Funnel and so no door (G296)
 - an unpaired client receives nothing and changes nothing, but for two acts: reading the version endpoint (the commit and version the server was built from, nothing of the store) and redeeming a one-time pairing code that is still good, which registers its device key and returns its token (A02); a code is good once
-- admin actions (standing grants, deploys) require a signature from a paired device key; a bearer token alone is refused
+- admin actions (approve, skip, deploy, the door's open and close) require a signature from a paired device's key over the body; a bearer token alone is refused; the door's act is named in its body, `POST /v1/admin/door` `{"door": "open" | "close", "nonce", "at"}`; `open` answers `{url, token}` once; a door's token authenticates on no route of the API
+- `GET /v1/setup` lists the cards the server has: the door's card carries its status and URL, never its token; no card for mail, calendar, search or the browser; a route the server lacks (a setup card's or a page's an older app calls) answers as any unknown route does; new event fields are additive (G314)
+- the `message` event and the thread and day-page rows of a door message carry `via: "door"`
+- the door's certificate: the server asks tsnet for the Funnel name's certificate pair itself (`LocalClient.CertPair`) on a tick it already keeps, since a Funnel-only listener gets no background renewal at the pinned version; a renewal that fails is a status on the door's card and one notification (G302)
+- tailnet keys: the server reads its own node's key expiry and the paired phone node's from the netmap; a finite expiry is shown as a date in Settings and raised once through the notification, and stays open until the expiry is gone (G303)
+- the week's health lists each feed that lands (the Omi, texts) with its last landing; a feed's row left by an older store whose feed lands nothing is not listed
 - projections are pure functions of the store: replaying them on a copy gives identical bytes; pages cut at 4 am in the owner's time zone
 - a version endpoint reports the commit the server was built from
 - the event stream carries notifications for every message the agent starts, and the ribbon's live speech minutes
@@ -24,7 +31,7 @@ spec: PL-01 … PL-09 (what each screen reads and writes); AG-05 (owner channel,
 ## oracle
 type: relational
 risk: semantic
-fixtures: `tests/api/`; scenarios A02, A03, A14
+fixtures: `tests/api/`; scenarios A02, A03, A21, A25, A26, A28
 
 ## metamorphic relations
 [BINDING] origin: specified
@@ -32,10 +39,6 @@ fixtures: `tests/api/`; scenarios A02, A03, A14
 - MR-2: change the owner's time zone ⇒ only page cut points move
 
 ## demons
-- D1: accepts a standing grant with a bearer token alone
-  kill_test: tests/api/grant_test.go TestGrantRequiresSignature
-  negative_check: seen red (2026-11-27) — grant_test.go:66: a grant with a bearer token alone answered 200 and ran [grant]
-  status: killed
 - D2: listens on every interface
   kill_test: tests/acceptance A01 (tests/demons/n.api-D2.patch)
   negative_check: seen red (2026-11-27, demons run 45982484950) — listens_localhost_only: listens on *:44049
@@ -128,6 +131,50 @@ fixtures: `tests/api/`; scenarios A02, A03, A14
   kill_test: tests/api/firmware_test.go TestFirmwareOfferedOnlyToANamedBootloader, TestFirmwareServedAsTheReleaseCarries
   negative_check: seen red (2026-12-08, TMPDIR=/tmp/gt TZ=UTC go test -count=1 -p 2 -run 'Firmware|Release' ./tests/api/, in a copy of the tracked tree) — firmwareImage passing `func(*firmware.Package) bool { return true }` in named(r)'s place: "firmware_test.go:227: no parameter (an older app): GET /v1/firmware/images/0 answered 200 \"application/octet-stream\" 75 bytes, want the no-package answer 404 \"text/plain; charset=utf-8\" \"\\n\"", the same for the empty, unnamed, uppercase, short, long, spaced, all-zero and bootloader_sha256 requests (nine), TestFirmwareOfferedOnlyToANamedBootloader alone; firmwareImage refusing every request (`return false` there): TestFirmwareServedAsTheReleaseCarries alone, "firmware_test.go:191: image 0 for 2a5e4a34…5603: 404, 1 bytes"; green unmutated
   status: killed
+- D25: the door's open or close is taken with a bearer token alone, or a signed body of another action (an approve's) posted to `/v1/admin/door` opens the door, since the signature covers the body and the act is read from the path
+  kill_test: tests/api/door_test.go TestDoorActionSigned
+  negative_check: pending
+  status: open
+- D26: the Funnel listener is handed the API's handler (srv.Handler()), so every /v1 route answers on the public internet to a device's token
+  kill_test: tests/api/door_test.go TestDoorListenerServesOnlyTheDoor
+  negative_check: pending
+  status: open
+- D27: the Funnel listener opens at every start, whether or not an unrevoked door exists, or stays open after `close`
+  kill_test: tests/api/door_test.go TestDoorListenerOnlyWhileOpen
+  negative_check: pending
+  status: open
+- D28: the door's certificate is left to tsnet's background renewal, which a Funnel-only listener does not get at the pinned version, so the door stops answering when the certificate lapses
+  kill_test: tests/api/door_test.go TestDoorCertRenewedOnTick
+  negative_check: pending
+  status: open
+- D29: a failed renewal notifies the owner at every tick, or never
+  kill_test: tests/api/door_test.go TestDoorCertFailureToldOnce
+  negative_check: pending
+  status: open
+- D30: a finite key expiry, the box's or the phone's, is raised at every pass, never, or closed while the expiry is still there
+  kill_test: tests/api/keys_test.go TestKeyExpiryRaisedOnce
+  negative_check: pending
+  status: open
+- D31: the door's card carries the token, so any device's token reads the door's
+  kill_test: tests/api/door_test.go TestDoorCardNeverCarriesToken
+  negative_check: pending
+  status: open
+- D32: `GET /v1/setup` lists a search card, or a mail or calendar card from the secrets an older root keeps
+  kill_test: tests/api/app_data_test.go TestSetupListsNoPulledCard
+  negative_check: pending
+  status: open
+- D33: the week's health lists every row of the feeds table, so a box updated from an older release shows mail and calendar with a last landing that never moves
+  kill_test: tests/api/app_data_test.go TestHealthListsLandingFeedsOnly
+  negative_check: pending
+  status: open
+- D34: a route an older app still calls (a pulled setup card's, the browser's live view) answers otherwise than an unknown route (a 500, a 503, a body the older app reads as a card)
+  kill_test: tests/api/app_data_test.go TestPulledRoutesAnswerAsUnknown
+  negative_check: pending
+  status: open
+- D35: a door message's `message` event, thread row or day-page row carries no `via`, so the app cannot label it
+  kill_test: tests/api/door_test.go TestDoorMessagesCarryVia
+  negative_check: pending
+  status: open
 
 ## clauses
 - [ADVISORY] origin: derived — Settings → Model's role choice and a deployed model switch from the brief (n.ops) are one call, api.SelectModel (ModelRoute, then SetRole): main takes the main route's place and the fallback stays; the brief's switch is api.ModelSwitcher (SelectModel with role main, then the loop's wake), which main.go hands the brief as it is and the test runs (D10); GET /v1/week passes each brief item through whole with the owner's last decision as its state, `link` (an approved change's hands-on link, which the archive opens with the open circle, n.ops D27) among its fields (D11) (kill_test: tests/ops/brief_test.go TestModelSwitchReplayedFirst; tests/api/app_data_test.go TestBriefDecisionsAreSigned)
@@ -147,3 +194,10 @@ fixtures: `tests/api/`; scenarios A02, A03, A14
 - G244 — kept times differ in width; compared as text they misorder within a second
 - G255 — search's read and naming a voice walk every row with the list of newer readings; no test holds their cost
 - G285 — the setup cards' Omi status reads the kept level whatever the charging status
+- G294 — the door's auth form: a static bearer header, no OAuth
+- G296 — Headscale has no Funnel, so no door
+- G302 — a Funnel-only listener gets no background certificate renewal at the pinned version
+- G303 — tailnet key expiry for the box and the phone
+- G311 — public exposure that remains: the TLS handshake and the node's name in certificate transparency logs
+- G312 — tsnet's client diagnostics, as tsnet sends them by default
+- G314 — version skew between app and server

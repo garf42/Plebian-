@@ -10,7 +10,7 @@ spec: AG-02; TP-04 (cache lifetimes); TP-06 (one budget state per model)
 [BINDING] origin: specified
 - out: for a request — streamed text and tool calls, usage (input, output, cached tokens), an error class; the token count of any text before sending; per model: context limit, cache mode, tool-calling support
 - both wire formats carry the same request content in the same order; only breakpoint markup and field names differ
-- a failed call is retried as the provider's Retry-After directs while the wait stays within the owner's usual time to answer; past that, the next provider in the owner's list takes the turn
+- a failed call is retried as the provider's Retry-After directs while the wait stays within the owner's usual time to answer, fitted from the phone's messages alone (G300); past that, the next provider in the owner's list takes the turn
 - no model name is built in; models come from each provider's own listing, and a provider's wire format is the one whose listing call it answers
 - token counts come from the provider's own counter where it has one, else from that model's highest tokens per byte in its usage reports (its first request measures it), a token per byte before any report: a request no denser than the densest the model has reported never counts short; a request denser than every report counts short once, and its own report raises the ratio
 - per model: the context limit is the listing's; where the listing gives none, what the provider's 400 names (the limit, else one below the model's own count of the request it refused) or what a runtime read of a longer request when it read no more of it than of a shorter one earlier in the exchange; the output cap is the listing's, else the cap a 400 names; a 400's count of the request raises the tokens per byte whether or not the model is listed; the reply's room is the most output tokens one reply has taken (one before any), within the cap; a request may count at most the context limit less that room
@@ -81,3 +81,4 @@ reference: the fixture provider's request log; MR-1, MR-2
 - G124 — the reply's room
 - G150 — an overflow error caused by the completion's room is read as the input passing the window
 - G278 — the owner's time to answer is not fitted: the stop window, leads, the retry window and the feeds' pacing use the cold start's minute
+- G300 — phone-only fits

@@ -6,7 +6,7 @@ spec: PL-02, PL-04, PL-07 (sizes, transcription); Plebian bindings (taps, source
 [BINDING] origin: specified
 - in: n.api — Opus frames with the Omi's packet numbers and arrival times; offline files with the Omi's file timestamps; the device-clock offset taken at connect; double-tap events with arrival times; taps pressed in the app
 - in: n.store — the blob store (a directory or the owner's bucket), addressed by sha256: audio originals go there and nowhere else
-- in: n.loop — keep calls naming a voice: its id and the span of the owner's words that names it, or names it as the owner's own
+- in: n.loop — keep calls naming a voice: its id and the span of the owner's words (a phone's message or the door's) that names it, or names it as the owner's own
 
 ## guarantee
 [BINDING] origin: specified
