@@ -183,6 +183,12 @@ func TestDoorSheetCarriesNoDevice(t *testing.T) {
 		}
 		for i := range sh.Parts {
 			if sh.Parts[i].Kind == core.PartOwner {
+				// Meta is the message's client id, as a phone's is, and nothing of its device.
+				var client string
+				k.S.DB.QueryRow(`SELECT client_msg_id FROM owner_messages WHERE turn=1`).Scan(&client)
+				if sh.Parts[i].Meta != client {
+					t.Fatalf("the owner part's Meta %q, its message's client id %q", sh.Parts[i].Meta, client)
+				}
 				sh.Parts[i].At, sh.Parts[i].Meta = "-", "-"
 			}
 		}
@@ -222,6 +228,10 @@ func TestExchangeHookReportsTheWholeExchange(t *testing.T) {
 	door := k.OpenDoor()
 	k.Post("and the north gate") // a phone message inside its pause: not this exchange
 	row := k.DoorPost(door, "how is the pump")
+	// A retry of the same text while its exchange is queued is the same message (G295, G308).
+	if again := k.DoorPost(door, "how is the pump"); again != row {
+		t.Fatalf("a retry while queued wrote row %d beside row %d", again, row)
+	}
 	type result struct {
 		ex  loop.Exchange
 		err error
