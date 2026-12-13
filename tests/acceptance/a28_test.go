@@ -54,13 +54,23 @@ func (m v013Manifest) pulledDrafts() []string {
 }
 
 // v013Root is the root's files that a start which fails must leave as v0.1.3 had them, read
-// as root: the program, the settings, both unit files, the secrets and the browser's marker.
+// as root: every file of bin/, lib/ and firmware/ (one only a failed release carried among
+// them), the settings, both unit files, the secrets and the browser's marker.
 type v013Root map[string]string
 
 func readV013Root(root string) v013Root {
 	out := v013Root{}
-	for _, p := range []string{"bin/plebian", "config.json", "home/server/.config/systemd/user/plebian.service",
-		"home/tools/.config/systemd/user/plebian-runner.service", "secrets/secrets.json", "browser/MARKER", ".browser-stage/MARKER"} {
+	paths := []string{"config.json", "home/server/.config/systemd/user/plebian.service",
+		"home/tools/.config/systemd/user/plebian-runner.service", "secrets/secrets.json", "browser/MARKER", ".browser-stage/MARKER"}
+	for _, d := range []string{"bin", "lib", "firmware"} {
+		ls, _ := sudo("find", filepath.Join(root, d), "-type", "f").Output()
+		for _, f := range strings.Fields(string(ls)) {
+			if rel, err := filepath.Rel(root, f); err == nil {
+				paths = append(paths, rel)
+			}
+		}
+	}
+	for _, p := range paths {
 		if b, err := readRoot(filepath.Join(root, p)); err == nil {
 			s := sha256.Sum256(b)
 			out[p] = hex.EncodeToString(s[:])
@@ -98,15 +108,18 @@ func replayVerify(root string) verify {
 	return v
 }
 
-// openDrafts are the ids /v1/open lists as drafts waiting on the owner.
-func (h *H) openDrafts() []string {
+// openDrafts are the ids /v1/open lists as drafts waiting on the owner; ok is false unless it
+// answered 200 with a drafts list of string ids, so an empty list is never a failed read.
+func (h *H) openDrafts() (ids []string, ok bool) {
 	var o struct{ Drafts []struct{ ID string } }
-	h.Try("GET", "/v1/open", nil, &o, true)
-	var out []string
-	for _, d := range o.Drafts {
-		out = append(out, d.ID)
+	st, err := h.Try("GET", "/v1/open", nil, nil, true)
+	if err != nil || st != 200 || json.Unmarshal(h.LastBody, &o) != nil || !bytes.Contains(h.LastBody, []byte(`"drafts":`)) {
+		return nil, false
 	}
-	return out
+	for _, d := range o.Drafts {
+		ids = append(ids, d.ID)
+	}
+	return ids, true
 }
 
 // pulledMentions counts the pulled tools' names in the thread the device reads: a step of
@@ -184,6 +197,7 @@ func init() {
 		readBefore             bool
 		verifyBefore           verify
 		openBefore             []string
+		openBeforeOK           bool
 		rootBefore             v013Root
 		secretsBefore          map[string]bool
 		// The replay gate, on the running v0.1.3: the status a signed deploy of the artifact
@@ -205,6 +219,8 @@ func init() {
 		rootBack                v013Root
 		verifyBack              verify
 		readBack                bool
+		openBack                []string
+		openBackOK              bool
 		// The update by the artifact under test: what it said, the box after.
 		updatedOut              string
 		updatedErr              error
@@ -216,6 +232,7 @@ func init() {
 		readAfter               bool
 		sourcesAfter            map[string]bool
 		openAfter               []string
+		openAfterOK             bool
 		mentionsAfter, mentions int
 		cueLit                  bool
 		cueRequests             int
@@ -316,7 +333,7 @@ func init() {
 			st.version013, st.commit013 = h.version()
 			st.readBefore = h.readsAsPaired(st.m.Days)
 			st.verifyBefore = replayVerify(h.Root)
-			st.openBefore = h.openDrafts()
+			st.openBefore, st.openBeforeOK = h.openDrafts()
 			st.secretsBefore = secretKeys(h.Root)
 			return h
 		},
@@ -368,6 +385,7 @@ func init() {
 			st.rootBack = readV013Root(h.Root)
 			st.verifyBack = replayVerify(h.Root)
 			st.readBack = h.readsAsPaired(st.m.Days)
+			st.openBack, st.openBackOK = h.openDrafts()
 
 			// `plebian update` from the artifact under test.
 			st.pkgsBefore = installedPkgs()
@@ -379,7 +397,20 @@ func init() {
 			st.rootAfter = readV013Root(h.Root)
 			st.outside = outsideAllowed(diff(before, snapshot(h.T, skip...)))
 			st.pkgsAfter = installedPkgs()
-			st.secretsAfter = secretKeys(h.Root)
+			// The new server settles v0.1.3's drafts and keys on its watchdog tick once the
+			// update has seen it answer (ops.Settle); A28's own bound for the box to act.
+			pulled := st.m.pulledDrafts()
+			Until(2*time.Minute, func() bool {
+				st.openAfter, st.openAfterOK = h.openDrafts()
+				st.secretsAfter = secretKeys(h.Root)
+				gone := st.openAfterOK && !st.secretsAfter["mail"] && !st.secretsAfter["calendar"]
+				for _, id := range pulled {
+					for _, o := range st.openAfter {
+						gone = gone && o != id
+					}
+				}
+				return gone
+			})
 			st.browserLeft = sudo("test", "-e", filepath.Join(h.Root, "browser")).Run() == nil
 			st.stageLeft = sudo("test", "-e", filepath.Join(h.Root, ".browser-stage")).Run() == nil
 			st.verifyAfter = replayVerify(h.Root)
@@ -388,7 +419,6 @@ func init() {
 				// The landed rows' day: the cue's mail, the calendar's and the text's (2026-12-01).
 				st.sourcesAfter = h.landedSources("2026-12-01")
 			}
-			st.openAfter = h.openDrafts()
 			st.mentionsAfter = h.pulledMentions()
 
 			// The Omi keeps flowing: audio sent with the device token v0.1.3 paired lands.
@@ -464,11 +494,11 @@ func init() {
 				st.verifyBack.Heard == m.Counts["heard"] && st.verifyBack.Turns == m.Counts["turns"],
 				"heard rows after the update %d, after the rollback %d (turns %d), of %d; 2026-12-01's page shows sources %v", st.verifyAfter.Heard, st.verifyBack.Heard, st.verifyBack.Turns, m.Counts["heard"], st.sourcesAfter)
 			c.Check("cue_lights_mail_row", st.cueLit, "no request opening the cue's exchange carried heard row %d (%q) in its last message (%d requests)", m.Cue.Lit, m.Cue.Line, st.cueRequests)
-			waitedBefore := len(pulled) == 3
+			waitedBefore := len(pulled) == 3 && st.openBeforeOK
 			for _, id := range pulled {
 				waitedBefore = waitedBefore && has(st.openBefore, id)
 			}
-			released := st.updatedErr == nil
+			released := st.updatedErr == nil && st.openAfterOK
 			for _, id := range pulled {
 				released = released && !has(st.openAfter, id)
 			}
@@ -486,14 +516,17 @@ func init() {
 				at, err := strconv.ParseFloat(r[0], 64)
 				ranBad = ranBad || (err == nil && r[1] == bin && at >= st.askedBad)
 			}
-			same := len(st.rootBefore) > 0
+			same := len(st.rootBefore) > 0 && st.openBackOK
+			for _, id := range pulled {
+				same = same && has(st.openBack, id)
+			}
 			for p, s := range st.rootBefore {
 				same = same && st.rootBack[p] == s
 			}
 			c.Check("rolled_back_to_v013", st.failedErr != nil && strings.Contains(st.failedOut, "is back and serving") && ranBad && st.versionBack == "v0.1.3" && st.commitBack == st.commit013 &&
 				same && len(st.rootBack) == len(st.rootBefore) && st.verifyBack.OK && st.readBack,
-				"update from a release that cannot start: %v, said %q; its server started (uptime, path) %v; then serving %q %q (v0.1.3 %q); the root's files %v, before %v; replay --verify %+v; the token read %v",
-				st.failedErr, st.failedOut, st.triedBad, st.versionBack, st.commitBack, st.commit013, st.rootBack, st.rootBefore, st.verifyBack, st.readBack)
+				"update from a release that cannot start: %v, said %q; its server started (uptime, path) %v; then serving %q %q (v0.1.3 %q); the root's files %v, before %v; replay --verify %+v; the token read %v; drafts waiting %v (read %v), the pulled %v",
+				st.failedErr, st.failedOut, st.triedBad, st.versionBack, st.commitBack, st.commit013, st.rootBack, st.rootBefore, st.verifyBack, st.readBack, st.openBack, st.openBackOK, pulled)
 			c.Check("browser_removed_after_answer", st.rootBack["browser/MARKER"] != "" && st.rootBack[".browser-stage/MARKER"] != "" && st.updatedErr == nil && st.commitAfter == want && !st.browserLeft && !st.stageLeft,
 				"after the failed start the browser's marker %q and the stage's %q; after the update (%v, commit %q) browser left %v, stage left %v",
 				st.rootBack["browser/MARKER"], st.rootBack[".browser-stage/MARKER"], st.updatedErr, st.commitAfter, st.browserLeft, st.stageLeft)
