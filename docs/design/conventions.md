@@ -69,7 +69,7 @@
 | TEXT | 13 | density (1.30–1.55) | 0 | as written | all content, whoever said it |
 | LAB | 9 | 1.2 | 1.1 | uppercase | labels, tags, status words, keys, metadata, nav labels |
 | TITLE | 12 | 1.2 | 2 | uppercase text | page-header names |
-| STAMP | 7 | 1.2 | 1.1 | uppercase | times, dates, sources, URLs; the smallest text on any page |
+| STAMP | 7 | 1.2 | 1.1 | uppercase | times, dates, sources; the smallest text on any page |
 | Wordmark | 13 | 1 | 0 | lowercase | "plebian" in the nav |
 
 - **Uppercase by construction:** labels and stamps use text-transform. Never type text in capitals.
@@ -122,7 +122,7 @@
   - top row: LAB tag on the left, LAB status or STAMP time on the right
   - then TEXT, then LAB metadata
   - circles on the right for its actions
-- **The stamp row doubles as the action row:** when a card has a source or URL, put the STAMP on the left and the circles on the right of the same 36 row (the Claude card's URL).
+- **The stamp row doubles as the action row:** when a card has a source, time or URL, put it on the left and the circles on the right of the same 36 row (the Claude card's URL). A URL is TEXT as written, never a STAMP: its path keeps its case.
 - **Grow bubble** (settings section, tap):
   - green bubble with a 36 header row inside the rim: LAB title (trimmed), any badge, then a chevron circle that rotates 180° when open
   - its contents expand in place, with gaps of 6
@@ -247,16 +247,16 @@
   - no extra box and no helper text
 - **Worked example — the Claude card** (Settings):
   - a grow bubble titled `CLAUDE`, with a key/value grid inside
-  - `STATUS` / the door card's status
+  - `STATUS` / the door card's status, one of: `CONNECTED`, `NOT CONNECTED`, `HTTPS OFF` (the library's `HTTPS must be enabled`), `NO FUNNEL` (`"funnel" node attribute not set`, and a Headscale tailnet), `PORT REFUSED` (`port … is not allowed for funnel`), `FUNNEL REFUSED` (any other refusal), `CERTIFICATE FAILED` (a renewal that failed); no library text is shown
   - not connected → a check circle connects (signed with the device key)
-  - connected → the URL row: STAMP URL on the left, copy circle on the right
+  - connected → the URL row: TEXT URL as written (its path is case-sensitive), copy circle on the right; it stays while the door is open
   - just connected, and only then → the token row: TEXT as written (its case carries meaning), copy circle on the right; it is not shown again
   - connected → an x circle revokes (signed with the device key)
   - circle labels: `Connect: Claude`, `Copy: URL`, `Copy: token`, `Revoke: Claude`
 - **Worked example — the tailnet** (Settings → Pair):
-  - a key/value row: `TAILNET` / the node's status
-  - not joined → a check circle joins (opens the node's sign-in link); label `Join: tailnet`
-  - a key with an expiry → a row `KEY EXPIRES` / its date as STAMP; no expiry → no row
+  - a key/value row: `TAILNET` / the node's status, one of: `JOINED` (running), `JOINING` (starting), `NOT JOINED` (needs sign-in), `KEY EXPIRED`
+  - not joined → a field for the control server, placeholder `control` (empty joins Tailscale's), and a check circle that joins (opens the node's sign-in link); label `Join: tailnet`
+  - each key with an expiry → a row `BOX KEY EXPIRES` or `PHONE KEY EXPIRES` / its date as STAMP; no expiry → no row
 - Every string in these two cards, statuses included, is at most four words.
 
 ## Done means
