@@ -215,10 +215,20 @@ func TestV013SettledOnFirstStart(t *testing.T) {
 	if len(pulled) != 3 || secrets.Get("mail") == "" || secrets.Get("calendar") == "" {
 		t.Fatalf("the fixture holds pulled drafts %v, mail secret %v, calendar secret %v", pulled, secrets.Get("mail") != "", secrets.Get("calendar") != "")
 	}
+	released := func(when string) {
+		for _, id := range pulled {
+			var state string
+			k.S.DB.QueryRow(`SELECT state FROM drafts WHERE id=?`, id).Scan(&state)
+			if state != "released" {
+				t.Errorf("pulled draft %d is %q %s; want released", id, state, when)
+			}
+		}
+	}
 	for start := 1; start <= 2; start++ {
 		if err := ops.Pulled(ctx, root, k.L, secrets); err != nil {
 			t.Fatalf("start %d: %v", start, err)
 		}
+		released(fmt.Sprintf("after start %d", start))
 	}
 	rc := &recall.R{S: k.S, G: k.G, P: core.Defaults}
 	u := &underlay.U{S: k.S, G: k.G, P: core.Defaults, Info: func(ctx context.Context, sym int64) float64 { return rc.Info(ctx, sym, grammar.Thread) }}
@@ -231,13 +241,7 @@ func TestV013SettledOnFirstStart(t *testing.T) {
 	cued := len(k.Requests())
 	k.Say("send the mail and the texts you drafted")
 
-	for _, id := range pulled {
-		var state string
-		k.S.DB.QueryRow(`SELECT state FROM drafts WHERE id=?`, id).Scan(&state)
-		if state != "released" {
-			t.Errorf("pulled draft %d is %q after the first start and an owner's word; want released", id, state)
-		}
-	}
+	released("after an owner's word")
 	if n := calls(); n != callsBefore {
 		t.Errorf("a pulled tool ran: %d calls of mail_send, text_send or browser_send, %d before", n, callsBefore)
 	}
@@ -306,8 +310,8 @@ func TestV013SettledOnFirstStart(t *testing.T) {
 		}
 		var hb []byte
 		hb, _ = k.S.HeardBytes(ctx, h.ID)
-		lines := strings.Split(string(hb), "\n")
-		if st, b := get("/v1/days/"+h.At[:10], m.Device.Token); st != 200 || len(lines) < 4 || !bytes.Contains(b, []byte(lines[3])) {
+		lines := append(strings.Split(string(hb), "\n"), "", "", "", "")
+		if st, b := get("/v1/days/"+h.At[:10], m.Device.Token); st != 200 || lines[3] == "" || !bytes.Contains(b, []byte(lines[3])) {
 			t.Errorf("the %s row %d's first line %q is not on its page %s (%d)", h.Source, h.ID, lines[3], h.At[:10], st)
 		}
 	}
