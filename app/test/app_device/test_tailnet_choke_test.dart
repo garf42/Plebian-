@@ -99,6 +99,21 @@ void main() {
     expect(heard, ['os /v1/status', 'os /v1/messages', 'os /v1/blobs/b', 'os /v1/events', 'os /v1/audio']);
   });
 
+  // An http_proxy in the environment (HttpClient's default findProxy reads it) would
+  // carry the request and its bearer token to the proxy in the clear.
+  test('a proxy in the environment carries nothing meant for the tailnet', () async {
+    final proxy = await serve(InternetAddress.loopbackIPv4, 0, 'proxy');
+    try {
+      await HttpOverrides.runZoned(
+        () => HttpApi(Uri.parse('http://$_box'), 't').get('/v1/status'),
+        findProxyFromEnvironment: (_, _) => 'PROXY 127.0.0.1:${proxy.port}',
+      );
+      expect(heard, ['node /v1/status']);
+    } finally {
+      await proxy.close(force: true);
+    }
+  });
+
   test('the pairing call goes through the node', () async {
     final vault = MemoryVault();
     await watched(() => pair(vault, FakeSigner(), Uri.parse('http://$_box'), 'c', node: p));

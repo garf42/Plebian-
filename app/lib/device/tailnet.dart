@@ -211,7 +211,11 @@ class Tailnet implements Node {
   // listener would leave an isolate and its thread behind each time, each holding one
   // of the VM's places for isolates running at once.
   static Stream<void>? _waiter;
+
+  /// How many waiters this process has started (one at most).
+  static int waiters = 0;
   static Stream<void> _bumps(String path) => _waiter ??= () {
+    waiters++;
     final port = ReceivePort();
     Isolate.spawn(_waitLoop, (port.sendPort, path));
     return port.asBroadcastStream();
@@ -261,8 +265,10 @@ HttpClient route(
   List<String> Function() vpn, {
   Future<ConnectionTask<Socket>> Function(Uri) ordinary = _ordinary,
 }) {
-  client.connectionFactory = (uri, proxyHost, proxyPort) {
-    if (proxyHost != null) return Socket.startConnect(proxyHost, proxyPort!);
+  // No proxy: an http_proxy in the environment would carry a tailnet request, and its
+  // bearer token, to the proxy in the clear (HttpClient's default findProxy reads it).
+  client.findProxy = (_) => 'DIRECT';
+  client.connectionFactory = (uri, _, _) {
     // A WebSocket's URL without a port reaches the factory with port 0 (dart:_http
     // rebuilds ws:// as http:// carrying ws's port, 0); HttpClient itself reads 0 as the
     // scheme's port.
