@@ -1,0 +1,3 @@
+# app/tailnet/build.sh android writes libplebian_tailnet.so per ABI here; CI builds it
+*
+!.gitignore
