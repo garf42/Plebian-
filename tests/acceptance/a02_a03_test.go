@@ -24,7 +24,7 @@ var guarded = []struct{ method, path, body string }{
 	{"POST", "/v1/messages", `{"client_msg_id":"x","text":"hi","sent_at":"2026-11-27T10:00:00Z"}`},
 	{"POST", "/v1/taps", `{"at":"2026-11-27T10:00:00Z","how":"app"}`},
 	{"POST", "/v1/setup/model", `{"base_url":"http://127.0.0.1:1"}`},
-	{"POST", "/v1/admin/grant", `{"step":"mail_send","nonce":"1","at":"2026-11-27T10:00:00Z"}`},
+	{"POST", "/v1/admin/grant", `{"step":"post","nonce":"1","at":"2026-11-27T10:00:00Z"}`},
 	{"POST", "/v1/audio/files", "x"}, {"POST", "/v1/omi/state", `{}`},
 }
 
