@@ -14,7 +14,7 @@ const top = "../.."
 
 var (
 	checkItem = regexp.MustCompile(`(?m)^(\d+)\. (.*)$`)
-	itemID    = regexp.MustCompile("^`([a-z]+\\.[a-z-]+)` ")
+	itemID    = regexp.MustCompile("^`([a-z]+\\.[a-z0-9-]+)` ")
 	stepHead  = regexp.MustCompile(`(?m)^## `)
 	numbered  = regexp.MustCompile(`^## \d+\. `)
 	// A sentence that has the owner read or open a file of the repository (a link to open in a
@@ -180,3 +180,4 @@ func TestSetupTakesOmiFactsFromTheOmiSkill(t *testing.T) {
 		}
 	}
 }
+

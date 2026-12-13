@@ -1,0 +1,14 @@
+# First run with Claude through the door
+
+CI drives the door with a fixture MCP client on localhost (A21–A25): the one tool, the token, the frozen `initialize` and `tools/list` bytes across a restart, an update and a deploy, nothing answered without the token. What only Tailscale's Funnel, the owner's Claude account and Claude Duet can show is below. Each line is pass/fail and carries an id.
+
+- The owner never reads this file. The setup skill (`.claude/skills/setup/SKILL.md`) asks each item in conversation by its id and records the outcome on the box, in `first-run.jsonl` at the top of the owner's checkout (git-ignored).
+- A `fail` reaches the build only as the owner sends it: the skill offers a new-issue link on the repository with the record filled in, which the owner opens signed in to GitHub. A `later` or a `fail` they keep stays on the box until a session in that checkout reads it.
+- A box on Headscale has no Funnel and so no door: every item is `not run` there (G296). On a Tailscale tailnet that still refuses Funnel with HTTPS certificates and the `funnel` node attribute on, `door.public-443` fails with the card's status and the rest are `not run`: that box has no door.
+
+1. `door.public-443` With HTTPS certificates and the `funnel` node attribute on for the box, Settings → Claude's connect circle (signed) shows the URL and the token once and the card reads `connected`; from the box, the URL's name resolves to public IPv4 addresses only (none in 10/8, 172.16/12, 192.168/16, 100.64/10, 127/8 or 169.254/16), and a POST to the URL and a GET of another path each complete a TLS handshake curl trusts and get no HTTP response (`Empty reply from server`) (G311: Funnel on the owner's plan, a public A record Claude accepts; G302: the certificate).
+2. `door.connected` The URL and the token, copied from the phone into Claude as a custom connector with the token as its request header sent as `Authorization: Bearer`, connect with no sign-in; the connector lists one tool, `message`; a question asked in a Claude chat is answered through it, and the exchange shows in the app's Chat with the label **Claude** (G294: the connector form takes the header on the owner's plan).
+3. `door.unasked` With `message` set to always allow on the connector's page, Claude Duet asked about something heard calls the tool and answers from Plebian without showing an approval card (G297: Duet takes a custom connector and honours the choice).
+4. `door.allow-survives-update` After a restart of the server and a `plebian update` over the root, Claude and Duet call `message` again with no approval card and no sign-in; the record names the release updated to (G297: what Claude keys the choice on).
+5. `door.phone-off` With the phone switched off, a question through Claude is answered.
+6. `door.texts` Once a text has landed from the owner's real phone, a question through Claude about it is answered with who sent it and when (G304).
