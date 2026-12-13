@@ -14,7 +14,10 @@
 //	POST /control/inject     {"conversation_id","message_id","sender","name","text","ts_ms","quiet","own"} a text arrives (quiet: the phone keeps it and pushes it to no session; own: the owner sent it from the phone to the sender)
 //	POST /control/token_ttl  {"seconds"} the lifetime of tokens issued from now on
 //	POST /control/refresh    {"hold"} whether token refreshes wait (held) before Google answers them; false lets the held ones through
-//	POST /control/sign_out   the account signs Messages out on the phone
+//	POST /control/sign_out   {"web"} the account signs Messages out on the phone (GaiaLoggedOut); web: the Google session the cookies came from ends with it
+//	POST /control/cookies_end Google ends the session the cookies came from: config names no account, SignInGaia and the long poll answer 401
+//	POST /control/phone_replaced the account's phone is replaced by another (a new registration): the paired one is gone
+//	POST /control/alert      {"type"} the phone tells the active session a user alert (gmproto.AlertType name, e.g. BROWSER_INACTIVE)
 //	POST /control/poll       {"status"} Google ends the open long polls and answers new ones with this status (0: as usual)
 //	POST /control/redeliver  {"on"} whether a long poll opened later is handed what was pushed while none was open (on at start)
 //	POST /control/browser_active  the phone tells the active session again that it is the active one
@@ -43,6 +46,7 @@ import (
 	"crypto/x509"
 	"encoding/binary"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
@@ -350,11 +354,46 @@ func (g *GM) Handler() http.Handler {
 		fixtures.WriteJSON(w, 200, map[string]bool{"ok": true})
 	})
 	mux.HandleFunc("POST /control/sign_out", func(w http.ResponseWriter, r *http.Request) {
+		var x struct{ Web bool }
+		json.NewDecoder(r.Body).Decode(&x) // no body: the phone alone
 		g.mu.Lock()
 		session := g.session
 		g.token, g.keys, g.session = nil, nil, ""
 		// libgm reads a GET_UPDATES event holding only these bytes as the account signed out.
 		g.emit(&gmproto.RPCMessageData{SessionID: session, Action: gmproto.ActionType_GET_UPDATES, UnencryptedData: []byte{0x72, 0x00}})
+		if x.Web {
+			g.cookies = nil
+		}
+		g.mu.Unlock()
+		fixtures.WriteJSON(w, 200, map[string]bool{"ok": true})
+	})
+	mux.HandleFunc("POST /control/cookies_end", func(w http.ResponseWriter, r *http.Request) {
+		g.mu.Lock()
+		g.cookies = nil
+		g.notify() // the open long polls end; the next is answered 401
+		g.mu.Unlock()
+		fixtures.WriteJSON(w, 200, map[string]bool{"ok": true})
+	})
+	mux.HandleFunc("POST /control/phone_replaced", func(w http.ResponseWriter, r *http.Request) {
+		g.mu.Lock()
+		g.phone.regID, g.phone.ts = uuid.New(), uint64(time.Now().UnixMicro())
+		g.mu.Unlock()
+		fixtures.WriteJSON(w, 200, map[string]bool{"ok": true})
+	})
+	mux.HandleFunc("POST /control/alert", func(w http.ResponseWriter, r *http.Request) {
+		var x struct{ Type string }
+		if !fixtures.ReadJSON(w, r, &x) {
+			return
+		}
+		a, ok := gmproto.AlertType_value[x.Type]
+		if !ok {
+			fixtures.WriteJSON(w, 400, map[string]string{"error": "no such alert type"})
+			return
+		}
+		g.mu.Lock()
+		if g.keys != nil && g.session != "" {
+			g.update(&gmproto.UpdateEvents{Event: &gmproto.UpdateEvents_UserAlertEvent{UserAlertEvent: &gmproto.UserAlertEvent{AlertType: gmproto.AlertType(a)}}})
+		}
 		g.mu.Unlock()
 		fixtures.WriteJSON(w, 200, map[string]bool{"ok": true})
 	})
@@ -517,7 +556,7 @@ func (g *GM) receive(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), 400)
 		return
 	}
-	if !g.tokenOK(x.GetAuth().GetTachyonAuthToken()) {
+	if !g.tokenOK(x.GetAuth().GetTachyonAuthToken()) || !g.signedIn(r) {
 		unauthorized(w)
 		return
 	}
@@ -589,6 +628,12 @@ func (g *GM) receive(w http.ResponseWriter, r *http.Request) {
 			if !write(p) {
 				return
 			}
+		}
+		g.mu.Lock()
+		ended := g.cookies == nil // the Google session ended: this poll's last payloads are out
+		g.mu.Unlock()
+		if ended {
+			return
 		}
 		select {
 		case <-wait:

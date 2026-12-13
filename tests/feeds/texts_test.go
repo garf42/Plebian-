@@ -5,14 +5,26 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"go/ast"
+	"go/parser"
+	"go/token"
+	"io/fs"
+	"maps"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
+	"reflect"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
+	"go.mau.fi/mautrix-gmessages/pkg/libgm"
+
 	"plebian/server/config"
 	"plebian/server/feeds"
+	"plebian/server/watch"
 	"plebian/tests/fixtures/texts"
 )
 
@@ -23,6 +35,29 @@ type gm struct {
 	url  string
 	link *feeds.Messages
 	feed *feeds.Texts
+
+	mu    sync.Mutex
+	asked []string // the questions the feed raised
+}
+
+// newFeed is the texts feed on link, its silence watch raising questions into g.asked.
+func (g *gm) newFeed() *feeds.Texts {
+	f := &feeds.Texts{L: g.e.l, Link: g.link, Usual: hour, Watch: &watch.Watch{S: g.e.s, Clock: g.e.clock, Feed: "texts",
+		Ask: func(_ context.Context, q string) error {
+			g.mu.Lock()
+			g.asked = append(g.asked, q)
+			g.mu.Unlock()
+			return nil
+		}}}
+	g.link.Changed = f.Kick
+	return f
+}
+
+// questions is what the feed has asked so far.
+func (g *gm) questions() []string {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return slices.Clone(g.asked)
 }
 
 func newGM(t *testing.T) *gm {
@@ -34,8 +69,7 @@ func newGM(t *testing.T) *gm {
 	t.Cleanup(cancel)
 	g.url = srv.URL
 	g.link = &feeds.Messages{Secrets: e.sec, Source: srv.URL, Life: life}
-	g.feed = &feeds.Texts{L: e.l, Link: g.link, Usual: hour}
-	g.link.Changed = g.feed.Kick
+	g.feed = g.newFeed()
 	return g
 }
 
@@ -54,6 +88,7 @@ func (g *gm) control(t *testing.T, path string, in, out any) {
 
 func (g *gm) state(t *testing.T) (s struct {
 	Paired    bool
+	Pairing   bool
 	Emoji     string
 	Refreshes int
 	Holding   int
@@ -117,8 +152,7 @@ func (g *gm) run(t *testing.T) (stop func()) {
 // store, running.
 func (g *gm) restart(t *testing.T) {
 	g.link = &feeds.Messages{Secrets: &config.Secrets{Path: g.e.sec.Path}, Source: g.url, Life: ctx}
-	g.feed = &feeds.Texts{L: g.e.l, Link: g.link, Usual: hour}
-	g.link.Changed = g.feed.Kick
+	g.feed = g.newFeed()
 	g.run(t)
 }
 
@@ -158,8 +192,8 @@ func TestTextsPairOnShownEmoji(t *testing.T) {
 	if phone := g.state(t).Emoji; emoji != phone {
 		t.Fatalf("the link shows %q; the phone offers %q", emoji, phone)
 	}
-	if st := g.feed.Status(ctx); st != "emoji "+emoji {
-		t.Fatalf("status while waiting for the tap %q", st)
+	if c := g.feed.Card(ctx); c["status"] != "emoji" || c["emoji"] != emoji {
+		t.Fatalf("card while waiting for the tap %v", c)
 	}
 	if p, _ := g.link.Paired(ctx); p {
 		t.Fatal("paired before the owner tapped")
@@ -183,7 +217,7 @@ func TestTextsPairOnShownEmoji(t *testing.T) {
 		wrong = "🐼"
 	}
 	h.control(t, "/control/phone_tap", map[string]string{"emoji": wrong}, &tap)
-	until(t, 10*time.Second, "the refusal", func() bool { return h.feed.Status(ctx) == "wrong emoji" })
+	until(t, 10*time.Second, "the refusal", func() bool { return h.feed.Status(ctx) == "user chose incorrect emoji on phone" })
 	if p, _ := h.link.Paired(ctx); p || tap.Paired {
 		t.Fatal("a wrong emoji paired the link")
 	}
@@ -441,23 +475,244 @@ func TestTextsBurst(t *testing.T) {
 	until(t, 90*time.Second, fmt.Sprintf("%d texts to land", n+1), func() bool { return len(rows(t, g.e.s, "text")) == n+1 })
 }
 
-// A link Google signs out stops, unpairs and says so. D8: Google answering the long
-// poll 401 is a sign-out too, as the bridge reads it (GMLoggedOut401).
-func TestTextsSignedOut(t *testing.T) {
-	for _, out := range []struct {
+// saved is the link's saved session as the secrets file holds it.
+func (g *gm) saved(t *testing.T) (s struct {
+	Cookies     map[string]string `json:"cookies"`
+	DestPhoneID uint64            `json:"dest_phone_id"`
+	PairingID   string            `json:"pairing_id"`
+}) {
+	t.Helper()
+	json.Unmarshal([]byte(g.e.sec.Get("texts")), &s)
+	return s
+}
+
+// landOne lands a text through the running feed.
+func (g *gm) landOne(t *testing.T, id string) {
+	t.Helper()
+	g.fake.Inject(texts.Message{ConversationID: "c1", MessageID: id, Sender: "+15550100", Text: "text " + id})
+	until(t, 30*time.Second, "text "+id+" to land", landed(t, g, "c1/"+id))
+}
+
+// quiet is the feed left to itself: the feed's retry (the owner's usual time to answer,
+// an hour here) passed twice on its clock, and time for whatever it does then.
+func (g *gm) quiet() {
+	for range 2 {
+		g.e.clock.Advance(3 * time.Hour)
+		time.Sleep(time.Second)
+	}
+}
+
+// repairEmoji waits for the re-pair's emoji: on the card, and derived by the phone.
+func (g *gm) repairEmoji(t *testing.T) string {
+	t.Helper()
+	var emoji string
+	until(t, 30*time.Second, "the re-pair's emoji on the card and the phone", func() bool {
+		c := g.feed.Card(ctx)
+		emoji, _ = c["emoji"].(string)
+		return c["status"] == "emoji" && emoji != "" && g.state(t).Emoji == emoji
+	})
+	return emoji
+}
+
+// D34, D35: Google ending the pairing (the account signs Messages out on the phone) while
+// the cookies still hold: the link pairs again from the saved cookies and the same phone,
+// with no paste, raising the emoji once as a question; the owner taps it and texts land
+// again.
+func TestTextsRepairFromSavedCookies(t *testing.T) {
+	g := newGM(t)
+	g.pair(t)
+	g.run(t)
+	g.landOne(t, "a")
+	before := g.saved(t)
+	g.control(t, "/control/sign_out", nil, nil)
+	emoji := g.repairEmoji(t)
+	if q := g.questions(); len(q) != 1 || !strings.Contains(q[0], emoji) {
+		t.Fatalf("the re-pair raised %q; want one question carrying %s", q, emoji)
+	}
+	var tap struct{ Paired bool }
+	g.control(t, "/control/phone_tap", map[string]string{"emoji": emoji}, &tap)
+	until(t, 30*time.Second, "the re-pair to be saved", func() bool { p, _ := g.link.Paired(ctx); return p })
+	g.landOne(t, "b")
+	after := g.saved(t)
+	if !tap.Paired || after.DestPhoneID == 0 || after.DestPhoneID != before.DestPhoneID || after.PairingID == before.PairingID || len(after.Cookies) == 0 {
+		t.Fatalf("tapped %v; phone %d then %d, pairing %s then %s, %d cookies", tap.Paired, before.DestPhoneID, after.DestPhoneID, before.PairingID, after.PairingID, len(after.Cookies))
+	}
+	if q := g.questions(); len(q) != 1 {
+		t.Fatalf("questions after the re-pair %q", q)
+	}
+}
+
+// D35: the re-pair targets the phone the link was paired with (libgm's CopyForRepair keeps
+// its id): once that phone is gone from the account (replaced by another), the re-pair is
+// refused with the library's reason, never paired with another phone.
+func TestTextsRepairKeepsPhone(t *testing.T) {
+	g := newGM(t)
+	g.pair(t)
+	g.run(t)
+	g.landOne(t, "a")
+	g.control(t, "/control/phone_replaced", nil, nil)
+	paired := g.state(t).Emoji // the phone's emoji of the pairing it holds
+	g.control(t, "/control/sign_out", nil, nil)
+	until(t, 30*time.Second, "the re-pair's refusal", func() bool {
+		return g.feed.Status(ctx) == "previously paired phone not found for gaia pairing"
+	})
+	if s := g.state(t); s.Emoji != paired || g.feed.Status(ctx) != "previously paired phone not found for gaia pairing" {
+		t.Fatalf("the re-pair started a pairing with another phone: %+v; card %v", s, g.feed.Card(ctx))
+	}
+	if q := g.questions(); len(q) != 1 || !strings.Contains(q[0], "previously paired phone not found") {
+		t.Fatalf("questions %q; want one naming the refusal", q)
+	}
+}
+
+// D36: the re-pair's emoji is raised once; a re-pair the phone refuses (a wrong tap) is
+// told once and nothing tries again by itself, however long the feed is left.
+func TestTextsRepairAsksOnce(t *testing.T) {
+	g := newGM(t)
+	g.pair(t)
+	g.run(t)
+	g.landOne(t, "a")
+	g.control(t, "/control/sign_out", nil, nil)
+	wrong := "🦄"
+	if wrong == g.repairEmoji(t) {
+		wrong = "🐼"
+	}
+	g.control(t, "/control/phone_tap", map[string]string{"emoji": wrong}, nil)
+	until(t, 30*time.Second, "the refusal on the card", func() bool { return g.feed.Status(ctx) == "user chose incorrect emoji on phone" })
+	until(t, 30*time.Second, "the refusal told", func() bool { return len(g.questions()) == 2 })
+	g.quiet()
+	if q := g.questions(); len(q) != 2 || g.feed.Status(ctx) != "user chose incorrect emoji on phone" {
+		t.Fatalf("left alone after a refused re-pair: card %v, questions %q", g.feed.Card(ctx), q)
+	}
+	if p, _ := g.link.Paired(ctx); p {
+		t.Fatal("a refused re-pair left the link paired")
+	}
+}
+
+// D37: cookies Google refuses (the session they came from ended) put "cookies ended" on
+// the card, through a restart, and tell the owner once; nothing tries them again. Whether
+// the long poll finds them refused, the stream's start does, or a re-pair does (the account
+// signed out everywhere), it is the same. New cookies pasted pair again.
+func TestTextsDeadCookiesToldOnce(t *testing.T) {
+	for _, how := range []struct {
 		path string
 		in   any
-	}{{"/control/sign_out", nil}, {"/control/poll", map[string]int{"status": 401}}} {
+	}{{"/control/cookies_end", nil}, {"/control/sign_out", map[string]bool{"web": true}}} {
 		g := newGM(t)
 		g.pair(t)
-		g.run(t)
-		g.fake.Inject(texts.Message{ConversationID: "c1", MessageID: "a", Sender: "+15550100", Text: "first"})
-		until(t, 30*time.Second, "the first text", func() bool { return len(rows(t, g.e.s, "text")) == 1 })
-		g.control(t, out.path, out.in, nil)
-		until(t, 30*time.Second, out.path+": the link to unpair", func() bool { p, _ := g.link.Paired(ctx); return !p })
-		if st := g.feed.Status(ctx); st != "signed out" {
-			t.Fatalf("%s: status %q", out.path, st)
+		stop := g.run(t)
+		g.landOne(t, "a")
+		g.control(t, how.path, how.in, nil)
+		until(t, 30*time.Second, how.path+": the card to read cookies ended", func() bool { return g.feed.Status(ctx) == "cookies ended" })
+		until(t, 30*time.Second, how.path+": the owner told", func() bool { return len(g.questions()) == 1 })
+		g.quiet()
+		stop()
+		g.restart(t)
+		g.quiet()
+		if st := g.feed.Status(ctx); st != "cookies ended" || len(g.questions()) != 1 || len(g.saved(t).Cookies) != 0 {
+			t.Fatalf("%s: after a restart the card reads %q; asked %q; %d cookies kept", how.path, st, g.questions(), len(g.saved(t).Cookies))
 		}
+		g.pair(t)
+		g.landOne(t, "b")
+	}
+}
+
+// D38: a failed link names its cause on the card in the library's own words: cookies the
+// sign-in refuses, an account with no phone to pair, another Messages for web session
+// taking the link's place, the long poll refused.
+func TestTextsFailureReasonOnCard(t *testing.T) {
+	g := newGM(t)
+	var cookies map[string]string
+	g.control(t, "/control/cookies", nil, &cookies)
+	stale := maps.Clone(cookies)
+	stale["SID"] += "x"
+	if _, err := g.feed.Connect(ctx, stale); err == nil {
+		t.Fatal("cookies the sign-in refuses paired")
+	}
+	if st := g.feed.Status(ctx); st != "request had invalid authentication credentials" {
+		t.Fatalf("refused cookies: status %q", st)
+	}
+	g.control(t, "/control/phone", map[string]bool{"pairable": false}, nil)
+	if _, err := g.feed.Connect(ctx, cookies); err == nil {
+		t.Fatal("an account with no phone to pair paired")
+	}
+	if st := g.feed.Status(ctx); st != "no devices found for gaia pairing" {
+		t.Fatalf("no phone: status %q", st)
+	}
+	g.control(t, "/control/phone", map[string]bool{"pairable": true}, nil)
+	g.pair(t)
+	g.run(t)
+	g.landOne(t, "a")
+	g.control(t, "/control/alert", map[string]string{"type": "BROWSER_INACTIVE"}, nil)
+	until(t, 30*time.Second, "the card to name the other session", func() bool { return g.feed.Status(ctx) == "browser inactive" })
+	g.control(t, "/control/browser_active", nil, nil)
+	until(t, 30*time.Second, "the card to read the last landing again", func() bool { return strings.HasPrefix(g.feed.Status(ctx), "last landing") })
+	g.control(t, "/control/poll", map[string]int{"status": 403}, nil)
+	until(t, 30*time.Second, "the card to name the refused long poll", func() bool { return g.feed.Status(ctx) == "http 403 while polling" })
+}
+
+// D33: the texts link holds no send path: no package but the link's imports libgm, and
+// the link calls none of libgm's client methods but the ones that pair, connect and read
+// (a client method that sends, marks or changes anything on the phone is not called,
+// whatever its name).
+func TestTextsReadOnly(t *testing.T) {
+	reads := []string{"SetEventHandler", "FetchConfig", "StartGaiaPairing", "FinishGaiaPairing", "Connect", "Disconnect",
+		"ListConversations", "FetchMessages", "GetConversation"}
+	var others []string
+	ct := reflect.TypeOf(&libgm.Client{})
+	for i := range ct.NumMethod() {
+		if n := ct.Method(i).Name; !slices.Contains(reads, n) {
+			others = append(others, n)
+		}
+	}
+	if !slices.Contains(others, "SendMessage") {
+		t.Fatalf("libgm's client methods %v hold no SendMessage: the check reads the wrong type", others)
+	}
+	root := "../../server"
+	fset := token.NewFileSet()
+	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() || !strings.HasSuffix(path, ".go") {
+			return err
+		}
+		f, err := parser.ParseFile(fset, path, nil, 0)
+		if err != nil {
+			return err
+		}
+		uses := false
+		for _, im := range f.Imports {
+			uses = uses || strings.HasPrefix(strings.Trim(im.Path.Value, `"`), "go.mau.fi/mautrix-gmessages")
+		}
+		if !uses {
+			return nil
+		}
+		if filepath.Dir(path) != filepath.Join(root, "feeds") {
+			t.Errorf("%s imports the texts library: only the link may", path)
+		}
+		ast.Inspect(f, func(n ast.Node) bool {
+			if sel, ok := n.(*ast.SelectorExpr); ok && slices.Contains(others, sel.Sel.Name) {
+				t.Errorf("%s: the link uses libgm's %s", fset.Position(sel.Pos()), sel.Sel.Name)
+			}
+			return true
+		})
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+// Pasted cookies missing one the link requires are refused at the boundary, naming it.
+func TestTextsSetupNamesMissingCookies(t *testing.T) {
+	g := newGM(t)
+	var cookies map[string]string
+	g.control(t, "/control/cookies", nil, &cookies)
+	delete(cookies, "OSID")
+	b, _ := json.Marshal(map[string]any{"cookies": cookies})
+	r := httptest.NewRequest("POST", "/v1/setup/texts", bytes.NewReader(b))
+	r.SetPathValue("card", "texts")
+	w := httptest.NewRecorder()
+	(&feeds.Setup{Texts: g.feed}).Handle(w, r)
+	if w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), "OSID") || g.state(t).Pairing {
+		t.Fatalf("cookies without OSID: %d %q; pairing %v", w.Code, w.Body.String(), g.state(t).Pairing)
 	}
 }
 
@@ -506,6 +761,7 @@ func TestCookieMap(t *testing.T) {
 		`"{\"SID\":\"a\",\"HSID\":\"b\"}"`,
 		`"SID=a; HSID=b; NID=x"`,
 		`"curl 'https://messages.google.com/web/config?x=1' -H 'cookie: SID=a; HSID=b; NID=x'"`,
+		`"SID=a; HSID=%62; NID=x"`, // URL-encoded, as some browsers' storage panes show it
 	} {
 		got := feeds.CookieMap(json.RawMessage(in))
 		if len(got) != 2 || got["SID"] != "a" || got["HSID"] != "b" {

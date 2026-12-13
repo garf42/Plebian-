@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"net/url"
 	"regexp"
 	"slices"
 	"strings"
@@ -39,8 +40,16 @@ func (s *Setup) Handle(w http.ResponseWriter, r *http.Request) bool {
 		if dec.Decode(&x) == nil {
 			cookies = CookieMap(x.Cookies)
 		}
-		if len(cookies) == 0 {
-			fail(errors.New("the Google cookies are required"))
+		// The ones mautrix-gmessages' Google login requires, named when missing: without
+		// them the sign-in fails at Google with no word of which was left out.
+		var missing []string
+		for _, name := range Required {
+			if cookies[name] == "" {
+				missing = append(missing, name)
+			}
+		}
+		if len(missing) > 0 {
+			fail(errors.New("missing cookies: " + strings.Join(missing, ", ")))
 			return true
 		}
 		emoji, err := s.Texts.Connect(ctx, cookies)
@@ -59,8 +68,9 @@ var cookiePair = regexp.MustCompile(`([A-Za-z0-9_-]+)=([^;\s'"]+)`)
 
 // CookieMap reads Google's cookies as the owner gives them, as mautrix-gmessages' cookie
 // step takes them: a JSON object, or text holding name=value pairs (a Cookie header, a
-// cURL command copied from the browser's developer tools). Only the cookies the texts
-// link signs in with are kept.
+// cURL command copied from the browser's developer tools), each value URL-decoded when it
+// decodes, as the bridge's cookie step does (bridgev2 commands/login.go: url.PathUnescape,
+// maybeURLDecodeCookie). Only the cookies the texts link signs in with are kept.
 func CookieMap(raw json.RawMessage) map[string]string {
 	var m map[string]string
 	if json.Unmarshal(raw, &m) != nil {
@@ -77,6 +87,9 @@ func CookieMap(raw json.RawMessage) map[string]string {
 	}
 	out := map[string]string{}
 	for name, v := range m {
+		if d, err := url.PathUnescape(v); err == nil {
+			v = d
+		}
 		if slices.Contains(Cookies, name) && v != "" {
 			out[name] = v
 		}
@@ -84,7 +97,10 @@ func CookieMap(raw json.RawMessage) map[string]string {
 	return out
 }
 
-// Cards is the texts card's status: the link's own, or its last landing.
+// Cards is the Texts card: its status (the link's own, or its last landing), and the
+// emoji to tap while it waits on the tap.
 func (s *Setup) Cards(ctx context.Context) []map[string]any {
-	return []map[string]any{{"id": "texts", "status": s.Texts.Status(ctx), "required": false}}
+	c := s.Texts.Card(ctx)
+	c["required"] = false
+	return []map[string]any{c}
 }
