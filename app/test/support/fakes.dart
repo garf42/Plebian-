@@ -12,10 +12,12 @@ import 'package:plebian/device/transport.dart';
 import 'package:plebian/link.dart';
 import 'package:plebian/main.dart';
 import 'package:plebian/model.dart';
+import 'package:plebian/node.dart';
 import 'package:plebian/services.dart';
 import 'package:plebian/ui/kit.dart';
 import 'package:plebian/ui/shape.dart';
 
+import 'fake_node.dart';
 import 'fixtures.dart';
 import 'mem_transport.dart';
 
@@ -183,8 +185,16 @@ class NavLog extends NavigatorObserver {
 
 /// The app as main.dart composes it (its own root), paired, with [screen]
 /// first, lit by [tuned]: the artifact's look unless a test passes another.
-Widget host(AppModel m, Widget screen, {NavLog? nav, Scene? scene, Look tuned = look}) =>
-    root(scene: scene ?? Scene(), model: m, vault: m.vault, signer: m.signer, home: screen, observers: [?nav], tuned: tuned);
+/// The phone's tailnet node is [node], not yet joined unless the test passes another.
+Widget host(AppModel m, Widget screen, {NavLog? nav, Scene? scene, Look tuned = look, PhoneNode? node}) => root(
+    scene: scene ?? Scene(),
+    model: m,
+    vault: m.vault,
+    signer: m.signer,
+    node: node ?? PhoneNode.held(FakeNode(), m.vault, (_) async {}),
+    home: screen,
+    observers: [?nav],
+    tuned: tuned);
 
 /// The artifact's look with its day cycle held, so a screen can settle: the
 /// light stands at the reference's hour (5.25). A test that is not about the

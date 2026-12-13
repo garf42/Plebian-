@@ -129,6 +129,17 @@ abstract final class S {
   static const roleStandIn = 'Stand-in';
   static const roleFallback = 'Fallback';
 
+  // The app's own tailnet node (Settings → Pair; conventions: the tailnet).
+  static const tailnet = 'Tailnet';
+  static const joined = 'joined';
+  static const joining = 'joining';
+  static const notJoined = 'not joined';
+  static const keyExpired = 'key expired';
+  static const phoneKeyExpires = 'Phone key expires';
+  static const control = 'Control';
+  static const controlPh = 'control';
+  static const join = 'Join';
+
   static const weekdays = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
   static const dows = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
   static const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -145,6 +156,7 @@ abstract final class S {
     server, texts, storage, backup, backups, restore, updates, gb, daysUnit, thousand, connect, save, change, code, codePh, scanCode,
     endpoint, key, bucket, secret, region, secondDisk, offsite, githubToken, mechanic,
     backupKey, cookies, roleMain, roleSub, roleStandIn, roleFallback,
+    tailnet, joined, joining, notJoined, keyExpired, phoneKeyExpires, control, controlPh, join,
     ...weekdays, ...dows, ...months, dot, none,
   ];
 }

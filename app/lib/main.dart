@@ -13,6 +13,7 @@ import 'api.dart';
 import 'device/transport.dart';
 import 'link.dart';
 import 'model.dart';
+import 'node.dart';
 import 'services.dart';
 import 'strings.dart';
 import 'ui/admin.dart';
@@ -37,6 +38,7 @@ class Boot {
     this.scan,
     this.radio,
     this.service = LinkService.start,
+    this.node,
   });
   final Vault vault;
   final Signer signer;
@@ -48,6 +50,9 @@ class Boot {
   final Stream<(String, String)> Function()? scan;
   final DeviceTransport Function(String id)? radio;
   final Future<void> Function() service;
+
+  /// The app's own tailnet node, installed before any client was made.
+  final PhoneNode? node;
 
   static Api _http(Uri base, String token) => HttpApi(base, token);
 
@@ -67,8 +72,11 @@ class Boot {
   }
 }
 
-void main() {
+Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  final vault = SecureVault();
+  // The one choke point first: no client or WebSocket exists before it (C8).
+  final node = await PhoneNode.install(vault);
   unawaited(Stage.load());
   // The face's licence travels with it (SIL OFL 1.1, with its modification log).
   LicenseRegistry.addLicense(() async* {
@@ -81,12 +89,13 @@ void main() {
   notifier = PhoneNotifier((p) => model?.opened(p));
   runApp(PlebianApp(
     boot: Boot(
-      vault: SecureVault(),
+      vault: vault,
       signer: KeystoreSigner(),
       dir: getApplicationSupportDirectory,
       notifier: notifier,
       player: PhonePlayer(),
       sim: omiSim.isEmpty ? null : Uri.parse(omiSim),
+      node: node,
     ),
     onOpen: (m) async {
       model = m;
@@ -138,6 +147,7 @@ class _PlebianAppState extends State<PlebianApp> {
         model: _model,
         vault: widget.boot.vault,
         signer: widget.boot.signer,
+        node: widget.boot.node,
         home: _model != null
             ? const Shell()
             : !_ready
@@ -155,6 +165,7 @@ Widget root({
   required AppModel? model,
   required Vault vault,
   required Signer signer,
+  PhoneNode? node,
   required Widget home,
   List<NavigatorObserver> observers = const [],
   required Look tuned,
@@ -167,6 +178,7 @@ Widget root({
       builder: (context, child) => Pairing(
         vault: vault,
         signer: signer,
+        node: node,
         child: Scope(model: model, child: Stage(scene: scene, tuned: tuned, child: child!)),
       ),
       home: home,

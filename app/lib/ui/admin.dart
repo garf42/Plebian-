@@ -6,8 +6,10 @@ import 'package:material_ui/material_ui.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 
 import '../api.dart';
+import '../device/tailnet.dart';
 import '../link.dart';
 import '../model.dart';
+import '../node.dart';
 import '../services.dart';
 import '../strings.dart';
 import 'common.dart';
@@ -233,7 +235,11 @@ class SettingsPane extends StatelessWidget {
           return Pane(children: [
             _Proposals(brief),
             section('model', S.model, () => [_StatusRow(S.model, status('model')), _Model(cards['model'] ?? const {})]),
-            section('pair', S.pair, () => [_StatusRow(S.paired, status('pair')), const _PairField(nested: true)]),
+            section('pair', S.pair, () => [
+                  _StatusRow(S.paired, status('pair')),
+                  if (Pairing.of(c)?.node?.node != null) const _Tailnet(nested: true),
+                  const _PairField(nested: true),
+                ]),
             section('feeds', S.feeds, () => [
                   KV([
                     (_names['texts']!, () {
@@ -670,9 +676,12 @@ class _SetupFormState extends State<_SetupForm> {
 
 /// What pairing needs, available before there is a server to talk to.
 class Pairing extends InheritedWidget {
-  const Pairing({super.key, required this.vault, required this.signer, required super.child});
+  const Pairing({super.key, required this.vault, required this.signer, this.node, required super.child});
   final Vault vault;
   final Signer signer;
+
+  /// The app's own tailnet node; null where the app holds none.
+  final PhoneNode? node;
   static Pairing? of(BuildContext c) => c.dependOnInheritedWidgetOfExactType<Pairing>();
   @override
   bool updateShouldNotify(Pairing old) => false;
@@ -709,7 +718,7 @@ class _PairFieldState extends State<_PairField> {
     final parsed = parsePair(_code.text);
     if (parsed == null || keys == null) return setState(() => _status = S.refused);
     try {
-      await pair(keys.$1, keys.$2, parsed.$1, parsed.$2);
+      await pair(keys.$1, keys.$2, parsed.$1, parsed.$2, node: Pairing.of(context)?.node);
       if (mounted) setState(() => _status = null);
       widget.onPaired?.call(true);
     } on ApiError catch (e) {
@@ -742,14 +751,82 @@ class _PairFieldState extends State<_PairField> {
       ]);
 }
 
-/// First run: an unpaired phone shows only the pairing code.
+/// The node's status word (conventions: the tailnet): a key past its expiry first, then
+/// running, starting (or waiting on the tailnet's admin), and anything else not joined.
+String tailnetWord(TailnetStatus s, DateTime now) => s.keyExpiry != null && !s.keyExpiry!.isAfter(now)
+    ? S.keyExpired
+    : switch (s.state) { 'Running' => S.joined, 'Starting' || 'NeedsMachineAuth' => S.joining, _ => S.notJoined };
+
+/// The app's own tailnet node (PL-08 step 2): its status, its key's expiry while it has
+/// one, and, until it is joined, the control server and the circle that joins.
+class _Tailnet extends StatefulWidget {
+  const _Tailnet({this.nested = false});
+  final bool nested;
+  @override
+  State<_Tailnet> createState() => _TailnetState();
+}
+
+class _TailnetState extends State<_Tailnet> {
+  final _control = TextEditingController();
+  StreamSubscription<TailnetStatus>? _sub;
+  TailnetStatus? _s;
+  PhoneNode? _node;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final node = Pairing.of(context)?.node;
+    if (identical(node, _node)) return;
+    _node = node;
+    _sub?.cancel();
+    _sub = node?.changes().listen((s) => mounted ? setState(() => _s = s) : null);
+    node?.vault.read('control').then((c) => c != null && _control.text.isEmpty ? _control.text = c : null);
+  }
+
+  @override
+  void dispose() {
+    _sub?.cancel();
+    _control.dispose();
+    super.dispose();
+  }
+
+  void _join() => unawaited(_node?.join(_control.text.trim()));
+
+  @override
+  Widget build(BuildContext context) {
+    final s = _s;
+    final word = s == null ? S.notJoined : tailnetWord(s, DateTime.now());
+    final exp = s?.keyExpiry?.toLocal();
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, spacing: G.rim, children: [
+      KV(inset: widget.nested ? G.inner : G.inset, [
+        (S.tailnet, Lab(word)),
+        if (exp != null) (S.phoneKeyExpires, Stamp('${S.months[exp.month - 1]} ${exp.day} ${exp.year}')),
+      ]),
+      if (word != S.joined && word != S.joining)
+        Field(
+          label: S.control,
+          placeholder: S.controlPh,
+          controller: _control,
+          nested: widget.nested,
+          onSubmitted: (_) => _join(),
+          actions: [Disc(Glyph.check, label: '${S.join}: ${S.tailnet.toLowerCase()}', onTap: _join)],
+        ),
+    ]);
+  }
+}
+
+/// First run: an unpaired phone shows its tailnet node and the pairing code.
 class PairPage extends StatelessWidget {
   const PairPage({super.key, required this.onPaired});
   final void Function(bool) onPaired;
   @override
   Widget build(BuildContext context) => Frame(
         layer: 'pair',
-        child: Pane(children: [PageHead(title: S.pair), _PairField(onPaired: onPaired)]),
+        child: Pane(children: [
+          PageHead(title: S.pair),
+          if (Pairing.of(context)?.node?.node != null) const _Tailnet(),
+          _PairField(onPaired: onPaired),
+        ]),
       );
 }
 
