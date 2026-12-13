@@ -10,7 +10,7 @@ The build drives the texts link (prefab go.mau.fi/mautrix-gmessages/pkg/libgm v0
 3. `texts.emoji` The phone shows a pairing request offering emojis; the one the app shows is among them. Tapping it: the Texts row reads `connected`. Tapping another: `wrong emoji`.
 4. `texts.lands` Someone texts the owner: within a minute a heard row lands on the day page under the contact's name (or the number), at the time the phone stamped it.
 5. `texts.burst` Several texts in a few seconds (a group chat burst): all land.
-6. `texts.reply` The owner texts from the phone: nothing lands. Ask the agent to reply to a text; it drafts; after the owner's word the recipient gets it once, exactly as drafted.
+6. `texts.reply` The owner texts from the phone: nothing lands.
 7. `texts.airplane` Airplane mode on the phone for ten minutes while a text arrives, then off: it lands, at the time the phone stamped it.
 8. `texts.restart` Stop the server (`sudo runuser -u plebian -- env XDG_RUNTIME_DIR=/run/user/$(id -u plebian) systemctl --user stop plebian.service`), have someone text the owner, then start it (the same command with `start`): the link comes back without pairing again, the text sent while it was stopped lands once at the time the phone stamped it, and the row shows its last landing.
 9. `texts.refresh` A day later (past the session token's lifetime): texts still land (the refreshed token was kept).

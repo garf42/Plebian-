@@ -272,19 +272,19 @@ func changedPkgs(before, now map[string]string) []string {
 type a01 struct {
 	pkgsBefore, pkgsDuring map[string]string // what dpkg showed installed before install and while the server served, with versions
 	canary                 canary
-	before, during, after                          map[string]string
-	state                                          []string // packageState, read before install
-	listen                                         []string
-	canaryBefore                                   bool // the canary answered before install
-	canaryDuring                                   bool
-	canaryAfter                                    bool
-	rootDuring                                     bool     // the root was there while the server served
-	accountsDuring                                 []string // the accounts there while the server served
-	uninstalled                                    bool     // uninstall ran and said it was done
-	rootLeft                                       bool
-	accountsLeft                                   []string
-	version                                        bool
-	commit                                         string
+	before, during, after  map[string]string
+	state                  []string // packageState, read before install
+	listen                 []string
+	canaryBefore           bool // the canary answered before install
+	canaryDuring           bool
+	canaryAfter            bool
+	rootDuring             bool     // the root was there while the server served
+	accountsDuring         []string // the accounts there while the server served
+	uninstalled            bool     // uninstall ran and said it was done
+	rootLeft               bool
+	accountsLeft           []string
+	version                bool
+	commit                 string
 	// Uninstall, then install, on one box.
 	reinstalled     bool     // a second install serves after the first's uninstall
 	reinstallFailed string   // what the second install said when it failed

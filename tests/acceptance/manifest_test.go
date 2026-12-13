@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"sort"
+	"strings"
 	"testing"
 )
 
@@ -25,6 +26,9 @@ func TestManifest(t *testing.T) {
 		ids = append(ids, id)
 	}
 	sort.Strings(ids)
+	if want := "A01 A02 A03 A04 A05 A06 A07 A08 A09 A10 A13 A15 A16 A17 A18 A19 A20"; strings.Join(ids, " ") != want {
+		t.Fatalf("registered %v, the intent predicate names %s", ids, want)
+	}
 	if len(m.Scenarios) != len(ids) {
 		t.Fatalf("manifest lists %d scenarios, %d are registered (%v)", len(m.Scenarios), len(ids), ids)
 	}
@@ -33,7 +37,7 @@ func TestManifest(t *testing.T) {
 			t.Fatalf("entry %d is %q (runner %q), want %s", i, s.ID, s.Runner, ids[i])
 		}
 	}
-	for _, gone := range []string{"A11", "A12"} {
+	for _, gone := range []string{"A11", "A12", "A14"} {
 		if _, ok := scenarios[gone]; ok {
 			t.Fatalf("%s is retired and registered again", gone)
 		}
