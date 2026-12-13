@@ -120,6 +120,9 @@ type InstallOptions struct {
 	// FirmwareURL is this release's Omi firmware package, the asset name without its
 	// extension (n.firmware); empty when the build names no release.
 	FirmwareURL string
+	// Commit is the installing program's commit (api.Commit): the server is up once it
+	// answers /v1/version with it; empty (a build that names none) takes any answer.
+	Commit string
 }
 
 // Install lays the root down, creates the accounts, enables their linger flags and starts
@@ -346,10 +349,10 @@ func Install(o InstallOptions) (err error) {
 			return err
 		}
 	}
-	if err := waitAPI(r, 60*time.Second); err != nil {
-		return err
+	if !started(r, o.Commit, 60*time.Second) {
+		return errors.New("the server did not start as this program; see: journalctl --user-unit plebian.service (as " + ServerUser + ")")
 	}
-	// A v0.1.3 root's browser and its staging directory go once the new server is up: the
+	// A v0.1.3 root's browser and its staging directory go once the new server answers: the
 	// profile holds Google cookies (G306). The packages Playwright installed stay.
 	for _, d := range []string{"browser", ".browser-stage"} {
 		if err := os.RemoveAll(r.P(d)); err != nil {

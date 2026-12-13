@@ -184,7 +184,7 @@ func install(cmd string, args []string) error {
 	if _, err := time.LoadLocation(cfg.TZ); err != nil {
 		return fmt.Errorf("--tz: %v", err)
 	}
-	if err := ops.Install(ops.InstallOptions{Root: r, Config: cfg, Out: os.Stdout, SpeechFrom: *speechFrom, FirmwareURL: firmwareURL()}); err != nil {
+	if err := ops.Install(ops.InstallOptions{Root: r, Config: cfg, Out: os.Stdout, SpeechFrom: *speechFrom, FirmwareURL: firmwareURL(), Commit: api.Commit}); err != nil {
 		return err
 	}
 	fmt.Println("Plebian is installed in", r)
@@ -651,7 +651,7 @@ func serve(args []string) error {
 	}
 	// What v0.1.3 left for parts the server no longer has, settled once it is serving, before
 	// the loop takes a turn (G306).
-	if err := ops.Pulled(ctx, lp, secrets); err != nil {
+	if err := ops.Pulled(ctx, r, lp, secrets); err != nil {
 		logger.Printf("pulled parts: %v", err)
 	}
 	go lp.Run(ctx)

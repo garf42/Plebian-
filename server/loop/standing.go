@@ -11,8 +11,8 @@ import (
 	"plebian/server/tools"
 )
 
-// Grant gives a step standing. It is reached only from a signed admin action (This week,
-// behind the owner's fingerprint); no tool the agent holds calls it (TP-T9). The grant
+// Grant gives a step standing. No surface reaches it (G299: with no outside-class tool
+// registered, standing acts on nothing); no tool the agent holds calls it (TP-T9). The grant
 // records the step's record τ at the moment, the line its standing holds above.
 func (l *Loop) Grant(ctx context.Context, step, grantID string) error {
 	step = strings.TrimSpace(step)
@@ -64,8 +64,11 @@ func (l *Loop) standingRun(ctx context.Context, turn int64, id, name string, cla
 	return reading(l.now(), id, 0, class, false, false, []byte(fmt.Sprintf("announced: runs at %s unless the owner writes before then; job %s: its result opens a later turn", when, j)))
 }
 
-// ReleasePulled settles released every waiting draft whose tool is in no band, the owner's
-// or the sweep's: a store from before a tool left the server (G306). Such a draft is closed
+// ReleasePulled settles released every waiting draft whose tool is not in the owner's band:
+// a draft runs only from an exchange an owner message opened (runOrDraft), which carries
+// that band, so a draft of any other tool (a store from before a tool left the server, or
+// one left the owner's band for the sweep's, as fetch and search did) could never run
+// (G306). Such a draft is closed
 // unsettled, as the held-loop release closes one (no outcome, no tally), and its bytes
 // never run. A second call finds none.
 func (l *Loop) ReleasePulled(ctx context.Context) error {
@@ -83,11 +86,6 @@ func (l *Loop) ReleasePulled(ctx context.Context) error {
 		}
 		if _, ok := l.Tools.Get(tool); ok {
 			continue
-		}
-		if l.Sweep != nil {
-			if _, ok := l.Sweep.Get(tool); ok {
-				continue
-			}
 		}
 		pulled = append(pulled, id)
 	}
