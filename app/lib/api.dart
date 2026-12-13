@@ -1,5 +1,5 @@
 // The server API (server/api/API.md) as the app sees it: JSON over HTTP,
-// three WebSockets, bearer auth. Screens render only what these calls return.
+// two WebSockets, bearer auth. Screens render only what these calls return.
 import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';

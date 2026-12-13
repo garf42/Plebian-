@@ -180,7 +180,7 @@ class PageLayer {
   /// Its route is still on the navigator (false once popped).
   bool Function() onNavigator = () => true;
 
-  static const ranks = {'chat': 1.0, 'cart': 1.5, 'days': 2.0, 'taps': 2.2, 'day': 2.4, 'tasks': 3.0, 'omi': 3.5, 'settings': 4.0, 'archive': 4.5};
+  static const ranks = {'chat': 1.0, 'days': 2.0, 'taps': 2.2, 'day': 2.4, 'tasks': 3.0, 'omi': 3.5, 'settings': 4.0, 'archive': 4.5};
   double? get rank => ranks[name];
 }
 

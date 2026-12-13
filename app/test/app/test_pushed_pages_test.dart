@@ -1,6 +1,6 @@
-// PL (docs/plebian.md, Pushed pages): a day, the heard day, a cart, the archive and
-// the browser's live view are pushed over the page they open from. Each is drawn
-// under the app's own tree (PlebianApp, as main.dart runs it), never a blank page.
+// PL (docs/plebian.md, Pushed pages): a day, the heard day and the archive are pushed
+// over the page they open from. Each is drawn under the app's own tree (PlebianApp, as
+// main.dart runs it), never a blank page.
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -14,9 +14,7 @@ import 'package:plebian/ui/common.dart';
 import 'package:plebian/ui/journal.dart';
 import 'package:plebian/ui/kit.dart';
 
-import '../support/expand.dart';
 import '../support/fakes.dart';
-import '../support/fixtures.dart';
 import '../support/mem_transport.dart';
 
 /// The services the app boots with, the test's own, over [api].
@@ -79,14 +77,6 @@ void main() {
     await _opens(t, _act((l) => l.startsWith(S.heardTitle)), HeardPage);
   });
 
-  testWidgets("chat's held order opens its cart, and its browser step the live view", (t) async {
-    await _app(t, FakeApi());
-    await _opens(t, _act((l) => l.startsWith('${S.open}: ')), CartPage);
-    Navigator.of(t.element(find.byType(CartPage))).pop();
-    await t.pumpAndSettle();
-    await _opens(t, _act((l) => l.startsWith('${S.open} ${S.browser}: ')), BrowserPage);
-  });
-
   testWidgets('the archive opens from This week', (t) async {
     final m = await _app(t, FakeApi());
     m
@@ -94,21 +84,5 @@ void main() {
       ..toggleSection('proposals');
     await t.pumpAndSettle();
     await _opens(t, _act((l) => l.startsWith(S.archive)), ArchivePage);
-  });
-
-  testWidgets("the Google circle opens the sign-in's live view", (t) async {
-    final routes = fixtures();
-    for (final c in (routes['GET /v1/setup'] as Map)['cards'] as List) {
-      if ((c as Map)['id'] == 'texts') c['status'] = 'not connected';
-    }
-    final api = FakeApi(routes);
-    final m = await _app(t, api);
-    m
-      ..setTab(AppModel.settingsPage)
-      ..toggleSection('feeds');
-    await t.pumpAndSettle();
-    await expandAll(t);
-    await _opens(t, _act((l) => l == '${S.connect} ${S.texts.toLowerCase()}'), BrowserPage);
-    expect(api.sockQueries['/v1/browser/live'], {'sign_in': 'texts'});
   });
 }

@@ -173,7 +173,6 @@ class Field extends StatelessWidget {
     this.lines = 1,
     this.actions = const [],
     this.onSubmitted,
-    this.onChanged,
     this.capitalize = false,
     this.leading,
     this.id,
@@ -184,7 +183,7 @@ class Field extends StatelessWidget {
   final bool obscure, enabled, nested, capitalize;
   final int? lines;
   final List<Widget> actions;
-  final ValueChanged<String>? onSubmitted, onChanged;
+  final ValueChanged<String>? onSubmitted;
 
   /// An icon before the input that names what the field does (find).
   final Glyph? leading;
@@ -217,7 +216,6 @@ class Field extends StatelessWidget {
                   style: T.text(),
                   cursorColor: K.ink,
                   onSubmitted: onSubmitted,
-                  onChanged: onChanged,
                   decoration: InputDecoration.collapsed(hintText: placeholder, hintStyle: T.text(color: K.half)),
                 ),
               ),
@@ -626,15 +624,14 @@ class Message extends StatelessWidget {
   }
 }
 
-/// A status item (task, proposal, draft, claim, cart): a box in its status
+/// A status item (task, proposal, draft, claim): a box in its status
 /// colour, a bubble while open and a square once settled. Tag and status on
 /// top, then TEXT, then metadata; its actions as circles on the right, with
-/// their room kept. Three layouts, as the reference draws them:
+/// their room kept. Two layouts, as the reference draws them:
 /// - beside: the circle beside the words (tasks, claims, questions);
 /// - panel: circles that wait for the item to be selected (proposals, the
 ///   archive): the top row spans the box and the circles pop in beside the
-///   words;
-/// - card: a card with a source (a cart): the stamp row is also its action row.
+///   words.
 class StatusItem extends StatefulWidget {
   const StatusItem({
     super.key,
@@ -645,7 +642,6 @@ class StatusItem extends StatefulWidget {
     this.time,
     required this.text,
     this.meta,
-    this.source,
     this.actions = const [],
     this.selectable,
     this.nested = false,
@@ -657,7 +653,7 @@ class StatusItem extends StatefulWidget {
   final Kind kind;
   final bool open;
   final String tag, text;
-  final String? status, time, meta, source, id;
+  final String? status, time, meta, id;
   final List<Widget> actions;
 
   /// The circles pop in once the item is selected; by default, with more than
@@ -711,18 +707,7 @@ class _StatusItemState extends State<StatusItem> {
           );
     final room = circles == null ? null : SizedBox(width: G.reserve(w.actions.length), child: Align(alignment: Alignment.centerRight, child: circles));
     final Widget inner;
-    if (w.source != null) {
-      inner = Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
-        Padding(
-          padding: EdgeInsets.only(right: left - G.rim, top: vInset - G.rim),
-          child: act(Column(crossAxisAlignment: CrossAxisAlignment.start, children: [top, Padding(padding: const EdgeInsets.only(top: G.line), child: words)])),
-        ),
-        ConstrainedBox(
-          constraints: const BoxConstraints(minHeight: G.circle),
-          child: Row(spacing: G.squareV, children: [Expanded(child: Stamp(w.source!)), ?circles]),
-        ),
-      ]);
-    } else if (pick) {
+    if (pick) {
       inner = act(Padding(
         padding: EdgeInsets.symmetric(vertical: vInset - G.rim),
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [

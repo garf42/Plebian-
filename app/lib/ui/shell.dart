@@ -114,7 +114,7 @@ class _ChatPaneState extends State<ChatPane> {
       for (final e in m.thread)
         KeyedSubtree(
           key: _key(AppModel.mergeKey(e) ?? e['id'] as String),
-          child: EventItem(e, onBrowser: () => push(context, const BrowserPage())),
+          child: EventItem(e),
         ),
       // A message the server has not echoed yet keeps the identity its echo will have.
       for (final (id, text, quote, status) in m.pending) Message(id: 'chat:m:$id', mine: true, text: text, quote: quoteOn(quote), stamp: status ?? ''),
