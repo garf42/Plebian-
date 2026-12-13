@@ -1,6 +1,6 @@
 # node: n.ops
 
-spec: AG-02 (spend), AG-06 (watchdog, backups, health), AG-08, AG-09; PL-06 (proposals), PL-07 (where it runs, cloud option, isolation, Tailscale), PL-08 (setup)
+spec: AG-02 (spend), AG-06 (watchdog, backups, health), AG-08, AG-09; PL-06 (proposals), PL-07 (where it runs, cloud option, isolation, Tailscale, Funnel for the door), PL-08 (setup); AG-10 (the door's port and its first-run checks)
 
 ## assume
 [BINDING] origin: specified
@@ -8,25 +8,28 @@ spec: AG-02 (spend), AG-06 (watchdog, backups, health), AG-08, AG-09; PL-06 (pro
 - in: n.store — snapshot and restore of the store and the blob store; Store.Snapshot, the one way the store is copied, owner-only from its first byte; Store.Kept, the box's own blobs beside the originals, never the bucket
 - in: n.loop — an exchange's opening request as the owner lived it (Loop.Lived, Loop.Requests, Loop.Opening, Loop.ReplayModel), rebuilt from each turn's record of what its request carried (turns.bands: the strata bands' shas, the tail's length; for an opening, its spotlight, its readings filled to the line and its tool band as blobs, and the request's sha)
 - in: n.firmware — the release's omi skill (server/tools/skills/omi/SKILL.md), held to the pin: the setup skill's one source for what the Omi itself does
-- in: src.host — a Debian/Ubuntu or Raspberry Pi OS host with systemd; the owner's Tailscale (or Headscale) tailnet; optionally an S3-compatible bucket
+- in: src.host — a Debian/Ubuntu or Raspberry Pi OS host with systemd; the owner's Tailscale (or Headscale) tailnet, with Funnel where the owner turns on the door (a Headscale tailnet has none, G296); optionally an S3-compatible bucket
+- in: n.door — the door's listener on tsnet's Funnel 443, served by the server program; its `door` setup card
 - in: src.github — tags, CI, releases, issues
 
 ## guarantee
 [BINDING] origin: specified
 - out: release artifacts for linux/arm64 and linux/amd64 with pinned checksums (bubblewrap built among them); one program with install, update, uninstall, serve, pair, backup, restore and replay; a user-level service per account (the server; the tools user's runner) with a watchdog; the Proposals pipeline (sweep task → brief items → owner approvals → mechanic run or repository issue → candidate → replay → deploy)
-- install writes nothing outside its root except its two system accounts, their linger flags and the system packages the box lacks for what Plebian runs (Chromium's libraries through Playwright's list, the host programs the tools use), installed through the system's package manager; uninstall removes everything else install created; a pre-existing service, directory and port on the host are untouched (L0051)
-- install takes the browser bundle released with its program, by the sum stamped into it and the .sha256 beside it, and swaps it in whole
-- the server joins the owner's tailnet as its own device through Tailscale's embedded library (state under the root; install prints the sign-in link, Tailscale's or a Headscale's, or takes an auth key from a file wherever root reads it); a pairing link names the tailnet address, and none is made before the box has joined; the API listens only there and on localhost; every port bound on the host is one found free, and the tailnet port is HTTP's 80 on tsnet's own stack (L0036)
+- install writes nothing outside its root except its two system accounts and their linger flags, and installs no system package; uninstall removes everything else install created; a pre-existing service, directory and port on the host are untouched (L0051)
+- the server joins the owner's tailnet as its own device through Tailscale's embedded library (state under the root; install prints the sign-in link, Tailscale's or a Headscale's, or takes an auth key from a file wherever root reads it); a pairing link names the tailnet address, and none is made before the box has joined; the API listens only there and on localhost, and the door alone on tsnet's Funnel 443 while it is open (n.door); every port bound on the host is one found free, and the tailnet port is HTTP's 80 on tsnet's own stack (L0036)
 - with a bucket configured, audio and originals live in the bucket and nothing else changes
 - nightly backups (restic) go to a second disk and an offsite destination, encrypted with the owner's key; a restore into a fresh root replays a page byte-identical
 - replay gates every update (PL-06): a program candidate rebuilds every page and request since the last deploy from the store, the running program and the candidate each from one snapshot of it (each page as served; each exchange's opening request as the owner lived it, its spotlight, readings filled to the line and tool band as kept with its opening turn; a request whose rebuild is not the one whose sha its opening kept differs from what the owner lived, whatever the candidate prints); a switch of the main model replays every exchange's opening request on the candidate model, rebuilt the same way with the tool band as it is now (AG-08); any difference blocks the deploy until the owner approves exactly that difference in Settings → Proposals; a failed start after deploy rolls back to the previous version
+- update from a root v0.1.3 installed runs in place (A28): the program is kept and put back on a failed start; `<root>/browser` and `<root>/.browser-stage` are removed only after the new server answers with the new version; the mail and calendar secrets are removed from the root's secrets; no row of the store is deleted; files outside the root and the system packages v0.1.3 put on the box are left as they are (G306)
+- the sweep runs on its own inbound kind `sweep`, whose band is the owner's band with `search` and `fetch`; no other inbound's band holds those two (A26)
+- the setup skill asks the door's first-run checks: the door reached from outside the tailnet, Claude connected and calling `message`, Claude's always-allow kept on `message`, a reply relayed from the phone through the door (G297, G302)
 - the brief shows each feed's last landing, model reachability, spend per model per day, disk space and days left at the current rate, the last backup and the last restore drill
 - release builds are reproducible from the tagged commit in public CI
 
 ## oracle
 type: derivable
 risk: reproducibility
-fixtures: scenarios A01, A17, A18, A20; probe `tests/probes/backup`; TestOwnerPath; tests/ops (brief, backup, speech, browser); tests/loop clock_own_test.go and replay_model_test.go; tests/ops replay_requests_test.go
+fixtures: scenarios A01, A17, A18, A20; probe `tests/probes/backup`; TestOwnerPath; tests/ops (brief, backup, speech); the v0.1.3 root from n.proof's fixture, for A28; tests/loop clock_own_test.go and replay_model_test.go; tests/ops replay_requests_test.go
 
 ## metamorphic relations
 [BINDING] origin: specified
@@ -45,10 +48,6 @@ fixtures: scenarios A01, A17, A18, A20; probe `tests/probes/backup`; TestOwnerPa
 - D3: deploys without replaying
   kill_test: tests/acceptance A20 (tests/demons/n.ops-D3.patch)
   negative_check: seen red (2026-11-27, demons run 45982484950) — replayed_before_deploy: updates card "deployed 65e8f60… at 2026-11-27T10:30:19Z: replayed 0 pages identical"; again on the regenerated patch (2026-12-01, demons run 46643141642) — replayed_before_deploy: updates card "deployed ac41416… at 2026-12-01T12:12:00Z: replayed 0 pages identical"
-  status: killed
-- D4: takes a browser bundle that does not match its .sha256
-  kill_test: tests/ops/browser_test.go TestBrowserBundleChecked
-  negative_check: seen red (2026-11-27) — browser_test.go:53: a bundle that does not match its sha256 was taken
   status: killed
 - D5: hands out a pairing link naming the box's localhost address while the tailnet is on but not yet joined, a code the phone can never use
   kill_test: tests/ops/pair_test.go TestPairLinkReachesThePhone
@@ -70,7 +69,7 @@ fixtures: scenarios A01, A17, A18, A20; probe `tests/probes/backup`; TestOwnerPa
   kill_test: tests/acceptance/tailnet_test.go TestTailnetPath/auth_key (the key file in a 0700 root directory)
   negative_check: seen red (2026-12-01, artifact of aced775 in the plebian-sysd:22.04 container) — tailnet_test.go:77: no "^On your tailnet as (\\S+)$" within 2m0s (the server's journal: tsnet.Up: backend: invalid authkey)
   status: killed
-- D10: the owner's path ends as set up while install printed that it could not put a part on the box (`the box's system packages:`, `browser not installed:`, `speech models not installed:`), so the agent's browser or PDF reading is missing on a box that reads as working
+- D10: the owner's path ends as set up while install printed that it could not put a part on the box (`speech models not installed:`), so the box reads as working without what it needs to hear
   kill_test: tests/acceptance/owner_test.go TestOwnerPath (install's output and update's name nothing they could not do)
   negative_check: seen red (2026-12-01, the tree of 3295c34 in the plebian-sysd:22.04 container, its apt pointed at a dead proxy) — owner_test.go:45: install: the box's system packages: apt-get install -y -qq --no-install-recommends poppler-utils: exit status 100
   status: killed
@@ -99,17 +98,13 @@ fixtures: scenarios A01, A17, A18, A20; probe `tests/probes/backup`; TestOwnerPa
   kill_test: tests/ops/backup_test.go TestRestoreDrillReplaysPage (and A17 backup_command_drilled)
   negative_check: seen red (2026-12-01, the drill's page comparison skipped) — backup_test.go:134: the drill after a whole backup: "ok 2026-12-01T04:19:48Z: 3 turns: 0 heard"
   status: killed
-- D17: update keeps a speech model or the browser by its pin alone, though a file it laid down is missing or changed since
-  kill_test: tests/ops/speech_test.go TestSpeechKeptByPins; tests/ops/browser_test.go TestBrowserKeptOnlyAsReleased
+- D17: update keeps a speech model by its pin alone, though a file it laid down is missing or changed since
+  kill_test: tests/ops/speech_test.go TestSpeechKeptByPins
   negative_check: seen red (2026-12-01, the sums check reading the pin line only) — speech_test.go:58: an update over a changed and a missing model file: kept 2, <nil>; browser_test.go:105: a browser missing a file of its bundle was kept
   status: killed
 - D18: update downloads the speech models again though what is installed matches their pins (G073)
   kill_test: tests/ops/speech_test.go TestSpeechKeptByPins (the second fetch from an empty directory)
   negative_check: seen red (2026-12-01, every model fetched whatever its sums) — speech_test.go:52: an update over models as their pins laid them down: kept 0, open …/model.tar.bz2: no such file or directory
-  status: killed
-- D19: update keeps an installed browser by the sums it carries, not the pin of the program being installed, so a new release's bundle is never taken
-  kill_test: tests/ops/browser_test.go TestBrowserKeptOnlyAsReleased
-  negative_check: seen red (2026-12-01, the pin read from the installed sums file) — browser_test.go:95: a browser other than the one released with this program was kept
   status: killed
 - D20: a candidate becomes ready to deploy, or its difference waits, and the owner is told nothing (G080)
   kill_test: tests/ops/brief_test.go TestOwnerToldWhatWaits
@@ -191,10 +186,6 @@ fixtures: scenarios A01, A17, A18, A20; probe `tests/probes/backup`; TestOwnerPa
   kill_test: tests/ops/setup_test.go TestSetupTakesOmiFactsFromTheOmiSkill
   negative_check: seen red (2026-12-01, go test ./tests/ops on the host, step 6's earlier "Before pairing" line put back: "in that app **Unpair Device**, then **Forget** the Omi under Android's Bluetooth settings") — setup_test.go:166: a line about Omi's own app does not take it from the omi skill: "- Before pairing: the Omi charged and on, Bluetooth on. The Omi holds one phone link at a time: if O"; and (the omi skill's **Pairing** named as **Unpairing**) — setup_test.go:179: the setup skill names the omi skill's **Unpairing**, which it does not have
   status: killed
-- D39: install asks apt for the system packages' recommends too, putting packages on the box beyond what it lacks for what Plebian runs (constitution A01)
-  kill_test: tests/acceptance A01 writes_only_root_accounts_linger, uninstall_restores (tests/demons/n.ops-D39.patch)
-  negative_check: seen red (2026-12-02, plebian-sysd:22.04 without poppler-utils' dependencies, A01 against an artifact built with the patch) — writes_only_root_accounts_linger: install wrote outside its root: [/etc/ghostscript /etc/ghostscript/cidfmap.d /etc/ghostscript/cidfmap.d/90gs-cjk-resource-cns1.conf …]; uninstall_restores: after uninstall, changed: [/etc/ghostscript /etc/ghostscript/cidfmap.d …] (poppler-data, a recommend apt did not resolve for --no-install-recommends); green in CI's demons run 47000472853 (73b0a92, job 143891393084), where the runner kept libpoppler118 and poppler-data when A01 took poppler-utils off, and apt weighs a package's recommends only while installing that package; seen red again (2026-12-03, plebian-sysd:22.04 with poppler-utils and its recommends on it as a runner has them, A01's Setup taking off what only poppler-utils kept, the artifact built with the patch on 70867a0) — writes_only_root_accounts_linger@c37e475804f2: install wrote outside its root: [/usr/share/doc/poppler-data … /usr/share/fonts/cmap/adobe-japan1 …] (beyond what the box lacks: [poppler-data]); uninstall_restores@9fac78031b87: after uninstall, changed: the same paths; recorded
-  status: killed
 - D41: the update replay's record of an opening keeps no spotlight, so a rebuilt request is not the one the owner lived
   kill_test: tests/ops/replay_requests_test.go TestRequestsRebuiltAsLived
   negative_check: seen red (2026-12-03, local amd64 go test on wf/r7c-contracts, carryingOpening without c.Spot) — replay_requests_test.go:94: turn 3's rebuilt request does not hash to the sha kept at seal; replay_requests_test.go:88: turn 5's opening request, rebuilt from the store, is not the request the owner lived (spotlight kept false, readings filled to the line kept true): rebuilt 17939 bytes, lived 18928 bytes; and with the spotlight kept but left out of the rebuild: replay_requests_test.go:88: turn 1's opening request, rebuilt from the store, is not the request the owner lived (spotlight kept true, readings filled to the line kept false)
@@ -252,14 +243,45 @@ fixtures: scenarios A01, A17, A18, A20; probe `tests/probes/backup`; TestOwnerPa
   negative_check: seen red (2026-12-03, plebian-sysd:22.04 box, the release artifact and acceptance.test built on wf/r8-deploy-fix with the verifier's M3 patch, the statement tests/demons/n.ops-D63.patch makes; deployed and the other A20 sites green; 322.1 s) — rolled_back_on_failed_start@aec550d5a595: "status \"\", commit , the page held the reply true, unchanged false (fetched: Get \"http://127.0.0.1:40629/v1/days/2026-12-02\": dial tcp 127.0.0.1:40629: connect: connection refused); the broken candidate started (uptime, path) [[15951.93 /opt/plebian-acc-…/bin/plebian] …"; version_is_commit@fd6cf53ab2d8: "server reports \"\", commit under test is \"prooftest\""; before the rollback's fetch and VersionIsCommit were Try, the same mutant ended in the harness's fatal "GET /v1/version: … connection refused" with no RESULT line; demons.yml installs it; seen red again with tests/demons/n.ops-D63.patch itself installed (2026-12-03, plebian-sysd:22.04 box, built from 10c8a4e; "--- FAIL: TestA20 (321.13s)"): version_is_commit "server reports \"\", commit under test is \"prooftest\"" and rolled_back_on_failed_start false, the other four A20 sites true; seen red on the runner with the patch installed (demons run 47042973061 on 10c8a4e): version_is_commit@fd6cf53ab2d8 "server reports \"\", commit under test is \"10c8a4e…\"" and rolled_back_on_failed_start@aec550d5a595 "status \"\" … connection refused …"
   status: killed
 
+- D64: install puts a system package on the box (a library, a host program, a recommend), so the box after install holds more than the root, the two accounts and their linger flags (A01)
+  kill_test: tests/acceptance A01 writes_only_root_accounts_linger, uninstall_restores
+  negative_check: pending
+  status: open
+- D65: update over a v0.1.3 root removes the browser before the new server answers, so a failed start rolls back to a program whose browser is gone (A28)
+  kill_test: tests/acceptance/a28_test.go
+  negative_check: pending
+  status: open
+- D66: update over a v0.1.3 root leaves the mail or calendar secret in the root's secrets, so a credential nothing reads stays on the box (A28)
+  kill_test: tests/acceptance/a28_test.go
+  negative_check: pending
+  status: open
+- D67: update over a v0.1.3 root deletes rows (mail, calendar, drafts, the standing table's), or touches files outside the root or the packages v0.1.3 installed (A28, G306)
+  kill_test: tests/acceptance/a28_test.go
+  negative_check: pending
+  status: open
+- D68: a failed start after an update from v0.1.3 does not put v0.1.3's program back, or puts it back on a store it cannot open (A28, G314)
+  kill_test: tests/acceptance/a28_test.go
+  negative_check: pending
+  status: open
+- D69: the sweep runs on the owner's inbound, so its band lacks `search` and `fetch`, or another inbound's band carries them (A26)
+  kill_test: tests/ops/brief_test.go TestSweepBandByInbound; tests/acceptance/a26_test.go
+  negative_check: pending
+  status: open
+- D70: the setup skill asks none of the door's first-run checks, so the door is left untried until the owner uses it from Claude (G297, G302)
+  kill_test: tests/ops/setup_test.go TestSetupAsksEveryFirstRunItem
+  negative_check: pending
+  status: open
+
 ## clauses
 - [ADVISORY] origin: derived — install and update reach each account's user manager through `systemctl start user@<uid>.service` (systemd returns once it is ready) and the manager's own socket; measured: on a box without dbus-user-session, the wait for a user bus that never came made install 140 s longer and `systemctl --user -M <account>@` fails there ("Transport endpoint is not connected")
-- [BINDING] origin: derived — the brief's item ids name what the owner decides: c<n> a change (approve), d<n> a differing candidate (approve accepts exactly that difference), u<n> a ready candidate (deploy), a standing step by its name (grant); the mechanic runs once, as the tools user with the network, on plebian/brief-<id>, and CI's server workflow artifact build-<arch> is the candidate (kill_test: tests/ops/brief_test.go TestBranchThroughCIToCandidate)
+- [BINDING] origin: derived — the brief's item ids name what the owner decides: c<n> a change (approve), d<n> a differing candidate (approve accepts exactly that difference), u<n> a ready candidate (deploy); the mechanic runs once, as the tools user with the network, on plebian/brief-<id>, and CI's server workflow artifact build-<arch> is the candidate (kill_test: tests/ops/brief_test.go TestBranchThroughCIToCandidate)
 - [ADVISORY] origin: derived — probe: restic 0.20.0 restored 280 MiB (store + audio) byte-identical on two runs; repository 154 MB for random data (prefab: restic 0.20.0)
 - [BINDING] origin: derived — `plebian backup` runs Backup.Once as the server's account, one backup at a time on a root (an exclusive lock on run/backup.lock; the stage path stays fixed so restic finds its parent snapshot); after each backup the drill restores it, rebuilds every sealed turn and replays the newest page against the snapshot sent (kill_test: tests/ops/backup_test.go TestRestoreDrillReplaysPage; A17 backup_command_drilled)
-- [BINDING] origin: derived — what install lays down from a pinned download keeps a sha256sum-format sums file beside it (the pin, then each file); update keeps it only when the release's pin (the browser's: the stamped sum, else the published .sha256) is the recorded one and every file hashes as recorded (kill_test: tests/ops/speech_test.go TestSpeechKeptByPins; tests/ops/browser_test.go TestBrowserKeptOnlyAsReleased)
+- [BINDING] origin: derived — what install lays down from a pinned download keeps a sha256sum-format sums file beside it (the pin, then each file); update keeps it only when the release's pin is the recorded one and every file hashes as recorded (kill_test: tests/ops/speech_test.go TestSpeechKeptByPins)
 - [BINDING] origin: derived — the brief comes to the owner through the loop's question inbound (AG-07), at the state moves that need the owner: u ready, d waiting, a change failed (mechanic, CI, replay) or filed as an issue, a mechanic's session link; never on the owner's own approval (kill_test: tests/ops/brief_test.go TestOwnerToldWhatWaits, TestOwnerToldWhatFailed)
 - [BINDING] origin: derived — the sweep's step is `propose`; its cadence is loop.Window over propose's answered runs, else a week since the last sweep; the loop's clock leaves `propose` (Loop.OwnClock) (kill_test: tests/ops/brief_test.go TestSweepLearnsCadence; tests/loop/clock_own_test.go)
+- [BINDING] origin: derived — the sweep's turn opens on inbound kind `sweep`, whose band is the owner's with `search` and `fetch`; the band is read from the inbound kind alone (A26) (D69) (kill_test: tests/ops/brief_test.go TestSweepBandByInbound)
+- [BINDING] origin: derived — A28: update over a v0.1.3 root keeps the program to put back, removes `<root>/browser` and `<root>/.browser-stage` only after the new server answers with the new version, removes the mail and calendar secrets, deletes no row, and leaves what lies outside the root (D65, D66, D67, D68) (kill_test: tests/acceptance/a28_test.go)
 - [BINDING] origin: derived — a change whose candidate is `model:<provider> <model>` is replayed by Loop.ReplayModel on every exchange since the last deploy (opening requests rebuilt from bands, tail, inbound, and the spotlight and readings filled to the line its opening kept) and recorded as u/d like a program; deploying it calls SwitchModel (api.SetRole main) without a second replay; a model candidate outside a ready item is refused (kill_test: tests/ops/brief_test.go TestModelSwitchReplayedFirst; tests/loop/replay_model_test.go)
 - [BINDING] origin: specified — PL-06 for a program candidate: `plebian replay --pages <day> --store <copy>` prints each page's sha from that day on, then `turn <n> <sha>` for each exchange opened since that day's start (every turn by id from the first sealed at or after it, its wall time read as a time, an opening sealed before its record was kept among them), the sha of its opening request as Loop.Lived rebuilds it from the store, never the sha kept at seal, followed by ` lived <kept sha>` when the opening kept a sha and it is another; Prepare runs it with the running program and the candidate on one Snapshot copy, and the difference is each page or request that either prints and the other does not print the same, and each request the running program marks as not lived (kill_test: tests/ops/replay_requests_test.go TestCandidateRequestDiffers, TestRequestsSinceTheDayStart, TestRequestsRebuiltAsLived)
 - [BINDING] origin: derived — an exchange's opening turn keeps, in turns.bands, what no row holds: its spotlight, its readings filled to the line (by turn) and its tool band, each a blob by its sha, and the sha of its request as built; Loop.Lived rebuilds from the store alone the body the model received, its reply's room aside, with the spotlight, with a reading filled to the line and with the tool band it carried though the tools changed since (kill_test: tests/ops/replay_requests_test.go TestRequestsRebuiltAsLived)
@@ -284,3 +306,9 @@ fixtures: scenarios A01, A17, A18, A20; probe `tests/probes/backup`; TestOwnerPa
 - G227 — a rollback leaves files only the failed candidate carried
 - G261 — an account's user manager starts the box's globally enabled user units beside Plebian's
 - G278 — the owner's time to answer is not fitted: the stop window, leads, the retry window and the feeds' pacing use the cold start's minute
+- G296 — Headscale has no door
+- G302 — Funnel certificate renewal
+- G303 — tailnet key expiry
+- G306 — the old store
+- G312 — Tailscale client diagnostics
+- G314 — version skew

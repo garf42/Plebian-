@@ -1,11 +1,12 @@
 # node: n.app_device
 
-spec: PL-02, PL-04; constitution src.omi; Omi app device code (MIT) `app/lib/services/devices/` (UUIDs in `models.dart`, `connectors/omi_connection.dart`), Omi firmware `button.c`, `haptic.c`, docs.omi.me/doc/developer/Protocol; at Omi_CV1_v3.0.26 `omi/firmware/docs/gatt-map.md` ("Installed bootloader identity"), `omi/firmware/bootloader/cv1-bootloader-policy.json`, `app/lib/utils/bootloader_fingerprint.dart`
+spec: PL-02, PL-04, PL-07 (reaching it: the app's own tailnet node); constitution src.omi, src.host; `tailscale.com` v1.106.1 `tsnet` (the box's pinned module, BSD-3) built as the app's own library; libtailscale `android_interfaces.go` (BSD-3, the interface getter Android needs without netlink); Omi app device code (MIT) `app/lib/services/devices/` (UUIDs in `models.dart`, `connectors/omi_connection.dart`), Omi firmware `button.c`, `haptic.c`, docs.omi.me/doc/developer/Protocol; at Omi_CV1_v3.0.26 `omi/firmware/docs/gatt-map.md` ("Installed bootloader identity"), `omi/firmware/bootloader/cv1-bootloader-policy.json`, `app/lib/utils/bootloader_fingerprint.dart`
 
 ## assume
 [BINDING] origin: specified
 - in: src.omi — the Omi over BLE: audio service 19B10000-E8F2-537E-4F6C-D104768A1214 (data …0001, codec …0002), button 23BA7924-0000-1000-7450-346EAC492E92 (trigger …7925), storage 30295780-4301-EABD-2904-2849ADFEAE43 (data …5781, control …5782), time sync 19B10030-… (write …0031, read …0032), haptic CAB1AB95-2EA5-4F4D-BB56-874B72CFC984 (…AB96), settings 19B10010-… (charging status …0013), battery 0x180F, device information 0x180A
-- in: n.app — the server's sha256 acknowledgement of each offline file
+- in: n.app — the server's sha256 acknowledgement of each offline file; the paired box's tailnet address, from the pairing; the owner's open of the node's login URL and the `Control` field (empty for Tailscale's own)
+- in: src.host — the box's tailnet node, reachable from a node of the same tailnet; the control server answering a node's interactive login
 - in: n.firmware — the Omi firmware package, through the server: GET /v1/firmware?bootloader=<the linked Omi's measured digest> (tag, DIS model, firmware revision, the tag's approved bootloader digests, image hashes; answered only for a digest the package names) and the image bytes, offered only to an Omi of the package's model and revision whose measured bootloader the tag approves
 
 ## guarantee
@@ -17,16 +18,25 @@ spec: PL-02, PL-04; constitution src.omi; Omi app device code (MIT) `app/lib/ser
 - an offline file is deleted from the Omi only after the server confirms its hash
 - a double-tap while connected produces a tap and haptic level 1 (100 ms)
 - packet numbers wrap at 65535 without dropping audio
+- out: to the app — the app's own tailnet node's status (not joined, needs login, starting, running), its key expiry when finite, and the login URL while it needs one
+- the app runs its own tailnet node in userspace from its own Go library built from the box's pinned `tailscale.com` v1.106.1 `tsnet`, loaded with `dart:ffi`, held by the same foreground service as the Omi link; it takes no VpnService and no VPN slot, and leaves the phone's other traffic untouched (G301)
+- only Plebian's traffic rides the node, through one choke point: every client the app makes (REST, the events socket, live audio, pairing) connects through a `connectionFactory` set once by `HttpOverrides.global`, which dials a unix socket in app-private storage that the library forwards to the paired box's tailnet address while the node is Running, and dials the OS route while it is not
+- joining is one interactive login URL from the node, opened in the browser through the existing view channel; the owner is never asked for an auth key; a `Control` field names another control server (empty is Tailscale's)
+- the node's state lives in app-private storage excluded from backup; its log upload is off
+- every network change the platform reports (a `ConnectivityManager` callback) pokes the node to rebind and re-probe its paths
+- the foreground service starts at boot, from a boot receiver, so audio lands and the node runs with nothing opened or switched on (G313)
+- the library is built per ABI (arm64-v8a, armeabi-v7a, x86_64) into the APK with 16 KB page alignment, and for linux for host tests; minSdk stays 29 (G307)
 
 ## oracle
 type: relational
 risk: semantic
-fixtures: the Omi simulator (`tests/fixtures/omi`) replaying synthetic speech as Opus packets, taps and offline files; Omi's protocol test vectors where available
+fixtures: the Omi simulator (`tests/fixtures/omi`) replaying synthetic speech as Opus packets, taps and offline files; Omi's protocol test vectors where available; for the tailnet node, the linux build of the app's library against `tailscale.com`'s own test control server and a DERP and STUN server on loopback, with the box's node a `tsnet` node of the same tailnet; on the Android emulator (A27), the same control fixture and a phone that joins it
 
 ## metamorphic relations
 [BINDING] origin: specified
 - MR-1: start the packet counter just below 65535 ⇒ the same audio arrives in order
 - MR-2: change the negotiated MTU ⇒ identical reassembled frames
+- MR-3: a client's call through the choke point with the node Running ⇒ the same answer as through the OS route to the same box, and no other connection on the node
 
 ## demons
 - D1: deletes the offline file as soon as it is read, before the server has it
@@ -158,6 +168,43 @@ fixtures: the Omi simulator (`tests/fixtures/omi`) replaying synthetic speech as
   negative_check: seen red (2026-12-08, the same run, one change per run) — a new offer's mark read from the offer held, as on the tree of d385cea (where an independent check's own tests, the server down at the check after a failed install and then back, showed the package offered again with failed false, once after an Omi that restarted onto its old firmware): 680:5: Expected: true Actual: <false>, and 696:5; the mark set whatever package is offered: 696:5 alone: Expected: false Actual: <true>; the mark not ended by an install that worked: 714:5 alone: Expected: false Actual: <true>; one mark for every Omi: 369:5: Expected: false Actual: <true> "A's update is not B's"; the mark never kept: 680:5, 692:5, 708:5 and five more: Expected: true Actual: <false>; green unmutated. The tests' FakeApi served image bytes while down; it refuses them now, as a server that is down does
   status: killed
 
+- D33: a client bypasses the choke point (a socket opened with its own factory, a WebSocket or audio upload dialled directly), so with the Tailscale app off it cannot reach the box although the app's node runs
+  kill_test: app/test/app_device/test_tailnet_choke_test.dart ("every client the app makes connects through the one factory")
+  negative_check: pending
+  status: open
+- D34: the factory dials the node before it is Running, or never falls back to the OS route, so an updated phone not yet joined loses the box it reached through the Tailscale app
+  kill_test: app/test/app_device/test_tailnet_choke_test.dart ("before the node runs, calls take the OS route")
+  negative_check: pending
+  status: open
+- D35: the node carries traffic other than Plebian's, or the library asks for a VpnService, so the phone's VPN slot or its other traffic is touched
+  kill_test: app/test/app_device/test_tailnet_choke_test.dart ("the node forwards only to the paired box"); app/android/app/src/main/AndroidManifest.xml read by app/test/app_device/test_tailnet_state_test.dart ("the manifest asks for no VPN service")
+  negative_check: pending
+  status: open
+- D36: the node's state is kept where Android backs it up, so a restore on another phone brings up a second node with the first one's key
+  kill_test: app/test/app_device/test_tailnet_state_test.dart ("the node's state lives in no-backup storage")
+  negative_check: pending
+  status: open
+- D37: a network change does not reach the node (no callback, or the callback not wired to the library), so after Wi-Fi to cellular the node waits out its own timers before the box answers
+  kill_test: app/integration_test/tailnet_test.dart ("a network change pokes the node")
+  negative_check: pending
+  status: open
+- D38: the foreground service starts only when the app is opened, so after a phone restart nothing lands until the owner opens Plebian
+  kill_test: app/test/app_device/test_boot_start_test.dart ("the boot receiver starts the connected-device service")
+  negative_check: pending
+  status: open
+- D39: the node's log upload is left on, so its radio wakes for traffic that is not Plebian's
+  kill_test: app/test/app_device/test_tailnet_state_test.dart ("the node starts with log upload off")
+  negative_check: pending
+  status: open
+- D40: joining asks the owner for an auth key, or opens the login URL somewhere other than the browser, so the join cannot be done from the phone alone
+  kill_test: app/test/app/test_tailnet_join_test.dart ("the join opens the node's login URL; nothing asks for a key")
+  negative_check: pending
+  status: open
+- D41: the library is linked without 16 KB page alignment, or for fewer ABIs than the APK ships, so the app fails to load it on a phone of that ABI or page size
+  kill_test: app/tailnet/build.sh (each ABI's library checked for its LOAD segments' 16 KB alignment)
+  negative_check: pending
+  status: open
+
 ## clauses
 - [BINDING] origin: derived — C1: wall time of stored audio = X-Omi-File-Timestamp + X-Omi-Clock-Offset-Ms, the offset read from the device clock before the time sync writes the phone's (D4) kill_test: app/test/app_device/test_clock_offset_before_sync_test.dart
 - [BINDING] origin: derived — C2: the phone's transport keeps at most one connection ask open per Omi: the first direct, later ones a single autoConnect Android holds through drops (D5) kill_test: app/test/app_device/test_ble_one_ask_test.dart
@@ -169,8 +216,17 @@ fixtures: the Omi simulator (`tests/fixtures/omi`) replaying synthetic speech as
 - [BINDING] origin: derived — C7: an offer is bound to the link it was made on (a count each link set up advances, whichever Omi): Link.firmware, the one predicate the card shows and the install starts from, yields it only while that link is up and the bootloader that link measured is in the offer's "bootloaders", checked when read, and the offer being installed while the Omi restarts; every write of every request of the update asks the same predicate first, in one place (Smp._request, held by dfu), so nothing more of an update goes up once its link has dropped or another Omi is held, whatever link is up since; a link's setup that a drop fell in is not a link (Link._drops) and is set up again, so the bootloader held is always the one read on the link up now; each image is asked for with that bootloader and goes up only if it is as long as the offer says and its header, body and protected TLVs hash to the image the offer names (FirmwareImage.whole; the TLVs after them are MCUboot's to check); the image list that decides the update is asked only of the Omi still held, so another attached while the first restarts ends the update and has its own check, as does one attached while that list is in flight (the install's end asks for the held Omi's check whenever the Omi changed), and an Omi let go ends the wait at once (Link._detachOmi tells the page); an SMP client holds one update at a time; a drop tells the page at once; a check asks its image list, and writes its answer, only if the link it began on is still up; after a failed install the card's offer is the present link's own check's answer, marked failed: the mark is kept per attached Omi and names the package (Link._failed), so the same package offered to that Omi again shows as failed whatever its checks answered between, until an install of it works (D15, D16, D17, D19, D21, D22, D23, D24, D25, D26, D27, D28, D30, D32) kill_test: app/test/app_device/test_firmware_offer_link_test.dart; app/test/app_device/test_firmware_update_test.dart
 
 - [BINDING] origin: derived — C5: every link reads the settings service's charging status (19B10010/19B10013, one byte, 1 while charging; Omi's app's readChargingStatus) and subscribes to it in the tolerant list; an empty or failed read is null (a firmware without it), and each notification sets it and goes out to the app (D10) kill_test: app/test/app_device/test_omi_report_test.dart
+- [BINDING] origin: derived — C8: every connection the app makes goes through the one `connectionFactory` `HttpOverrides.global` sets: to the library's unix socket, forwarded to the paired box's tailnet address, while the node reports Running, and to the OS route otherwise; nothing else is dialled on the node and no VpnService is declared (G301) (D33, D34, D35) (kill_test: app/test/app_device/test_tailnet_choke_test.dart)
+- [BINDING] origin: derived — C9: the node's state is in app-private no-backup storage and its log upload is off (D36, D39) (kill_test: app/test/app_device/test_tailnet_state_test.dart)
+- [BINDING] origin: derived — C10: a boot receiver starts the connected-device foreground service that holds the Omi link and the node (G313) (D38) (kill_test: app/test/app_device/test_boot_start_test.dart)
+- [BINDING] origin: derived — C11: the join is the node's login URL opened through the view channel, with a `Control` field; no auth key is asked (D40) (kill_test: app/test/app/test_tailnet_join_test.dart)
 
 ## open gaps
 - G003 — Omi offline storage protocol by firmware version
 - G282 — the Omi simulator serves no settings service: the charging status crosses only in-memory transports
 - G283 — whether the owner's firmware serves the charging status is not verified; null is tolerated
+- G301 — the app's tailnet library
+- G303 — tailnet key expiry
+- G307 — battery and size unmeasured
+- G313 — boot start
+- G314 — version skew

@@ -1,24 +1,24 @@
 # node: n.underlay
 
-spec: TP-01 (underlay lamp), TP-02 step 8 (lookup), TP-03 (`heard`), TP-07 (heard wake, kept orders, calendar entries), TP-08; Plebian bindings (taps, sources, questions code raises); TP-T5, TP-T7; PL-02 steps 5–7
+spec: TP-01 (underlay lamp), TP-02 step 8 (lookup), TP-03 (`heard`), TP-07 (heard wake, kept orders), TP-08; Plebian bindings (taps, sources, questions code raises); TP-T5, TP-T7; PL-02 steps 5–7
 
 ## assume
 [BINDING] origin: specified
 - in: n.grammar — the round trip per source, on each source's own edit costs
 - in: n.audio — stretches: lines per speaker (named or an unknown-voice id), wall times, a pointer to the audio original; newer readings of the same audio; taps (wall time, made on the Omi or in the app, the owner's note); questions it raises (an unnamed voice heard twice, the Omi gone silent)
-- in: n.feeds — messages and calendar entries as received, with sender, wall time and a pointer to the original; questions from its silence watch
+- in: n.feeds — texts as received, with sender, wall time and a pointer to the original (the owner's own sent texts never among them); questions from its silence watch, which covers only feeds that still land (texts, the Omi)
 - in: n.store — heard rows and heard_symbols: a heard line's words indexed apart from the thread's fragment_symbols, each index refusing the other's lines (migration 12); loops open and closed; the decoy record (migration 14: each landing's best decoy score and when it landed, indexed by score)
 
 ## guarantee
 [BINDING] origin: specified
-- out: heard rows (one per stretch, message or entry; exact; hashed; pointing to the original); landings (one heard row each) naming the loops and kept orders each lit; lookup results as row ids; tap pointer rows; per-source counts, medians and frequencies
+- out: heard rows (one per stretch or message; exact; hashed; pointing to the original); landings (one heard row each) naming the loops and kept orders each lit; lookup results as row ids; tap pointer rows; per-source counts, medians and frequencies
 - a landing opens at most one turn however much it holds, and none when it lights nothing
-- a landing is one heard row (Land takes one row id; n.audio's stretch, n.feeds' message, entry and entry come due each land as a row of their own, through server/audio/audio.go and server/feeds/land.go, wired in server/cmd/plebian/main.go), and a row lands once: landed again, its lines already paged (one look-up on fragments(heard)), it pages, uses, records and opens nothing; a row whose lines hold no words is paged, scores nothing and records no decoy
+- a landing is one heard row (Land takes one row id; n.audio's stretch and n.feeds' text each land as a row of their own, through server/audio/audio.go and server/feeds/land.go, wired in server/cmd/plebian/main.go), and a row lands once: landed again, its lines already paged (one look-up on fragments(heard)), it pages, uses, records and opens nothing; a row whose lines hold no words is paged, scores nothing and records no decoy
 - a heard line lights a loop only as one of three lines of a landing (WakeLines), each lit by the loop's words past the underlay lamp's line (TP-01: 14 bits with one word past 10), together past the decoy line of TP-07 (where closed loops light about once in WakeDecoyEvery, read off the landings' own decoy record; the lamp's line on three lines until that record holds ColdStart landings over a WakeDecoyEvery); background talk sharing common words lights nothing
 - nothing heard settles a line, closes a loop, gives an order or counts as a re-tell
-- lookup returns ids; the rows it found are quoted for that request only and never copied into the stack; given a message's row id, lookup puts that message's attachments, as files, in the tools' outside folder, and its reading lists what it put there; the body stays a heard row and is never put out
-- a row that arrives late or out of order lands at its wall time; a later transcript of the same audio, or an edit to a message or entry, covers the earlier row
-- a calendar entry lands when written and again as it comes due, early by the owner's usual time to answer the agent
+- lookup returns ids; the rows it found are quoted for that request only and never copied into the stack; nothing lookup finds is written to a file; a row's body stays a heard row (G305)
+- a row that arrives late or out of order lands at its wall time; a later transcript of the same audio, or an edit to a message, covers the earlier row
+- rows landed before from mail and the calendar feed stay readable, found by lookup, quotable and lit as any heard row: their sources stay in the source enums and legends, their originals reachable through `/v1/blobs` (G306)
 - a tap keeps how it was made and resolves to the stretch around its time once that stretch lands
 - questions raised upstream go to the loop as inbounds of their own, never inside a landing, so each wakes the agent once and lights nothing
 
@@ -45,14 +45,6 @@ fixtures: `tests/underlay/` scripted moments (two spoken answers, an overheard g
 - D3: a heard answer closes the question it answers
   kill_test: tests/underlay/underlay_test.go TestHeardClosesNothing
   negative_check: seen red (re-run 2026-11-27) — underlay_test.go:130: a heard answer closed the question (0 open)
-  status: killed
-- D4: lookup puts an attachment where a call that didn't ask for the outside folder can read it
-  kill_test: tests/underlay/putout_test.go TestAttachmentsLandOutsideOnly
-  negative_check: seen red (re-run 2026-11-27) — putout_test.go:65: an attachment landed outside the outside folder: /tmp/TestAttachmentsLandOutsideOnly3630181143/002/workspace/1/invoice.pdf
-  status: killed
-- D5: lookup puts out the whole message, so a `read` copies its heard body into the stack
-  kill_test: tests/underlay/putout_test.go TestAttachmentsLandOutsideOnly
-  negative_check: seen red (re-run 2026-11-27) — putout_test.go:54: put out [outside/1/invoice.pdf outside/1/message.txt]
   status: killed
 - D6: stand-ins reach the inbound's heard lamp (Lit) as well as the heard wake, so a heard line lights on a word the owner never said
   kill_test: tests/underlay/standin_test.go TestStandInsStayOffTheHeardLamp
@@ -175,6 +167,11 @@ fixtures: `tests/underlay/` scripted moments (two spoken answers, an overheard g
   kill_test: tests/underlay/lookup_test.go TestLookupFilters; server/underlay/fold_test.go TestFoldIsTheClosure
   negative_check: seen red (2026-12-03, local amd64 go test -overlay on wf/r11-lookup): fold returning -1 for U+FFFD — lookup_test.go:140: 104 of 3080 lookups found wrong, the first: [words "\xff" who "" source "" from 00:00:00: found [1 3 18 4 10 14 5 15 20 13 8 16 7 9 6 19 12 17 21 11], want [16 19 17] …]; fold returning '?' for U+FFFD — lookup_test.go:140: 35 of 3080 lookups found wrong, the first: [words "" who "bad?name" source "" from 00:00:00: found [20], want [] …]; fold_test.go:52: 1 wrong, the first: [U+003F and U+FFFD fold alike ("?"), unconnected by the mappings]; fold mapping `strings.ToValidUTF8(s, "\uFFFD")`, a run of invalid bytes one U+FFFD — lookup_test.go:140: 12 of 3080 lookups found wrong, the first: [words "\xff\xfe" who "" source "" from 00:00:00: found [16 19 17], want [19] …]; who matched against the speaker with its invalid bytes written "?" (`fold(strings.ToValidUTF8(l.Speaker, "?"))`) — lookup_test.go:140: 24 of 3080 lookups found wrong, the first: [words "" who "bad\xffname" source "" from 00:00:00: found [], want [20] …]
   status: killed
+- D36: a row of a source no feed lands any more (mail, calendar) is refused by the source enum, left out of lookup or never lit, so what landed before the update is lost to the owner (A28, G306)
+  kill_test: tests/underlay/landed_test.go TestPulledSourcesStillLight; tests/acceptance/a28_test.go
+  negative_check: pending
+  status: open
+
 ## clauses
 - [BINDING] origin: specified — TP-07 heard wake: a landing lights an open loop or kept order when three of its lines (WakeLines) are each lit by the loop's words past the lamp's line (LampBits with one word past LampWordBits, stand-ins at half weight); WakeLines-1 lit lines wake nothing whatever they carry, at any decoy line, 0 included (kill_test: tests/underlay/standin_test.go TestStandInsReachTheWake; tests/underlay/decoy_test.go TestDecoyLineFromClosedLoops)
 - [BINDING] origin: specified — TP-07 decoy line (target–decoy, Elias & Gygi 2007): each landing that scores open loops scores as many of the newest closed loops the same way (a loop's score: what its lit lines carry when they are WakeLines or more, else 0) and records the best with the time the landing's rows landed; the line is the k-th best recorded score, k the record's span over WakeDecoyEvery, so about one decoy lights per WakeDecoyEvery; until the record holds ColdStart landings and k ≥ 1 the lamp's line on WakeLines lines (LampBits × WakeLines) stands in; a loop scoring 0 lights nothing whatever the line, and a scoring loop's WakeLines lines each carry LampBits, so a decoy line below the lamp's on WakeLines lines (0 once most decoys light nothing) wakes on WakeLines lit lines and nothing less, and nothing holds the line at the lamp's (TP-07 asks for none); the line's reads stay flat (the record's ends by id, each its own statement, the k-th score off its index) (kill_test: tests/underlay/decoy_test.go TestDecoyLineFromClosedLoops, TestDecoyLineFlat)
@@ -185,10 +182,11 @@ fixtures: `tests/underlay/` scripted moments (two spoken answers, an overheard g
 
 ## open gaps
 - G001 — default parameters are conventions awaiting refit (the lamp's line on three lines stands in for the decoy line until the decoy record holds a cold start's worth)
-- G005 — calendar feed refresh delay
 - G229 — three lit lines are counted within one landing
 - G230 — a landing is scored in arrival order
 - G238 — a landing is not one transaction; a row cut part-way is not landed again
 - G244 — kept times differ in width; compared as text they misorder within a second
 - G249 — a one-sided lookup of a source walks every source's rows past its bound off heard_at, by Find's hint; a fractional to's next second untested
 - G257 — lookup's fold knows no language: I, i, İ and ı one class; ß never ss; letters compared as written
+- G305 — outside folder and attachments
+- G306 — the old store

@@ -14,6 +14,9 @@ spec: TP-03 (tables), TP-08, TP-T2, TP-T14, TP-T16 (what the reads before a repl
 - every sealed turn and heard row rebuilds byte for byte from its spelling and matches the hash fixed at seal, before and after any respelling
 - a consistent snapshot of the store can be taken while the server is serving, and restores to a store that passes the rebuild check
 - migrations are forward-only and versioned; sealed content is byte-identical across a migration
+- migrations only add: no row is ever deleted by one, migration 0's SQL is never edited, and the store never refuses a schema ahead of its program (G306, G314)
+- the doors table (an appended migration): doors(id, token_hash UNIQUE, made_at, by_device, revoked_at), at most one door unrevoked (a partial unique index), an id held in devices or doors but never both; each owner message keeps the device or door it came through (AG-10)
+- rows of sources no feed lands any more (mail, calendar), their blobs, the standing table and the drafts of tools no longer in the band stay in the store (G299, G306)
 - a blob read returns exactly the bytes written under its hash, from either backend
 - what only the box reads back (n.loop's replay record) is kept in Store.Kept, a blob directory of its own inside the originals' directory, never the bucket; a move of the originals to the bucket leaves it
 
@@ -90,6 +93,19 @@ fixtures: `tests/store/` (synthetic sheets with known bytes); probe `tests/probe
   kill_test: server/store/schema_test.go TestEveryMigrationChangesTheSchema
   negative_check: seen red (2026-12-03, local amd64 go test on wf/r7d-contracts, `SELECT 1;` put back as migration 14) — schema_test.go:40: migration 14 changes no schema: a store records it as run, so a migration later put in its place never runs there
   status: killed
+- D17: the doors migration lets two unrevoked doors stand, or one id be both a device and a door, so a revoked door's token still answers or a door reads as a device (AG-10)
+  kill_test: server/store/doors_test.go TestOneUnrevokedDoor
+  negative_check: pending
+  status: open
+- D18: a migration deletes rows (mail, calendar, drafts, the standing table's) or edits migration 0, so a v0.1.3 store loses what it held or its sealed turns no longer rebuild (A28, G306)
+  kill_test: server/store/schema_test.go TestMigrationsOnlyAdd; tests/acceptance/a28_test.go
+  negative_check: pending
+  status: open
+- D19: the store refuses to open with a schema ahead of its program, so the program a failed start puts back cannot open the store the new one migrated (A28, G314)
+  kill_test: server/store/schema_test.go TestOpensSchemaAhead; tests/acceptance/a28_test.go
+  negative_check: pending
+  status: open
+
 ## clauses
 - [BINDING] origin: derived — no read before a reply scans the history: the newest fragments holding a symbol come off the (symbol, fragment) index, a label's pair off (left, right), an earlier reading of the same size off (kind, tokens, size, turn), open loops off a partial index, and the thread's fragment count off a counter the store's triggers keep (migration 10) (kill_test: tests/recall/flat_test.go TestTP16FlatPerTurn)
 - [BINDING] origin: derived — a landing reads the same few pages however much has landed before it, and a turn however many heard lines, loops and inbounds came before it: a landing's tick (its source's newest plus one, read in the statement that writes the row, so two landings of a source never share one) off heard(source, tick); whether its key's newest reading was since covered off heard(covers); a heard line's words in heard_symbols and a thread line's in fragment_symbols, each index refusing the other's lines, so the lamp's newest heard lines holding a word pass no thread line and the thread's by-word reads pass no heard line; a talk stretch's taps off taps(at); a success's open redlines off the open loops of their kind, and the loop's next inbound off the inbounds not yet taken (migration 12); a store from before migration 12 keeps every word row, the heard lines' moved to heard_symbols. Pages are counted, not timed: a descent reads a page per level and levels grow with the log of the rows, so the large store may read at most ln(large)/ln(small) times the small store's pages, and each test fails unless a walk of the large store's growing rows would carry its read past that bound (kill_test: tests/store/flat_test.go TestLandingFlat; TestLampFlat; TestThreadFlat; TestOpenFlat; TestTalkLandingFlat; tests/store/migrate_test.go TestMigration12Moves)
@@ -101,5 +117,10 @@ fixtures: `tests/store/` (synthetic sheets with known bytes); probe `tests/probe
 
 - [BINDING] origin: derived — migration 14: the heard wake's decoy record (decoys: id, at, score), its score indexed, so a landing ranks the record off the index's end and reads its ends by id, the same few pages however many landings it holds (kill_test: tests/underlay/decoy_test.go TestDecoyLineFlat)
 - [BINDING] origin: derived — a store records each migration it ran by its place in the list, so every migration changes the schema and none holds a place for one to come (a migration later put in a place a store already ran would never run there); a new migration is appended after the last (kill_test: server/store/schema_test.go TestEveryMigrationChangesTheSchema)
+- [BINDING] origin: derived — the doors table is an appended migration with token_hash unique and a partial unique index holding at most one unrevoked door; devices and doors share no id (D17) (kill_test: server/store/doors_test.go TestOneUnrevokedDoor)
+- [BINDING] origin: derived — no migration deletes a row or edits migration 0, and the store opens a schema ahead of its program (D18, D19) (kill_test: server/store/schema_test.go TestMigrationsOnlyAdd, TestOpensSchemaAhead)
+
 ## open gaps
 - G244 — kept times differ in width; compared as text they misorder within a second
+- G306 — the old store
+- G314 — version skew
