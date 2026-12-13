@@ -1,0 +1,1205 @@
+package main
+
+// The v0.1.3 fixture generator: a box at release v0.1.3 (commit 5f04db9), written by
+// v0.1.3's own serve() running in this test process on a root laid out as install lays
+// it (server/ops/root.go), beside the repository's own fixture servers in-process. The
+// only addition to v0.1.3 is genHook in main.go (two lines in serve(), before the loop
+// runs): it hands this test the loop and the browser box serve built, so the browser's
+// held draft and its wheel hand-back go through the very closures serve wired
+// (box.Draft -> Loop.HeldDraft, box.HandBack -> Loop.Enqueue "wheel"), with no Chromium.
+//
+//   GEN_OUT=<empty dir> PLEBIAN_BIN=<v0.1.3 plebian> go test -p 2 -count=1 -run '^TestGenerate$' -v ./server/cmd/plebian
+//   GEN_OUT=<same dir> PLEBIAN_BIN=<v0.1.3 plebian> FIXTURE_BIN=<v0.1.3 tests/fixtures CLI> go test -p 2 -count=1 -run '^TestVerify$' -v ./server/cmd/plebian
+
+import (
+	"bytes"
+	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/sha256"
+	"crypto/x509"
+	"database/sql"
+	"encoding/base64"
+	"encoding/hex"
+	"encoding/json"
+	"encoding/pem"
+	"fmt"
+	"io"
+	mrand "math/rand"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"sort"
+	"strings"
+	"syscall"
+	"testing"
+	"time"
+
+	"plebian/server/api"
+	"plebian/server/browser"
+	"plebian/server/core"
+	"plebian/server/feeds"
+	"plebian/server/grammar"
+	"plebian/server/loop"
+	"plebian/server/ops"
+	"plebian/server/recall"
+	"plebian/server/store"
+	"plebian/server/underlay"
+	fclock "plebian/tests/fixtures/clock"
+	"plebian/tests/fixtures/ical"
+	"plebian/tests/fixtures/mail"
+	"plebian/tests/fixtures/model"
+	"plebian/tests/fixtures/omi"
+	"plebian/tests/fixtures/texts"
+)
+
+// Fixed inputs: the clock (stopped; it moves only when the generator moves it), the zone
+// (UTC, which names no place), and every credential, each an obvious fake.
+var (
+	genStart  = time.Date(2026, 12, 1, 15, 0, 0, 0, time.UTC) // Tue 15:00 in genZone
+	genZone   = "UTC"
+	genModel  = "fixture-model-key-not-a-secret"
+	genSub    = "fixture-sub-key-not-a-secret"
+	genMailPw = "fixture-mail-password-not-a-secret"
+	genGoogle = "fixture-google-password-not-a-secret"
+	genUser   = "owner@example.com"
+	// The device key: P-256 with the scalar sha256 of this phrase, a throwaway test key
+	// made the same on every run.
+	genKeySeed = "plebian v0.1.3 fixture device key (test only)"
+)
+
+func genKey(t testing.TB) *ecdsa.PrivateKey {
+	d := sha256.Sum256([]byte(genKeySeed))
+	k, err := ecdsa.ParseRawPrivateKey(elliptic.P256(), d[:])
+	if err != nil {
+		t.Fatal(err)
+	}
+	return k
+}
+
+type genClient struct {
+	t     testing.TB
+	addr  string
+	token string
+	key   *ecdsa.PrivateKey
+	clk   *fclock.Clock
+	n     int
+}
+
+func (c *genClient) do(method, path string, body, out any) int {
+	c.t.Helper()
+	var rd io.Reader
+	if body != nil {
+		b, _ := json.Marshal(body)
+		rd = bytes.NewReader(b)
+	}
+	req, _ := http.NewRequest(method, "http://"+c.addr+path, rd)
+	if c.token != "" {
+		req.Header.Set("Authorization", "Bearer "+c.token)
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		c.t.Fatalf("%s %s: %v", method, path, err)
+	}
+	defer resp.Body.Close()
+	b, _ := io.ReadAll(resp.Body)
+	if out != nil && len(b) > 0 {
+		json.Unmarshal(b, out)
+	}
+	if resp.StatusCode != 200 {
+		c.t.Logf("%s %s: %d %s", method, path, resp.StatusCode, b)
+	}
+	return resp.StatusCode
+}
+
+func (c *genClient) now() time.Time { return time.UnixMilli(c.clk.Now()).UTC() }
+
+// advance moves the stopped clock by d in steps of at most step, letting the server's
+// timers (which poll the clock every 50 ms) fire in order.
+func (c *genClient) advance(d, step time.Duration) {
+	for d > 0 {
+		s := min(d, step)
+		c.clk.Advance(s.Milliseconds())
+		d -= s
+		time.Sleep(300 * time.Millisecond)
+	}
+}
+
+// signed sends a signed admin action as the app does: ECDSA P-256 over the body's sha256.
+func (c *genClient) signed(path string, body map[string]any) int {
+	c.n++
+	body["nonce"] = fmt.Sprintf("gen-%d", c.n)
+	body["at"] = c.now().Format(time.RFC3339)
+	b, _ := json.Marshal(body)
+	sum := sha256.Sum256(b)
+	sig, _ := ecdsa.SignASN1(rand.Reader, c.key, sum[:])
+	req, _ := http.NewRequest("POST", "http://"+c.addr+path, bytes.NewReader(b))
+	req.Header.Set("Authorization", "Bearer "+c.token)
+	req.Header.Set("X-Plebian-Signature", base64.StdEncoding.EncodeToString(sig))
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		c.t.Fatal(err)
+	}
+	resp.Body.Close()
+	return resp.StatusCode
+}
+
+func (c *genClient) agentSaid(text string) bool {
+	var th struct{ Events []map[string]any }
+	c.do("GET", "/v1/thread?limit=1000", nil, &th)
+	for _, e := range th.Events {
+		if e["type"] == "message" && e["from"] == "agent" && e["text"] == text {
+			return true
+		}
+	}
+	return false
+}
+
+func waitFor(t testing.TB, d time.Duration, what string, ok func() bool) {
+	t.Helper()
+	for end := time.Now().Add(d); time.Now().Before(end); time.Sleep(100 * time.Millisecond) {
+		if ok() {
+			return
+		}
+	}
+	t.Fatalf("waited %s: %s", d, what)
+}
+
+// say posts an owner message as the app does, lets the cold-start usual gap pass, and
+// waits for the agent's reply.
+func (c *genClient) say(db *sql.DB, text, reply string) (first, last int64) {
+	c.t.Helper()
+	before := maxTurn(db)
+	c.n++
+	if st := c.do("POST", "/v1/messages", map[string]string{"client_msg_id": fmt.Sprintf("gen-msg-%d", c.n), "text": text, "sent_at": c.now().Format(time.RFC3339Nano)}, nil); st != 200 {
+		c.t.Fatalf("message %q: %d", text, st)
+	}
+	c.advance(2*time.Minute, time.Minute)
+	waitFor(c.t, 60*time.Second, "the agent's reply "+reply, func() bool { return c.agentSaid(reply) })
+	c.settle(db)
+	return before + 1, maxTurn(db)
+}
+
+func maxTurn(db *sql.DB) int64 {
+	var n int64
+	db.QueryRow(`SELECT COALESCE(MAX(id),0) FROM turns`).Scan(&n)
+	return n
+}
+
+// settle waits until no turn has been sealed and no inbound has been open for a second.
+// An inbound queued while an exchange ran is taken when the loop's idle timer fires
+// (SleepIdle after its last turn): with the clock stopped, settle lets that time pass,
+// a minute at a time, as it would on a box.
+func (c *genClient) settle(db *sql.DB) {
+	c.t.Helper()
+	last, stable, idle := int64(-1), 0, 0
+	for end := time.Now().Add(5 * time.Minute); stable < 10; time.Sleep(100 * time.Millisecond) {
+		if time.Now().After(end) {
+			c.t.Fatal("the loop did not settle")
+		}
+		var open int
+		db.QueryRow(`SELECT COUNT(*) FROM inbounds WHERE done=0`).Scan(&open)
+		n := maxTurn(db)
+		switch {
+		case n == last && open == 0:
+			stable++
+		case n == last:
+			stable = 0
+			if idle++; idle >= 20 { // two seconds idle with an inbound waiting
+				c.clk.Advance(time.Minute.Milliseconds())
+				idle = 0
+			}
+		default:
+			stable, idle = 0, 0
+		}
+		last = n
+	}
+}
+
+func step(match string, r model.Reply) *model.Step { return &model.Step{Match: match, Reply: &r} }
+func call(match, name, input string) *model.Step {
+	return step(match, model.Reply{ToolCalls: []model.ToolCall{{Name: name, Input: json.RawMessage(input)}}})
+}
+
+func invoiceMail() []byte {
+	content := "BT /F1 12 Tf 72 720 Td (Total due: 412.50 USD) Tj ET"
+	objs := []string{"<</Type/Catalog/Pages 2 0 R>>", "<</Type/Pages/Kids[3 0 R]/Count 1>>",
+		"<</Type/Page/Parent 2 0 R/MediaBox[0 0 612 792]/Contents 4 0 R/Resources<</Font<</F1 5 0 R>>>>>>",
+		fmt.Sprintf("<</Length %d>>\nstream\n%s\nendstream", len(content), content), "<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>"}
+	var p bytes.Buffer
+	p.WriteString("%PDF-1.4\n")
+	offs := make([]int, len(objs))
+	for i, o := range objs {
+		offs[i] = p.Len()
+		fmt.Fprintf(&p, "%d 0 obj\n%s\nendobj\n", i+1, o)
+	}
+	x := p.Len()
+	fmt.Fprintf(&p, "xref\n0 %d\n0000000000 65535 f \n", len(objs)+1)
+	for _, o := range offs {
+		fmt.Fprintf(&p, "%010d 00000 n \n", o)
+	}
+	fmt.Fprintf(&p, "trailer\n<</Size %d/Root 1 0 R>>\nstartxref\n%d\n%%%%EOF\n", len(objs)+1, x)
+	pdf := base64.StdEncoding.EncodeToString(p.Bytes())
+	var lines []string
+	for len(pdf) > 76 {
+		lines, pdf = append(lines, pdf[:76]), pdf[76:]
+	}
+	lines = append(lines, pdf)
+	return []byte("From: Vendor AP <ap@vendor.example>\r\nTo: owner@example.com\r\nSubject: Invoice 1042\r\nMessage-ID: <inv-1042@vendor.example>\r\n" +
+		"Date: Tue, 1 Dec 2026 14:10:00 +0000\r\nMIME-Version: 1.0\r\nContent-Type: multipart/mixed; boundary=\"b1\"\r\n\r\n" +
+		"--b1\r\nContent-Type: text/plain; charset=utf-8\r\n\r\nPlease find invoice 1042 attached.\r\n" +
+		"--b1\r\nContent-Type: application/pdf; name=\"invoice.pdf\"\r\nContent-Disposition: attachment; filename=\"invoice.pdf\"\r\nContent-Transfer-Encoding: base64\r\n\r\n" +
+		strings.Join(lines, "\r\n") + "\r\n--b1--\r\n")
+}
+
+// commonWords are the acceptance harness's ordinary words (tests/acceptance/a08_test.go).
+var commonWords = strings.Fields("the a to and of it was is we you they that this have got going there here what when how about just like know think yeah okay right good fine well time day week work home truck shop yard road job call back later today tomorrow morning lunch dinner kids game weather rain cold warm coffee boss crew load drive")
+
+// commonLines are n lines of 8 to 13 ordinary words, from a fixed seed.
+func commonLines(seed int64, n int) []string {
+	r := mrand.New(mrand.NewSource(seed))
+	out := make([]string, n)
+	for i := range out {
+		w := make([]string, 8+r.Intn(6))
+		for k := range w {
+			w[k] = commonWords[r.Intn(len(commonWords))]
+		}
+		out[i] = strings.Join(w, " ")
+	}
+	return out
+}
+
+// backgroundMails are a week of the crew list's daily notes: 50 mails of 40 lines.
+func backgroundMails() [][]byte {
+	var out [][]byte
+	for i := 0; i < 50; i++ {
+		out = append(out, []byte(fmt.Sprintf("From: Crew list <crew@yard.example>\r\nTo: owner@example.com\r\nSubject: Crew notes %d\r\nMessage-ID: <crew-notes-%d@yard.example>\r\n"+
+			"Date: Tue, 24 Nov 2026 12:00:00 +0000\r\n\r\n%s\r\n", i+1, i+1, strings.Join(commonLines(int64(100+i), 40), "\r\n"))))
+	}
+	return out
+}
+
+// notes is the owner's pasted crew meeting notes: 160 lines of ordinary words.
+func notes() string { return strings.Join(commonLines(7, 160), "\n") }
+
+const daleMail = "From: Dale <dale@quarry.example>\r\nTo: owner@example.com\r\nSubject: Gravel\r\nMessage-ID: <gravel-7@quarry.example>\r\n" +
+	"Date: Tue, 1 Dec 2026 14:20:00 +0000\r\n\r\nCan I bring the gravel Wednesday?\r\n"
+
+func post(t testing.TB, url string, body any) []byte {
+	b, _ := json.Marshal(body)
+	resp, err := http.Post(url, "application/json", bytes.NewReader(b))
+	if err != nil {
+		t.Fatalf("POST %s: %v", url, err)
+	}
+	defer resp.Body.Close()
+	out, _ := io.ReadAll(resp.Body)
+	if resp.StatusCode != 200 {
+		t.Fatalf("POST %s: %d %s", url, resp.StatusCode, out)
+	}
+	return out
+}
+
+func copyFile(t testing.TB, src, dst string, mode os.FileMode) {
+	b, err := os.ReadFile(src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(dst, b, mode); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// startRunner starts the tools runner on the root as its own service keeps it.
+func startRunner(t testing.TB, root ops.Root, log string) *exec.Cmd {
+	lf, _ := os.Create(log)
+	cmd := exec.Command(root.Bin(), "runner")
+	cmd.Env = append(os.Environ(), "PLEBIAN_ROOT="+string(root))
+	cmd.Stdout, cmd.Stderr = lf, lf
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, 30*time.Second, "the runner's socket", func() bool { _, err := os.Stat(root.RunnerSock()); return err == nil })
+	return cmd
+}
+
+func TestGenerate(t *testing.T) {
+	out, bin := os.Getenv("GEN_OUT"), os.Getenv("PLEBIAN_BIN")
+	if out == "" || bin == "" {
+		t.Skip("GEN_OUT and PLEBIAN_BIN are not set")
+	}
+	ctx := context.Background()
+	root := ops.Root(filepath.Join(out, "root"))
+	if _, err := os.Stat(string(root)); err == nil {
+		t.Fatalf("%s exists: the generator lays a fresh root", root)
+	}
+	// The root as install lays it out (tests/seams/serve.sh does the same).
+	for _, d := range []string{root.P("bin"), root.Blobs(), root.P("run", "runner"), root.P("secrets"), root.ServerHome(), root.ToolsHome(), root.Outside(), root.Firmware()} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	copyFile(t, bin, root.Bin(), 0o755)
+	fw := t.TempDir()
+	if _, err := omi.Package(fw, omi.DefaultConfig()); err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range []string{"plebian-omi-firmware.zip", "plebian-omi-firmware.json"} {
+		copyFile(t, filepath.Join(fw, f), root.P("firmware", f), 0o644)
+	}
+
+	// Fixture servers, in-process.
+	clk := fclock.New()
+	clk.Set(genStart.UnixMilli(), false)
+	cs := httptest.NewServer(clk.Handler())
+	defer cs.Close()
+	mp := model.New(genModel)
+	msrv := httptest.NewServer(mp.Handler())
+	defer msrv.Close()
+	sp := model.New(genSub)
+	sp.SetScript(model.Script{Default: &model.Reply{Echo: true}})
+	ssrv := httptest.NewServer(sp.Handler())
+	defer ssrv.Close()
+	mf := mail.New(genUser, genMailPw)
+	mfs, err := mf.Start("127.0.0.1:0", "127.0.0.1:0", "127.0.0.1:0", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer mfs.Close()
+	cal := ical.New()
+	// The calendar's Last-Modified is the fixture clock's moment of the last Set: ical stamps
+	// Set with the host clock, which would land a date after the fixture's end in the feed's
+	// cursor. The ETag still decides the conditional (RFC 9110: If-None-Match first).
+	var calModified string
+	calH := cal.Handler()
+	calS := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calH.ServeHTTP(&lastModified{ResponseWriter: w, at: calModified}, r)
+	}))
+	defer calS.Close()
+	gm := texts.New(genUser, genGoogle)
+	tsrv := httptest.NewServer(gm.Handler())
+	defer tsrv.Close()
+
+	cfg, _ := json.Marshal(ops.Config{TZ: genZone, ClockSource: cs.URL + "/now", TextsSource: tsrv.URL, Tailnet: false})
+	if err := os.WriteFile(root.Config(), append(cfg, '\n'), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	runner := startRunner(t, root, filepath.Join(out, "runner.log"))
+	defer func() { runner.Process.Signal(syscall.SIGTERM); runner.Wait() }()
+
+	// serve(), v0.1.3's own, on the root.
+	os.Setenv("PLEBIAN_ROOT", string(root))
+	var lp *loop.Loop
+	var box *browser.Box
+	hooked := make(chan struct{})
+	genHook = func(l *loop.Loop, b *browser.Box) { lp, box = l, b; close(hooked) }
+	_ = lp // the hook hands the loop too; the browser's closures reach it
+	served := make(chan error, 1)
+	go func() { served <- serve(nil) }()
+	select {
+	case <-hooked:
+	case err := <-served:
+		t.Fatalf("serve: %v", err)
+	}
+	stopped := false
+	stop := func() {
+		if stopped {
+			return
+		}
+		stopped = true
+		syscall.Kill(os.Getpid(), syscall.SIGTERM) // serve's own signal context ends it
+		if err := <-served; err != nil {
+			t.Errorf("serve: %v", err)
+		}
+	}
+	defer stop()
+	waitFor(t, 30*time.Second, "run/api.json", func() bool { _, err := os.Stat(root.APIFile()); return err == nil })
+	var served1 struct{ Addr string }
+	b, _ := os.ReadFile(root.APIFile())
+	json.Unmarshal(b, &served1)
+	db, err := sql.Open("sqlite", "file:"+root.Store()+"?mode=ro&_pragma=busy_timeout(5000)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	c := &genClient{t: t, addr: served1.Addr, clk: clk, key: genKey(t)}
+	rec := map[string]any{}
+
+	// Pairing: v0.1.3's api.NewPairCode makes the code (what `plebian pair` calls, stamped
+	// here with the fixture clock rather than the host's), the phone pairs with its key
+	// (POST /v1/pair).
+	ps, err := store.Open(root.Store(), store.DirBlobs{Dir: root.Blobs()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	code, err := api.NewPairCode(ctx, ps, c.now().Format(time.RFC3339Nano))
+	ps.Close()
+	if err != nil {
+		t.Fatalf("pair code: %v", err)
+	}
+	der, _ := x509.MarshalPKIXPublicKey(&c.key.PublicKey)
+	var paired struct {
+		DeviceID string `json:"device_id"`
+		Token    string `json:"token"`
+	}
+	if c.do("POST", "/v1/pair", map[string]string{"code": code, "public_key": base64.StdEncoding.EncodeToString(der), "name": "fixture phone"}, &paired) != 200 {
+		t.Fatal("pairing failed")
+	}
+	c.token = paired.Token
+	rec["device"] = map[string]any{"id": paired.DeviceID, "name": "fixture phone", "token": paired.Token, "public_key_der_b64": base64.StdEncoding.EncodeToString(der)}
+
+	// The model cards: the main role and the sub-agents' role, as the app's Model card sets them.
+	for _, m := range []struct{ url, key, role string }{{msrv.URL, genModel, "main"}, {ssrv.URL, genSub, "sub"}} {
+		var r struct {
+			ProviderID string `json:"provider_id"`
+			Models     []struct{ ID string }
+		}
+		if c.do("POST", "/v1/setup/model", map[string]string{"base_url": m.url + "/anthropic", "api_key": m.key}, &r) != 200 || len(r.Models) == 0 {
+			t.Fatal("model setup")
+		}
+		if c.do("POST", "/v1/setup/model/select", map[string]string{"provider_id": r.ProviderID, "model": r.Models[0].ID, "role": m.role}, nil) != 200 {
+			t.Fatal("model select")
+		}
+	}
+	mp.SetScript(model.Script{Default: &model.Reply{Text: "Noted."}})
+
+	// Day 1. Mail: the week's crew notes (the heard body the lamp reads its chances
+	// against: about 20k words, as TP-01's lamp needs a heard body of its own), an invoice
+	// with a PDF, and Dale's question.
+	now := c.now()
+	for i, raw := range backgroundMails() {
+		if _, err := mf.Append("INBOX", raw, now.Add(-7*24*time.Hour+time.Duration(i)*3*time.Hour)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := mf.Append("INBOX", invoiceMail(), now.Add(-50*time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := mf.Append("INBOX", []byte(daleMail), now.Add(-40*time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	if c.do("POST", "/v1/setup/mail", map[string]string{"imap": fmt.Sprint(mfs.Info["imap"]), "smtp": fmt.Sprint(mfs.Info["smtp"]), "user": genUser, "password": genMailPw}, nil) != 200 {
+		t.Fatal("mail setup")
+	}
+	// Calendar: the gravel delivery, starting within the hour.
+	calModified = now.Add(-time.Hour).Format(http.TimeFormat)
+	cal.Set([]byte("BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Plebian//Fixture//EN\r\nBEGIN:VEVENT\r\nUID:gravel-1@fixture\r\nDTSTAMP:20261120T090000Z\r\n" +
+		"DTSTART:" + now.Add(30*time.Minute).Format("20060102T150405Z") + "\r\nDTEND:" + now.Add(90*time.Minute).Format("20060102T150405Z") +
+		"\r\nSUMMARY:Gravel delivery\r\nLOCATION:the culvert\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"))
+	if c.do("POST", "/v1/setup/calendar", map[string]string{"url": calS.URL + "/calendar.ics"}, nil) != 200 {
+		t.Fatal("calendar setup")
+	}
+	// Texts: the Google session's cookies (signed in elsewhere), then the owner's tap.
+	var cookies map[string]string
+	json.Unmarshal(post(t, tsrv.URL+"/control/cookies", map[string]any{}), &cookies)
+	var em struct{ Emoji string }
+	if c.do("POST", "/v1/setup/texts", map[string]any{"cookies": cookies}, &em) != 200 || em.Emoji == "" {
+		t.Fatal("texts setup")
+	}
+	waitFor(t, 60*time.Second, "the phone offering the emoji", func() bool { // the owner taps once the phone offers it
+		resp, err := http.Post(tsrv.URL+"/control/phone_tap", "application/json", strings.NewReader(`{"emoji":"`+em.Emoji+`"}`))
+		if err != nil {
+			return false
+		}
+		resp.Body.Close()
+		return resp.StatusCode == 200
+	})
+	textsStatus := func() string {
+		var s struct{ Cards []struct{ ID, Status string } }
+		c.do("GET", "/v1/setup", nil, &s)
+		for _, x := range s.Cards {
+			if x.ID == "texts" {
+				return x.Status
+			}
+		}
+		return ""
+	}
+	waitFor(t, 60*time.Second, "texts connected", func() bool {
+		s := textsStatus()
+		return s == "connected" || strings.HasPrefix(s, "last landing")
+	})
+	post(t, tsrv.URL+"/control/inject", map[string]any{"conversation_id": "c-dale", "message_id": "m1", "sender": "+15550104", "name": "Dale", "text": "running late, there by 10", "ts_ms": now.Add(-5 * time.Minute).UnixMilli()})
+	// The search card: the results page `search` reads.
+	if c.do("POST", "/v1/setup/search", map[string]string{"url": "https://search.example/html/?q="}, nil) != 200 {
+		t.Fatal("search setup")
+	}
+	c.advance(2*time.Minute, time.Minute)
+	sources := func() map[string]int {
+		m := map[string]int{}
+		rows, _ := db.Query(`SELECT source, COUNT(*) FROM heard GROUP BY source`)
+		for rows != nil && rows.Next() {
+			var s string
+			var n int
+			rows.Scan(&s, &n)
+			m[s] = n
+		}
+		if rows != nil {
+			rows.Close()
+		}
+		return m
+	}
+	waitFor(t, 90*time.Second, "mail, calendar and text rows", func() bool {
+		s := sources()
+		return s["mail"] >= 52 && s["calendar"] >= 1 && s["text"] >= 1
+	})
+	c.settle(db)
+	var daleRow, invoiceRow int64
+	rows, _ := db.Query(`SELECT id, blob FROM heard WHERE source='mail' ORDER BY id`)
+	for rows.Next() {
+		var id int64
+		var sha string
+		rows.Scan(&id, &sha)
+		if raw, err := os.ReadFile(blobPath(root, sha)); err == nil {
+			switch {
+			case bytes.Contains(raw, []byte("inv-1042@vendor.example")):
+				invoiceRow = id
+			case bytes.Contains(raw, []byte("gravel-7@quarry.example")):
+				daleRow = id
+			}
+		}
+	}
+	rows.Close()
+	if invoiceRow == 0 || daleRow == 0 {
+		t.Fatalf("mail rows: invoice %d, dale %d", invoiceRow, daleRow)
+	}
+
+	turns := map[string]any{}
+	cue := "is Dale bringing the gravel wednesday?"
+	mp.SetScript(model.Script{Steps: []*model.Step{
+		step(`what's on today`, model.Reply{Text: "The vendor's invoice 1042 came in, and a delivery is on the calendar."}),
+		step(`crew meeting notes`, model.Reply{Text: "Got the crew meeting notes."}),
+		step(`bringing the gravel`, model.Reply{Text: `Dale asked by mail: "Can I bring the gravel Wednesday?"`}),
+		call(`culvert plan`, "read", `{"command":"cat plans/culvert.txt"}`),
+		step(`No such file`, model.Reply{Text: "There is no culvert plan on the box."}),
+		call(`pay the vendor`, "keep", `{"words":"pay the vendor invoice on monday","at":"2026-12-07T15:00:00Z"}`),
+		step(`kept`, model.Reply{Text: "Kept: Monday."}),
+		call(`invoice's pdf`, "lookup", fmt.Sprintf(`{"row":%d}`, invoiceRow)),
+		step(`put out:`, model.Reply{Text: "The invoice's PDF is in the outside folder."}),
+	}, Default: &model.Reply{Text: "Noted."}})
+	f, l := c.say(db, "morning. what's on today?", "The vendor's invoice 1042 came in, and a delivery is on the calendar.")
+	turns["owner_answered"] = span(f, l)
+	f, l = c.say(db, "crew meeting notes:\n"+notes(), "Got the crew meeting notes.")
+	turns["owner_notes"] = span(f, l)
+	reqsBefore := len(mp.Requests())
+	f, l = c.say(db, cue, `Dale asked by mail: "Can I bring the gravel Wednesday?"`)
+	turns["cue_lit_mail"] = span(f, l)
+	lit := false
+	for _, r := range mp.Requests()[reqsBefore:] {
+		body := strings.Join(jsonStrings(r.Body), "\n")
+		if i := strings.Index(body, "<heard"); i >= 0 && strings.Contains(body[i:], "Can I bring the gravel Wednesday?") && strings.Contains(body, cue) {
+			lit = true
+		}
+	}
+	if !lit {
+		for i, r := range mp.Requests()[reqsBefore:] {
+			os.WriteFile(filepath.Join(out, fmt.Sprintf("cue-request-%d.json", i)), r.Body, 0o644)
+		}
+		t.Fatalf("the cue %q lit no heard line of Dale's mail in its request", cue)
+	}
+	f, l = c.say(db, "what did I write in the culvert plan?", "There is no culvert plan on the box.")
+	turns["failed_step"] = span(f, l)
+	f, l = c.say(db, "remind me to pay the vendor invoice on monday", "Kept: Monday.")
+	turns["kept_order"] = span(f, l)
+	// lookup's row put-out: v0.1.3's feeds.PutOut through the runner's Job{Put} writes the
+	// invoice's attachment under workspace/outside/<row>/.
+	f, l = c.say(db, "put the invoice's pdf in the outside folder", "The invoice's PDF is in the outside folder.")
+	turns["put_out_attachment"] = span(f, l)
+	// A standing grant, signed by the device key (This week's grant circle).
+	grantStep := "text_send c-crew"
+	if st := c.signed("/v1/admin/grant", map[string]any{"step": grantStep}); st != 200 {
+		t.Fatalf("grant: %d", st)
+	}
+
+	// Day 2: the browser's turn at the wheel ends, and it holds a checkout as a draft.
+	c.advance(genStart.Add(24*time.Hour).Sub(c.now()), time.Hour)
+	c.settle(db)
+	mp.SetScript(model.Script{Steps: []*model.Step{
+		step(`culvert pipe`, model.Reply{Text: "Open the shop's cart in the browser; I hold any order for your word."}),
+		step(`kind="wheel"`, model.Reply{Text: "The cart holds one 18 inch culvert pipe."}),
+		step(`gravel total`, model.Reply{Text: "Twelve tons on the gravel ticket."}),
+	}, Default: &model.Reply{Text: "Noted."}})
+	f, l = c.say(db, "order the 18 inch culvert pipe from the supply shop", "Open the shop's cart in the browser; I hold any order for your word.")
+	turns["owner_before_wheel"] = span(f, l)
+	before := maxTurn(db)
+	box.HandBack(ctx, "page: https://supply.example/cart\ntitle: Cart - Supply Shop")
+	waitFor(t, 60*time.Second, "the wheel's reply", func() bool { return c.agentSaid("The cart holds one 18 inch culvert pipe.") })
+	c.settle(db)
+	turns["wheel"] = span(before+1, maxTurn(db))
+	f, l = c.say(db, "what's the gravel total?", "Twelve tons on the gravel ticket.")
+	turns["owner_day2"] = span(f, l)
+
+	// Day 3: the last exchange drafts a mail and a text and asks a question. The owner's next
+	// message would settle all three (a draft waiting past the question pool's line is
+	// released, a reply closes what the agent sent), so no owner message follows: they wait.
+	c.advance(genStart.Add(48*time.Hour).Sub(c.now()), time.Hour)
+	c.settle(db)
+	mp.SetScript(model.Script{Steps: []*model.Step{
+		call(`next week's deliveries`, "mail_send", fmt.Sprintf(`{"to":"Dale <dale@quarry.example>","body":"Wednesday works.","in_reply_to":%d}`, daleRow)),
+		call(`drafted \(draft`, "text_send", `{"conversation_id":"c-dale","text":"10 is fine."}`),
+		call(`drafted \(draft`, "ask", `{"question":"Which day does the crew start on the north culvert?"}`),
+		step(`asked; the owner`, model.Reply{Text: "Drafted the mail to Dale and the text; which day does the crew start on the north culvert?"}),
+	}, Default: &model.Reply{Text: "Noted."}})
+	f, l = c.say(db, "plan next week's deliveries: reply to Dale that Wednesday works, and text him that 10 is fine", "Drafted the mail to Dale and the text; which day does the crew start on the north culvert?")
+	turns["drafts_and_open_question"] = span(f, l)
+	// The browser holds a checkout as a draft (its held-request path, fed by the stub box).
+	heldID, err := box.Draft(ctx, 1, []browser.Request{{Method: "POST", URL: "https://supply.example/checkout",
+		Headers: map[string]string{"Content-Type": "application/x-www-form-urlencoded"}, Body: []byte("item=culvert-pipe-18in&qty=1")}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.settle(db)
+
+	// Day 4: the morning after, so days 1-3 are past pages.
+	c.advance(genStart.Add(72*time.Hour+time.Hour).Sub(c.now()), time.Hour)
+	c.settle(db)
+	end := c.now()
+	stop()
+	runner.Process.Signal(syscall.SIGTERM)
+	runner.Wait()
+	db.Close()
+
+	// The put-out file is the runner's, byte-equal to the attachment v0.1.3's parser reads.
+	if got, err := os.ReadFile(root.P("workspace", "outside", fmt.Sprint(invoiceRow), "invoice.pdf")); err != nil || !bytes.Equal(got, attachment(t, root, invoiceRow)) {
+		t.Fatalf("the put-out invoice: %v", err)
+	}
+	// The browser's directory: placed by the generator, not by v0.1.3. v0.1.3 makes it only
+	// in install, with a Chromium bundle this box has none of; it stands in for that directory.
+	os.MkdirAll(root.P("browser", "profile"), 0o700)
+	os.WriteFile(root.P("browser", "MARKER"), []byte("v0.1.3 fixture: the box's browser directory (no Chromium in this fixture)\n"), 0o644)
+
+	rec["turn_spans"] = turns
+	rec["held_draft_id"] = heldID
+	rec["grant_step"] = grantStep
+	rec["cue"] = map[string]any{"words": cue, "lights_heard_row": daleRow, "line": "Can I bring the gravel Wednesday?"}
+	rec["mail_rows"] = map[string]any{"invoice_with_pdf": invoiceRow, "dale": daleRow}
+	rec["clock"] = map[string]any{"start": genStart.Format(time.RFC3339), "end": end.Format(time.RFC3339), "zone": genZone, "running": false}
+	rec["fakes"] = map[string]any{"mail_user": genUser, "mail_password": genMailPw, "google_password": genGoogle, "model_key": genModel, "sub_model_key": genSub, "search_url": "https://search.example/html/?q=",
+		"texts_session": "secrets.json's texts value: a Google Messages session minted by tests/fixtures/texts (the fake Google Messages server) at a loopback port now gone; every key, cookie and token in it is random test material"}
+	b, _ = json.MarshalIndent(rec, "", "  ")
+	os.WriteFile(filepath.Join(out, "gen-record.json"), b, 0o644)
+	kb, _ := x509.MarshalECPrivateKey(c.key)
+	os.WriteFile(filepath.Join(out, "device_key.pem"), pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: kb}), 0o600)
+}
+
+// lastModified replaces a response's Last-Modified with a fixed HTTP date.
+type lastModified struct {
+	http.ResponseWriter
+	at    string
+	wrote bool
+}
+
+func (w *lastModified) WriteHeader(code int) {
+	if !w.wrote && w.at != "" && w.Header().Get("Last-Modified") != "" {
+		w.Header().Set("Last-Modified", w.at)
+	}
+	w.wrote = true
+	w.ResponseWriter.WriteHeader(code)
+}
+
+func (w *lastModified) Write(b []byte) (int, error) {
+	if !w.wrote {
+		w.WriteHeader(200)
+	}
+	return w.ResponseWriter.Write(b)
+}
+
+// jsonStrings are every string a JSON body holds, decoded.
+func jsonStrings(b []byte) []string {
+	var v any
+	json.Unmarshal(b, &v)
+	var out []string
+	var walk func(any)
+	walk = func(x any) {
+		switch y := x.(type) {
+		case string:
+			out = append(out, y)
+		case []any:
+			for _, e := range y {
+				walk(e)
+			}
+		case map[string]any:
+			for _, e := range y {
+				walk(e)
+			}
+		}
+	}
+	walk(v)
+	return out
+}
+
+func span(f, l int64) []int64 {
+	var out []int64
+	for i := f; i <= l; i++ {
+		out = append(out, i)
+	}
+	return out
+}
+
+// blobPath is where store.DirBlobs keeps an original.
+func blobPath(root ops.Root, sha string) string {
+	if len(sha) < 2 {
+		return ""
+	}
+	return filepath.Join(root.Blobs(), sha[:2], sha)
+}
+
+// attachment is the invoice's PDF, parsed out of its original by v0.1.3's own parser.
+func attachment(t testing.TB, root ops.Root, row int64) []byte {
+	s, err := store.Open(root.Store(), store.DirBlobs{Dir: root.Blobs()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	var sha string
+	s.DB.QueryRow(`SELECT blob FROM heard WHERE id=?`, row).Scan(&sha)
+	raw, err := s.Blobs.Get(context.Background(), sha)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := feeds.ParseMail(raw)
+	if err != nil || len(p.Attachments) == 0 {
+		t.Fatalf("invoice attachment: %v", err)
+	}
+	return p.Attachments[0].Data
+}
+
+// TestManifest reads the generated root with v0.1.3's packages and writes manifest.json:
+// every id a test needs, counts per table, and each sealed turn's rebuilt digest.
+func TestManifest(t *testing.T) {
+	out := os.Getenv("GEN_OUT")
+	if out == "" {
+		t.Skip("GEN_OUT is not set")
+	}
+	root := ops.Root(filepath.Join(out, "root"))
+	f, err := facts(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var rec map[string]any
+	b, err := os.ReadFile(filepath.Join(out, "gen-record.json"))
+	if err != nil || json.Unmarshal(b, &rec) != nil {
+		t.Fatalf("gen-record.json: %v", err)
+	}
+	cfgb, _ := os.ReadFile(root.Config())
+	var cfg any
+	json.Unmarshal(cfgb, &cfg)
+	m := map[string]any{
+		"written_by": map[string]any{"release": "v0.1.3", "commit": "5f04db9", "how": "v0.1.3's serve() in-process on the root, fixture servers in-process, the tools runner as v0.1.3's own `plebian runner` (see generator.go.txt)"},
+		"install_root": map[string]any{
+			"tar":     "state.tar.gz, paths relative to the install root",
+			"omitted": []string{"bin/plebian (the v0.1.3 program: lay the release's, or build 5f04db9)", "run/ (a running server's sockets and api.json; made at start)"},
+			"layout": map[string]string{"store": "data/store.db", "blobs": "data/blobs/<sha[:2]>/<sha>", "secrets": "secrets/secrets.json", "config": "config.json",
+				"outside": "workspace/outside", "browser": "browser", "firmware": "firmware", "server_home": "home/server", "tools_home": "home/tools"},
+			"config_json": cfg,
+			"config_note": "clock_source and texts_source name loopback ports of the generator's fixtures, gone now: rewrite clock_source to a time fixture before starting; texts_source left as is fails to connect, as a box whose link is down",
+		},
+		"device":         rec["device"],
+		"clock":          rec["clock"],
+		"fakes":          rec["fakes"],
+		"cue":            rec["cue"],
+		"grant_step":     rec["grant_step"],
+		"search_url":     f["search_url"],
+		"secret_names":   f["secret_names"],
+		"feeds":          f["feeds"],
+		"standing":       f["standing"],
+		"loops":          f["loops"],
+		"counts":         f["counts"],
+		"turns":          f["turns"],
+		"drafts":         f["drafts"],
+		"owner_messages": f["owner_messages"],
+		"inbounds":       f["inbounds"],
+		"days":           f["days"],
+		"settings_keys":  f["settings_keys"],
+	}
+	m["device"].(map[string]any)["private_key_file"] = "device_key.pem"
+	// Turn ids by kind: the spans the generator recorded, and every turn by its opener.
+	// A span keeps the turns its exchange took; a mail-silence question the loop took
+	// inside one is listed under its own kind.
+	byOpener := map[string][]int64{}
+	opener := map[int64]string{}
+	for _, tr := range f["turns"].([]map[string]any) {
+		o := fmt.Sprint(tr["opener"])
+		byOpener[o] = append(byOpener[o], tr["id"].(int64))
+		opener[tr["id"].(int64)] = o
+	}
+	byKind := map[string]any{"mail_quiet_question": byOpener["question"]}
+	for k, v := range rec["turn_spans"].(map[string]any) {
+		var ids []int64
+		for _, x := range v.([]any) {
+			if id := int64(x.(float64)); opener[id] != "question" {
+				ids = append(ids, id)
+			}
+		}
+		byKind[k] = ids
+	}
+	m["turn_ids_by_kind"] = byKind
+	m["turn_ids_by_opener"] = byOpener
+	waiting := map[string][]int64{}
+	for _, d := range f["drafts"].([]map[string]any) {
+		if d["state"] == "waiting" {
+			waiting[fmt.Sprint(d["tool"])] = append(waiting[fmt.Sprint(d["tool"])], d["id"].(int64))
+		}
+	}
+	m["draft_ids_by_tool"] = waiting
+	m["held_draft_id"] = rec["held_draft_id"]
+	bySource := map[string][]int64{}
+	var keyRows []map[string]any
+	mails := rec["mail_rows"].(map[string]any)
+	for _, h := range f["heard"].([]map[string]any) {
+		src := fmt.Sprint(h["source"])
+		bySource[src] = append(bySource[src], h["id"].(int64))
+		id := float64(h["id"].(int64))
+		if src != "mail" || id == mails["invoice_with_pdf"] || id == mails["dale"] {
+			keyRows = append(keyRows, h)
+		}
+	}
+	m["heard_ids_by_source"] = bySource
+	m["heard_rows"] = keyRows
+	m["heard_note"] = "heard_rows lists every row but the crew list's background mails (the heard body the lamp reads chances against); each row's sha256 is of its rebuilt bytes"
+	for _, h := range keyRows {
+		if float64(h["id"].(int64)) == mails["invoice_with_pdf"] {
+			m["mail_with_pdf"] = map[string]any{"row": h["id"], "blob": h["blob"], "original": "data/blobs/" + fmt.Sprint(h["blob"])[:2] + "/" + fmt.Sprint(h["blob"]),
+				"attachment": "invoice.pdf", "outside_copy": fmt.Sprintf("workspace/outside/%d/invoice.pdf", h["id"])}
+		}
+	}
+	m["mail_rows"] = mails
+	band := map[string]any{}
+	for _, tb := range f["turn_bands"].([]map[string]any) {
+		var c struct{ Tools string }
+		json.Unmarshal([]byte(fmt.Sprint(tb["bands"])), &c)
+		if c.Tools == "" {
+			continue
+		}
+		raw, err := os.ReadFile(filepath.Join(root.Blobs(), "kept", c.Tools[:2], c.Tools))
+		if err != nil {
+			raw, _ = os.ReadFile(blobPath(root, c.Tools))
+		}
+		var tools []struct{ Name string }
+		json.Unmarshal(raw, &tools)
+		var names []string
+		for _, x := range tools {
+			names = append(names, x.Name)
+		}
+		key := c.Tools
+		if band[key] == nil {
+			band[key] = map[string]any{"tools": names, "turns": []any{}}
+		}
+		e := band[key].(map[string]any)
+		e["turns"] = append(e["turns"].([]any), tb["id"])
+	}
+	m["tool_bands"] = band
+	m["outside_file"] = fmt.Sprintf("workspace/outside/%v/invoice.pdf", mails["invoice_with_pdf"])
+	m["browser_marker"] = "browser/MARKER"
+	m["placed_by_generator"] = map[string]any{
+		"paths": []string{"browser/MARKER", "browser/profile/"},
+		"note":  "v0.1.3 makes <root>/browser only in install, with a Chromium bundle; these stand in for that directory. Every other file under the root was written by v0.1.3's code (workspace/outside/<row>/ by its runner's put-out)."}
+	m["host_clock_stamps"] = map[string]any{
+		"fields": []string{"secrets/secrets.json texts.tachyon_expiry", "secrets/secrets.json texts.dest_phone_id"},
+		"note":   "tachyon_expiry is libgm's (in v0.1.3) host clock plus the token's TTL; dest_phone_id is the fake Google Messages server's phone id, its host clock in microseconds at start. Both carry the generating host's date, after clock.end; no check should read them as fixture times. Every other stored time is the fixture clock's."}
+	m["not_in_it"] = []string{
+		".browser-stage: v0.1.3's install removes it when it returns, so a box holds one only after an install died mid-way; a test of its removal plants one",
+		"speech/ (no Omi rows: no speech models on the generating box)", "tailscale/", "browser/chromium, browser/node, browser/mcp (no Chromium bundle)"}
+	b, _ = json.MarshalIndent(m, "", "  ")
+	if err := os.WriteFile(filepath.Join(out, "manifest.json"), append(b, '\n'), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// facts opens a root's store with v0.1.3's store and grammar and reads what the manifest
+// carries.
+func facts(root ops.Root) (map[string]any, error) {
+	ctx := context.Background()
+	s, err := store.Open(root.Store(), store.DirBlobs{Dir: root.Blobs()})
+	if err != nil {
+		return nil, err
+	}
+	defer s.Close()
+	g, err := grammar.Open(ctx, s)
+	if err != nil {
+		return nil, err
+	}
+	s.SetSpeller(g)
+	out := map[string]any{}
+	q := func(sqlq string, args ...any) []map[string]any {
+		rows, err := s.DB.QueryContext(ctx, sqlq, args...)
+		if err != nil {
+			panic(fmt.Sprint(sqlq, ": ", err))
+		}
+		defer rows.Close()
+		cols, _ := rows.Columns()
+		var res []map[string]any
+		for rows.Next() {
+			vals := make([]any, len(cols))
+			ptrs := make([]any, len(cols))
+			for i := range vals {
+				ptrs[i] = &vals[i]
+			}
+			rows.Scan(ptrs...)
+			r := map[string]any{}
+			for i, c := range cols {
+				if bb, ok := vals[i].([]byte); ok {
+					vals[i] = string(bb)
+				}
+				r[c] = vals[i]
+			}
+			res = append(res, r)
+		}
+		return res
+	}
+	// Each sealed turn: rebuilt from its spelling by v0.1.3's store, its sha256.
+	var turns []map[string]any
+	for _, r := range q(`SELECT id, opener, at, hex(sha) AS sha FROM turns ORDER BY id`) {
+		id := r["id"].(int64)
+		bb, err := s.TurnBytes(ctx, id)
+		if err != nil {
+			return nil, fmt.Errorf("turn %d: %w", id, err)
+		}
+		h := core.Hash(bb)
+		sh, _ := core.ParseSheet(bb)
+		var kinds []string
+		for _, p := range sh.Parts {
+			kinds = append(kinds, string(p.Kind))
+		}
+		turns = append(turns, map[string]any{"id": id, "opener": r["opener"], "at": r["at"], "sha256": hex.EncodeToString(h[:]), "bytes": len(bb),
+			"sealed_sha_matches": strings.EqualFold(r["sha"].(string), hex.EncodeToString(h[:])), "parts": kinds})
+	}
+	out["turns"] = turns
+	out["turn_bands"] = q(`SELECT id, bands FROM turns WHERE bands != '[]' ORDER BY id`)
+	out["drafts"] = q(`SELECT id, turn, tool, step, state, call, shown_at FROM drafts ORDER BY id`)
+	out["heard"] = q(`SELECT id, source, at, blob, ext FROM heard ORDER BY id`)
+	var heard []map[string]any
+	for _, r := range out["heard"].([]map[string]any) {
+		bb, err := s.HeardBytes(ctx, r["id"].(int64))
+		if err != nil {
+			return nil, err
+		}
+		h := sha256.Sum256(bb)
+		r["sha256"] = hex.EncodeToString(h[:])
+		r["text"] = string(bb)
+		heard = append(heard, r)
+	}
+	out["heard"] = heard
+	out["loops"] = q(`SELECT id, kind, step, text, opened_turn, closed_turn, due_at FROM loops ORDER BY id`)
+	out["standing"] = q(`SELECT * FROM standing ORDER BY step`)
+	out["feeds"] = q(`SELECT feed, last_landing, cursor FROM feeds ORDER BY feed`)
+	out["devices"] = q(`SELECT id, name, paired_at FROM devices`)
+	out["inbounds"] = q(`SELECT id, kind, at, done FROM inbounds ORDER BY id`)
+	out["owner_messages"] = q(`SELECT id, device, client_msg_id, text, turn FROM owner_messages ORDER BY id`)
+	out["settings_keys"] = q(`SELECT key FROM settings ORDER BY key`)
+	out["search_url"] = s.Setting(ctx, "search_url")
+	out["calls"] = q(`SELECT turn, call_id, tool, class, state, exit_code FROM calls ORDER BY turn, call_id`)
+	counts := map[string]int64{}
+	for _, r := range q(`SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name`) {
+		var n int64
+		s.DB.QueryRowContext(ctx, `SELECT COUNT(*) FROM "`+r["name"].(string)+`"`).Scan(&n)
+		counts[r["name"].(string)] = n
+	}
+	out["counts"] = counts
+	// The days the API lists (GET /v1/days), each a page; all but the newest are past.
+	loc := api.Location(ctx, s)
+	seen := map[string]bool{}
+	for _, r := range q(`SELECT at FROM events UNION ALL SELECT at FROM heard`) {
+		if at, err := time.Parse(time.RFC3339Nano, fmt.Sprint(r["at"])); err == nil {
+			seen[api.DayOf(at, loc)] = true
+		}
+	}
+	var days []string
+	for d := range seen {
+		days = append(days, d)
+	}
+	sort.Strings(days)
+	out["days"] = days
+	var sec map[string]string
+	b, _ := os.ReadFile(root.Secrets())
+	json.Unmarshal(b, &sec)
+	var keys []string
+	for k := range sec {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	out["secret_names"] = keys
+	return out, nil
+}
+
+// TestVerify lays a fresh root from the fixture's tar, puts v0.1.3's program in its bin,
+// points its clock at a fresh time fixture (the tar's config names loopback ports that are
+// gone), and runs v0.1.3's own `plebian runner` and `plebian serve` on it: the device's
+// token reads the thread, its key signs an admin action, the waiting drafts are listed,
+// `plebian replay --verify` rebuilds every sealed turn and heard row against its seal, and
+// each turn's rebuilt bytes hash to the manifest's digest.
+func TestVerify(t *testing.T) {
+	out, bin, fx := os.Getenv("GEN_OUT"), os.Getenv("PLEBIAN_BIN"), os.Getenv("FIXTURE_BIN")
+	tarball, manifestFile, keyFile := os.Getenv("FIXTURE_TAR"), os.Getenv("FIXTURE_MANIFEST"), os.Getenv("FIXTURE_KEY")
+	if out == "" || bin == "" || fx == "" || tarball == "" || manifestFile == "" || keyFile == "" {
+		t.Skip("GEN_OUT, PLEBIAN_BIN, FIXTURE_BIN, FIXTURE_TAR, FIXTURE_MANIFEST and FIXTURE_KEY are not all set")
+	}
+	var man struct {
+		Device struct{ ID, Token string }
+		Clock  struct{ End string }
+		Turns  []struct {
+			ID     int64
+			SHA256 string `json:"sha256"`
+		}
+		DraftIDsByTool map[string][]int64 `json:"draft_ids_by_tool"`
+		MailWithPDF    struct {
+			Row  int64
+			Blob string
+		} `json:"mail_with_pdf"`
+		OutsideFile string `json:"outside_file"`
+		Cue         struct {
+			Words string
+			Lit   int64 `json:"lights_heard_row"`
+			Line  string
+		}
+	}
+	mb, err := os.ReadFile(manifestFile)
+	if err != nil || json.Unmarshal(mb, &man) != nil {
+		t.Fatalf("manifest: %v", err)
+	}
+	root := ops.Root(filepath.Join(out, "verify-root"))
+	if _, err := os.Stat(string(root)); err == nil {
+		t.Fatalf("%s exists", root)
+	}
+	os.MkdirAll(string(root), 0o755)
+	if b, err := exec.Command("tar", "-xzf", tarball, "-C", string(root)).CombinedOutput(); err != nil {
+		t.Fatalf("tar: %v %s", err, b)
+	}
+	os.MkdirAll(root.P("bin"), 0o755)
+	os.MkdirAll(root.P("run", "runner"), 0o755)
+	copyFile(t, bin, root.Bin(), 0o755)
+	kb, _ := os.ReadFile(keyFile)
+	blk, _ := pem.Decode(kb)
+	key, err := x509.ParseECPrivateKey(blk.Bytes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The time fixture, stopped an hour after the fixture's last moment.
+	tc := exec.Command(fx, "time", "-addr", "127.0.0.1:0")
+	tout, _ := tc.StdoutPipe()
+	if err := tc.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { tc.Process.Kill(); tc.Wait() }()
+	var ti struct{ Addr string }
+	json.NewDecoder(tout).Decode(&ti)
+	end, _ := time.Parse(time.RFC3339, man.Clock.End)
+	post(t, "http://"+ti.Addr+"/control/set", map[string]any{"unix_ms": end.Add(time.Hour).UnixMilli(), "running": false})
+	var cfg ops.Config
+	cb, _ := os.ReadFile(root.Config())
+	json.Unmarshal(cb, &cfg)
+	cfg.ClockSource = "http://" + ti.Addr + "/now"
+	cb, _ = json.Marshal(cfg)
+	os.WriteFile(root.Config(), cb, 0o644)
+	runner := startRunner(t, root, filepath.Join(out, "verify-runner.log"))
+	defer func() { runner.Process.Signal(syscall.SIGTERM); runner.Wait() }()
+	lf, _ := os.Create(filepath.Join(out, "verify-serve.log"))
+	sv := exec.Command(root.Bin(), "serve")
+	sv.Env = append(os.Environ(), "PLEBIAN_ROOT="+string(root))
+	sv.Stdout, sv.Stderr = lf, lf
+	if err := sv.Start(); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, 30*time.Second, "run/api.json", func() bool { _, err := os.Stat(root.APIFile()); return err == nil })
+	var api struct{ Addr string }
+	b, _ := os.ReadFile(root.APIFile())
+	json.Unmarshal(b, &api)
+	c := &genClient{t: t, addr: api.Addr, token: man.Device.Token, key: key, clk: fclock.New(), n: 1000}
+	var th struct{ Events []map[string]any }
+	if st := c.do("GET", "/v1/thread?limit=1000", nil, &th); st != 200 || len(th.Events) == 0 {
+		t.Fatalf("the device's token read the thread: %d, %d events", st, len(th.Events))
+	}
+	owner, agent := 0, 0
+	for _, e := range th.Events {
+		if e["type"] == "message" && e["from"] == "owner" {
+			owner++
+		}
+		if e["type"] == "message" && e["from"] == "agent" {
+			agent++
+		}
+	}
+	t.Logf("thread: %d events, %d owner messages, %d agent messages", len(th.Events), owner, agent)
+	var open struct{ Drafts []struct{ ID string } }
+	if c.do("GET", "/v1/open", nil, &open) != 200 {
+		t.Fatal("open")
+	}
+	listed := map[string]bool{}
+	for _, d := range open.Drafts {
+		listed[d.ID] = true
+	}
+	for tool, ids := range man.DraftIDsByTool {
+		for _, id := range ids {
+			if !listed[fmt.Sprint(id)] {
+				t.Errorf("waiting %s draft %d is not listed in /v1/open (%v)", tool, id, listed)
+			}
+		}
+	}
+	t.Logf("open: %d waiting drafts listed", len(open.Drafts))
+	// Past day pages are served.
+	var days any
+	if st := c.do("GET", "/v1/days", nil, &days); st != 200 {
+		t.Errorf("/v1/days: %d", st)
+	}
+	for _, d := range []string{"2026-12-01", "2026-12-02", "2026-12-03"} {
+		var page any
+		if st := c.do("GET", "/v1/days/"+d, nil, &page); st != 200 {
+			t.Errorf("/v1/days/%s: %d", d, st)
+		}
+	}
+	db, _ := json.Marshal(days)
+	t.Logf("days: %.300s", db)
+	req, _ := http.NewRequest("GET", "http://"+api.Addr+"/v1/blobs/"+man.MailWithPDF.Blob, nil)
+	req.Header.Set("Authorization", "Bearer "+man.Device.Token)
+	if resp, err := http.DefaultClient.Do(req); err != nil || resp.StatusCode != 200 {
+		t.Errorf("the invoice's original through /v1/blobs: %v %v", err, resp)
+	} else {
+		resp.Body.Close()
+	}
+	// The device's key signs an admin action (approve names a brief item; an unknown one is
+	// refused after the signature and nonce are accepted, so only a 403 means the key failed).
+	if st := c.signed("/v1/admin/approve", map[string]any{"item": "fixture-verify"}); st == 403 {
+		t.Errorf("a signed action with the device's key: 403")
+	} else {
+		t.Logf("signed approve answered %d", st)
+	}
+	sv.Process.Signal(syscall.SIGTERM)
+	sv.Wait()
+	rp := exec.Command(root.Bin(), "replay", "--verify")
+	rp.Env = append(os.Environ(), "PLEBIAN_ROOT="+string(root))
+	rb, err := rp.CombinedOutput()
+	t.Logf("replay --verify: %s", bytes.TrimSpace(rb))
+	if err != nil || !bytes.Contains(rb, []byte(`"ok":true`)) {
+		t.Fatalf("replay --verify: %v", err)
+	}
+	// The put-out attachment is in the outside folder, equal to the invoice's PDF.
+	if got, err := os.ReadFile(filepath.Join(string(root), man.OutsideFile)); err != nil || !bytes.Equal(got, attachment(t, root, man.MailWithPDF.Row)) {
+		t.Errorf("outside file %s: %v", man.OutsideFile, err)
+	}
+	s, err := store.Open(root.Store(), store.DirBlobs{Dir: root.Blobs()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	g, err := grammar.Open(context.Background(), s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.SetSpeller(g)
+	for _, tr := range man.Turns {
+		bb, err := s.TurnBytes(context.Background(), tr.ID)
+		h := sha256.Sum256(bb)
+		if err != nil || hex.EncodeToString(h[:]) != tr.SHA256 {
+			t.Errorf("turn %d rebuilt %x, manifest %s (%v)", tr.ID, h, tr.SHA256, err)
+		}
+	}
+	t.Logf("%d sealed turns rebuilt byte-exact to the manifest's digests", len(man.Turns))
+	// The cue's words light the landed mail row, as serve's underlay reads them.
+	rc := &recall.R{S: s, G: g, P: core.Defaults}
+	u := &underlay.U{S: s, G: g, P: core.Defaults, Info: func(ctx context.Context, sym int64) float64 { return rc.Info(ctx, sym, grammar.Thread) }}
+	lit := string(u.Lit(context.Background(), []byte(man.Cue.Words)))
+	if !strings.Contains(lit, fmt.Sprintf(`<heard id="%d" source="mail">`, man.Cue.Lit)) || !strings.Contains(lit, man.Cue.Line) {
+		t.Fatalf("the cue %q lit %q, not heard row %d", man.Cue.Words, lit, man.Cue.Lit)
+	}
+	t.Logf("the cue %q lights heard row %d", man.Cue.Words, man.Cue.Lit)
+}
