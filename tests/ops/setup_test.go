@@ -181,3 +181,30 @@ func TestSetupTakesOmiFactsFromTheOmiSkill(t *testing.T) {
 	}
 }
 
+// G298, G306 (handoff "What comes out"): mail, the calendar, the agent's browser, web research
+// for the owner and text sending are gone whole, setup included, so neither the setup skill nor a
+// first-run checklist names one: no step installs, connects or checks a part this release does
+// not have, and a v0.1.3 record of such a check is history the skill leaves alone (its Records).
+// shortcut: reads English names of the pulled parts; upgrade to the pulled setup cards' ids read
+// from server/api once a pulled part is named in other words.
+var pulled = regexp.MustCompile(`(?i)\b(e-?mail|mail|imap|smtp|calendar|ical(endar)?|chromium|playwright|poppler|live view|web search|web\.search|search_url|browser bundle|box's (own )?browser|agent's browser|text_send|mail_send|send(s|ing)? (a |the )?texts?|repl(y|ies) to (a |the )?texts?)\b`)
+
+func TestSetupNamesNoPulledPart(t *testing.T) {
+	files := []string{".claude/skills/setup/SKILL.md"}
+	lists, _ := filepath.Glob(filepath.Join(top, "tests/probes/*/first_run_checklist.md"))
+	for _, l := range lists {
+		rel, _ := filepath.Rel(top, l)
+		files = append(files, rel)
+	}
+	for _, f := range files {
+		b, err := os.ReadFile(filepath.Join(top, f))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for i, line := range strings.Split(string(b), "\n") {
+			if m := pulled.FindString(line); m != "" {
+				t.Errorf("%s:%d names a pulled part (%q): %.100q", f, i+1, m, line)
+			}
+		}
+	}
+}
