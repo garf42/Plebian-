@@ -1,8 +1,8 @@
 diff --git a/server/ops/install.go b/server/ops/install.go
-index c2e2809..92b826c 100644
+index 50b2b88..ffa1adf 100644
 --- a/server/ops/install.go
 +++ b/server/ops/install.go
-@@ -294,6 +294,10 @@ func Install(o InstallOptions) (err error) {
+@@ -426,6 +426,10 @@ func Install(o InstallOptions) (err error) {
  		[]byte(unit("Plebian server", r.Bin()+" serve", r, true)), 0o644, suid, sgid); err != nil {
  		return err
  	}
