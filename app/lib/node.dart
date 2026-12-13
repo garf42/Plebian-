@@ -45,12 +45,19 @@ class PhoneNode {
   static Future<PhoneNode> install(Vault vault, {String? dir, Node? node, Future<void> Function(String)? view}) async {
     // shortcut: off Android (host tests) there is no no-backup directory and no library;
     // the choke point then works on a temporary one. The app runs on Android only.
-    final nb = dir ?? await LinkService.noBackupDir() ?? Directory.systemTemp.createTempSync('plebian-node').path;
-    final p = PhoneNode._(TailnetOverrides('$nb/tailnet-sockets'), node ?? (Platform.isAndroid ? Tailnet.tryOpen() : null), nb, vault,
-        view ?? LinkService.view);
+    // Without a no-backup directory on Android there is no node: its state would be kept
+    // where a backup or a cache clear reaches it.
+    final noBackup = dir ?? await LinkService.noBackupDir();
+    final nb = noBackup ?? Directory.systemTemp.createTempSync('plebian-node').path;
+    final p = PhoneNode._(TailnetOverrides('$nb/tailnet-sockets'), node ?? (Platform.isAndroid && noBackup != null ? Tailnet.tryOpen() : null), nb,
+        vault, view ?? LinkService.join);
     HttpOverrides.global = p.overrides;
     if (Platform.isAndroid) followNetwork(p.overrides, p.node);
-    if (p.node != null && Directory(p.state).existsSync()) await p._start(await vault.read('control') ?? '');
+    // A node that cannot start (the vault unreadable, the library refusing) leaves the
+    // choke point installed and the app running; the join starts it again.
+    try {
+      if (p.node != null && Directory(p.state).existsSync()) await p._start(await vault.read('control') ?? '');
+    } catch (_) {}
     return p;
   }
 

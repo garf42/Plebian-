@@ -1,6 +1,6 @@
 // The join (C11, D40, PL-07 step 2): on the first-run Pair page and in Settings, the
 // Control field and the join circle start the node with that control server and open the
-// node's login URL in the phone's browser (the view channel). Nothing asks for a key.
+// node's login URL in the phone's browser (the join channel). Nothing asks for a key.
 import 'package:flutter/widgets.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -22,14 +22,14 @@ void main() {
     phone(t);
     final opened = <Object?>[];
     t.binding.defaultBinaryMessenger.setMockMethodCallHandler(const MethodChannel('org.plebian.app/service'), (call) async {
-      if (call.method == 'view') opened.add(call.arguments);
+      if (call.method == 'join') opened.add(call.arguments);
       return null;
     });
     final m = await model(FakeApi(fixtures()));
     final fake = FakeNode(startsWith: (n) => n
       ..state = 'NeedsLogin'
       ..login = 'http://10.0.2.2:9911/auth/a1');
-    final node = PhoneNode.held(fake, m.vault, LinkService.view);
+    final node = PhoneNode.held(fake, m.vault, LinkService.join);
     await t.pumpWidget(host(m, PairPage(onPaired: (_) {}), tuned: still, node: node));
     await t.pumpAndSettle();
 

@@ -41,6 +41,16 @@ void main() {
     expect(kt, contains('"noBackupDir" -> result.success(app.noBackupFilesDir.absolutePath)'));
   });
 
+  test('a node that cannot start leaves the choke point installed and the app running', () async {
+    final nb = await Directory.systemTemp.createTemp('no_backup');
+    addTearDown(() => nb.delete(recursive: true));
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
+        const MethodChannel('org.plebian.app/service'), (call) async => call.method == 'noBackupDir' ? nb.path : null);
+    await Directory('${nb.path}/tailnet').create(); // joined before: the node starts at launch
+    final p = await PhoneNode.install(_Unreadable(), node: FakeNode(), view: (_) async {});
+    expect(HttpOverrides.current, same(p.overrides));
+  });
+
   test('the node starts with log upload off', () {
     final go = File('tailnet/node.go').readAsStringSync();
     final start = go.indexOf('srv.Start()');
@@ -50,4 +60,12 @@ void main() {
     expect(features.split(','), isNot(contains('logtail')));
     expect(sh, contains('featuretags --min'));
   });
+}
+
+/// A vault whose reads fail, as the secure storage's may.
+class _Unreadable implements Vault {
+  @override
+  Future<String?> read(String key) => Future.error(PlatformException(code: 'vault'));
+  @override
+  Future<void> write(String key, String value) async {}
 }

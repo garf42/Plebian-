@@ -47,13 +47,13 @@ object Engine {
                 // App-private storage Auto Backup leaves out: the tailnet node's state and
                 // socket, so a restored backup never clones the phone's tailnet identity.
                 "noBackupDir" -> result.success(app.noBackupFilesDir.absolutePath)
-                // A change's hands-on link (its issue, or its mechanic's remote session), or the
-                // tailnet node's login URL (plain http from a control server that serves it so),
-                // opened in the phone's browser; only http and https.
-                "view" -> {
+                // Opened in the phone's browser: "view", a change's hands-on link (its issue, or
+                // its mechanic's remote session), https only; "join", the tailnet node's login
+                // URL, also plain http from a control server that serves it so.
+                "view", "join" -> {
                     val url = call.arguments as? String
                     val scheme = url?.let { Uri.parse(it).scheme }
-                    if (url == null || (scheme != "https" && scheme != "http")) {
+                    if (url == null || !(scheme == "https" || (call.method == "join" && scheme == "http"))) {
                         result.error("link", "not a web link", null)
                     } else {
                         try {

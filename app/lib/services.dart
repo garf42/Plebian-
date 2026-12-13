@@ -150,10 +150,12 @@ abstract final class LinkService {
   /// dialog), as Omi's app does when its pendant's background link starts.
   static Future<void> unrestricted() => _call('unrestricted');
 
-  /// Opens a web link in the phone's browser: a change's hands-on link (PL-06), or the
-  /// tailnet node's login URL, which a control server other than Tailscale's may give
-  /// as plain http.
-  static Future<void> view(String url) => const ['https', 'http'].contains(Uri.tryParse(url)?.scheme) ? _call('view', url) : Future.value();
+  /// Opens a change's hands-on link (PL-06) in the phone's browser; https only.
+  static Future<void> view(String url) => Uri.tryParse(url)?.scheme == 'https' ? _call('view', url) : Future.value();
+
+  /// Opens the tailnet node's login URL in the phone's browser: https, or plain http from
+  /// a control server other than Tailscale's that serves it so.
+  static Future<void> join(String url) => const ['https', 'http'].contains(Uri.tryParse(url)?.scheme) ? _call('join', url) : Future.value();
 
   /// App-private storage Android leaves out of Auto Backup (Context.noBackupFilesDir);
   /// null off Android.
@@ -161,6 +163,8 @@ abstract final class LinkService {
     try {
       return await _ch.invokeMethod<String>('noBackupDir');
     } on MissingPluginException {
+      return null;
+    } on PlatformException {
       return null;
     }
   }
