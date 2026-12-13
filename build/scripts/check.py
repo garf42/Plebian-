@@ -599,7 +599,7 @@ DEMON_PREFIX = narrow_yaml(r"""steps:
         tests/fixtures/go.sum
         tests/acceptance/go.sum
   - name: Host packages
-    run: sudo apt-get update -qq && sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq libopus-dev espeak-ng bubblewrap pkg-config poppler-utils
+    run: sudo apt-get update -qq && sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq libopus-dev espeak-ng bubblewrap pkg-config
   - name: Speech models (pinned in server/ops/speech.go)
     id: speech
     uses: actions/cache@v6
@@ -758,7 +758,7 @@ def check_first_red(root, errors):
 
 
 # A test a kill_test names: a Go test, a quoted test name, an acceptance assertion
-# ("A14 drafted_with_outside_words, ..." read against the assertion ids in tests/acceptance),
+# ("A08 change_drafted, ..." read against the assertion ids in tests/acceptance),
 # else the file. A demon names every one of these its kill_test line holds, files included.
 GO_TEST = re.compile(r"\bTest[A-Z0-9_]\w*")
 QUOTED = re.compile(r'"([^"]+)"')

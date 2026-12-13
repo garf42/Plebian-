@@ -31,8 +31,8 @@ def ask(workflow, ref_type="branch"):
     the push of TAG at the commit to release."""
     with tempfile.TemporaryDirectory() as d:
         repo, bin_ = Path(d) / "repo", Path(d) / "bin"
-        for p, body in ((repo / "server" / "browser" / "bundle" / "build.sh", "#!/bin/sh\n"), (repo / ".github" / "workflows" / "a.yml", "on: push\n"),
-                        (repo / ".github" / "workflows" / "b.yml", "on: push\n"), (bin_ / "gh", "#!/bin/sh\nexit 1\n")):
+        for p, body in ((repo / ".github" / "workflows" / "a.yml", "on: push\n"), (repo / ".github" / "workflows" / "b.yml", "on: push\n"),
+                        (bin_ / "gh", "#!/bin/sh\nexit 1\n")):
             p.parent.mkdir(parents=True, exist_ok=True)
             p.write_text(body)
         (bin_ / "gh").chmod(0o755)

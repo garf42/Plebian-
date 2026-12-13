@@ -47,7 +47,6 @@ jobs:
           fi
           case "$tag" in v[0-9]*.[0-9]*.[0-9]*) ;; *) echo "not a release tag: '$tag'"; exit 1;; esac
           sha=$(git rev-parse --verify "$sha^{commit}")
-          git cat-file -e "$sha:server/browser/bundle/build.sh" 2>/dev/null || { echo "$sha has no server/browser/bundle/build.sh; release a later commit"; exit 1; }
           if t=$(git rev-parse -q --verify "refs/tags/$tag^{commit}"); then [ "$t" = "$sha" ] || { echo "tag $tag is at $t, not $sha"; exit 1; }; fi
           # GitHub refuses this run's token the tag of a commit whose workflow files are not
           # those of the run's own commit (publish: HTTP 403 "Resource not accessible by
@@ -88,14 +87,11 @@ jobs:
         with:
           go-version-file: go.mod
       - run: sudo apt-get update -qq && sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq libopus-dev pkg-config bubblewrap
-      - name: The browser bundle install fetches (server/browser/bundle)
-        run: server/browser/bundle/build.sh dist
       - name: Build from the release's commit
         run: |
           arch=$(go env GOARCH)
-          bsum=$(cut -d' ' -f1 "dist/plebian-browser-linux-${arch}.tar.gz.sha256")
           mkdir -p dist/plebian/bin dist/plebian/lib
-          CGO_ENABLED=1 go build -trimpath -ldflags "-s -w -X plebian/server/api.Commit=${SHA} -X plebian/server/api.Version=${TAG} -X plebian/server/api.Source=${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY} -X plebian/server/ops.BrowserSum=${bsum} -extldflags '-Wl,-rpath,\$ORIGIN/../lib'" -o dist/plebian/bin/plebian ./server/cmd/plebian
+          CGO_ENABLED=1 go build -trimpath -ldflags "-s -w -X plebian/server/api.Commit=${SHA} -X plebian/server/api.Version=${TAG} -X plebian/server/api.Source=${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY} -extldflags '-Wl,-rpath,\$ORIGIN/../lib'" -o dist/plebian/bin/plebian ./server/cmd/plebian
           cp "$(go env GOMODCACHE)"/github.com/k2-fsa/sherpa-onnx-go-linux@*/lib/$(uname -m)-unknown-linux-gnu/*.so dist/plebian/lib/
           chmod 644 dist/plebian/lib/*.so
           cp /usr/bin/bwrap dist/plebian/bin/bwrap
@@ -115,7 +111,6 @@ jobs:
           name: server-${{ matrix.runner }}
           path: |
             dist/plebian-linux-*
-            dist/plebian-browser-linux-*
 
   apk:
     needs: which
