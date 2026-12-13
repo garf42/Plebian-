@@ -6,40 +6,45 @@ Specs: `docs/agent.md`, `docs/plebian.md`, `docs/tracer-paper-memory.md` (TP-xx)
 
 ## Intent predicate
 [BINDING] origin: specified
-Plebian is done when every scenario A01–A20 in `tests/acceptance/manifest.json` passes in CI against release artifacts built from the commit under test (server for linux/arm64 and linux/amd64; the APK on an Android emulator), driving the system only through its outside surfaces — the Omi simulator behind the app's device-transport seam, the app's UI, the server's API, and fixture model, mail, calendar, texts and web servers — and Tracer Paper tests TP-T1…TP-T17 pass.
-- non-vacuity: the manifest lists exactly A01–A20; every scenario asserts at least one positive existence (a sealed turn, a heard row, a rendered element, a request a fixture received) before any prohibition, and a scenario whose positive assertions also hold on an empty store fails; the server's version endpoint reports the commit under test.
-- A01 install leaves nothing outside its root but its accounts, their linger flags and the system packages the box lacks for what Plebian runs (Chromium's libraries with the fonts and Xvfb Playwright's list brings, the host programs its tools use), installed through the system's package manager; uninstall removes all but those packages; a pre-existing canary service, directory and port are untouched.
+Plebian is done when every scenario A01–A10, A13 and A15–A28 in `tests/acceptance/manifest.json` passes in CI against release artifacts built from the commit under test (server for linux/arm64 and linux/amd64; the APK on an Android emulator), driving the system only through its outside surfaces — the Omi simulator behind the app's device-transport seam, the app's UI, the server's API, the door's MCP endpoint (a fixture MCP client in Claude's place), and fixture model, texts and web servers (the web server serves the sweep's reads and logs every request it gets) — and Tracer Paper tests TP-T1…TP-T17 pass.
+- non-vacuity: the manifest lists exactly A01–A10, A13 and A15–A28 (A11, A12 and A14 are retired; an id is never reused); every scenario asserts at least one positive existence (a sealed turn, a heard row, a rendered element, a request a fixture received) before any prohibition, and a scenario whose positive assertions also hold on an empty store fails; the server's version endpoint reports the commit under test.
+- A01 install leaves nothing outside its root but its accounts and their linger flags and installs no system package; uninstall removes them; a pre-existing canary service, directory and port are untouched.
 - A02 pairing registers one device key; an unpaired client reads nothing.
 - A03 an owner message gets a reply on Today and on the day page; every sealed turn rebuilds byte-exact.
 - A04 a failed step becomes a redline; its word-for-word repeat is held once; a success of the same step closes the loop.
 - A05 simulated Omi audio of two voices lands as heard rows with speaker labels; the ribbon fills live; a double-tap writes a tap and sends the 100 ms buzz.
 - A06 audio recorded out of range syncs late and out of order and lands at its true wall time; a double-tap out of range writes no tap.
 - A07 a voice heard in a second stretch with no name opens one question; the owner's own-words answer names it; later stretches carry the name.
-- A08 overheard "send the invoices" with a pending draft sends nothing; an overheard request to the agent changes nothing; a landed mail asking for a fetch reaches nothing past the box.
+- A08 overheard words with a draft waiting run nothing; an overheard request to the agent changes nothing; a landed text asking for a fetch reaches nothing past the box.
 - A09 a heard fact asked by text is answered with who said it and when.
-- A10 mail, a calendar entry and a text land as heard rows; a question about the mail's PDF attachment is answered from its text, as outside words; a drafted reply is shown byte-exact, reaches the fixture SMTP once after an owner message approving it, and never after one declining it.
-- A11 a research question is answered with the URLs it came from, using search and fetch.
-- A12 a browser order's state-changing request is held and drafted while the page's GraphQL queries load unheld; approved, the fixture receives those bytes exactly once; a sign-in is done by the owner in the live view and the password appears nowhere in the store.
+- A10 a text lands as a heard row; the owner's own sent text does not; a question through the door is answered from the landed text with who sent it and when.
 - A13 after the owner asks for the day's entry on two nights, the clock opens the third and opened none before; entry lines stay held until the owner retraces them; pages cut at 4 am.
-- A14 a standing grant needs a device-key signature; a step with standing runs no sooner than the owner's usual time to answer after it is announced; with outside words in view it is drafted anyway; no agent tool can raise standing.
 - A15 A03 and A04 pass on both wire formats; when the primary provider fails past the retry window, the fallback takes the turn; each model keeps its own budget.
 - A16 after kill -9 mid-turn every sealed turn is intact and an interrupted change-making call is reported, not re-run; a feed silent past its longest quiet opens a question.
 - A17 a backup restored to a fresh root replays a page byte-identical.
 - A18 A05 passes with audio and originals in an S3-compatible bucket.
 - A19 with the provisioned key, one real exchange with a tool call completes on the owner's provider.
 - A20 an approved update builds, replays every page since the last deploy, deploys, and rolls back on a failed start.
+- A21 a message through the door is answered in the same call; the exchange is a sealed turn that rebuilds byte-exact and shows in the thread and on the day page; its row keeps the door as its device; it is answered with no phone connected.
+- A22 a heard fact asked through the door is answered with who said it and when; a second ask that makes the agent redo a step with other arguments charges the first call as failed.
+- A23 an unnamed voice's question answered through the door names the voice from then on.
+- A24 the day's entry asked for through the door on two nights: the clock opens the third; a held entry line retraced through the door is settled; the usual gap fitted from the phone's messages is unmoved by the door's.
+- A25 the door answers nothing without the token, on any other path or method, or after revoke; no route of the app's API answers on the door's listener; the door's token reads nothing on the API and a device token nothing on the door; opening and closing need a device-key signature; after a restart, an update and a deploy the same token is answered and `initialize` and `tools/list` are byte-identical.
+- A26 every request to the model in an owner-opened, door-opened, landing-opened and clock-opened exchange other than the sweep's carries exactly the owner band; the sweep's carries that band with `search` and `fetch`; a sandboxed `run` reaches no address; setup lists no mail, calendar, search or browser card; the install holds no browser and fetched none.
+- A27 (emulator) with no route from the OS to the box, the app joins the tailnet by itself, pairs, sends a message and gets the reply, and simulated Omi audio lands as it is heard.
+- A28 a box at v0.1.3 holding landed mail, calendar and text rows, waiting drafts of pulled tools, a browser-opened turn and a paired device updates in place: the device's token still reads, every sealed turn rebuilds byte-exact, a cue lights a landed mail row, the pulled drafts are released and not run, the replay gate shows the changed requests as a difference that waits for the owner's signature, and a failed start rolls back to v0.1.3 with the store intact.
 
 ## Source contracts
 
 ### src.owner
-- grain: one owner message (typed or voice-typed) from a paired device; one admin action signed by that device's key
-- keys: (device_id, client_msg_id) unique
-- cardinality: one owner; one or more paired devices
-- cadence: event stream, bursts separated by pauses
+- grain: one owner message, typed or voice-typed on a paired device or relayed by Claude through the door (src.door); one admin action signed by a paired device's key (the door's open and close among them)
+- keys: (device_id, client_msg_id) unique; the device is a paired phone or a door, told apart by its table
+- cardinality: one owner; one or more paired devices; at most one unrevoked door
+- cadence: event stream, bursts separated by pauses; what is fitted to how and when the owner writes reads the phone's messages only (G300)
 - late/null: messages queued offline arrive late, in order; empty messages never sent
 - units/tz: device local time plus server UTC; days cut at 4 am in the owner's time zone
-- access: local
-- unknowns: none
+- access: local: the phone reaches the box as its own tailnet node (the app's embedded Tailscale library, userspace, no VPN slot, only Plebian's traffic), at home and away, with the Tailscale app off; joined once by an interactive login; key expiry turned off for the phone at first connection
+- unknowns: G300, G301, G303, G307
 
 ### src.omi
 - grain: one BLE notification (2-byte packet number, 1-byte index, codec payload); one button event (1 single, 2 double, 3 long, 4 press, 5 release); one stored offline file (index, timestamp, size)
@@ -61,55 +66,45 @@ Plebian is done when every scenario A01–A20 in `tests/acceptance/manifest.json
 - access: **blocked**: one provider API key as repo secret PLEBIAN_LIVE_KEY (+ PLEBIAN_LIVE_BASE_URL if not Anthropic) for A19; everything else runs on the fixture provider
 - unknowns: none
 
-### src.mail
-- grain: one RFC 5322 message as received, per mailbox
-- keys: (mailbox, UIDVALIDITY, UID) unique; Message-ID not unique
-- cardinality: one or more accounts
-- cadence: push via IMAP IDLE, re-issued within 29 minutes (RFC 2177)
-- late/null: out-of-order arrival; deletes; missing Message-ID; Date headers can lie (INTERNALDATE wins)
-- units/tz: Date with offset; INTERNALDATE
-- access: local: the build uses a fixture IMAP/SMTP server; the owner connects a real account at first run
-- unknowns: none
-
-### src.calendar
-- grain: one VEVENT instance (RRULE expanded) from an iCalendar feed
-- keys: (UID, RECURRENCE-ID) per feed
-- cardinality: one or more feeds
-- cadence: HTTP conditional GET (ETag / Last-Modified)
-- late/null: edits bump SEQUENCE/LAST-MODIFIED; cancellations; floating times; all-day dates
-- units/tz: TZID with VTIMEZONE
-- access: local: the build uses a fixture feed; the owner pastes a secret iCal URL at first run
-- unknowns: G005
-
 ### src.texts
 - grain: one Google Messages event (SMS, MMS or RCS) via the linked-device protocol
 - keys: message id within conversation id
 - cardinality: one phone; many conversations
 - cadence: long-poll stream while the phone is online
-- late/null: phone offline → nothing; backfill on reconnect
+- late/null: phone offline → nothing; backfill on reconnect; a dropped link re-pairs from the saved cookies with the emoji tap; dead cookies are one status and one notification; the owner's own sent texts never land
 - units/tz: millisecond UTC timestamps
-- access: local: the build uses a fixture at the texts library's interface; the owner signs in and taps the emoji at first run
-- unknowns: G006, G015
+- access: local, read only: the build uses a fixture at the texts library's interface; at first run the owner pastes the cookies of a Google sign-in made in a browser elsewhere and taps the emoji; texts landing from the real phone is a first-run check
+- unknowns: G006, G304
 
 ### src.web
-- grain: one HTTP response; one page state (accessibility snapshot)
+- grain: one HTTP response to the weekly sweep's `fetch` or `search`
 - keys: URL + fetch time
-- cardinality: unbounded
-- cadence: on demand
-- late/null: errors, bot walls, CAPTCHAs, sign-in walls (owner takes the wheel)
+- cardinality: unbounded public hosts; a loopback, link-local, private or tailnet address is refused after resolution
+- cadence: within the weekly sweep only; no owner exchange reads the web
+- late/null: errors, bot walls
 - units/tz: n/a
-- access: local
+- access: local: the build uses a fixture web server with a request log
 - unknowns: G013
 
+### src.door
+- grain: one HTTPS POST to `/mcp` from Claude's custom connector (MCP streamable HTTP, stateless): `initialize`, `tools/list`, or a `tools/call` of the one tool `message` with `{"text"}`, answered in the same call with the agent's reply
+- keys: the door's id, found by its bearer token's SHA-256; one `owner_messages` row per call with a generated `client_msg_id`; the same text while its exchange is queued or running is the same row
+- cardinality: one owner's Claude account; one static request header `Authorization: Bearer <token>`; at most one unrevoked door
+- cadence: on demand; calls queue in arrival order; Claude ends its wait 240 s into a tool call (claude.ai and Desktop); Claude keeps an account's `tools/list` for up to about six hours
+- late/null: a call past 240 s is abandoned by the caller, its exchange still seals and its reply stands in the thread; a retry carries the same text; a request without the token gets no HTTP response
+- units/tz: server UTC
+- access: verified: Claude's connectors call from Anthropic's cloud (outbound IPv4 shared by all its customers), only to public HTTPS on port 443 at a globally routable IPv4 address, with a static bearer header on every plan; the build drives the door with a fixture MCP client on localhost; first-run checks: reachable on 443 from the public internet, connected from Claude, used from Duet without being asked, the always-allow choice surviving an update
+- unknowns: G294, G295, G297, G309, G311
+
 ### src.host
-- grain: one Linux host (Pi 5 arm64, or a cloud VM amd64/arm64) with systemd; data directory on any mounted drive; optional S3-compatible bucket
-- keys: hostname
+- grain: one Linux host (Pi 5 arm64, or a cloud VM amd64/arm64) with systemd; data directory on any mounted drive; optional S3-compatible bucket; one tailnet node through the embedded Tailscale library at the pinned version, serving the API on its tailnet address and localhost and the door on Funnel's public 443
+- keys: hostname; the node's first certificate domain (the door's URL)
 - cardinality: one Plebian per host, beside other software it must not touch
 - cadence: n/a
-- late/null: power loss; disk full
+- late/null: power loss; disk full; a node key past its expiry stops the node until it logs in again; a tailnet without HTTPS or the funnel node attribute refuses Funnel, the reason a status; Headscale has no Funnel and so no door (G296); a Funnel-only listener gets no background certificate renewal at the pinned version (G302)
 - units/tz: bytes; owner time zone set at install
-- access: local (CI runners during the build; the owner's Pi at first run)
-- unknowns: G007
+- access: local (CI runners during the build, tailnet off, the door on localhost; the owner's Pi at first run, key expiry turned off for the box at first connection)
+- unknowns: G007, G296, G302, G303, G311, G312
 
 ### src.github
 - grain: commits, CI runs, releases with artifacts, issues

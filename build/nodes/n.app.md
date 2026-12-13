@@ -1,16 +1,16 @@
 # node: n.app
 
-spec: PL-01 … PL-09 (what the app does); `docs/design/conventions.md` (how it looks and moves: the owner's contract), with `docs/design/reference/` holding every value
+spec: PL-01 … PL-08, PL-10 (what the app does); AG-10 (the door's signed open and close, its card, the `via` of its messages); `docs/design/conventions.md` (how it looks and moves: the owner's contract), with `docs/design/reference/` holding every value
 
 ## assume
 [BINDING] origin: specified
-- in: n.app_device — audio frames, offline files, button events, battery, firmware revision
-- in: n.api — projections, the event stream, pairing, signed-action endpoints
+- in: n.app_device — audio frames, offline files, button events, battery, firmware revision; the app's own tailnet node's status, its key expiry when finite and its login URL, every connection to the box going through it
+- in: n.api — projections, the event stream, pairing, signed-action endpoints (approve, skip, deploy; the door's `POST /v1/admin/door` open and close); the setup cards `GET /v1/setup` lists (the `door` card: status and URL, never the token); `via: "door"` on the `message` event and on the thread's and the day page's rows
 - in: src.owner — taps, typing, keyboard voice input, fingerprint
 
 ## guarantee
 [BINDING] origin: specified
-- out: screens Chat, Journal (days, taps, search), Tasks, Omi (with pendant pairing), Settings (proposals, model, pair, feeds, system, spend), Day page with its taps, Heard day, Cart (a browser draft's full view), Archive (decided proposals), Browser live view, Pair (first run) — each rendering only what the API returns; owner messages; taps and notes; signed admin actions; wheel input; the server's offline-file acknowledgements, passed to the device layer
+- out: screens Chat, Journal (days, taps, search), Tasks, Omi (with pendant pairing), Settings (proposals, model, pair, feeds, claude, system, spend), Day page with its taps, Heard day, Archive (decided proposals), Pair (first run) — each rendering only what the API returns; owner messages; taps and notes; signed admin actions; the server's offline-file acknowledgements, passed to the device layer
 - every control on every screen does what its label says against the real API; no screen is a placeholder
 - the app's own strings are labels, names, times, counts and statuses: no hints, captions, instructions or empty-state sentences on any screen
 - nothing in the conversation sends fixed words: drafts, questions, claims, heard lines and taps are answered by the owner typing; discussing quotes the item into the composer in its own colour
@@ -21,8 +21,13 @@ spec: PL-01 … PL-09 (what the app does); `docs/design/conventions.md` (how it 
 - every glass box is a body: a page left is blown off by the wind in the direction of travel while the page arrived at curls in like curling stones and rests exactly home; a box on both pages glides; a new item launches from where it was made; a grow bubble's height animates with what is below reflowing; a decided item slides into its door; bodies in the wind collide with what stands; the status sweep and corner morph, pop-in, the nav pill and back run on their events; all with T from the tuned settings; with reduced motion no box leaves its place and pages fade
 - every control has a TalkBack label with its actions: a circle's names its action and its object, any other control is read by its words; text follows the system font size
 - messages and audio queue while the server is unreachable and send in order when it returns
-- setup (Server, Pair, Model, Omi, Mail, Calendar, Texts, Storage, Backups, Updates) lives in Settings and on the Omi page, each showing its status and taking its action; only Server, Pair and Model are required
-- every message the agent starts raises an Android notification through the service's own server link (no push service); tapping it opens chat at that message
+- setup (Server, Pair with the tailnet's join, Model, Omi, Texts, Claude, Storage, Backups, Updates) lives in Settings and on the Omi page, each showing its status and taking its action; only Server, Pair and Model are required; a card is drawn only when the server lists it, so the app draws no card a server does not serve and a server's card the app does not name draws nothing (G314)
+- Settings → Claude: the door's status and URL from the `door` card; a circle that signs `{"door":"open"}` with the device key and shows the URL and the token it answers once, each with copy; a circle that signs `{"door":"close"}`; the token is never kept by the app, never shown again and never read from the server after that answer (G294)
+- Settings → Pair: the pairing's status, the app's tailnet node's status, each key expiry (the box's, the phone's node's) as a date while it is finite, and a circle that opens the node's login URL; nothing else (G301, G303)
+- a message whose `via` is `door` carries the label `Claude` in the thread and on the day page, in the existing label style; a message typed on the phone carries none
+- no card, row, setting, page, string or control is left that only a pulled part could fill (mail, the calendar feed, text sending, the agent's browser and its carts and live view, owner-side web search, standing grants): every string in `S` is one `lib/ui` draws, every card the server lists that the app names is drawn, and nothing is drawn for a card the server does not list (G299, G314)
+- the door's card, like every surface, holds labels, values and statuses only, each string in `S` and `S.all`, at most four words
+- every message the agent starts raises an Android notification through the service's own server link (no push service); tapping it opens chat at that message; the agent's answers to the owner's own messages, typed or through the door, raise none; what waits on the owner and is answered through the door closes in the app as an answer typed there does
 - the APK installs on Android 10 and later (the first to give a foreground service the connected-device type its Omi and server links run under); the font is bundled with its licence and log
 
 ## oracle
@@ -40,10 +45,10 @@ fixtures: the seam drivers (app/test/seams) on the host and Flutter integration 
   kill_test: app/test/app/test_every_control_has_effect_test.dart
   negative_check: seen red (2026-12-01, flutter test, the kill test opening every section, tap and form first and typing into every field that has its own circle, with a proposal's deny circle emptied) — Settings, open: control "Deny: The transcriber labels speakers differently." changed nothing
   status: killed
-- D2: a draft card with a Send button that posts fixed words
+- D2: a draft card with a Send button that posts fixed words, or a draft's or question's discuss circle in chat or Tasks that sends fixed words in place of quoting the item into the composer
   kill_test: app/test/app/test_no_canned_replies_test.dart
-  negative_check: seen red (2026-12-01, flutter test, the kill test over chat, the cart page, tasks, taps, search, the day, heard and archive pages, with the cart page's discuss circle sending fixed words) — Cart: "Discuss: lumberyard.example/cart" sent a message the owner did not type
-  status: killed
+  negative_check: pending (the red on record, 2026-12-01, was the cart page's discuss circle, a page that is gone; to be seen again on a draft's or question's discuss in chat or Tasks)
+  status: open
 - D3: what waits on the owner's word drawn like what is settled (a held line or an open heard line as a closed square)
   kill_test: app/test/app/test_heard_styling_test.dart
   negative_check: seen red (2026-12-01, flutter test, the kill test with an open heard line drawn closed) — a heard line waiting on the owner stays open: Expected: true / Actual: <false>
@@ -117,9 +122,9 @@ fixtures: the seam drivers (app/test/seams) on the host and Flutter integration 
   kill_test: app/test/app_device/test_battery_low_test.dart ("a drop below 20% notifies once; only a level above the line lets the next drop notify"; "an Omi attached in place of one that told its drop tells its own")
   negative_check: seen red (2026-12-02, flutter test on the host against `fixture omi`) — the told flag not checked: Expected: [19, 18] / Actual: [19, 15, 19, 19, 18]; the flag never cleared above the line: Expected: [19, 18] / Actual: [19]; seen red again (2026-12-02, the same two, against the link with the flag held per attached Omi) — the same two lines; seen red (2026-12-02, flutter test on the host against two `fixture omi`, the told flag a field of Link as it stood at 89f4366) — "an Omi attached in place of one that told its drop tells its own": Expected: [12, 14] / Actual: [12] (the second Omi's drop is its own)
   status: killed
-- D24: a pushed page built without the model: Scope sat in MaterialApp's home, below the navigator, so a day, the heard day, a cart, the archive and the browser's live view (the Google sign-in too) threw on AppModel.of while mounting and the release build drew Flutter's grey ErrorWidget in their place; the tests' host() put Scope above MaterialApp, so no widget test saw it
+- D24: a pushed page built without the model: Scope sat in MaterialApp's home, below the navigator, so a day, the heard day and the archive threw on AppModel.of while mounting and the release build drew Flutter's grey ErrorWidget in their place; the tests' host() put Scope above MaterialApp, so no widget test saw it
   kill_test: app/test/app/test_pushed_pages_test.dart (every pushed page opened through its control under PlebianApp, as main.dart runs it)
-  negative_check: seen red (2026-12-04, flutter test on the host, Scope back in home around the first page, as it stood at 8feba97) — all four cases, test_pushed_pages_test.dart:57: Expected: null / Actual: _TypeError:<Null check operator used on a null value>
+  negative_check: seen red (2026-12-04, flutter test on the host, Scope back in home around the first page, as it stood at 8feba97) — all four cases, test_pushed_pages_test.dart:57: Expected: null / Actual: _TypeError:<Null check operator used on a null value> (two of them, a day with its heard day and the archive, are pages that remain)
   status: killed
 - D25: a sent message drawn twice when the event stream's echo reaches the app before the POST's answer, or before the answer to a retry of a POST whose answer was lost (the server answers a replay with no echo): the answer added the message to the awaiting list after the echo had come, nothing removed it, and the unstamped copy stayed below everything for as long as the process lived; while the POST waited, the queued item was drawn beside its echo
   kill_test: app/test/app/test_one_message_once_test.dart
@@ -129,14 +134,6 @@ fixtures: the seam drivers (app/test/seams) on the host and Flutter integration 
   kill_test: app/test/app/screens_test.dart ("the open nav's labels are drawn at one size, the row scaled as one with its gaps", at text scale 1 and 2); the 'Nav open' screen in app/test/support/screens.dart puts the open pill under MR-1 and MR-2
   negative_check: seen red (2026-12-04, flutter test on the host, the per-label Flexible and FittedBox as at 8feba97) — screens_test.dart:253 (:283 since the Omi page's tests above it): Expected: 9.0 (±0.01) / Actual: <5.424970951239299> (Journal at text scale 1.0)
   status: killed
-- D27: the Google circle drawn on a box without the browser, so the sign-in it opens cannot open
-  kill_test: app/test/app/test_texts_sign_in_test.dart ("a box without its browser offers no Google sign-in, and takes the cookies")
-  negative_check: seen red (2026-12-04, flutter test on the host, the circle drawn whatever the card says) — test_texts_sign_in_test.dart:82: Expected: no matching candidates / Actual: Found 1 widget … Which: means one was found but none were expected; seen red again (2026-12-04, from a whole copy of the tracked tree, the same mutant against the test with its shared body) — test_texts_sign_in_test.dart:85: the same words
-  status: killed
-- D28: the live view's socket ending while its page is disposed pops the navigator from a deactivated element (a sign-in left before the server answered)
-  kill_test: app/test/app/test_texts_sign_in_test.dart ("leaving the sign-in before the server answers closes it quietly")
-  negative_check: seen red (2026-12-04, flutter test on the host, the page's subscription not cancelled before the socket closes) — test_texts_sign_in_test.dart:94: Looking up a deactivated widget's ancestor is unsafe.; seen red again (2026-12-04, from a whole copy of the tracked tree, the cancel in dispose removed, the test file as it stands) — "leaving the sign-in before the server answers closes it quietly" [E]: Looking up a deactivated widget's ancestor is unsafe.
-  status: killed
 - D29: a shadow shader that cannot load swallowed without a word, so the floor is drawn plain and nothing in the log says why
   kill_test: app/test/app/test_every_box_lit_test.dart ("a shadow shader that cannot load is reported, not swallowed; the floor stays plain")
   negative_check: seen red (2026-12-04, flutter test on the host, Stage.load's catch (_) {} as at 8feba97) — test_every_box_lit_test.dart:84: Expected: an object with length of <1> / Actual: [] Which: has length of <0>
@@ -144,10 +141,6 @@ fixtures: the seam drivers (app/test/seams) on the host and Flutter integration 
 - D30: the open nav's labels run together at a raised font size: the row scaled as one had no gap of its own, so once its labels' widths filled the pill spaceBetween had nothing to share and the scaled row drew them touching (CHAT, JOURNAL, TASKS 0 px apart at text scale 2 under the dial font, about 1 px at 1.3)
   kill_test: app/test/app/screens_test.dart ("the open nav's labels are drawn at one size, the row scaled as one with its gaps": each item at least G.margin, times the row's scale, past the one before, at text scale 1 and 2)
   negative_check: seen red (2026-12-04, flutter test on the host from a whole copy of the tracked tree, the row's spacing: G.margin removed) — screens_test.dart:261 (:291 since the Omi page's tests above it): Expected: a value greater than or equal to <13.617826181162904> / Actual: <0.0> (gap before item 1 at text scale 1.0)
-  status: killed
-- D31: the Google circle hidden from a server that does not say whether its sign-in can open (one from before the texts card carried sign_in), where the sign-in opens on a box with the browser
-  kill_test: app/test/app/test_texts_sign_in_test.dart ("a texts card without sign_in still offers the Google sign-in")
-  negative_check: seen red (2026-12-04, flutter test on the host from a whole copy of the tracked tree, the circle drawn only when sign_in == true) — test_texts_sign_in_test.dart:85: Expected: exactly one matching candidate / Actual: Found 0 widgets … Which: means none were found but one was expected
   status: killed
 - D32: the Omi page draws the level the Omi sends on the dock as its battery (the firmware's held level, or after a start on the dock the charging curve's reading of the voltage under charge: omi@2fd0a9d battery.c battery_soc_policy) with nothing saying it charges, the owner's 100 then 66 for a nearly flat pendant (issue 3); or draws a level the Omi never sent (-1) as -1%
   kill_test: app/test/app/screens_test.dart ("the Omi page: charging is a status, with no level; a level only when one was read")
@@ -225,6 +218,30 @@ fixtures: the seam drivers (app/test/seams) on the host and Flutter integration 
   kill_test: app/test/app/test_shadows_show_test.dart ("the floor is read under the sun of the capture's day": the stage's own light at noon stands at the height of the sun of the WebGL capture's day, 2026-11-30, which app/test/flutter_test_config.dart pins as the clock of every test; "the cycling day's noon sun stands where the artifact's capture says": that height is the one the capture records for hour 12 of that day, to its tenth of a degree, the suite run in the capture's zone, UTC; "the shadow pass read is drawn in the stage's own light": the drawn pass's uniforms are the stage's light's for the towers standing)
   negative_check: seen red (2026-12-08, flutter test on a whole-tree copy, each alone, on 2026-12-08) — the stage's relight reading DateTime.now() in place of the light's clock (app/lib/ui/stage.dart): Expected: <67.15456694924484> Actual: <66.18469054384492> "the floor is read under the sun of the capture's day"; flutter_test_config.dart's pin taken out: the same line, the same figures; as first written the guard held the test's own clock to the day (Light.clock() against captureDay) and passed with the stage on the real clock, its floor line reading that day's 270 tinted pixels for the capture day's 358 (the independent check of 6a3a74e); the cycling day's sun stood at latitude 51.5 whatever the look's (Light.at, alone) and the whole suite passed (the independent check of the working tree), until the capture's height was held: Expected: is in 'h >= 6: daylight (h 67.2)' Actual: '(h 16.8)' "the cycling day's noon sun stands where the artifact's capture says"; the shadow pass drawn in the real clock's light while the stage's stayed the pinned day's (stage.dart, alone) and the whole suite passed (the same check), until the pass's uniforms were held: Which: at location [293] is <136.88003945558512> instead of <104.93232823123265> "the shadow pass read is drawn in the stage's own light"
   status: killed
+- D51: the door's token outlives its one showing: kept in the app's storage or its state, shown again on a later visit to Settings → Claude, or read back from the server, so it can leak from the phone after the owner copied it
+  kill_test: app/test/app/test_door_card_test.dart ("the door's token is shown once and kept nowhere")
+  negative_check: pending
+  status: open
+- D52: the door's circles post unsigned, with the bearer token alone, or with the act outside the signed body, so the server cannot tell open from close by the signature (AG-10)
+  kill_test: app/test/app/test_door_card_test.dart ("open and close are signed with the device key, the act named in the signed body"); app/test/seams/test_app_to_api_test.dart ("every call the screens made, sent to the real server as formed, is taken"); app/integration_test/keystore_probe_test.dart (the Keystore key's signature over the door's open, verified by the server)
+  negative_check: pending
+  status: open
+- D53: a message relayed through the door is drawn as one the owner typed (no `Claude` label) in the thread or on the day page, or a message typed on the phone is labelled `Claude`
+  kill_test: app/test/app/test_door_label_test.dart ("a door message carries the Claude label in the thread and on the day page; a phone message carries none")
+  negative_check: pending
+  status: open
+- D54: a surface of a pulled part is left behind: a Mail or Calendar form, the Google circle, a search card, a cart, the browser's live view, a step's browser circle, the standing lane or its grant circle, or a string in `S` only one of them drew
+  kill_test: app/test/app/test_no_dead_surface_test.dart ("every card is one the server lists"; "every string in S is drawn by lib/ui")
+  negative_check: pending
+  status: open
+- D55: the app draws a card from its own list, not the server's, so against a server of v0.1.3 it draws a Claude card that answers nothing, or against this server a Mail card that posts to a route that is gone (G314)
+  kill_test: app/test/app/test_no_dead_surface_test.dart ("a card the server does not list is not drawn")
+  negative_check: pending
+  status: open
+- D56: the Texts row loses its Cookies field or posts the cookies other than as typed, so with no sign-in on the phone texts can never connect (G304)
+  kill_test: app/test/app/test_texts_sign_in_test.dart ("pasted cookies post as typed")
+  negative_check: pending
+  status: open
 
 ## clauses
 - [BINDING] origin: derived — every call the screens form goes, as formed, to the server built from the same commit and is taken; every endpoint API.md names is called and nothing else is (D11) kill_test: app/test/seams/test_app_to_api_test.dart
@@ -238,7 +255,6 @@ fixtures: the seam drivers (app/test/seams) on the host and Flutter integration 
 - [BINDING] origin: derived — the app has one root (main.dart root), which the tests' host() builds too: what pairing needs, the model and the stage sit above the navigator in MaterialApp's builder, so every pushed page has the model as the first page does (D24) (kill_test: app/test/app/test_pushed_pages_test.dart)
 - [BINDING] origin: derived — an owner message is drawn once, whatever order its echo, its answer, a retry or a reconnect come in: pending is the messages sent or queued less those whose client_msg_id the thread holds as an owner message (API.md: the echo carries it), and an answer to a message already echoed waits on nothing (D25) (kill_test: app/test/app/test_one_message_once_test.dart)
 - [BINDING] origin: derived — the open nav's labels keep LAB's size and share the width evenly, as the reference's space-between row, at least the pill's margin (G.margin, the head's gap to CHAT) apart; at a raised font size the row, gaps and all, scales down as one (G056) (D26, D30) (kill_test: app/test/app/screens_test.dart)
-- [BINDING] origin: derived — Texts draws the Google circle unless the texts card's sign_in is false (API.md GET /v1/setup), so a server from before the card carried it still offers it; the pasted-cookies field is always there (G015) (D27, D31) (kill_test: app/test/app/test_texts_sign_in_test.dart)
 - [BINDING] origin: derived — a shadow shader that cannot load is reported through FlutterError.reportError and the floor stays plain (D29) (kill_test: app/test/app/test_every_box_lit_test.dart)
 - [BINDING] origin: derived — Look's tuned values are the design reference's data-props defaults (docs/design/reference/App.dc.html), every prop by its name and no other: the day cycle on, the hour 5.25 its light when the cycle is held; PlebianApp, as main() builds it, takes Look's default, Stage and root() take the look they are given, none of their own, and the app's code constructs no Look but that constant (D39) (kill_test: app/test/app/look_test.dart, app/test/app/test_pushed_pages_test.dart)
 - [BINDING] origin: derived — the day cycles as the reference's frame(): the light's time is midnight + (elapsed × 1800 + 05:00) modulo a day, elapsed counted from the stage's start and from zero again when the cycle is turned on, over the cycle's own time alone (the stage starts its ticker in one place, where a run's count begins); the stage's frames come from its ticker alone, so none while the platform's frames are off (the app off screen); a cycling frame lights the faces and slabs once and draws the shadow pass once, builds no widget and lays out no render object (the light reaches the paint through a listenable), and the floor and every slab are painted in that frame's light, the shadow pass or the slab's glow aside (D42, D43, D44, D47) (kill_test: app/test/app/test_scene_ticks_test.dart)
@@ -246,6 +262,10 @@ fixtures: the seam drivers (app/test/seams) on the host and Flutter integration 
 - [BINDING] origin: derived — at the default Look, read on the WebGL capture's day (the sun's path is the clock's date's, and the tint moves with it), the chat screen's day reaches noon 14 s after the stage starts, and the floor not under a box then carries the shadows' tint: pixels off the same pass drawn without towers, some by OKLab a, b alone a JND (0.02) or more, and the composited frame shows tinted pixels as the pass drew them; the stage's own light then is that day's, by the sun's height, which is the height the artifact's WebGL capture records for that instant, and the pass read is drawn in that light; on the host's rasteriser (no device's has drawn the pass in a test, G289) (D39, D40, D42, D45, D50) (kill_test: app/test/app/test_shadows_show_test.dart)
 - [BINDING] origin: derived — the sun stands for the clock's own zone as the reference places it (longitude = the zone's offset in minutes ÷ 4, −getTimezoneOffset() ÷ 4), so in every zone it is highest at 12:00 on the zone's clock less the equation of time (at most 16 min 33 s); the cycling day counts its hours from the zone's own midnight, so its 12:00 is that noon in the zone the app runs in, but for the rest of a day on which the zone's offset changed (the reference's midnight is then the old offset's and its meridian the new one's, that change apart, and the app's with them) (D46, D49) (kill_test: app/test/app/look_test.dart)
 - [BINDING] origin: derived — at the default Look, its day cycling, a page change blows the page left off and curls the page arrived at in to rest exactly home, as with the cycle held (D48) (kill_test: app/test/app/test_boxes_move_as_bodies_test.dart)
+- [BINDING] origin: derived — Texts is one row of Settings → Feeds: its status words from the texts card (not connected, pairing, the emoji to tap, connected with its last landing, or the reason the link gives) and its secret **Cookies** field, posted to `POST /v1/setup/texts`; nothing on the phone opens a sign-in (PL-07, G304) (D56) (kill_test: app/test/app/test_texts_sign_in_test.dart)
+- [BINDING] origin: derived — Settings → Claude draws the `door` card's status and URL; its connect circle signs `{"door":"open","nonce","at"}` with the device key and draws the URL and the token the answer carries once, with copy, then nothing of the token again; its revoke circle signs `{"door":"close","nonce","at"}`; the token is never written to the vault, the outbox or any file (D51, D52) (kill_test: app/test/app/test_door_card_test.dart)
+- [BINDING] origin: derived — a message event, thread row or day-page row with `via: "door"` is drawn with the label `Claude` in the label style the taps' `via` uses, and one without it with none (D53) (kill_test: app/test/app/test_door_label_test.dart)
+- [BINDING] origin: derived — the setup cards drawn are exactly those `GET /v1/setup` lists that the app names, and every string in `S` is drawn by some screen, so no surface of a pulled part stays and a server of another version draws nothing it cannot serve (G314) (D54, D55) (kill_test: app/test/app/test_no_dead_surface_test.dart)
 
 ## open gaps
 - G009 — Android developer verification registration
@@ -256,3 +276,8 @@ fixtures: the seam drivers (app/test/seams) on the host and Flutter integration 
 - G067 — the cycling stage's cost on a phone is unmeasured: it redraws the light and the shadow pass every frame it is on screen
 - G287 — what the proofs of the stage's light do not hold, and the values picked for them
 - G289 — no device's rasteriser has drawn the shadow pass in a test: CI's emulator was lost both times one asked it
+- G294 — the door's auth form
+- G299 — standing's surfaces
+- G301 — the app's tailnet library
+- G303 — tailnet key expiry
+- G314 — version skew

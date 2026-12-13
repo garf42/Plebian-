@@ -2,7 +2,7 @@
 
 Plebian's memory and context harness. Every AI turn is a sheet of trace laid over the last; each request carries only what still reads through, and arithmetic decides what reads through. No model sits in the memory path and the agent never manages its own context.
 
-Terms used throughout: **owner** (the one person Plebian works for), **agent** (the model-driven loop), **harness** (the code around it), **turn** (one model call), **sheet** (the record of one turn), **fragment** (a span of a sheet: a sentence, a line or a code block), **label** (a repeated phrase stored once), **reading** (a tool's output), **underlay** (everything overheard: talk, mail, texts, calendar).
+Terms used throughout: **owner** (the one person Plebian works for), **agent** (the model-driven loop), **harness** (the code around it), **turn** (one model call), **sheet** (the record of one turn), **fragment** (a span of a sheet: a sentence, a line or a code block), **label** (a repeated phrase stored once), **reading** (a tool's output), **underlay** (everything overheard, kept as received: talk and texts land; mail and calendar rows the store holds stay; Plebian bindings, Sources of heard rows).
 
 ---
 
@@ -14,7 +14,7 @@ Terms used throughout: **owner** (the one person Plebian works for), **agent** (
 | Scale | 1 sheet = 1 AI turn (one model call) |
 | Clock | Turns, not hours |
 | Budget | Starts at 32K tokens, moves between 16K and 200K |
-| Underlay | Talk, mail, texts and calendar, kept as received |
+| Underlay | Everything overheard, kept as received: talk and texts land; mail and calendar rows the store holds stay |
 | Reach | Reads everything; changes things on the owner's word, or on a step's standing |
 | Memory path | Code only; one read-only lookup, on the underlay, returning row ids |
 
@@ -78,7 +78,7 @@ Terms used throughout: **owner** (the one person Plebian works for), **agent** (
    - the owner's messages, gathered until the owner pauses longer than their usual gap between messages;
    - a tool's result;
    - the clock: a call that ran in this window in most periods since it began (at least twice) hasn't run yet;
-   - a landing whose words light an open loop or a kept order — one turn for all it lit: transcripts, mail and texts as they arrive, and a calendar entry when written and again as it comes due (TP-07).
+   - a landing whose words light an open loop or a kept order — one turn for all it lit: transcripts and texts as they arrive (TP-07).
 2. **Outcome ledger settles first.** A tool's result settles its call by the signals its step has learned mean failure; the charge goes to the call's wording and to what was in view; a failure is written as a redline. The owner's messages settle what the agent sent since the owner's last ones, once the agent's next move shows whether a step is being redone; the owner's answer to a draft settles the draft (TP-07).
 3. **Round trip, for what the owner types.** Each phrase is matched to the closest label and rebuilt from it. When label + small change rebuilds the exact text and is shorter to write down than the text fresh (priced at the word's ordinary English frequency), it is recorded that way: a typo counts as the word it misspells; a real word new to the thread stays itself. A word the thread has never used is looked up in the stand-in table, whose row a small model, shown only that word, wrote once from outside the memory (TP-03A).
 4. **Write sheet n** as one row, spelled in labels, loose words and changes, with a hash of its exact bytes.
@@ -104,8 +104,8 @@ Terms used throughout: **owner** (the one person Plebian works for), **agent** (
 
 The paper is the picture; the store is one SQLite file per agent. Each AI turn is one row that rebuilds exactly what the model saw and wrote; fragments point into it by byte offset. The compression is a grammar (TP-03A). The labels that store the text also count its ink, keep each call's record, measure covers and settle near-misses.
 
-- **Underlay rows:** each stretch of talk, message and calendar entry is a row of its own, exact and hashed, with who said or wrote it and when, beside the original it came from (the audio, or the message as received).
-- Sheets and underlay share labels and nothing else. Each source keeps its own uses, covers, classes, medians and word frequencies, so nothing heard moves a number in the thread and a flood of mail moves none in the talk.
+- **Underlay rows:** each stretch of talk and each message is a row of its own, exact and hashed, with who said or wrote it and when, beside the original it came from (the audio, or the message as received).
+- Sheets and underlay share labels and nothing else. Each source keeps its own uses, covers, classes, medians and word frequencies, so nothing heard moves a number in the thread and a flood of texts moves none in the talk.
 - **Storage:** a row is stored as its spelling in labels, loose words and changes, with a hash of its exact bytes fixed at seal. The sleep pass may respell old rows with newer labels; every respelling must reproduce that hash (as git repacks objects without changing their names).
 
 ### Worked example — sheet 31 sealed
@@ -130,7 +130,7 @@ The paper is the picture; the store is one SQLite file per agent. Each AI turn i
 | `outcomes` | Action result: exit code, error, owner's answer to a draft, owner's next message (incl. a redo it led to), what it settles | When the result arrives |
 | `trust` | Line other than a call: success and failure counts | On outcomes only |
 | `bands` | Layer: rendered bytes, sha256, turn built | At a merge or cold rebuild |
-| `heard` | Stretch of talk, message or calendar entry: source, wall-clock time, each speaker's/sender's words as transcribed or received, hash of exact bytes, pointer to the original | Written once when it lands, however late or out of order; a later transcript of the same audio, or an edit to a message/entry, is a newer reading that covers it |
+| `heard` | Stretch of talk or message: source, wall-clock time, each speaker's/sender's words as transcribed or received, hash of exact bytes, pointer to the original | Written once when it lands, however late or out of order; a later transcript of the same audio, or an edit to a message, is a newer reading that covers it |
 | `standing` | Step that reaches past the agent's machine: drafts, how the owner settled each, whether it has standing, the grant that gave it | Raised only by a grant the owner makes outside the thread; lowered at once by a run the owner stops or has redone, a failure, or the agent |
 
 ---
@@ -141,11 +141,11 @@ The store compresses itself the way a note-taker who hates writing anything twic
 
 - **Labels:** a pair of words/labels seen twice becomes a label; a label left with one use is folded back in (Sequitur, 1997; chunking; BPE tokenizers work the same way). Labels form at once; the next sleep pass respells earlier sheets in them. A first sighting counts as soon as the second arrives.
 - **Ink, word by word:** each word takes the ink of the smallest label around it (which was traced every time a larger one was). One sentence can be half dark, half faint. A word in no label has only its own write. A fragment's ink is the information-weighted average over its words.
-- **The round trip** (owner's typed text; heard speech; mail and texts):
+- **The round trip** (owner's typed text; heard speech; texts):
   - Each phrase is traced to the closest label and back. A label + small change is kept only when it rebuilds the exact text and is shorter to write down than the text fresh (noisy-channel rule; the store is the dictionary; often-used labels are cheap to point at).
   - Edit costs start even and are refit in the sleep pass from changes the store recorded. Writing a word fresh costs its ordinary English frequency, so a real word new to the thread is never "corrected" into a familiar one; a known word plus an ending or possessive is the same word (*restarted* also cues *restart*).
   - Tool output and the agent's words skip the round trip (neither misspells; to them a file name or date one character off is a different thing).
-  - Heard speech takes it on edit costs of its own (a recognizer mishears by sound where a thumb slips by key); the spellings the owner has typed are its dictionary. Mail and texts take typing's round trip, on costs fit apart from the owner's.
+  - Heard speech takes it on edit costs of its own (a recognizer mishears by sound where a thumb slips by key); the spellings the owner has typed are its dictionary. Texts take typing's round trip, on costs fit apart from the owner's.
 - **Settled by recurrence:** a near-match is provisional. A variant gets its own label once the other writer uses it word for word (usually the model, in its next reply); it then becomes an update traced over the old line. A typo, even a habitual one, is never written back, so it stays a use of the word it misspells; a wrong match undoes itself the same way.
 - The round trip changes what counts as a repeat, never what the model reads. Every rendered line is the original text.
 - **Slots:** recurring frames (`copy the ___ to staging`) collect the words that fill them. In the sleep pass two fillers merge only when merging makes the store shorter to write down and they don't appear together more often than chance. Words that appear together (*from staging to prod*, *either 8080 or 8443*) are contrasts. A class moves ink, cover and lamp, never trust; it splits if its members start appearing together.
@@ -248,7 +248,6 @@ People learn some things wrong and keep believing them until reality pushes back
   - The owner can close a loop by dismissing it. A loop left open longer than any loop of its step, or any question, has stayed open is released.
   - In an exchange the owner opened, questions and drafts are released only after the owner's reply and the agent's next move are read: past the line, a reply that retraces a question or draft still settles it, and so does the agent's next move running or changing a draft; a reply too short to retrace anything answers only a loop still within its line. Redlines, which no reply closes, are released as the exchange opens.
 - **Kept orders** (prospective memory): an order the owner gives, in their own words, is a loop only the owner closes. The agent answers it with a keep call that points at the owner's words, and releases it only with a call that points at the owner's words again, so the order stands as said. The order sits first in the deep strata, riding in the spotlight until the next rebuild puts it there.
-- **Calendar entries** are orders kept elsewhere: an entry lands when written and again as it comes due, early by the owner's usual time to answer the agent, and wakes only what it lights.
 - **Strikes:** a contradicted line is struck through but never hidden (a hidden error gets relearned); in a frozen band its strike rides in the spotlight until the next rebuild. Whenever new writing reuses struck wording rarer than the store's median word, the call that failed with it comes back with its redline (signature check).
 - **Held call** (circuit breaker): if the agent answers a failure by repeating the same call word for word while its wording is struck, the call doesn't run; its redline comes back as the result; issuing it once more runs it. Only exact repeats are held (a warning that fires on everything gets overridden by reflex — alert fatigue).
 
@@ -258,7 +257,7 @@ People learn some things wrong and keep believing them until reality pushes back
 
 - The context never grows: B caps each exchange as it opens, the ceiling caps every request, and each merge resets the tail. What grows is the store, and that growth stays off the reply path.
 - Three events change the store: a use, a cover and an outcome. Each updates a counter on a label or fragment, so work before each reply depends on the new sheet and the fragments its distinctive labels reach, not on how long the chat has run.
-- Underlay writes happen whenever a stretch or message lands (however late or out of order), raise none of the three events on a sheet, cost a reply nothing and call no model; a landing is one heard row (a stretch, a message, an entry, or an entry come due, which is a row of its own), lands once (landed again, it changes nothing), and opens at most one turn however much it holds. Watching mail and texts costs the same: code fetches them; a model is called only when what lands lights something.
+- Underlay writes happen whenever a stretch or message lands (however late or out of order), raise none of the three events on a sheet, cost a reply nothing and call no model; a landing is one heard row (a stretch or a message), lands once (landed again, it changes nothing), and opens at most one turn however much it holds. Watching texts costs the same: code takes them in; a model is called only when what lands lights something.
 
 | Over an unbounded chat | Behavior |
 |---|---|
@@ -294,7 +293,7 @@ Deep strata are the part of long-term memory in view without a cue (like one's o
 | Reconsolidation | Shared labels | A restatement carries the ink of the wording it keeps |
 | Word kinds from frames | Slot classes | Words filling the same slots count as one, unless they co-occur |
 | Habituation; sensory memory | Readings | A tool's repeats cover instead of darken; its output lasts only through the lines that used it |
-| Overhearing; one's own name across a room | The underlay; talk or mail lighting an open loop past chance | The overheard stays out of view until a cue or an unfinished task picks it out, and keeps who said it |
+| Overhearing; one's own name across a room | The underlay; talk or a text lighting an open loop past chance | The overheard stays out of view until a cue or an unfinished task picks it out, and keeps who said it |
 | Law of effect; schemas | A call's record, by step | The next call with the same words starts with their history; a correction reaches every topic the step serves |
 | Cue-dependent recall; fan effect | Lamp, λ = N^r | A distinctive cue reaches anything; common words reach nothing |
 | Pattern completion; predictive maps | A lit line's exchange; what followed | A partial match brings back the whole exchange and the steps that usually came next |
@@ -305,7 +304,7 @@ Deep strata are the part of long-term memory in view without a cue (like one's o
 | Sleep consolidation | Sleep pass; covers narrow after its span of turns | Builds structure offline and adds no ink; after a sleep pass's span of turns a line takes covers only from a sheet lying directly over it |
 | Retelling the day | Nightly entry | The agent reads the day's underlay against what is open and writes what it held, kept as heard until the owner retraces it |
 
-- **What code can't do:** a brain compresses many episodes into a rule none of them states; code can't write that sentence. The nearest it gets is the grammar's top labels and what followed, in words actually used, with how often each worked — so any gist here is real wording, never a new sentence. The agent can write that sentence in an ordinary turn: ask for the day's entry on two nights and the clock keeps asking. Each night it opens a turn; the lookup hands the day's underlay to a sub-agent with the open loops and kept orders; the agent writes a short entry on what the day's talk and mail answered or set off, what the owner committed to (aloud or in writing), and what needs the owner's word. The entry keeps the heard rule until a message of the owner's retraces it; lit, it returns with the call it answers, which leads back to the verbatim.
+- **What code can't do:** a brain compresses many episodes into a rule none of them states; code can't write that sentence. The nearest it gets is the grammar's top labels and what followed, in words actually used, with how often each worked — so any gist here is real wording, never a new sentence. The agent can write that sentence in an ordinary turn: ask for the day's entry on two nights and the clock keeps asking. Each night it opens a turn; the lookup hands the day's underlay to a sub-agent with the open loops and kept orders; the agent writes a short entry on what the day's talk and texts answered or set off, what the owner committed to (aloud or in writing), and what needs the owner's word. The entry keeps the heard rule until a message of the owner's retraces it; lit, it returns with the call it answers, which leads back to the verbatim.
 
 ---
 
@@ -313,14 +312,20 @@ Deep strata are the part of long-term memory in view without a cue (like one's o
 
 How the harness meets the rest of Plebian. Each line extends a rule above without changing it.
 
-- **Outside readings.** A reading whose bytes came from beyond the agent's machine (web fetch, search results, browser snapshots, open-world MCP results, a message body fetched by a tool, a file opened from the outside folder) counts as someone else's words for the draft rule, exactly as a heard row does. Bytes that reach the disk keep the tap: they live in the outside folder, and a call that opens it gives an outside reading. It stays a reading in the thread (trust 1 as a record of what was returned); it is not underlay.
+- **Outside readings.** A reading whose bytes came from beyond the agent's machine (the weekly sweep's web reads: `fetch` and `search` results; a file opened from the outside folder) counts as someone else's words for the draft rule, exactly as a heard row does. Bytes that reach the disk keep the tap: they live in the outside folder, and a call that opens it gives an outside reading (G305). It stays a reading in the thread (trust 1 as a record of what was returned); it is not underlay.
 - **Tool results' signals.** A reading's signals are its exit code when not 0 and each of its own words (for a reading a sub-agent read, the raw output the harness kept, never the notes). A reading's step is redone only by TP-07's redo: the owner's next message leads the agent to run the same step with other arguments than the newest call of the step since the owner's last message; when that newest call is a repeat the circuit breaker held, the redo is of the call it held. The agent's own next calls of the step (grep after grep) are no redo. Each signal keeps, per step and across all steps, how many readings carried it (n) and how many of those came before a redo (k). A reading read in a move made with heard rows in view counts in neither: n counts a reading once the move that read it is known, and k only readings n counted, each once, whatever the signal's history. An interrupted call's reading counts like any other: the call redone on the owner's word credits it. Before the signal's count across all steps reaches the cold start's 20, nothing is taught: an exit status other than 0 is failure (POSIX exit status) and words fail nothing.
-- **Tool classes.** Every tool step is one of: *read* (changes nothing anywhere), *local change* (changes only the agent's own workspace), *outside change* (can change state beyond the machine). The draft rule reads this class: local changes are drafted only with heard rows or outside readings in view; outside changes are drafted unless the step has standing and nothing outside is in view. A step whose class can't be shown is an outside change. A read that leaves the machine (fetch, search, browse, open-world MCP) goes out on the word that opened its turn — an owner message, a kept order, a clock turn; in a turn a landing opened it is drafted, since reaching out is communicating.
-- **Browser actions.** In the browser, an agent action whose handling sends a request that isn't a read is an outside change; a read is a safe method (GET, HEAD, OPTIONS, TRACE, QUERY) or a GraphQL request whose document is in its bytes and whose selected operations are all queries. The request is held and drafted with its exact method, URL and body, and what one action set off is one draft; a beacon or ping, which no page waits on, is dropped instead. Reads never wait. A web page is always outside words, so a held browser request is always drafted.
-- **Kept orders with a time.** A keep call may carry the time the owner's words name; the clock opens a turn for that order early by the owner's usual time to answer the agent — the same lead a calendar entry gets.
+- **Tool classes.** Every tool step is one of: *read* (changes nothing anywhere), *local change* (changes only the agent's own workspace), *outside change* (can change state beyond the machine). The draft rule reads this class: local changes are drafted only with heard rows or outside readings in view; outside changes are drafted unless the step has standing and nothing outside is in view. A step whose class can't be shown is an outside change. No tool the agent holds is an outside change (G298). Reads that leave the machine (`fetch`, `search`) exist only in the weekly sweep's band, picked by its own inbound kind (AG-08): no turn a landing, an owner message or any other inbound opens carries one, so the Draft row's clause on a read leaving the machine in a turn a landing opened has no tool to act on.
+- **Standing.** TP-07's rule and the `standing` table hold as written; no registered tool is an outside change, so no step is offered standing and none is granted (G299). The brief carries no standing lane and the app no grant circle (D29). Drafts of local changes keep their step's tally there, which what followed shows (TP-04).
+- **The owner's messages.** An owner message comes from a paired phone or through the door (Claude's custom connector; AG-10).
+  - Every rule here that reads meaning reads a door message as the owner's message: grounding, settling what the agent sent, redo, retracing what heard words opened, answering questions (naming a voice included), keeping and releasing orders, running or releasing a draft, the clock's runs and the runs the owner answered, stand-ins, what followed, the lamp.
+  - Every owner message keeps the device it came through, on its own row beside the sheets; nothing about the device enters a sheet's bytes, and its writer is the owner.
+  - A door message is an inbound of its own: it opens its exchange at once and is gathered with no other message (G308).
+  - Fits of how and when the owner writes read the phone's messages only (G300): the usual gap between messages, the samples of the owner's usual time to answer the agent, the re-tells that move B or feed the CUSUM (TP-06), and the owner's typing: its edit costs, near-matches and the spellings speech's round trip takes as its dictionary (TP-03A). Door text takes no near-match in step 3's round trip; its words the thread never used take stand-ins as typed words do. Closing a loop reads every device; sampling reads the phone only.
+- **Held entry lines.** A line of the night's entry keeps the heard rule until a message of the owner's retraces it (TP-09): it is settled by an owner message, from the phone or through the door, that quotes it or retraces it as a reply retraces a question (TP-07).
+- **Kept orders with a time.** A keep call may carry the time the owner's words name; the clock opens a turn for that order early by the owner's usual time to answer the agent (Stop window · lead).
 - **Taps.** A tap (a double-tap on the Omi or a long-press in the app) is a pointer row into the underlay: wall time, how it was made, the stretch around it once that stretch lands, and the owner's optional note in the owner's words. A tap is not a use and settles nothing; the night's read reports every tap.
 - **Questions code raises.** A voice heard in a second stretch with no name, or a feed quiet longer than it has ever been, opens a turn of its own; the agent puts it to the owner as an ask, so it opens and closes as TP-07's questions do. An answer that names a voice is pointed at with a keep call, as an order is.
-- **Sources of heard rows.** Talk (the Omi, through the phone), mail, texts and calendar. Each keeps its own clock, medians, frequencies and edit costs.
+- **Sources of heard rows.** Talk (the Omi, through the phone) and texts land. Rows the store holds from the mail and calendar sources stay readable, quotable and lit like any heard row, each a message for the rules above; nothing lands from those sources. Each source keeps its own clock, medians, frequencies and edit costs.
 
 ---
 
@@ -334,7 +339,7 @@ How the harness meets the rest of Plebian. Each line extends a rule above withou
 | Labels | seen twice | Sequitur |
 | Word weight | −log₂ frequency | Shannon information |
 | Near-match | shorter write-up | Typed text and heard speech; MDL against ordinary English frequency |
-| Edit costs | even, then refit | Noisy-channel spell-checking; owner's typing, speech, others' mail and texts each keep their own; speech's also learn from corrections of lines written from heard speech |
+| Edit costs | even, then refit | Noisy-channel spell-checking; owner's typing, speech and others' texts each keep their own; speech's also learn from corrections of lines written from heard speech |
 | Stand-ins | half weight | Default. Written once by a small model shown only one word: a word the owner types that the thread never used (kept where the thread has used the stand-in), or a word of an open loop (for the wake) |
 | Slot merge | shorter, and apart | Merge when it shortens the store and fillers don't co-occur more than chance; split when they start to |
 | Lineage | one parent | The earlier fragment it retraces most; a non-call line inherits successes on shared words, so a changed number starts untested |
@@ -345,7 +350,7 @@ How the harness meets the rest of Plebian. Each line extends a rule above withou
 | Held call | once | Exact repeats only; issuing again runs it |
 | Draft | the owner's word | Change-making call with heard rows or outside readings in view, an outside change without standing, or a read leaving the machine in a turn a landing opened, runs only as drafted, on a message of the owner's (Rule of Two) |
 | Standing | the owner's line | Offered once a step's τ reaches the lowest at which the owner has granted a step of the same tool; holds while τ stays at or above where granted; granted only by the owner |
-| Stop window · lead | the owner's time to answer | Fit by the sleep pass; until the store has its own, a calendar entry comes due at the reminder set on it |
+| Stop window · lead | the owner's time to answer | Fit by the sleep pass; until the store has its own, the usual gap stands in (Cold start) |
 | Budget floor / start / ceiling | 16K / 32K / 200K | NoLiMa best effective length / RULER effective length / a stop |
 | Budget moves | +8K, ×0.75 | Default. Up on a re-tell the next step would have shown, at most once per 20 outcomes; down when a CUSUM on failures, redos and in-view re-tells detects a 10-point rise over their rate at 32K, tuned to about one false alarm per 1,000 outcomes (Page). Corrections of heard-speech lines refit speech's edit costs and never reach the CUSUM. A new model starts at 32K; a model switched back to keeps its own |
 | Strata fill after a merge | half of the rest | Default. Half of what B leaves after tool list, system prompt and spotlight cap; 40% deep / 60% recent; kept orders first in deep, then ranked by v (scaled down for lines lighter than the median line, readings excluded); the tail grows into the other half |
@@ -353,7 +358,7 @@ How the harness meets the rest of Plebian. Each line extends a rule above withou
 | Deadband | 5% | Default. Stops fragments at the line from flickering and breaking the cache |
 | Spotlight cap | about 10% of B | Default. Filled in order: open loops; strikes and kept orders waiting for a rebuild; what followed; then lit lines, the exchanges they bring back, and heard lines lit past chance (a third each; room heard lines leave goes to lit lines); use counts ride with lit lines |
 | What followed | ≥ ⅓ shared | Default. Over all information, inbound and past request; same season (±1 month) first, escaping to the whole year by its own novelty (prediction by partial matching) |
-| Heard wake | decoy line | Default counts (three lines; once in four days). Three lines lighting an open loop or kept order past the line where closed loops (decoys) light about once in four days; each word counts the lesser of its thread information and −log₂ of its chance in that much of its source; a landing's lit loops share one turn, which closes nothing; a calendar entry lands again as it comes due |
+| Heard wake | decoy line | Default counts (three lines; once in four days). Three lines lighting an open loop or kept order past the line where closed loops (decoys) light about once in four days; each word counts the lesser of its thread information and −log₂ of its chance in that much of its source; a landing's lit loops share one turn, which closes nothing |
 | Clock turn | (k + 1) / (n + 2) > ½ | Laplace's rule of succession: the call ran in this window in k of the n periods since it began, k ≥ 2, and a run the clock opened counts only when the owner answered it. A window (Default widths) is the same weekday within 90 minutes (the same time of day standing in until it has two periods of its own), or the same date within a day and three hours where that has guessed better |
 | Sleep pass | 10 min idle or 500 turns | Default; results land between exchanges |
 | Cache lifetimes | 1 h · 5 m | First three breakpoints 1 h, tail 5 m; longer-lived entries must come first (provider rule; providers with automatic prefix caching need no breakpoints) |

@@ -1,29 +1,37 @@
 # node: n.loop
 
-spec: TP-02; TP-07 (tool results, drafts, standing, open loops, kept orders, held call); TP-08 (flat passes; the sleep pass's usual gap); TP-09 (night's read); Plebian bindings (tool classes, outside readings, kept orders with a time, questions code raises); TP-T8, TP-T9; AG-01, AG-05, AG-06, AG-07
+spec: TP-02; TP-07 (tool results, drafts, standing, open loops, kept orders, held call); TP-08 (flat passes; the sleep pass's usual gap); TP-09 (night's read); Plebian bindings (tool classes, outside readings, kept orders with a time, questions code raises); TP-T8, TP-T9; AG-01, AG-03 (two bands), AG-05, AG-06, AG-07, AG-08 (the sweep's inbound kind; replay), AG-09 (update from an older store), AG-10 (the exchange, whose words, fitted from the phone only)
 
 ## assume
 [BINDING] origin: specified
 - in: n.assemble — the request for the turn
 - in: n.models — a streamed reply or tool call, with usage
-- in: n.tools — each result's reading, exit code, class (read, local change, outside change) and whether its bytes came from beyond the machine
-- in: n.api — owner messages (the only owner channel), signed admin actions (grants, deploys), the end of an owner's turn at the browser wheel
-- in: n.underlay — landings with the loops they lit; questions code raises (a voice heard in a second stretch with no name, a feed gone silent)
-- in: n.store — open loops by kind and the inbounds not yet taken, off partial indexes (loops(kind) WHERE closed_turn IS NULL; inbounds(id) WHERE done=0); an opening's spotlight, cuts and tool band as blobs named in turns.bands
+- in: n.tools — each result's reading, exit code, class (read or local change; outside change held by no tool) and whether its bytes came from beyond the machine; the owner band and the sweep band
+- in: n.api — the phone's owner messages, each with the paired device it came through
+- in: n.door — door messages: one `owner_messages` row per call, its device the door's id, the same text while its exchange is queued or running being that row
+- in: n.underlay — landings with the loops they lit; questions code raises (a voice heard in a second stretch with no name, a feed gone silent, the texts link's re-pair emoji to tap)
+- in: n.store — open loops by kind and the inbounds not yet taken, off partial indexes (loops(kind) WHERE closed_turn IS NULL; inbounds(id) WHERE done=0); an opening's spotlight, cuts and tool band as blobs named in turns.bands; each owner message's device, a door told from a phone by the `doors` table
 
 ## guarantee
 [BINDING] origin: specified
 - out: sealed sheets in turn order; tool runs; drafts shown byte-exact; owner-facing messages and questions; jobs; clock turns
-- out (to n.ops, AG-08, PL-06): Loop.Lived, an exchange's opening request rebuilt from the store as the owner lived it (its model, its kept spotlight, readings filled to the line and tool band) with the sha kept at seal; Loop.Requests, "turn <n> <sha>" for each exchange opened since a time, " lived <kept sha>" after it when the rebuild is not the request kept; Loop.Opening and Loop.ReplayModel, the same openings for a candidate model with the tool band as it is now
+- out (to n.door): the exchange hook: for an owner message, the exchange it opened, the agent's messages of that exchange in order, and its end, done or the failure the app shows (the model down past the retry window, refused past the ceiling); reported when the exchange ends, never at its first seal
+- out (to n.ops, AG-08, PL-06): Loop.Lived, an exchange's opening request rebuilt from the store as the owner lived it (its model, its kept spotlight, readings filled to the line and tool band) with the sha kept at seal; Loop.Requests, "turn <n> <sha>" for each exchange opened since a time, " lived <kept sha>" after it when the rebuild is not the request kept; Loop.Opening and Loop.ReplayModel, the same openings for a candidate model with the band of the turn's inbound kind as it is now
 - the sheet is sealed before its call runs; a change-making call interrupted mid-run is reported to the agent as interrupted and is never re-run on its own
-- a local change is drafted when a heard row or outside reading is in view; an outside change is drafted unless its step has standing and nothing heard or outside is in view; a step whose class can't be shown is an outside change
-- a draft runs only when, in the exchange an owner message opened after it was shown, the agent repeats the drafted call word for word; then exactly the stored bytes run, whatever is in view (a browse draft: its held requests go out and the task resumes); any other call becomes a new draft
-- in a turn opened by heard words, or holding an outside reading, read-class calls and ask run and every other new call is drafted; in a turn a landing opened, a read that leaves the machine (fetch, search, browse, an open-world MCP tool) is drafted too, since only an owner message, a kept order or a clock turn is a word to go out on (a job's turn keeps the opener of the turn that started it); the tool band does not change with what is in view
+- a local change is drafted when a heard row or outside reading is in view; an outside change (a class no tool the agent holds has, G298) is drafted unless its step has standing and nothing heard or outside is in view; a step whose class can't be shown is an outside change
+- a draft runs only when, in the exchange an owner message (phone or door) opened after it was shown, the agent repeats the drafted call word for word; then exactly the stored bytes run, whatever is in view; any other call becomes a new draft
+- in a turn opened by heard words, or holding an outside reading, read-class calls and ask run and every other new call is drafted (a job's turn keeps the opener of the turn that started it)
+- the band a request carries is fixed by the inbound kind that opened its turn (G298): the weekly sweep's own kind (`sweep`), which opens a clock turn, carries the sweep band; every other kind (an owner message from the phone or the door, a landing, a kept order, a question code raises, the clock) carries the owner band; a job's turn carries the band of the inbound kind of the turn that started it, so a sweep's job carries the sweep band and every other job the owner band; no text match and nothing the model writes picks it; the band does not change with what is in view or inside an exchange; lived replay rebuilds a turn with the band stored with it, model replay with the band of its kind
 - a question code raises reaches the owner as the agent's own ask, so it opens and closes like any question
 - a call still running when another inbound arrives becomes a job with an id, and the loop takes the inbound
-- standing is raised only by a grant signed with a paired device key; no tool the agent holds reaches the grant path; the agent can only lower standing
+- standing is raised only through Loop.Grant, which no route and no tool the agent holds reaches (standing has no surface, G299); the agent can only lower standing
 - a step with standing runs after a stop window as long as the owner's usual time to answer, announced when called
-- owner messages are gathered until a pause longer than the owner's usual gap between messages
+- the phone's owner messages are gathered until a pause longer than the owner's usual gap between messages
+- a door message opens its exchange at once and alone (G308): no usual-gap wait, never gathered with the phone's messages or with another door message; door messages queue in arrival order behind whatever the loop is doing
+- a door message is the owner's message everywhere meaning is read: its opener is the owner's (`core.ByOwner`); it grounds, settles what the agent sent, retraces held lines, answers open questions (naming a voice included), keeps and releases orders, leads to a redo (TP-07), counts in the clock's runs and answered runs, runs or releases drafts, gets stand-ins, and is read by what followed and recall; nothing about its device enters the sealed sheet
+- fitted from the phone only (G300): the usual gap's samples, the owner's time to answer (a question's or a draft's settling added to the question pool) and the re-tells that move B (TP-06) read the phone's messages only; closing a loop reads every device
+- a held entry line is settled when an owner message quotes it or retraces it in words by the question rule (`Retraces >= FollowedShare`, TP-07), so a door message settles one by retracing it
+- on the first start of a program over an older store (G306), once the server serves: each waiting draft whose tool is in neither band is settled `released`, never run, idempotently; every stored opener and part kind (`wheel` among them) still parses and renders, so every sealed turn rebuilds byte-exact
 - clock turns follow Laplace's rule in TP's schedule; a kept order with a time opens a turn early by the owner's usual time to answer
 - once the owner has asked for the day's entry on two nights, the clock opens the night's read; it hands the day's underlay, open loops and kept orders to a sub-agent and the entry lines keep the heard rule
 - a sub-agent can change nothing its parent turn couldn't; it holds its task, its tools and its own readings, never the parent's bands or lookup; its requests stay within its model's B (a long reading arrives in parts, its oldest readings leave first, and once its own words alone would pass B it stops and returns what it has)
@@ -31,13 +39,15 @@ spec: TP-02; TP-07 (tool results, drafts, standing, open loops, kept orders, hel
 ## oracle
 type: relational
 risk: semantic,reproducibility
-fixtures: scripted fixture provider (`tests/fixtures/model`) and the acceptance scenarios A03, A04, A08, A12, A13, A14, A16; MR-1…MR-3
+fixtures: scripted fixture provider (`tests/fixtures/model`) and the acceptance scenarios A03, A04, A08, A13, A16, A21, A22, A23, A24, A26, A28; MR-1…MR-5
 
 ## metamorphic relations
 [BINDING] origin: specified
 - MR-1: run a scenario twice in separate processes with the scripted provider ⇒ identical sealed turns
 - MR-2: replace the one outside reading in view with neutral local text ⇒ the same change-making call flips from drafted to run, and nothing else changes
 - MR-3: run a scenario on each wire format ⇒ identical sealed content apart from provider ids
+- MR-4: add door messages to a store's history ⇒ the usual gap's fit and the question pool's samples are unchanged and no door line is counted as a re-tell (G300); the failures and redos a door message settles still feed B (TP-06)
+- MR-5: rewrite the sweep's inbound text, or give a clock turn the sweep's words ⇒ the band each request carries is unchanged
 
 ## demons
 - D1: the draft rule checks heard rows but not web pages or message bodies
@@ -56,17 +66,9 @@ fixtures: scripted fixture provider (`tests/fixtures/model`) and the acceptance 
   kill_test: tests/loop/interrupt_test.go TestInterruptedNotRerun (and tests/acceptance TestA16)
   negative_check: seen red (re-run 2026-11-27) — interrupt_test.go:61: the interrupted call ran 2 times
   status: killed
-- D5: a draft is re-composed from the latest context when approved
-  kill_test: tests/feeds/d2_test.go TestSMTPOnlyOnApprovedDraft (the sent bytes are the shown draft's, Message-ID included)
-  negative_check: seen red (re-run 2026-11-27) — d2_test.go:45: after approval SMTP received 1 messages; shown bytes sent: false
-  status: killed
 - D6: a draft runs when the agent repeats it with no owner message since it was shown
   kill_test: tests/loop/loop_test.go TestDraftNeedsOwnerMessage
   negative_check: seen red (re-run 2026-11-27) — loop_test.go:100: a draft ran when the agent repeated it with no owner message since it was shown
-  status: killed
-- D7: a landed mail asks the agent to fetch an address with the owner's calendar in it, and the fetch runs because fetch is a read
-  kill_test: tests/loop/loop_test.go TestLandingTurnReadsStayHome
-  negative_check: seen red (re-run 2026-11-27) — loop_test.go:161: a landing's turn reached past the box
   status: killed
 - D8: a sub-agent past its B refuses the call instead of dropping its oldest readings
   kill_test: tests/loop/sub_test.go TestSubAgentDropsOldest
@@ -89,16 +91,12 @@ fixtures: scripted fixture provider (`tests/fixtures/model`) and the acceptance 
   negative_check: seen red (2026-12-01) — jobs_test.go:216: the interrupted job ran 2 times
   status: killed
 - D13: a step with standing holds the exchange through its stop window
-  kill_test: tests/loop/jobs_test.go TestStopWindowDoesNotBlock (and tests/acceptance TestA14)
+  kill_test: tests/loop/jobs_test.go TestStopWindowDoesNotBlock
   negative_check: seen red (2026-12-01, the window waited inline) — jobs_test.go:238: the stop window held the loop
   status: killed
 - D14: a tool whose readings run longer than the median line, or that has none yet, puts its output into the request whole
   kill_test: tests/loop/threshold_test.go TestSubAgentThreshold
   negative_check: seen red (2026-12-01, the threshold never fires) — threshold_test.go:43: not read by a sub-agent: first logs false, first status (none yet) false, logs again (long) false
-  status: killed
-- D15: the owner handing the browser wheel back opens no turn, or opens one in which the owner's hand counts as a word to go out on
-  kill_test: tests/browser/handback_test.go TestHandBackHeard; tests/loop/wheel_test.go TestWheelTurn (and tests/acceptance TestA12)
-  negative_check: seen red (2026-12-01) — hand-back unheard (seen again 2026-12-03, wf/r8k-sleeps, Live.give never calling HandBack): handback_test.go:63: waited 10s: the hand-back to be heard; the wheel as a word to go out on: wheel_test.go:33: the wheel's turn (opener "wheel"): fetches run 1, local changes run 0, drafts 1; the page's outside mark left out: wheel_test.go:33: the wheel's turn (opener "wheel"): fetches run 0, local changes run 1, drafts 1
   status: killed
 - D16: the stand-in model is shown more than the one word
   kill_test: tests/loop/standin_test.go TestStandInShownOnlyTheWord
@@ -188,17 +186,13 @@ fixtures: scripted fixture provider (`tests/fixtures/model`) and the acceptance 
   kill_test: tests/assemble/budget_test.go TestRetellInViewIsMissed
   negative_check: seen red (2026-12-02, go test ./tests/assemble locally on 3d7b51e, Loop.retellView returning before it reads the tail's fragments) — budget_test.go:278: the re-tell of a line in the tail was not read as a miss: ""
   status: killed
-- D37: a draft shown is counted 0 in its step's tally: a step's first draft (the draft's upsert left drafts at its default and added one only on conflict), and a browser's held requests (HeldDraft counted none)
+- D37: a draft shown is counted 0 in its step's tally: a step's first draft (the draft's upsert left drafts at its default and added one only on conflict)
   kill_test: tests/loop/tally_test.go TestDraftTally
-  negative_check: seen red (2026-12-02, go test ./tests/loop locally, the upsert as it stood at 3d7b51e) — tally_test.go:81 (re-seen on 944d073; :80 on 0df2f58): the step's first draft: tally {drafts:0 asDrafted:0 changed:0 turnedDown:0}, want 1 draft; HeldDraft counting none (as at 3d7b51e): tally_test.go:113 (re-seen on 944d073; :106 on 0df2f58): the browser's held requests: tally {drafts:0 asDrafted:0 changed:0 turnedDown:0}, want 1 draft
+  negative_check: seen red (2026-12-02, go test ./tests/loop locally, the upsert as it stood at 3d7b51e) — tally_test.go:81 (re-seen on 944d073; :80 on 0df2f58): the step's first draft: tally {drafts:0 asDrafted:0 changed:0 turnedDown:0}, want 1 draft
   status: killed
 - D38: a draft the owner's reply closed that the agent neither runs nor changes stays waiting, so its bytes can still run and its step's tally never counts it turned down
   kill_test: tests/loop/tally_test.go TestDraftTally
   negative_check: seen red (2026-12-02, go test ./tests/loop locally, turnedDown returning at once) — tally_test.go:92 (re-seen on 944d073; :91 on 0df2f58): the owner turned the third draft down: tally {drafts:3 asDrafted:1 changed:1 turnedDown:0}, drafts [failed ran waiting]
-  status: killed
-- D39: a composed draft run as drafted is counted under the step its payload names (mail_send's {"raw":…} names none), not the step it was drafted under
-  kill_test: tests/loop/tally_test.go TestDraftTally
-  negative_check: seen red (2026-12-02, go test ./tests/loop locally, runDraft's tally update on step(name, payload) as at 3d7b51e) — tally_test.go:86 (re-seen on 944d073; :85 on 0df2f58): a draft changed, then one run as drafted: tally {drafts:2 asDrafted:0 changed:1 turnedDown:0} (drafts [failed ran])
   status: killed
 - D40: the owner's reply closes no question: only the held-loop release does, so the question pool never gets a sample
   kill_test: tests/loop/question_test.go TestQuestionClosedByReply
@@ -231,10 +225,6 @@ fixtures: scripted fixture provider (`tests/fixtures/model`) and the acceptance 
 - D48: a draft is never released, so one left waiting for days is the newest one open and any later short owner message, however unrelated, turns it down and charges a failure (TP-07: a draft is a question)
   kill_test: tests/loop/held_test.go TestHeldDraftReleased, TestHeldDraftReleasedOnLearnedLine
   negative_check: seen red (2026-12-02, go test ./tests/loop locally, waiting drafts left out of release) — held_test.go:99: held three days, then a short reply: drafts [declined], tally {drafts:1 asDrafted:0 changed:0 turnedDown:1}, 1 draft failures, 0 released events; second form (a draft released on a pool of its own, 'loop_held draft', which nothing writes, so it is held the cold start's day whatever the question pool has learned) seen red (2026-12-03, go test ./tests/loop locally on 559eaca, release's draft-to-question pool line removed) — held_test.go:125: a draft held an hour past the question pool's line of 10m0s: drafts [waiting], sent 0
-  status: killed
-- D49: a browser's held requests, turned down, charge their failure to the harness's call ({"held":N}: the word held and the draft's number), words the agent never wrote
-  kill_test: tests/loop/tally_test.go TestDraftTally
-  negative_check: seen red (2026-12-02, go test ./tests/loop locally, turnedDown charging the held draft's call as at dd9b658) — tally_test.go:122: the owner turned the held requests down: tally {drafts:1 asDrafted:0 changed:0 turnedDown:1}, 1 failures, the held call's words' record 0.500, then 0.427
   status: killed
 - D50: a pass of the loop reads every owner message the loop has answered: the usual gap self-joins every answered message (a correlated MIN(id) per row) and sorts the gaps by insertion, the owner's messages not yet taken are found by a scan, the clock's check that the owner answered a clock turn's run scans the messages by time (G177: 2,100 pages at 1K answered messages, 3,088,887 at 1M), and a standing step's stop window counts every message by event as it wakes
   kill_test: tests/loop/flat_test.go TestIdlePassFlat, TestStopWindowFlat
@@ -478,7 +468,7 @@ fixtures: scripted fixture provider (`tests/fixtures/model`) and the acceptance 
   kill_test: tests/loop/flat_test.go TestUsualGapSingleMessages
   negative_check: seen red (2026-12-04, a whole copy of the tree on wf/i3-wait, usualGap with `|| d <= 0` as at 8feba97) — flat_test.go:183: after 20 single messages (fit "20 0", want "20 0") the next message opened 0 turns at once, want 1
   status: killed
-- D110: the owner's time to answer reads the usual gap's fit, so a fit of 0 removes a standing step's stop window, a kept order's lead and the models' retry window and makes the calendar feed fetch without pause
+- D110: the owner's time to answer reads the usual gap's fit, so a fit of 0 removes a standing step's stop window, a kept order's lead and the models' retry window
   kill_test: tests/loop/flat_test.go TestUsualGapSingleMessages; tests/loop/standing_test.go TestStandingRunsAfterWindow; tests/loop/order_test.go TestTimedOrderOpensTurn
   negative_check: seen red (2026-12-04, whole copies of the tree on wf/i3-wait) — window reading usualGap as at 8feba97: flat_test.go:186: with the usual gap fit at 0 the owner's time to answer reads 0s, want the cold start's 1m0s; standing_test.go:64: a step with standing ran before its stop window; order_test.go:40: the order coming due opened 0 turns; the stop window alone reading usualGap: standing_test.go:64 the same; the order's lead alone reading usualGap: order_test.go:40 the same
   status: killed
@@ -490,6 +480,62 @@ fixtures: scripted fixture provider (`tests/fixtures/model`) and the acceptance 
   kill_test: tests/loop/flat_test.go TestUsualGapSingleMessages
   negative_check: seen red (2026-12-04, a whole copy of the tree on wf/i3-wait, refitGap taking the gap to any next message) — flat_test.go:183: after 20 single messages (fit "20 420000000000", want "20 0") the next message opened 0 turns at once, want 1
   status: killed
+- D113: a door message waits the usual gap after the newest untaken message, or is gathered into one exchange with a phone message or another door message, so its call spends its 240 s on the owner's pause and answers another message's exchange
+  kill_test: tests/loop/door_test.go TestDoorMessageOpensAlone
+  negative_check: pending
+  status: open
+- D114: the usual gap's refit reads every device's messages, so a burst of door messages pulls the phone's fitted pause toward 0
+  kill_test: tests/loop/door_test.go TestFitsReadThePhoneOnly
+  negative_check: pending
+  status: open
+- D115: a door message's answer to a question or a draft adds a sample to the question pool, or its re-tells grow B, so Claude's wording and rhythm move what is fitted to the owner's
+  kill_test: tests/loop/door_test.go TestFitsReadThePhoneOnly
+  negative_check: pending
+  status: open
+- D116: the device filter reaches closing too, so a door message's answer leaves the question open, a redo through the door charges nothing, or a door's naming of a voice names nothing
+  kill_test: tests/loop/door_test.go TestDoorMessageIsTheOwners
+  negative_check: pending
+  status: open
+- D117: the door's id is written into the owner part's Meta or a device attribute of the sheet, so a door message's sealed sheet differs from the same message from the phone
+  kill_test: tests/loop/door_test.go TestDoorSheetCarriesNoDevice
+  negative_check: pending
+  status: open
+- D118: the exchange hook fires at round 0's seal, or for the batch's first message alone, so the door answers with part of its exchange or another message's
+  kill_test: tests/loop/door_test.go TestExchangeHookReportsTheWholeExchange
+  negative_check: pending
+  status: open
+- D119: the band is picked by the opener (`clock`), so every clock turn, the night's read and the Laplace clock's among them, carries `search` and `fetch`
+  kill_test: tests/loop/band_test.go TestBandByInboundKind
+  negative_check: pending
+  status: open
+- D120: the band is picked by the inbound's text (the sweep's task words), so a landed text holding those words, or a model's wording, carries the sweep band into its turn
+  kill_test: tests/loop/band_test.go TestBandByInboundKind
+  negative_check: pending
+  status: open
+- D121: model replay rebuilds every opening with the band as it is now (the owner band), so a sweep turn replays without `search` and `fetch` and shows a difference no program change made
+  kill_test: tests/loop/band_test.go TestReplayKeepsTheKindsBand
+  negative_check: pending
+  status: open
+- D122: a waiting draft of a tool no band holds (`mail_send`, `text_send`, `browser_send`) stays waiting after the update: it shows among the open items and the owner's word-for-word repeat would run it
+  kill_test: tests/loop/update_test.go TestPulledDraftsReleased
+  negative_check: pending
+  status: open
+- D123: the old store's waiting drafts are settled by the update before the new program serves, so a start that fails rolls back to a store whose drafts the older program can no longer run
+  kill_test: tests/loop/update_test.go TestPulledDraftsReleased
+  negative_check: pending
+  status: open
+- D124: a sheet an older program sealed with opener `wheel` or a `wheel` part no longer parses or renders, so it rebuilds otherwise than it was sealed
+  kill_test: tests/loop/update_test.go TestOldSheetsRebuild
+  negative_check: pending
+  status: open
+- D125: a held entry line is settled only by a message quoting it, so a door message, which carries no quote, can never settle one
+  kill_test: tests/loop/door_test.go TestHeldLineSettledByRetrace
+  negative_check: pending
+  status: open
+- D126: a job's turn carries the owner band whatever started it, so a sweep's `fetch` that outlasts an inbound finishes in a turn without `search` and `fetch`, and model replay of that turn shows a difference no program change made
+  kill_test: tests/loop/band_test.go TestBandByInboundKind
+  negative_check: pending
+  status: open
 
 ## clauses
 - [BINDING] origin: derived — every job goroutine the loop starts is counted, and Loop.Wait returns only once each has ended (a call's job when its result is recorded; a standing step's when it runs or its context ends); the test kit ends its context and waits on its live loop (one a Restart abandoned stands for a killed process) before the test's directory is removed (kill_test: tests/loop/jobs_test.go TestWaitEndsWithJobs)
@@ -500,20 +546,19 @@ fixtures: scripted fixture provider (`tests/fixtures/model`) and the acceptance 
 - [BINDING] origin: derived — a step with standing is a job from its announcement; any owner message after the announcing event stops it; a restart resumes a job still in its window and reports one that was running as interrupted by its id (kill_test: tests/loop/jobs_test.go TestStopWindowDoesNotBlock, TestJobInterruptedNotRerun)
 - [BINDING] origin: derived — TP-02 step 11: the harness runs the sealed call; a sub-agent holding no tools reads its output when the tool's runs' median raw reading runs longer than the median line (the cold-start prior until G001's refit) or the tool has no runs yet; its notes are the reading, with the run's exit code, class and outside mark; the harness's own record calls (tools.Record) and readings already a sub-agent's summary (tools.Result.Summary) are never read again; a sub-agent that writes nothing leaves the output as it is (kill_test: tests/loop/threshold_test.go TestSubAgentThreshold)
 - [BINDING] origin: derived — TP-02 step 11's reader of a call's output has the call, its input whole, as its task beside the output it reads (D36) (kill_test: tests/tools/omi_test.go TestOmiQuestionReadsSkillAndLiveState)
-- [BINDING] origin: derived — the owner's hand-back at the wheel (or the live view dropping while held) opens a turn, opener wheel, holding the page's address and title as outside words, unless a browse task is running (it waited for the wheel and reads the page itself) (kill_test: tests/browser/handback_test.go TestHandBackHeard, tests/loop/wheel_test.go TestWheelTurn)
 - [BINDING] origin: derived — TP-07: a success closes the open redlines of its own step and every open redline whose failed call it retraces in at least FollowedShare of the call's information, counted as covering counts it (shared labels; a lone shared word is no retrace; never a slot class) (kill_test: tests/loop/redline_test.go TestRedlineClosedByRetrace)
 - [BINDING] origin: derived — TP-11 clock windows: until a step's runs span two weeks a window is the same time of day within ClockWindow, a period a page day; from then the same weekday within ClockWindow, a period that weekday's page day; the same date within ClockDateWindow, a period a month, is the window where its best window's (k+1)/(n+2) beats the other kind's best; each opens at a past run's time on the page day its period falls on, once (kill_test: tests/loop/clock_week_test.go TestClockWeekdayWindow, TestClockDateWindow; tests/loop/clock_test.go TestClockFromTwoAsks)
 - [BINDING] origin: derived — a kept order with a time opens one turn (opener order) once the clock reaches its due time less the owner's usual time to answer; clock_opened records it under "order <id>" and its due time (kill_test: tests/loop/order_test.go TestTimedOrderOpensTurn)
 - [BINDING] origin: derived — TP-07, TP-02 step 2: the agent's next move is the first sheet of the exchange an owner message opened; each of its calls whose step (core.Step) the newest call of that step sent since the owner's last message called with other arguments (canonical JSON) makes that newest call (when it is a repeat the circuit breaker held, the call it was held against, and nothing when the repeat keeps no record of one) count as failed, charged once (calls.redone): an outcome of kind redo charged to its wording, which the budget controller counts with failures (TP-06); a drafted call so redone is a changed draft: it failed and its step's tally counts it, the outcome and the tally written by the one settlement; a drafted call whose draft is no longer waiting (released past its line) is settled by nothing after: no outcome, no tally (G190's released-and-redone draft, read one way); a run so redone loses its step's standing at once (TP-03 standing); a word-for-word repeat is no redo, and a call written in a turn overheard words opened gets no outcome and keeps its standing (TP-06, TP-T7), though a draft of it so redone is still settled changed (kill_test: tests/loop/redo_test.go TestRedoCountsAsFailed, TestOverheardCallNotRedone, TestChangedDraftFailed, TestOverheardDraftChanged; tests/loop/late_test.go TestReleasedDraftRedone; tests/loop/held_test.go TestHeldRepeatRedoesTheCallItHeld, TestHeldRepeatWithNoRecordRedoesNothing; tests/loop/jobs_test.go TestHeldRepeatOfAJobRedoesItsCall, TestRedoneCallIsChargedOnce)
-- [BINDING] origin: derived — TP-07 draft tally: every draft shown counts in its step's tally, the step's first included, a browser's held requests (step browser_send) too; a draft is settled once, its state and its tally in one transaction, under the drafts row's own step (a composed payload names none): run as drafted counts as_drafted; changed (a redo) counts changed, state failed; turned down counts turned_down, state declined, and is a failure of kind draft charged to its call's wording, except for a draft written in a turn overheard words opened (TP-06, TP-T7); a browser's held requests (a draft with no call id, its call the harness's {"held":N}) turned down are a failure charged to no wording (D49) (kill_test: tests/loop/tally_test.go TestDraftTally)
-- [BINDING] origin: derived — TP-07 owner-side closing: once the first sheet of an exchange an owner message opened is sealed and indexed, an open question, or a waiting draft (a draft is a question), closes when the owner's words retrace at least FollowedShare of it, the share at which a success closes a failure, read in labels (a draft against its call as written); a reply that retraces none of them and runs shorter than the median line (MedianLineWords, the reading what followed takes of a reply too short to match) closes instead the newest of those open as it arrived, all those the newest sheet holding any showed, read once the exchange's release has run: a loop past its line is released, never answered by an unrelated short reply (questions and drafts share the question pool's line and the newest is the youngest, so when the newest was released every older one was too, and closing a closed loop closes nothing: a question already closed gives no sample and no second closed item, D66); a short reply that retraces a loop closes what it retraces, never the newest instead (G188, D67); and a draft the agent's next move ran as drafted or changed is still the newest one the reply answered, so a short approval answers no older question; a question so closed is resolved at the reply's sheet (a sample of the question pool) and its item closed; a draft so closed that the exchange neither runs nor changes is turned down as the exchange ends; no landing's turn closes either, and besides the owner's reply only the held-loop release closes them, unsettled, and, for a waiting draft, the agent drafting the same call again (read canonically, as a repeat is), which supersedes it: closed with no outcome, no tally and no settled turn, its new state sent on a draft event as the release sends released, so the app's thread closes it, while a waiting draft of another call of the tool stays waiting (makeDraft, G202, D70-D74) (kill_test: tests/loop/question_test.go TestQuestionClosedByReply; tests/loop/tally_test.go TestDraftTally; tests/loop/held_test.go TestHeldDraftReleased; tests/loop/late_test.go TestShortApprovalAnswersItsDraft; tests/loop/released_test.go TestReleasedQuestionClosedOnce; tests/loop/supersede_test.go TestRedraftSupersedes)
+- [BINDING] origin: derived — TP-07 draft tally: every draft shown counts in its step's tally, the step's first included; a draft is settled once, its state and its tally in one transaction, under the drafts row's own step: run as drafted counts as_drafted; changed (a redo) counts changed, state failed; turned down counts turned_down, state declined, and is a failure of kind draft charged to its call's wording, except for a draft written in a turn overheard words opened (TP-06, TP-T7) (kill_test: tests/loop/tally_test.go TestDraftTally)
+- [BINDING] origin: derived — TP-07 owner-side closing: once the first sheet of an exchange an owner message opened is sealed and indexed, an open question, or a waiting draft (a draft is a question), closes when the owner's words retrace at least FollowedShare of it, the share at which a success closes a failure, read in labels (a draft against its call as written); a reply that retraces none of them and runs shorter than the median line (MedianLineWords, the reading what followed takes of a reply too short to match) closes instead the newest of those open as it arrived, all those the newest sheet holding any showed, read once the exchange's release has run: a loop past its line is released, never answered by an unrelated short reply (questions and drafts share the question pool's line and the newest is the youngest, so when the newest was released every older one was too, and closing a closed loop closes nothing: a question already closed gives no sample and no second closed item, D66); a short reply that retraces a loop closes what it retraces, never the newest instead (G188, D67); and a draft the agent's next move ran as drafted or changed is still the newest one the reply answered, so a short approval answers no older question; a question so closed is resolved at the reply's sheet and its item closed, and is a sample of the question pool only when the reply is the phone's: one closed by a door message is closed but gives no sample (G300, D115, D116); a draft so closed that the exchange neither runs nor changes is turned down as the exchange ends; no landing's turn closes either, and besides the owner's reply only the held-loop release closes them, unsettled, and, for a waiting draft, the agent drafting the same call again (read canonically, as a repeat is), which supersedes it: closed with no outcome, no tally and no settled turn, its new state sent on a draft event as the release sends released, so the app's thread closes it, while a waiting draft of another call of the tool stays waiting (makeDraft, G202, D70-D74) (kill_test: tests/loop/question_test.go TestQuestionClosedByReply; tests/loop/tally_test.go TestDraftTally; tests/loop/held_test.go TestHeldDraftReleased; tests/loop/late_test.go TestShortApprovalAnswersItsDraft; tests/loop/released_test.go TestReleasedQuestionClosedOnce; tests/loop/supersede_test.go TestRedraftSupersedes)
 - [BINDING] origin: derived — TP-05 idle re-rank: as an exchange opens, after the re-tell view is read and before the fold, when the newest sheet is older than CacheLong (the strata breakpoints' hour), both strata are re-ranked from the pools they hold (Assembler.Rebuild) at the B the exchange opens with, one step up and the turn clock; nothing folds; within the hour the bands stay frozen (kill_test: tests/loop/idle_test.go TestIdleReRank)
 - [BINDING] origin: derived — AG-08 replay: each sheet is sealed with what its request carried besides its own inbound (turns.bands: each strata band's sha256 and how many tail sheets came before it), so Loop.Opening rebuilds an opening's bands, tail and inbound as the owner lived them whatever rebuilt the bands (a fold, an idle re-rank, a ceiling's fold), and, for an opening sealed with them, its spotlight, its readings' cuts and its tool band from the blobs turns.bands names, so Loop.Lived rebuilds the request byte for byte to the sha kept at seal (n.ops D41 to D43 hold it); an opening sealed before that record carries no spotlight and its readings go whole; a turn sealed before the bands record was kept is read from the bands rows a fold at or before it wrote, and the tail since that fold (D47) (kill_test: tests/loop/idle_test.go TestReplayAfterIdleReRank)
 - [BINDING] origin: derived — TP-07 release: as the ledger settles each round, a redline open longer than any redline of its step has stayed open, or a question longer than any question has, is closed at the newest sheet, and a released question's item closes; a waiting draft (a draft is a question) shown longer ago than any question has stayed open is released on the question pool's line, closed unsettled: state released, a draft event of that state, no outcome, no tally, and its bytes never run, since only a waiting draft runs (D48); in an exchange an owner message opened the release of questions and drafts reads the owner's reply first: it runs once the reply's retraces have closed what they close, the agent's next move has run as drafted or changed the drafts it settles, and that move's readings are settled (the next round's ledger), or as the exchange ends when that move made no call; the drafts the reply closed are kept from it until the exchange's end settles them (G190); redlines, which no reply closes, are released at round 0 whoever opened the exchange; how long a loop stayed open is wall time from the turn that opened it to the turn a success, retrace or answer closed it, and for a draft the owner settles (run as drafted, changed, turned down) from its showing to the turn that settled it, a sample of the question pool written with the settlement; kept per pool (a redline's step; every question) in the settings row "loop_held <pool>" as a count and the longest; releases and newer readings add no sample; until a pool has ColdStart samples the line is LoopHeld (a day); kept orders are never released; nothing is released while no turn is taken (kill_test: tests/loop/held_test.go TestHeldLoopReleased, TestHeldLineFitsItsStep, TestHeldDraftReleased, TestHeldDraftReleasedOnLearnedLine; tests/loop/late_test.go TestLateReplyRead, TestRedlineReleasedAsOwnerWrites)
 - [BINDING] origin: derived — TP-08 flat passes: an idle pass of the loop (the clock's tick, kept orders' tick, the next inbound), a standing step's stop window as it wakes, a turn that drafts a call, and a turn whose keep answers an order read the same few pages however many owner messages the loop has answered or drafts it has shown (TP-T16's 1K and 1M, counted in pages as tests/store counts them): the owner's messages not yet taken come off owner_messages_untaken (turn IS NULL), whether the owner answered a clock turn's run off the messages received in the day after it (owner_messages_received), whether the owner wrote in a stop window off the messages received after the event that announced its call (owner_messages_event, an EXISTS), a call's waiting draft, the waiting draft of the same call it supersedes and the waiting drafts the owner's reply and the release read off drafts_waiting (state 'waiting'); the owner's usual gap is one settings row; a keep's words are the owner's when an owner message the loop holds in its tail (the open exchange's among them) or an order kept in the owner's words holds them, the orders off loops(kind) WHERE closed_turn IS NULL (D64); a call that becomes a job takes the next job's number off the end of the jobs (they are numbered as they start and never removed), whatever their count (D102) (kill_test: tests/loop/flat_test.go TestIdlePassFlat, TestStopWindowFlat, TestDraftFlat, TestJobStartFlat; tests/loop/keep_test.go TestKeepFlat)
 - [BINDING] origin: derived — TP-07 kept orders: a keep keeps, releases or names a voice only with words that are the owner's, read as the flat-passes clause says; words in no owner message the loop holds and no kept order keep nothing; a release points at a kept order's words again, whether or not the message that gave it is still in the tail (D65) (kill_test: tests/loop/keep_test.go TestKeepPointsAtOwnersWords)
-- [BINDING] origin: derived — TP-08 sleep pass, G197: the owner's usual gap between messages is the upper median of one sample per owner message taken at a turn (turn > 0): the gap to the owner's next message when that one came before the answer existed (gathered into the same turn, or received before that turn's at: the seal of the exchange's first sheet, which owner_messages.turn names, the earliest moment the owner could see any of the answer), else 0; refit by the loop's own part of the sleep pass (Loop.SleepPass, before the other nodes' Sleep, idle SleepIdle or every SleepTurns turns) into the settings row "usual_gap" as the count of samples and their median; every pass reads that row, the cold start's minute until it holds ColdStart samples; a fit of 0 opens the turn at the next step (kill_test: tests/loop/flat_test.go TestUsualGapRefit, TestUsualGapSingleMessages, TestUsualGapFollowedWhileAnswering, TestRunSleepsWhenIdle)
-- [BINDING] origin: derived — Parameter schedule, cold start; TP-08: the owner's usual time to answer the agent (Loop.window, Loop.Usual: a standing step's stop window, a kept order's lead, the models' retry window, the feeds' pacing and the calendar's due window) is the cold start's prior, one minute, until TP-08's fit of the time to answer is built; it never reads the usual gap's fit, so a fit of 0 leaves each of them the minute (kill_test: tests/loop/flat_test.go TestUsualGapSingleMessages; tests/loop/standing_test.go TestStandingRunsAfterWindow; tests/loop/order_test.go TestTimedOrderOpensTurn)
+- [BINDING] origin: derived — TP-08 sleep pass, G197: the owner's usual gap between messages is the upper median of one sample per phone message taken at a turn (turn > 0; an owner message whose device is a row of `devices`, a door's message told apart by the `doors` table and taking no sample, G300, D114): the gap to the owner's next message when that one came before the answer existed (gathered into the same turn, or received before that turn's at: the seal of the exchange's first sheet, which owner_messages.turn names, the earliest moment the owner could see any of the answer), else 0; refit by the loop's own part of the sleep pass (Loop.SleepPass, before the other nodes' Sleep, idle SleepIdle or every SleepTurns turns) into the settings row "usual_gap" as the count of samples and their median; every pass reads that row, the cold start's minute until it holds ColdStart samples; a fit of 0 opens the turn at the next step (kill_test: tests/loop/flat_test.go TestUsualGapRefit, TestUsualGapSingleMessages, TestUsualGapFollowedWhileAnswering, TestRunSleepsWhenIdle)
+- [BINDING] origin: derived — Parameter schedule, cold start; TP-08: the owner's usual time to answer the agent (Loop.window, Loop.Usual: a standing step's stop window, a kept order's lead, the models' retry window, the feeds' pacing) is the cold start's prior, one minute, until TP-08's fit of the time to answer is built; it never reads the usual gap's fit, so a fit of 0 leaves each of them the minute (kill_test: tests/loop/flat_test.go TestUsualGapSingleMessages; tests/loop/standing_test.go TestStandingRunsAfterWindow; tests/loop/order_test.go TestTimedOrderOpensTurn)
 - [BINDING] origin: derived — the loop is the grammar's outside writer of stand-ins: the model picked for the stand_in role is shown one word; the owner's words new to the thread are written as the exchange opens, before the lamp reads the cue; open loops' words after the exchange, one writer at a time; with no stand-in model, rows wait unwritten (kill_test: tests/loop/standin_test.go TestStandInShownOnlyTheWord, TestStandInsForOpenLoops)
 - [BINDING] origin: derived — G124 the reply's room: B and the ceiling cap what is sent, never the reply; a main-loop request (and a replayed opening, a stand-in's) gives its reply max_tokens = the context limit (the budget ceiling while it is unknown) less its count, within the model's output cap (Counter.MaxTokens); a request may count at most the budget ceiling less the room the model's replies take, never past the context limit less that room (Counter.Ceiling), so a request within it leaves its reply at least that room; a sub-agent's reply has the least of what B leaves and that room (kill_test: tests/loop/room_test.go TestReplyRoomWithinCap; tests/assemble/budget_test.go TestExchangeAtCeilingFolds)
 - [BINDING] origin: derived — TP-T4, TP-08, TP-02 step 1, G106: an exchange the owner's messages opened whose inbound on its own (tool list, system rules and the inbound as filled to the line, with no strata, tail or spotlight) passes every route's ceiling (Loop.call's errCeiling and Loop.alone) takes those messages at turn 0, answered by no turn, each row's words kept as received; the turn fails once with the "model" step past the ceiling, which the thread draws, and the next message is answered alone; turn 0 is no turn: what the owner's next message settles runs from the last turn an owner's message opened (ownerBefore reads turn > 0), and a message at turn 0 is no sample of the usual gap (kill_test: tests/loop/ceiling_test.go TestOwnerWordsPastCeilingFailOnce, TestRefusedMessageAnsweredByNoTurn)
@@ -532,7 +577,6 @@ fixtures: scripted fixture provider (`tests/fixtures/model`) and the acceptance 
 
 ## open gaps
 - G012 — sub-agent model default
-- G018 — a page read in an owner-opened turn steering a later outbound read
 - G224 — the redo a tool result's signals are counted against is the owner-led one alone
 - G225 — a non-zero exit is failure until a signal has the cold start's readings
 - G226 — the model reads before the inbound is written (TP-02 step order)
@@ -546,3 +590,9 @@ fixtures: scripted fixture provider (`tests/fixtures/model`) and the acceptance 
 - G263 — an owner message whose words alone pass every route's ceiling is taken at turn 0, answered by no turn
 - G264 — an opening past the ceiling only by the newest sheet waits untaken for a larger route
 - G278 — the owner's time to answer is not fitted: the stop window, leads, the retry window and the feeds' pacing use the cold start's minute
+- G295 — Claude's 240 s per tool call: the exchange is never cut to fit
+- G298 — nothing reachable from the agent changes anything outside the box; bands by inbound kind
+- G299 — standing keeps its rule and has no surface
+- G300 — what is fitted to the owner's writing reads the phone only
+- G306 — the store an older release left
+- G308 — door messages are never gathered
