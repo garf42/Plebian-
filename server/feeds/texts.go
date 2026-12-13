@@ -41,7 +41,9 @@ func Lines(who string, at time.Time, text string) []underlay.Line {
 // Link is the texts library's interface: pair from Google cookies plus an emoji the owner
 // taps on the phone, and a stream of inbound texts. It reads only: nothing on it sends.
 type Link interface {
-	// Pair starts a pairing from pasted cookies; paired is called once it is saved.
+	// Pair starts a pairing from pasted cookies, or with none from the saved ones and the
+	// phone they were paired with; paired is called once it is saved. A pairing saved
+	// stops the stream of the one it replaces first.
 	Pair(ctx context.Context, cookies map[string]string, paired func()) (emoji string, err error)
 	// Repair pairs again from the saved cookies and phone, handing asked the emoji, and
 	// returns once the pairing is saved or refused.
@@ -92,8 +94,8 @@ func (t *Texts) Kick() {
 	t.L.S.Emit(ctx, t.L.Clock.Now().UTC().Format(time.RFC3339Nano), "setup", t.Card(ctx), 0)
 }
 
-// Connect pairs the link from a Google session's cookies and returns the emoji for the
-// owner to tap.
+// Connect pairs the link from a Google session's cookies, or with none from the saved
+// ones (the owner asking for a re-pair), and returns the emoji for the owner to tap.
 func (t *Texts) Connect(ctx context.Context, cookies map[string]string) (string, error) {
 	if t.Link == nil {
 		return "", errors.New("no texts link")
@@ -101,9 +103,9 @@ func (t *Texts) Connect(ctx context.Context, cookies map[string]string) (string,
 	return t.Link.Pair(ctx, cookies, t.wake)
 }
 
-// Card is the Texts card: its status (the link's own while it pairs, after it stopped or
-// while the library reports a condition; then connected and the last landing) and, while
-// the status is "emoji", the emoji to tap.
+// Card is the Texts card: its status (the link's own while a pairing waits on its emoji,
+// after it stopped or while the library reports a condition; then connected and the last
+// landing) and, while the status is "emoji", the emoji to tap.
 func (t *Texts) Card(ctx context.Context) map[string]any {
 	c := map[string]any{"id": "texts", "status": "not connected"}
 	if t.Link == nil {
@@ -145,27 +147,33 @@ func (t *Texts) cookiesEnded(ctx context.Context, err error) {
 	t.ask(ctx, fmt.Sprintf("texts stopped landing: Google refused the texts link's saved cookies (%v); the owner pastes a new Google session's cookies in the Texts row", err))
 }
 
-// repair pairs the link again from the saved cookies once Google ended its pairing,
-// raising the emoji once as a question; a refusal is told once, and nothing tries again
-// until the owner pastes cookies (the silence watch stays behind it).
+// repair pairs the link again from the saved cookies once Google ended its pairing, or at
+// the start of a link left unpaired with cookies, raising the emoji once as a question; a
+// refusal that keeps the cookies is told once, and nothing tries again by itself until the
+// next start or the owner asks (the silence watch stays behind it).
 func (t *Texts) repair(ctx context.Context, cause error) {
 	err := t.Link.Repair(ctx, func(emoji string) {
 		t.ask(ctx, fmt.Sprintf("the texts link was unpaired (%v) and is pairing again from the saved cookies: the owner taps %s in Google Messages on the phone", cause, emoji))
 	})
 	switch {
-	case err == nil, ctx.Err() != nil, errors.Is(err, context.Canceled), errors.Is(err, errNoCookies):
+	case err == nil, ctx.Err() != nil, errors.Is(err, context.Canceled), errors.Is(err, errReplaced), errors.Is(err, errNoCookies):
 		// paired again; stopping; a pairing the owner started took over; nothing to pair from
 	case errors.Is(err, errCookiesEnded):
 		t.cookiesEnded(ctx, err)
 	default:
 		s, _ := t.Link.State()
-		t.ask(ctx, fmt.Sprintf("texts stopped landing: the texts link could not pair again from the saved cookies (%s); the owner pastes a new Google session's cookies in the Texts row", s))
+		t.ask(ctx, fmt.Sprintf("texts stopped landing: the texts link could not pair again from the saved cookies (%s); the cookies are kept, and the server's next start or the owner's Texts row sent with no cookies pairs again from them", s))
 	}
 }
 
-// Run lands texts while the link is paired.
+// Run lands texts while the link is paired. A link that starts unpaired with saved
+// cookies pairs again from them once, as after a drop (mautrix-gmessages offers the
+// re-pair whenever the session has cookies: login.go StartWithOverride).
 func (t *Texts) Run(ctx context.Context) {
 	t.init()
+	if p, err := t.Link.Paired(ctx); err == nil && !p {
+		t.repair(ctx, errUnpaired)
+	}
 	for ctx.Err() == nil {
 		if p, err := t.Link.Paired(ctx); err == nil && p {
 			// The texts cursor is the phone's stamp the link's last read-back covered.
@@ -178,7 +186,7 @@ func (t *Texts) Run(ctx context.Context) {
 			if ctx.Err() != nil {
 				return
 			}
-			if err != nil && t.Log != nil {
+			if err != nil && !errors.Is(err, errReplaced) && t.Log != nil {
 				t.Log.Printf("texts: %v", err)
 			}
 			switch {
