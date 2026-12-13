@@ -1,6 +1,6 @@
 // Package feeds is n.feeds: texts through a linked-device link; every message lands as
-// received in the blob store and as a heard row with its sender and wall time; the send
-// path runs only on an approved draft.
+// received in the blob store and as a heard row with its sender and wall time. It sends
+// nothing.
 package feeds
 
 import (

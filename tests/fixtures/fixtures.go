@@ -172,8 +172,8 @@ func PDF(lines []string) []byte {
 	return b.Bytes()
 }
 
-// InvoiceLines is the text of the generated invoice the web store serves and
-// scenarios attach to mail: every fact on it is a fixed, checkable string.
+// InvoiceLines is the text of the S3 probe's invoice, the PDF its originals attach: every
+// fact on it is a fixed, checkable string.
 var InvoiceLines = []string{
 	"INVOICE INV-0042",
 	"Ridgeline Gravel and Pipe",

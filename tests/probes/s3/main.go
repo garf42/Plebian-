@@ -41,7 +41,8 @@ import (
 	"plebian/tests/fixtures"
 )
 
-// perDay is Radicati's 2015 figure (tests/probes/imap).
+// perDay is Radicati's 2015 figure: business email sent and received per user per day
+// (The Radicati Group, Email Statistics Report, 2015-2019).
 const perDay = 122
 
 // region is one of AWS's other than us-east-1, the one S3Blobs falls back to: any such

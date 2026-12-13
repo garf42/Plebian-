@@ -136,9 +136,6 @@ func TestSubAgentDropsOldest(t *testing.T) {
 	if first := last.Messages[0].Content[1].Text; first != sub.Dropped {
 		t.Fatalf("the oldest reading stayed: %.40q", first)
 	}
-	if len(res.Raw) != 1 || res.Raw[0].Output != strings.Join(units, "") {
-		t.Fatalf("readings kept: %d of 1", len(res.Raw))
-	}
 }
 
 // AG-01: once its own words alone would pass B it stops and returns what it has.

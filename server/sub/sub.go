@@ -2,8 +2,8 @@
 // context and a task, held within its model's B. A reading too long for B
 // arrives in parts at stretch, message or page boundaries; when the next request would
 // pass B its oldest readings leave first and its own words stay; once its own words alone
-// would pass B it stops and returns what it has. It returns a summary (its own words) and
-// every reading it was given, which the harness keeps as readings.
+// would pass B it stops and returns what it has. It returns a summary (its own words); the
+// harness keeps the output it was given as a reading of the call (loop.keepRaw).
 package sub
 
 import (
@@ -26,7 +26,7 @@ type Model interface {
 	Send(ctx context.Context, r models.Request) (models.Response, error)
 }
 
-// Raw is one reading the sub-agent was given, kept by the harness as a reading.
+// Raw is one output a sub-agent was given, as the harness keeps it (sub_readings).
 type Raw struct {
 	Tool   string          `json:"tool"`
 	Input  json.RawMessage `json:"input"`
@@ -43,12 +43,11 @@ type Agent struct {
 // Result is what the sub-agent returns.
 type Result struct {
 	Summary string // its own words
-	Raw     []Raw  // every reading it was given
 	Stopped string // why it stopped before answering, if it did
 }
 
 // Dropped stands in for a reading that left to keep the request within B; the reading
-// itself is kept by the harness (Result.Raw).
+// itself is kept by the harness (Raw).
 const Dropped = "(this reading left the request to keep it within B; it is kept as a reading)"
 
 // Run gives the agent its task and its readings (each a list of units: stretches,
@@ -57,8 +56,7 @@ func (a *Agent) Run(ctx context.Context, task string, readings ...[]string) Resu
 	var res Result
 	msgs := []models.Message{{Role: "user", Content: []models.Block{{Type: "text", Text: task}}}}
 	var queue []string
-	for i, units := range readings {
-		res.Raw = append(res.Raw, Raw{Tool: "reading", Input: json.RawMessage(fmt.Sprint(i)), Output: strings.Join(units, "")})
+	for _, units := range readings {
 		queue = append(queue, a.parts(ctx, msgs, units)...)
 	}
 	// The first part rides with the task.
