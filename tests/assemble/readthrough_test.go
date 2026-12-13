@@ -19,7 +19,7 @@ import (
 type mailer struct{}
 
 func (mailer) Def() models.Tool {
-	return models.Tool{Name: "mail_send", Description: "send", Schema: tools.Schema([]string{"to"}, map[string][2]string{"to": {"string", "to"}, "body": {"string", "body"}})}
+	return models.Tool{Name: "post", Description: "send", Schema: tools.Schema([]string{"to"}, map[string][2]string{"to": {"string", "to"}, "body": {"string", "body"}})}
 }
 func (mailer) Class(json.RawMessage) tools.Class { return tools.Outside }
 func (mailer) ReachesOut(json.RawMessage) bool   { return true }
@@ -153,7 +153,7 @@ func TestFollowedWaitedShowsReplies(t *testing.T) {
 // turned down.
 func TestFollowedDraftTally(t *testing.T) {
 	in := `{"to":"accountant@example.com","body":"Invoice attached."}`
-	send := [2]string{"mail_send", in}
+	send := [2]string{"post", in}
 	var steps []*model.Step
 	for i := 0; i < 2; i++ {
 		steps = append(steps, calls(send), says("Drafted."), calls(send), says("Sent."))
@@ -166,7 +166,7 @@ func TestFollowedDraftTally(t *testing.T) {
 	k.Say("send the invoice to the accountant")
 	reqs := k.Requests()
 	s := lastSpotlight(reqs[len(reqs)-1])
-	if !strings.Contains(s, `<followed tool="mail_send" n="2" worked="2" of="2" season="1" turn="5" as_drafted="2" changed="0" turned_down="0">`+in+`</followed>`) {
+	if !strings.Contains(s, `<followed tool="post" n="2" worked="2" of="2" season="1" turn="5" as_drafted="2" changed="0" turned_down="0">`+in+`</followed>`) {
 		t.Fatalf("the draft's followed line does not carry its step's tally: %s", s)
 	}
 	if !strings.Contains(s, `>yes send it</reply>`) || !strings.Contains(s, `>go ahead</reply>`) {

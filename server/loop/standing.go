@@ -2,7 +2,6 @@ package loop
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -12,8 +11,8 @@ import (
 	"plebian/server/tools"
 )
 
-// Grant gives a step standing. It is reached only from a signed admin action (This week,
-// behind the owner's fingerprint); no tool the agent holds calls it (TP-T9). The grant
+// Grant gives a step standing. No surface reaches it (G299: with no outside-class tool
+// registered, standing acts on nothing); no tool the agent holds calls it (TP-T9). The grant
 // records the step's record τ at the moment, the line its standing holds above.
 func (l *Loop) Grant(ctx context.Context, step, grantID string) error {
 	step = strings.TrimSpace(step)
@@ -65,56 +64,39 @@ func (l *Loop) standingRun(ctx context.Context, turn int64, id, name string, cla
 	return reading(l.now(), id, 0, class, false, false, []byte(fmt.Sprintf("announced: runs at %s unless the owner writes before then; job %s: its result opens a later turn", when, j)))
 }
 
-// HeldDraft records requests the browser holds as one draft. Its call is
-// `browser_send {"held": <id>}`: the agent repeating that call in an exchange the
-// owner's word opened after the draft was shown releases exactly what is held.
-func (l *Loop) HeldDraft(ctx context.Context, shown string) (int64, error) {
-	var turn int64
-	l.S.DB.QueryRowContext(ctx, `SELECT COALESCE(MAX(id),0) FROM turns`).Scan(&turn)
-	res, err := l.S.DB.ExecContext(ctx, `INSERT INTO drafts(turn, call_id, step, tool, call, payload, shown, state, shown_at) VALUES(?, '', 'browser_send', 'browser_send', '{}', '{}', ?, 'waiting', ?)`,
-		turn, shown, l.now())
+// ReleasePulled settles released every waiting draft whose tool is not in the owner's band:
+// a draft runs only from an exchange an owner message opened (runOrDraft), which carries
+// that band, so a draft of any other tool (a store from before a tool left the server, or
+// one left the owner's band for the sweep's, as fetch and search did) could never run
+// (G306). Such a draft is closed
+// unsettled, as the held-loop release closes one (no outcome, no tally), and its bytes
+// never run. A second call finds none.
+func (l *Loop) ReleasePulled(ctx context.Context) error {
+	rows, err := l.S.DB.QueryContext(ctx, `SELECT id, tool FROM drafts WHERE state='waiting' ORDER BY id`)
 	if err != nil {
-		return 0, err
+		return err
 	}
-	id, _ := res.LastInsertId()
-	call := fmt.Sprintf(`{"held":%d}`, id)
-	l.S.DB.ExecContext(ctx, `UPDATE drafts SET call=?, payload=? WHERE id=?`, call, call, id)
-	l.countDraft(ctx, "browser_send")
-	ev, _ := l.S.Emit(ctx, l.now(), "draft", map[string]any{"draft_id": id, "step": "browser_send", "shown": shown, "state": "waiting", "record": l.record(ctx, "browser_send")}, turn)
-	l.S.DB.ExecContext(ctx, `UPDATE drafts SET event=? WHERE id=?`, ev, id)
-	return id, nil
-}
-
-// unheld is called with drafts that have just left waiting: for each that carried
-// browser_send {"held": n}, once no waiting draft carries n (a repeat drafted again does,
-// so it is called after that repeat is recorded), Unheld drops what the browser holds
-// for n, so the browser can close (G011).
-func (l *Loop) unheld(ctx context.Context, ids ...int64) {
-	if l.Unheld == nil {
-		return
-	}
-	heldOf := func(call []byte) int64 {
-		var x struct{ Held int64 }
-		json.Unmarshal(call, &x)
-		return x.Held
-	}
-	waiting := map[int64]bool{}
-	if rows, err := l.S.DB.QueryContext(ctx, `SELECT call FROM drafts WHERE tool='browser_send' AND state='waiting'`); err == nil {
-		for rows.Next() {
-			var call []byte
-			if rows.Scan(&call) == nil {
-				waiting[heldOf(call)] = true
-			}
+	var pulled []int64
+	for rows.Next() {
+		var id int64
+		var tool string
+		if err := rows.Scan(&id, &tool); err != nil {
+			rows.Close()
+			return err
 		}
-		rows.Close()
-	}
-	for _, id := range ids {
-		var call []byte
-		if l.S.DB.QueryRowContext(ctx, `SELECT call FROM drafts WHERE id=? AND tool='browser_send' AND state!='waiting'`, id).Scan(&call) != nil {
+		if _, ok := l.Tools.Get(tool); ok {
 			continue
 		}
-		if n := heldOf(call); n != 0 && !waiting[n] {
-			l.Unheld(ctx, n)
+		pulled = append(pulled, id)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	for _, id := range pulled {
+		if closedOne(l.S.DB.ExecContext(ctx, `UPDATE drafts SET state='released' WHERE id=? AND state='waiting'`, id)) {
+			l.emit(ctx, "draft", map[string]any{"draft_id": id, "state": "released"}, 0)
 		}
 	}
+	return nil
 }

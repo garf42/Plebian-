@@ -96,24 +96,22 @@ func TestSubAgentReadsInParts(t *testing.T) {
 
 // D8 (n.loop), AG-01: past its B a sub-agent drops its oldest readings, not its own
 // words, and goes on; thinking leaves with the first drop, since the provider binds it to
-// an unchanged history. Every raw output it saw is returned to keep.
+// an unchanged history. The reading it was given is returned to keep.
 func TestSubAgentDropsOldest(t *testing.T) {
+	var units []string
+	for i := 0; i < 8; i++ {
+		units = append(units, fmt.Sprintf("page %d %s\n", i, strings.Repeat("x", 500)))
+	}
 	f := &fakeModel{b: 2000}
-	calls := 0
 	f.reply = func(n int, r models.Request) models.Response {
-		if n <= 6 {
-			return models.Response{Content: []models.Block{{Type: "thinking", Text: "", Signature: "s"}, {Type: "text", Text: fmt.Sprintf("looking %d", n)},
-				{Type: "tool_use", ID: fmt.Sprintf("t%d", n), Name: "snap", Input: json.RawMessage(`{}`)}}}
+		if n < len(units) {
+			return models.Response{Content: []models.Block{{Type: "thinking", Text: "", Signature: "s"}, {Type: "text", Text: fmt.Sprintf("looking %d", n)}}}
 		}
 		return text("found it")
 	}
-	a := sub.Agent{System: "browse", Tools: []models.Tool{{Name: "snap", Description: "snapshot", Schema: json.RawMessage(`{}`)}}, Model: f,
-		Call: func(context.Context, string, json.RawMessage) (string, bool) {
-			calls++
-			return fmt.Sprintf("snapshot %d %s", calls, strings.Repeat("x", 500)), false
-		}}
-	res := a.Run(context.Background(), "find the price")
-	if res.Stopped != "" || res.Summary == "" || !strings.Contains(res.Summary, "found it") {
+	a := sub.Agent{System: "read", Model: f}
+	res := a.Run(context.Background(), "find the price", units)
+	if res.Stopped != "" || !strings.Contains(res.Summary, "found it") {
 		t.Fatalf("past its B the sub-agent stopped instead of dropping its oldest readings: %+v", res)
 	}
 	last := f.reqs[len(f.reqs)-1]
@@ -132,33 +130,24 @@ func TestSubAgentDropsOldest(t *testing.T) {
 			}
 		}
 	}
-	looking := 0
-	for _, w := range words {
-		if strings.HasPrefix(w, "looking") {
-			looking++
-		}
+	if len(f.reqs) != len(units) || dropped == 0 || thinking != 0 || len(words) != len(units)-1 {
+		t.Fatalf("%d requests; last request: %d readings dropped, %d thinking blocks, own words %q", len(f.reqs), dropped, thinking, words)
 	}
-	if dropped == 0 || thinking != 0 || looking != 6 {
-		t.Fatalf("last request: %d readings dropped, %d thinking blocks, own words %q", dropped, thinking, words)
-	}
-	if first := last.Messages[2].Content[0].Text; first != sub.Dropped {
+	if first := last.Messages[0].Content[1].Text; first != sub.Dropped {
 		t.Fatalf("the oldest reading stayed: %.40q", first)
-	}
-	if len(res.Raw) != 6 {
-		t.Fatalf("raw outputs kept: %d of 6", len(res.Raw))
 	}
 }
 
 // AG-01: once its own words alone would pass B it stops and returns what it has.
 func TestSubAgentStopsOnOwnWords(t *testing.T) {
-	f := &fakeModel{b: 600}
-	f.reply = func(n int, r models.Request) models.Response {
-		return models.Response{Content: []models.Block{{Type: "text", Text: strings.Repeat("y", 150)},
-			{Type: "tool_use", ID: fmt.Sprintf("t%d", n), Name: "snap", Input: json.RawMessage(`{}`)}}}
+	var units []string
+	for i := 0; i < 100; i++ {
+		units = append(units, fmt.Sprintf("line %02d %s\n", i, strings.Repeat("z", 30)))
 	}
-	a := sub.Agent{System: "s", Tools: []models.Tool{{Name: "snap", Schema: json.RawMessage(`{}`)}}, Model: f,
-		Call: func(context.Context, string, json.RawMessage) (string, bool) { return "ok", false }}
-	res := a.Run(context.Background(), "go")
+	f := &fakeModel{b: 600}
+	f.reply = func(n int, r models.Request) models.Response { return text(strings.Repeat("y", 150)) }
+	a := sub.Agent{System: "s", Model: f}
+	res := a.Run(context.Background(), "go", units)
 	if res.Stopped == "" || !strings.Contains(res.Summary, "yyy") {
 		t.Fatalf("own words past B: %+v", res)
 	}
@@ -176,7 +165,7 @@ func TestLongLookupReadBySubAgent(t *testing.T) {
 	s := &sends{}
 	k := kit.New(t, "anthropic", model.Script{Steps: []*model.Step{
 		call("lookup", `{"words":"gravel"}`),
-		{Match: `its notes, held as heard`, Reply: &model.Reply{ToolCalls: []model.ToolCall{{Name: "mail_send", Input: json.RawMessage(`{"to":"dana@example.com","body":"thanks"}`)}}}},
+		{Match: `its notes, held as heard`, Reply: &model.Reply{ToolCalls: []model.ToolCall{{Name: "post", Input: json.RawMessage(`{"to":"dana@example.com","body":"thanks"}`)}}}},
 	}, Default: &model.Reply{Text: "ok"}}, s)
 	// The sub-agent runs on the sub-agents' model.
 	k.Sub.SetScript(model.Script{Steps: []*model.Step{
@@ -218,7 +207,7 @@ func TestLongLookupReadBySubAgent(t *testing.T) {
 		t.Fatalf("the lookup's reading: %q", reading)
 	}
 	var drafts int
-	k.S.DB.QueryRow(`SELECT COUNT(*) FROM drafts WHERE tool='mail_send'`).Scan(&drafts)
+	k.S.DB.QueryRow(`SELECT COUNT(*) FROM drafts WHERE tool='post'`).Scan(&drafts)
 	if len(s.got) != 0 || drafts != 1 {
 		for i, r := range k.Requests() {
 			t.Logf("request %d: …%s", i, r[max(0, len(r)-500):])

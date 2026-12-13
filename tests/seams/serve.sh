@@ -8,7 +8,7 @@
 #   server's zone; unset, the one whose clock stands half a day from the day's turn)
 #
 # Prints one JSON line once the server answers: {"addr", "link", "root", "pids",
-# "fixtures": {"time", "model", "mail", "ical", "s3", "omi"}} (each fixture's own line).
+# "fixtures": {"time", "model", "s3", "omi"}} (each fixture's own line).
 # Everything started keeps running; the caller kills "pids". On a failure everything
 # started is stopped.
 set -euo pipefail
@@ -37,8 +37,6 @@ fixture() { # kind [args]
 }
 fixture time
 fixture model
-fixture mail -user owner@example.com
-fixture ical
 fixture s3
 fixture omi
 clock=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["addr"])' "$dir/time.json")
@@ -74,5 +72,5 @@ await $! "$root/run/api.json" "$dir/serve.log"
 addr=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["addr"])' "$root/run/api.json")
 link=$(PLEBIAN_ROOT="$root" "$root/bin/plebian" pair | grep '^plebian://')
 fx=""
-for k in time model mail ical s3 omi; do fx="$fx${fx:+,}\"$k\":$(cat "$dir/$k.json")"; done
+for k in time model s3 omi; do fx="$fx${fx:+,}\"$k\":$(cat "$dir/$k.json")"; done
 printf '{"addr":"%s","link":"%s","root":"%s","pids":[%s],"fixtures":{%s}}\n' "$addr" "$link" "$root" "$(IFS=,; echo "${pids[*]}")" "$fx"

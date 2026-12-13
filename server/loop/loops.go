@@ -165,7 +165,6 @@ func (l *Loop) release(ctx context.Context, asked bool, kept []int64) {
 		case "draft":
 			if closedOne(l.S.DB.ExecContext(ctx, `UPDATE drafts SET state='released' WHERE id=? AND state='waiting'`, o.id)) {
 				l.emit(ctx, "draft", map[string]any{"draft_id": o.id, "state": "released"}, n)
-				l.unheld(ctx, o.id)
 			}
 		case "question":
 			if closedOne(l.S.DB.ExecContext(ctx, `UPDATE loops SET closed_turn=? WHERE id=? AND closed_turn IS NULL`, n, o.id)) {
@@ -394,11 +393,7 @@ func (l *Loop) closeAsked(ctx context.Context, n int64, closed []asked) []int64 
 // turnedDown settles, as the exchange ends, each draft the owner's reply closed that the
 // agent's moves neither ran as drafted nor changed: turned down, a failure (TP-07),
 // counted in its step's tally and charged to the call's wording; a draft written in a
-// turn overheard words opened gets no outcome (TP-06, TP-T7), as its redo gets none. A
-// browser's held requests (a draft with no call id) carry the harness's call, never words
-// the agent wrote, so their failure is an outcome charged to no wording.
-// shortcut: the browse call that set the requests off goes unblamed; upgrade: pass its
-// turn and call id through the browser's Draft hook and charge its wording.
+// turn overheard words opened gets no outcome (TP-06, TP-T7), as its redo gets none.
 func (l *Loop) turnedDown(ctx context.Context, n int64, drafts []int64) {
 	for _, id := range drafts {
 		if !l.settleDraft(ctx, id, "declined", turnedDown, n) || l.R == nil {
@@ -409,9 +404,6 @@ func (l *Loop) turnedDown(ctx context.Context, n int64, drafts []int64) {
 		var heard bool
 		if l.S.DB.QueryRowContext(ctx, `SELECT d.call_id, d.call, COALESCE(t.heard_opened, 0) FROM drafts d LEFT JOIN turns t ON t.id = d.turn WHERE d.id=?`, id).Scan(&callID, &call, &heard) != nil || heard {
 			continue
-		}
-		if callID == "" {
-			call = nil
 		}
 		l.R.Charge(ctx, n, callID, call, false, "draft")
 	}

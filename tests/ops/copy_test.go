@@ -1,7 +1,10 @@
 package ops_test
 
 import (
+	"archive/tar"
 	"bufio"
+	"bytes"
+	"compress/gzip"
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
@@ -19,6 +22,20 @@ import (
 	"plebian/server/store"
 	"plebian/tests/kit"
 )
+
+// bundle is a release tarball holding files (name → body).
+func bundle(t *testing.T, files map[string]string) []byte {
+	var b bytes.Buffer
+	zw := gzip.NewWriter(&b)
+	tw := tar.NewWriter(zw)
+	for name, body := range files {
+		tw.WriteHeader(&tar.Header{Name: name, Mode: 0o755, Size: int64(len(body)), Typeflag: tar.TypeReg})
+		tw.Write([]byte(body))
+	}
+	tw.Close()
+	zw.Close()
+	return b.Bytes()
+}
 
 // replayer is a stand-in program for both sides of an update's replay: it names its
 // commit, and for `replay --pages <since> --store <file>` writes down the mode and size of

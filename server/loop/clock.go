@@ -283,7 +283,7 @@ func windows(rs []clockRun, now time.Time, loc *time.Location, kind windowKind, 
 }
 
 // orderTick opens a turn for each kept order with a time, early by the owner's usual time
-// to answer the agent (Plebian bindings: the lead a calendar entry gets); each opens once.
+// to answer the agent (Plebian bindings: kept orders with a time); each opens once.
 // It returns when the next one comes due.
 func (l *Loop) orderTick(ctx context.Context) time.Time {
 	lead := l.window(ctx)

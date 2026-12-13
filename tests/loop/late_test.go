@@ -34,19 +34,19 @@ func TestLateReplyRead(t *testing.T) {
 	receipt := `{"to":"dale@quarry.example","body":"the gravel receipt"}`
 	quote, requote := `{"to":"carl@example.test","body":"quote A"}`, `{"to":"carl@example.test","body":"quote B"}`
 	k := kit.New(t, "anthropic", model.Script{Steps: []*model.Step{
-		{Match: `post bob the invoice`, Reply: &model.Reply{ToolCalls: []model.ToolCall{{Name: "mail_send", Input: []byte(invoice)}}}},
+		{Match: `post bob the invoice`, Reply: &model.Reply{ToolCalls: []model.ToolCall{{Name: "post", Input: []byte(invoice)}}}},
 		{Match: `drafted`, Reply: &model.Reply{Text: "Drafted."}},
-		{Match: `yes go ahead`, Reply: &model.Reply{ToolCalls: []model.ToolCall{{Name: "mail_send", Input: []byte(invoice)}}}},
+		{Match: `yes go ahead`, Reply: &model.Reply{ToolCalls: []model.ToolCall{{Name: "post", Input: []byte(invoice)}}}},
 		{Match: `sent`, Reply: &model.Reply{Text: "Sent."}},
 		ask(`which host runs the web server`, "Which host runs the web server now?"),
 		{Match: `asked`, Reply: &model.Reply{Text: "Asked."}},
 		{Match: `host two runs the web server`, Reply: &model.Reply{Text: "Noted: host two."}},
-		{Match: `post dale the receipt`, Reply: &model.Reply{ToolCalls: []model.ToolCall{{Name: "mail_send", Input: []byte(receipt)}}}},
+		{Match: `post dale the receipt`, Reply: &model.Reply{ToolCalls: []model.ToolCall{{Name: "post", Input: []byte(receipt)}}}},
 		{Match: `drafted`, Reply: &model.Reply{Text: "Drafted."}},
 		{Match: `do not send dale`, Reply: &model.Reply{Text: "Left it."}},
-		{Match: `post carl the quote`, Reply: &model.Reply{ToolCalls: []model.ToolCall{{Name: "mail_send", Input: []byte(quote)}}}},
+		{Match: `post carl the quote`, Reply: &model.Reply{ToolCalls: []model.ToolCall{{Name: "post", Input: []byte(quote)}}}},
 		{Match: `drafted`, Reply: &model.Reply{Text: "Drafted."}},
-		{Match: `make it quote B`, Reply: &model.Reply{ToolCalls: []model.ToolCall{{Name: "mail_send", Input: []byte(requote)}}}},
+		{Match: `make it quote B`, Reply: &model.Reply{ToolCalls: []model.ToolCall{{Name: "post", Input: []byte(requote)}}}},
 		{Match: `drafted`, Reply: &model.Reply{Text: "Drafted again."}},
 	}, Default: &model.Reply{Text: "Nothing new."}}, s)
 	const line = 10 * time.Minute
@@ -56,7 +56,7 @@ func TestLateReplyRead(t *testing.T) {
 	k.Clock.Advance(time.Hour)
 	k.Say("yes go ahead")
 	n, longest := pool(k, "question")
-	if got, states := tallyOf(k, "mail_send bob@example.test"), draftStates(k); fmt.Sprint(states) != "[ran]" || got != (tally{drafts: 1, asDrafted: 1}) || len(s.sent()) != 1 {
+	if got, states := tallyOf(k, "post bob@example.test"), draftStates(k); fmt.Sprint(states) != "[ran]" || got != (tally{drafts: 1, asDrafted: 1}) || len(s.sent()) != 1 {
 		t.Fatalf("an approval an hour after the draft was shown, past the ten-minute line: drafts %v, tally %+v, sent %d", states, got, len(s.sent()))
 	}
 	if n != 21 || longest < time.Hour {
@@ -77,7 +77,7 @@ func TestLateReplyRead(t *testing.T) {
 	n, longest = pool(k, "question")
 	var fails int
 	k.S.DB.QueryRow(`SELECT COUNT(*) FROM outcomes WHERE kind='draft' AND success=0`).Scan(&fails)
-	if got, states := tallyOf(k, "mail_send dale@quarry.example"), draftStates(k); fmt.Sprint(states) != "[ran declined]" || got != (tally{drafts: 1, turnedDown: 1}) || fails != 1 || n != 23 || longest < 3*time.Hour {
+	if got, states := tallyOf(k, "post dale@quarry.example"), draftStates(k); fmt.Sprint(states) != "[ran declined]" || got != (tally{drafts: 1, turnedDown: 1}) || fails != 1 || n != 23 || longest < 3*time.Hour {
 		t.Fatalf("a reply three hours after the draft, retracing it: drafts %v, tally %+v, %d draft failures, the question pool %d samples, the longest %v", states, got, fails, n, longest)
 	}
 
@@ -85,7 +85,7 @@ func TestLateReplyRead(t *testing.T) {
 	k.Clock.Advance(4 * time.Hour)
 	k.Say("make it quote B")
 	n, longest = pool(k, "question")
-	if got, states := tallyOf(k, "mail_send carl@example.test"), draftStates(k); fmt.Sprint(states) != "[ran declined failed waiting]" || got != (tally{drafts: 2, changed: 1}) || n != 24 || longest < 4*time.Hour {
+	if got, states := tallyOf(k, "post carl@example.test"), draftStates(k); fmt.Sprint(states) != "[ran declined failed waiting]" || got != (tally{drafts: 2, changed: 1}) || n != 24 || longest < 4*time.Hour {
 		t.Fatalf("a reply four hours after the draft leading the agent to change it: drafts %v, tally %+v, the question pool %d samples, the longest %v; want it changed, 24, four hours or more", states, got, n, longest)
 	}
 }
@@ -103,12 +103,12 @@ func ask(match, q string) *model.Step {
 func TestReleasedDraftRedone(t *testing.T) {
 	s := &sends{}
 	k := kit.New(t, "anthropic", model.Script{Steps: []*model.Step{
-		{Match: `post bob the invoice`, Reply: &model.Reply{ToolCalls: []model.ToolCall{{Name: "mail_send", Input: []byte(`{"to":"bob@example.test","body":"invoice A"}`)}}}},
+		{Match: `post bob the invoice`, Reply: &model.Reply{ToolCalls: []model.ToolCall{{Name: "post", Input: []byte(`{"to":"bob@example.test","body":"invoice A"}`)}}}},
 		{Match: `drafted`, Reply: &model.Reply{Text: "Drafted."}},
-		{Match: `make it invoice B`, Reply: &model.Reply{ToolCalls: []model.ToolCall{{Name: "mail_send", Input: []byte(`{"to":"bob@example.test","body":"invoice B"}`)}}}},
+		{Match: `make it invoice B`, Reply: &model.Reply{ToolCalls: []model.ToolCall{{Name: "post", Input: []byte(`{"to":"bob@example.test","body":"invoice B"}`)}}}},
 		{Match: `drafted`, Reply: &model.Reply{Text: "Drafted again."}},
 	}, Default: &model.Reply{Text: "Nothing new."}}, s)
-	const st = "mail_send bob@example.test"
+	const st = "post bob@example.test"
 	k.Say("post bob the invoice for the culvert")
 	k.Clock.Advance(25 * time.Hour)
 	if err := k.L.Enqueue(ctx, "question", "the mail feed has been quiet longer than it has ever been"); err != nil {
@@ -137,9 +137,9 @@ func TestShortApprovalAnswersItsDraft(t *testing.T) {
 	k := kit.New(t, "anthropic", model.Script{Steps: []*model.Step{
 		ask(`which host runs the web server`, "Which host runs the web server now?"),
 		{Match: `asked`, Reply: &model.Reply{Text: "Asked."}},
-		{Match: `post bob the invoice`, Reply: &model.Reply{ToolCalls: []model.ToolCall{{Name: "mail_send", Input: []byte(invoice)}}}},
+		{Match: `post bob the invoice`, Reply: &model.Reply{ToolCalls: []model.ToolCall{{Name: "post", Input: []byte(invoice)}}}},
 		{Match: `drafted`, Reply: &model.Reply{Text: "Drafted."}},
-		{Match: `yes go ahead`, Reply: &model.Reply{ToolCalls: []model.ToolCall{{Name: "mail_send", Input: []byte(invoice)}}}},
+		{Match: `yes go ahead`, Reply: &model.Reply{ToolCalls: []model.ToolCall{{Name: "post", Input: []byte(invoice)}}}},
 		{Match: `sent`, Reply: &model.Reply{Text: "Sent."}},
 	}, Default: &model.Reply{Text: "Nothing new."}}, s)
 	k.Say("ask me which host runs the web server")

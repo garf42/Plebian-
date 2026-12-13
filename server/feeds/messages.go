@@ -45,9 +45,8 @@ type Messages struct {
 	Changed func()
 
 	mu     sync.Mutex
-	state  string // the card's status while not paired: signing in, pairing, emoji …, or why it stopped
+	state  string // the card's status while not paired: pairing, emoji …, or why it stopped
 	cancel context.CancelFunc
-	cli    *libgm.Client // the streaming client, for sends
 	convs  map[string]*gmproto.Conversation
 }
 
@@ -170,22 +169,9 @@ func (p *payloads) next() ([]byte, error) {
 	}
 }
 
-// SignIn is where the owner signs into Google for the link, and the cookies the link
-// needs (name → domain), as mautrix-gmessages' login asks for them.
-func (m *Messages) SignIn() (string, map[string]string, []string) {
-	required := []string{"SID", "HSID", "OSID", "SSID", "APISID", "SAPISID"}
-	if m.Source != "" {
-		u, _ := url.Parse(m.Source)
-		want := map[string]string{}
-		for _, c := range required {
-			want[c] = u.Hostname()
-		}
-		return m.Source + "/AccountChooser?continue=" + url.QueryEscape(m.Source+"/web/config"), want, required
-	}
-	return "https://accounts.google.com/AccountChooser?continue=https://messages.google.com/web/config",
-		map[string]string{"OSID": "messages.google.com", "SID": ".google.com", "HSID": ".google.com", "SSID": ".google.com",
-			"APISID": ".google.com", "SAPISID": ".google.com", "__Secure-1PSIDTS": ".google.com"}, required
-}
+// Cookies are the Google cookies the link signs in with, as mautrix-gmessages' login
+// asks for them.
+var Cookies = []string{"SID", "HSID", "OSID", "SSID", "APISID", "SAPISID", "__Secure-1PSIDTS"}
 
 func (m *Messages) set(state string) {
 	m.mu.Lock()
@@ -199,15 +185,6 @@ func (m *Messages) set(state string) {
 
 // State is the link's status while it is not paired ("" when nothing is under way).
 func (m *Messages) State() string { m.mu.Lock(); defer m.mu.Unlock(); return m.state }
-
-// SigningIn marks the owner signing into Google in the browser.
-func (m *Messages) SigningIn(on bool) {
-	if on {
-		m.set("signing in")
-	} else if m.State() == "signing in" {
-		m.set("")
-	}
-}
 
 func (m *Messages) session() *libgm.AuthData {
 	s := m.Secrets.Get(textsSecret)
@@ -404,7 +381,7 @@ func (m *Messages) Stream(ctx context.Context, since time.Time, fn func(raw []by
 		return err
 	}
 	m.mu.Lock()
-	m.cli, m.convs = cli, map[string]*gmproto.Conversation{}
+	m.convs = map[string]*gmproto.Conversation{}
 	m.mu.Unlock()
 	m.set("")
 	// A read-back runs beside the stream, as the bridge's resync does (handlegmessages.go:
@@ -415,9 +392,6 @@ func (m *Messages) Stream(ctx context.Context, since time.Time, fn func(raw []by
 	reads, stopReads := context.WithCancel(ctx)
 	defer func() {
 		stopReads()
-		m.mu.Lock()
-		m.cli = nil
-		m.mu.Unlock()
 		cli.Disconnect()
 	}()
 	for {
@@ -610,32 +584,4 @@ func (m *Messages) sender(ctx context.Context, cli *libgm.Client, conv, particip
 		}
 	}
 	return participant
-}
-
-// Send sends a text in a conversation through the phone, as the bridge builds one
-// (handlematrix.go ConvertMatrixMessage): the conversation's outgoing participant and
-// SIM, one text part.
-func (m *Messages) Send(ctx context.Context, conv, text string) (string, error) {
-	m.mu.Lock()
-	cli := m.cli
-	m.mu.Unlock()
-	if cli == nil {
-		return "", errors.New("the texts link is not connected")
-	}
-	c := m.conversation(ctx, cli, conv)
-	if c == nil {
-		return "", fmt.Errorf("the phone has no conversation %s", conv)
-	}
-	tmp := uuid.NewString()
-	resp, err := cli.SendMessage(ctx, &gmproto.SendMessageRequest{ConversationID: conv, TmpID: tmp,
-		SIMPayload: c.GetSimCard().GetSIMData().GetSIMPayload(),
-		MessagePayload: &gmproto.MessagePayload{TmpID: tmp, TmpID2: tmp, ConversationID: conv, ParticipantID: c.GetDefaultOutgoingID(),
-			MessageInfo: []*gmproto.MessageInfo{{Data: &gmproto.MessageInfo_MessageContent{MessageContent: &gmproto.MessageContent{Content: text}}}}}})
-	if err != nil {
-		return "", err
-	}
-	if resp.GetStatus() != gmproto.SendMessageResponse_SUCCESS {
-		return "", fmt.Errorf("the phone did not send it (%s)", resp.GetStatus())
-	}
-	return tmp, nil
 }

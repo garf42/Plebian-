@@ -110,8 +110,9 @@ func (k *briefKit) week() map[string]ops.Item {
 	return out
 }
 
-// PL-06: the sweep opens weekly as a clock turn (a word to go out on), the first a week
-// after a model is connected, naming what Plebian runs and what broke.
+// PL-06: the sweep opens weekly as the sweep's own inbound (a clock turn carrying the
+// sweep's band), the first a week after a model is connected, naming what Plebian runs and
+// what broke.
 func TestSweepWeekly(t *testing.T) {
 	k := newBrief(t)
 	k.b.Step(bctx)
@@ -128,7 +129,7 @@ func TestSweepWeekly(t *testing.T) {
 	k.clock.Advance(time.Minute)
 	k.b.Step(bctx)
 	k.b.Step(bctx)
-	if len(k.enqueued) != 1 || !strings.HasPrefix(k.enqueued[0], "clock: This week's sweep.") || !strings.Contains(k.enqueued[0], "modernc.org/sqlite") || !strings.Contains(k.enqueued[0], "Claude Duet") {
+	if len(k.enqueued) != 1 || !strings.HasPrefix(k.enqueued[0], "sweep: This week's sweep.") || !strings.Contains(k.enqueued[0], "modernc.org/sqlite") || !strings.Contains(k.enqueued[0], "Claude Duet") {
 		t.Fatalf("sweeps %d: %.300q", len(k.enqueued), k.enqueued)
 	}
 	k.clock.Advance(ops.SweepEvery - time.Minute)
@@ -160,7 +161,7 @@ func TestSweepLearnsCadence(t *testing.T) {
 	k.clock.Advance(day(3, 9, 5).Sub(k.clock.Now()))
 	k.b.Step(bctx)
 	k.b.Step(bctx)
-	if len(k.enqueued) != 1 || !strings.HasPrefix(k.enqueued[0], "clock: This week's sweep.") {
+	if len(k.enqueued) != 1 || !strings.HasPrefix(k.enqueued[0], "sweep: This week's sweep.") {
 		t.Fatalf("on the third morning, four days before the week is up: %d sweeps", len(k.enqueued))
 	}
 	k.clock.Advance(day(3, 12, 0).Sub(k.clock.Now()))
@@ -181,7 +182,7 @@ func TestApprovedChangeBecomesIssue(t *testing.T) {
 		}
 	}
 	if r, _ := p.Run(bctx, json.RawMessage(`{"lane":"standing","text":"x"}`)); r.Exit == 0 {
-		t.Fatal("propose took the standing lane, which only records fill")
+		t.Fatal("propose took a lane that is not breakage, security or ideas")
 	}
 	w := k.week()
 	if w["c1"].State != "proposed" || w["c1"].Lane != "security" || w["c2"].Lane != "ideas" {
@@ -377,31 +378,15 @@ func TestDifferenceNeedsApproval(t *testing.T) {
 	}
 }
 
-// TP-07: the standing lane ranks steps by record; once a step of a tool has standing,
-// that tool's other steps are offered only when their record reaches the owner's line.
-func TestStandingOffersByRecord(t *testing.T) {
+// G299: the brief offers no standing: with steps on record in the standing table, This
+// week lists none of them and no item in a standing lane.
+func TestBriefOffersNoStanding(t *testing.T) {
 	k := newBrief(t)
-	tau := map[string]float64{"mail_send dana@example.com": 0.7, "mail_send lee@example.com": 0.5, "mail_send kim@example.com": 0.8, "text_send c1": 0.6}
-	k.b.Trust = func(_ context.Context, step string) float64 { return tau[step] }
-	for st := range tau {
-		k.s.DB.Exec(`INSERT INTO standing(step, drafts, as_drafted) VALUES(?, 2, 1)`, st)
-	}
-	order := func() []string {
-		v, _ := k.b.Week(bctx)
-		var ids []string
-		for _, it := range v.(map[string]any)["brief"].([]ops.Item) {
-			if it.Lane == "standing" && it.State == "offered" {
-				ids = append(ids, it.ID)
-			}
-		}
-		return ids
-	}
-	if got := strings.Join(order(), ","); got != "mail_send kim@example.com,mail_send dana@example.com,text_send c1,mail_send lee@example.com" {
-		t.Fatalf("ranked: %s", got)
-	}
-	k.s.DB.Exec(`UPDATE standing SET has_standing=1, granted_tau=0.7 WHERE step='mail_send dana@example.com'`)
-	if got := strings.Join(order(), ","); got != "mail_send kim@example.com,text_send c1" {
-		t.Fatalf("after a grant at 0.7: %s", got)
+	k.s.DB.Exec(`INSERT INTO standing(step, drafts, as_drafted) VALUES('run make', 2, 1)`)
+	k.s.DB.Exec(`INSERT INTO standing(step, drafts, as_drafted, has_standing, granted_tau) VALUES('use invoices', 3, 3, 1, 0.7)`)
+	v, _ := k.b.Week(bctx)
+	if items := v.(map[string]any)["brief"].([]ops.Item); len(items) != 0 {
+		t.Fatalf("the brief offers %+v", items)
 	}
 }
 

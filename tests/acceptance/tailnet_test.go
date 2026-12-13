@@ -111,7 +111,7 @@ func TestTailnetPath(t *testing.T) {
 		c := control(t, true, "")
 		root := filepath.Join("/opt", fmt.Sprintf("plebian-acc-%d", time.Now().UnixNano()))
 		t.Cleanup(func() { sudo(bin, "uninstall", "--root", root).Run() })
-		lines, wait := installLines(t, bin, "install", "--root", root, "--control-url", c.BaseURL(), "--speech-from", "none", "--browser-from", "none")
+		lines, wait := installLines(t, bin, "install", "--root", root, "--control-url", c.BaseURL(), "--speech-from", "none")
 		var seen []string
 		signIn := await(t, lines, regexp.MustCompile(`^Sign this box into your tailnet: (\S+)$`), 2*joinWait, &seen)
 		if !c.CompleteAuth(signIn[1]) {
@@ -169,7 +169,7 @@ func TestTailnetPath(t *testing.T) {
 		os.WriteFile(kf, []byte(key+"\n"), 0o600)
 		root := filepath.Join("/opt", fmt.Sprintf("plebian-acc-%d", time.Now().UnixNano()))
 		t.Cleanup(func() { sudo(bin, "uninstall", "--root", root).Run() })
-		lines, wait := installLines(t, bin, "install", "--root", root, "--control-url", c.BaseURL(), "--auth-key-file", kf, "--speech-from", "none", "--browser-from", "none")
+		lines, wait := installLines(t, bin, "install", "--root", root, "--control-url", c.BaseURL(), "--auth-key-file", kf, "--speech-from", "none")
 		var seen []string
 		on := await(t, lines, regexp.MustCompile(`^On your tailnet as (\S+)$`), 2*joinWait, &seen)
 		m := await(t, lines, link, joinWait, &seen)

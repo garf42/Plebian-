@@ -144,7 +144,7 @@ func TestLookupReturnsIds(t *testing.T) {
 		Run(context.Context, json.RawMessage) (struct{}, error)
 	}
 	_ = lookup
-	tl := loop.CoreTools(e.s, nil, nil)
+	tl := loop.CoreTools(e.s, nil)
 	for _, x := range tl {
 		if x.Def().Name != "lookup" {
 			continue
@@ -220,7 +220,7 @@ func TestLookupBoundsAtTheirSecond(t *testing.T) {
 	}
 	// The model writes the bounds: an RFC 3339 time in any zone is that time, and anything
 	// else is refused, never compared as text.
-	for _, x := range loop.CoreTools(e.s, nil, nil) {
+	for _, x := range loop.CoreTools(e.s, nil) {
 		if x.Def().Name != "lookup" {
 			continue
 		}

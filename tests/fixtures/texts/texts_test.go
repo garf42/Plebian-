@@ -2,12 +2,10 @@ package texts
 
 import (
 	"bufio"
-	"bytes"
 	"context"
 	"encoding/json"
 	"io"
 	"net/http"
-	"net/http/cookiejar"
 	"net/http/httptest"
 	"net/url"
 	"strings"
@@ -79,41 +77,46 @@ func (o *oneByOne) Read(b []byte) (int, error) {
 	}
 }
 
-// The sign-in page leaves the session's cookies; Messages for web adds its own.
-func TestSignInCookies(t *testing.T) {
-	g := New("owner@example.com", "pw-google")
+// A session signed in elsewhere is every cookie the link signs in with, and Messages
+// for web's config reads it as the account's.
+func TestControlCookiesSignIn(t *testing.T) {
+	g := New("owner@example.com")
 	srv := httptest.NewServer(g.Handler())
 	defer srv.Close()
-	jar, _ := cookiejar.New(nil)
-	c := &http.Client{Jar: jar}
-	resp, err := c.Get(srv.URL + "/AccountChooser?continue=" + url.QueryEscape(srv.URL+"/web/config"))
-	if err != nil || resp.StatusCode != 200 {
+	resp, err := http.Post(srv.URL+"/control/cookies", "application/json", strings.NewReader("{}"))
+	if err != nil {
 		t.Fatal(err)
 	}
+	var c map[string]string
+	json.NewDecoder(resp.Body).Decode(&c)
 	resp.Body.Close()
-	if resp, _ = c.PostForm(srv.URL+"/signin", url.Values{"identifier": {"owner@example.com"}, "password": {"wrong"}}); resp.StatusCode != 401 {
-		t.Fatalf("a wrong password: %d", resp.StatusCode)
-	}
-	resp, err = c.PostForm(srv.URL+"/signin", url.Values{"identifier": {"owner@example.com"}, "password": {"pw-google"}, "continue": {srv.URL + "/web/config"}})
-	if err != nil || resp.StatusCode != 200 {
-		t.Fatalf("sign-in: %v", err)
-	}
-	resp.Body.Close()
-	u, _ := url.Parse(srv.URL)
-	got := map[string]bool{}
-	for _, k := range jar.Cookies(u) {
-		got[k.Name] = true
-	}
+	req, _ := http.NewRequest("GET", srv.URL+"/web/config", nil)
 	for _, name := range Cookies {
-		if !got[name] {
-			t.Fatalf("no %s after the sign-in and Messages' config: %v", name, got)
+		if c[name] == "" {
+			t.Fatalf("no %s in the session: %v", name, c)
+		}
+		req.AddCookie(&http.Cookie{Name: name, Value: c[name]})
+	}
+	for _, signed := range []bool{true, false} {
+		if !signed {
+			req, _ = http.NewRequest("GET", srv.URL+"/web/config", nil)
+		}
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, _ := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		if strings.Contains(string(b), "owner@example.com") != signed {
+			t.Fatalf("config with the session's cookies %v: %s", signed, b)
 		}
 	}
 }
 
-// libgm itself pairs against the fake, receives a text and sends one.
-func TestLibgmPairReceiveSend(t *testing.T) {
-	g := New("owner@example.com", "pw-google")
+// libgm itself pairs against the fake and receives a text, and the owner's own text sent
+// from the phone as the phone's outgoing one.
+func TestLibgmPairReceive(t *testing.T) {
+	g := New("owner@example.com")
 	srv := httptest.NewServer(g.Handler())
 	defer srv.Close()
 	to, _ := url.Parse(srv.URL)
@@ -175,13 +178,13 @@ func TestLibgmPairReceiveSend(t *testing.T) {
 	if err != nil || conv.GetParticipants()[0].GetFullName() != "Dale" {
 		t.Fatalf("conversation: %v %v", conv, err)
 	}
-	resp, err := cli.SendMessage(ctx, &gmproto.SendMessageRequest{ConversationID: "c1", TmpID: "t1", MessagePayload: &gmproto.MessagePayload{TmpID: "t1",
-		MessageInfo: []*gmproto.MessageInfo{{Data: &gmproto.MessageInfo_MessageContent{MessageContent: &gmproto.MessageContent{Content: "no rush"}}}}}})
-	if err != nil || resp.GetStatus() != gmproto.SendMessageResponse_SUCCESS {
-		t.Fatalf("send: %v %v", resp, err)
-	}
-	b, _ := json.Marshal(g.sent)
-	if !bytes.Contains(b, []byte(`"no rush"`)) {
-		t.Fatalf("the phone sent %s", b)
+	g.Inject(Message{ConversationID: "c1", MessageID: "o1", Sender: "+15550104", Text: "no rush", TsMs: 1764000060000, Own: true})
+	select {
+	case m := <-got:
+		if m.GetMessageID() != "o1" || m.GetMessageStatus().GetStatus() != gmproto.MessageStatusType_OUTGOING_COMPLETE || m.GetParticipantID() != "1" {
+			t.Fatalf("the owner's own text received as %v", m)
+		}
+	case <-time.After(20 * time.Second):
+		t.Fatal("libgm received nothing of the owner's own text")
 	}
 }

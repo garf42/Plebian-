@@ -14,10 +14,14 @@ import (
 	"plebian/server/store"
 )
 
+// Landing are the feeds that land, each under its watch: the Omi's audio and the texts link.
+// A feeds row under any other name (mail, calendar: G306) is history, and no watch reads it.
+var Landing = []string{"omi", "texts"}
+
 type Watch struct {
 	S     *store.Store
 	Clock clock.Clock
-	Feed  string // omi | mail | calendar | texts
+	Feed  string // one of Landing
 	Ask   func(ctx context.Context, text string) error
 
 	once sync.Once

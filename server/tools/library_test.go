@@ -42,7 +42,7 @@ func TestSkillFolderLinkNotRead(t *testing.T) {
 // skill s1 (renameat2 RENAME_EXCHANGE) while the library is read, so a listing that saw c
 // as a directory may reach a link by the time SKILL.md is opened. No skill is listed twice,
 // and every skill's files are under its own folder. The swap loop is bounded by the 10 s
-// the gate's tests use.
+// the runner's stop tests use.
 func TestSkillFolderSwapNotFollowed(t *testing.T) {
 	ws := t.TempDir()
 	skills := filepath.Join(ws, LibraryDir, "skills")

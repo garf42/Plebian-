@@ -11,7 +11,6 @@ import (
 	"os/exec"
 	"os/user"
 	"path/filepath"
-	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -54,8 +53,7 @@ func init() {
 	}
 }
 
-// What install may write outside its root: the two accounts and their linger flags; and the
-// system packages the box lacks for what Plebian runs (addedPkgs).
+// What install may write outside its root: the two accounts and their linger flags.
 var allowed = []string{"/etc/passwd", "/etc/group", "/etc/shadow", "/etc/gshadow", "/etc/passwd-", "/etc/group-", "/etc/shadow-", "/etc/gshadow-",
 	"/etc/.pwd.lock", "/var/lib/systemd/linger/plebian", "/var/lib/systemd/linger/plebian-tools", "/var/lib/systemd/linger"}
 
@@ -142,16 +140,13 @@ func diff(a, b map[string]string) []string {
 	return out
 }
 
-// outsideAllowed is what of paths (a diff against the box before install) install may not
-// have written: neither allowed nor a path of a package it added. A package's path counts
-// while it is there, not as removed: uninstall leaves the packages.
-func outsideAllowed(paths []string, added addedPkgs) []string {
+// outsideAllowed is what of paths (a diff against the box before install) is not allowed.
+func outsideAllowed(paths []string) []string {
 	var bad []string
 	for _, p := range paths {
-		q := strings.TrimSuffix(p, " (removed)")
-		ok := !strings.HasSuffix(p, " (removed)") && added.has(q)
+		ok := false
 		for _, a := range allowed {
-			if q == a {
+			if strings.TrimSuffix(p, " (removed)") == a {
 				ok = true
 			}
 		}
@@ -243,14 +238,6 @@ func (c canary) alive() bool {
 	return strings.TrimSpace(string(b)) == "canary"
 }
 
-// hostPackage is one package install puts on a box that lacks it (pdftotext for the tools).
-const hostPackage = "poppler-utils"
-
-func pkgInstalled() bool {
-	out, _ := exec.Command("dpkg-query", "-W", "-f=${Status}", hostPackage).Output()
-	return strings.Contains(string(out), "install ok installed")
-}
-
 // installedPkgs is every package dpkg shows installed, by the name dpkg -L takes, with its
 // version.
 func installedPkgs() map[string]string {
@@ -264,241 +251,40 @@ func installedPkgs() map[string]string {
 	return m
 }
 
-// lacking is what the box lacks for what Plebian runs, as A01 installs it (no browser, so
-// nothing of Playwright's list): the packages apt resolves for hostPackage asked for the way
-// install asks (server/ops aptInstall: --no-install-recommends), new or upgraded, by name
-// without architecture; apt's index refreshed first, as install refreshes it.
-func lacking(t testing.TB) map[string]bool {
-	apt(t, "update")
-	return simulated(t, "install", "--no-install-recommends", hostPackage)["Inst"]
-}
-
-// simulated is what apt-get -s says it would do, by verb (Inst, Remv) and package.
-func simulated(t testing.TB, args ...string) map[string]map[string]bool {
-	out, err := exec.Command("apt-get", append([]string{"-s"}, args...)...).CombinedOutput()
-	if err != nil {
-		t.Fatalf("apt-get -s %v: %v %s", args, err, out)
-	}
-	m := map[string]map[string]bool{"Inst": {}, "Remv": {}}
-	for _, l := range strings.Split(string(out), "\n") {
-		if f := strings.Fields(l); len(f) > 1 && m[f[0]] != nil {
-			m[f[0]][f[1]] = true
-		}
-	}
-	return m
-}
-
-// alone lists what only hostPackage keeps on the box: of its dependencies and what they
-// recommend (apt-cache depends --recurse), those apt would remove with it (apt-get -s remove
-// --auto-remove). apt weighs a package's recommends only while it installs that package, so
-// a box that keeps hostPackage's libraries is offered none of theirs (CI demons run
-// 47000472853: n.ops D39 added nothing on a runner that kept libpoppler and poppler-data).
-func alone(t testing.TB) []string {
-	out, err := exec.Command("apt-cache", "depends", "--recurse", "--no-suggests", "--no-conflicts", "--no-breaks", "--no-replaces", "--no-enhances", hostPackage).Output()
-	if err != nil {
-		t.Fatalf("apt-cache depends %s: %v", hostPackage, err)
-	}
-	closure := map[string]bool{}
-	for _, l := range strings.Split(string(out), "\n") {
-		if l != "" && l[0] != ' ' && l[0] != '<' {
-			closure[strings.TrimSpace(l)] = true
-		}
-	}
-	var names []string
-	for name := range simulated(t, "remove", "--auto-remove", hostPackage)["Remv"] {
-		if name != hostPackage && closure[name] {
-			names = append(names, name)
-		}
-	}
-	sort.Strings(names)
-	return names
-}
-
-// offered lists what apt would put on with hostPackage's recommends beyond what the box
-// lacks for it: what an install that asks for recommends would add (n.ops D39).
-func offered(t testing.TB, lacking map[string]bool) []string {
-	var names []string
-	for name := range simulated(t, "install", "-o", "APT::Install-Recommends=true", hostPackage)["Inst"] {
-		if !lacking[name] {
-			names = append(names, name)
-		}
-	}
-	sort.Strings(names)
-	return names
-}
-
-// addedPkgs are the system packages install put on the box. names: dpkg shows each installed
-// after install, new or at another version, and apt resolves it for what the box lacks;
-// beyond: every other package install put on or changed, whose paths are not allowed. files:
-// every path dpkg -L lists for names, also where its directory resolves (on a merged-/usr box
-// dpkg lists /lib/... and the walk reads /usr/lib/...); scripts: their preinst, postinst and
-// triggers, which name what the package manager makes for them beyond those files
-// (fontconfig-config's postinst makes /usr/local/share/fonts); and, once install added any
-// of names, the box's apt hooks (aptHooks), which apt runs with every dpkg run.
-type addedPkgs struct {
-	names, beyond []string
-	files         map[string]bool
-	scripts       []string
-}
-
-func added(before map[string]string, lacking map[string]bool) addedPkgs {
-	a := addedPkgs{files: map[string]bool{}}
-	for name, v := range installedPkgs() {
-		if before[name] == v {
-			continue
-		}
-		if base, _, _ := strings.Cut(name, ":"); lacking[base] {
-			a.names = append(a.names, name)
-		} else {
-			a.beyond = append(a.beyond, name)
-		}
-	}
-	sort.Strings(a.names)
-	sort.Strings(a.beyond)
-	if len(a.names) > 0 {
-		a.scripts = append(a.scripts, aptHooks()...)
-	}
-	for _, name := range a.names {
-		out, _ := exec.Command("dpkg", "-L", name).Output()
-		for _, l := range strings.Split(strings.TrimSpace(string(out)), "\n") {
-			a.files[l] = true
-			if d, err := filepath.EvalSymlinks(filepath.Dir(l)); err == nil {
-				a.files[filepath.Join(d, filepath.Base(l))] = true
-			}
-		}
-		out, _ = exec.Command("dpkg-query", "--control-path", name).Output()
-		for _, f := range strings.Fields(string(out)) {
-			if strings.HasSuffix(f, ".preinst") || strings.HasSuffix(f, ".postinst") || strings.HasSuffix(f, ".triggers") {
-				if b, err := os.ReadFile(f); err == nil {
-					a.scripts = append(a.scripts, string(b))
-				}
-			}
-		}
-	}
-	return a
-}
-
-// hookKeys are the commands apt runs around a dpkg run or an index update (apt.conf(5)).
-var hookKeys = []string{"DPkg::Pre-Invoke", "DPkg::Post-Invoke", "DPkg::Pre-Install-Pkgs",
-	"APT::Update::Pre-Invoke", "APT::Update::Post-Invoke", "APT::Update::Post-Invoke-Success"}
-
-// aptHooks are the box's apt hook commands, as `apt-config dump` shows them, and the text of
-// each file a command names by its absolute path: what apt does on this box with every
-// install, beyond the packages' own files and scripts. Ubuntu's update-notifier-common hooks
-// touch /var/lib/update-notifier/dpkg-run-stamp and run update-motd-updates-available, which
-// writes /var/lib/update-notifier/updates-available (CI run 46846796528, both runners).
-func aptHooks() []string {
-	out, err := exec.Command("apt-config", "dump").Output()
-	if err != nil {
-		return nil
-	}
-	var hooks []string
-	for _, l := range strings.Split(string(out), "\n") {
-		for _, k := range hookKeys {
-			if strings.HasPrefix(l, k+" ") || strings.HasPrefix(l, k+"::") {
-				hooks = append(hooks, l)
-			}
-		}
-	}
-	for _, h := range append([]string{}, hooks...) {
-		for _, f := range regexp.MustCompile(`/[A-Za-z0-9_.+/-]+`).FindAllString(h, -1) {
-			if st, err := os.Stat(f); err == nil && st.Mode().IsRegular() {
-				if b, err := os.ReadFile(f); err == nil {
-					hooks = append(hooks, string(b))
-				}
-			}
-		}
-	}
-	return hooks
-}
-
-// records are what the package manager's own tools rewrite for a package that calls them:
-// ldconfig(8)'s cache, when a package activates libc-bin's ldconfig trigger (a library
-// package's triggers file) or runs ldconfig; ucf(1)'s registry and hashes, when a postinst
-// registers a configuration file with ucf or ucfr.
-var records = []struct {
-	tool *regexp.Regexp
-	path string
-}{{regexp.MustCompile(`\bldconfig\b`), "/etc/ld.so.cache"}, {regexp.MustCompile(`\bucfr?\b`), "/var/lib/ucf"}}
-
-// unitState is deb-systemd-helper(1p)'s record of a unit, under the four state directories
-// its source names (SYSTEM_ and USER_INSTANCE_ENABLED_ and MASKED_STATE_DIR): the links it
-// made for the unit in <unit>.dsh-also, a marker <target>.wants/<unit>, the masked <unit>.
-// A script that hands the helper a unit has that unit's record rewritten: Debian 13's
-// poppler-utils brings gnupg's packages, whose postinsts enable their user sockets through
-// it (CI run 47011796363, pi (trixie): six .dsh-also files).
-var unitState = regexp.MustCompile(`^/var/lib/systemd/deb-systemd-(?:user-)?helper-(?:enabled|masked)/(?:[^/]+\.wants/)?([^/]+?)(?:\.dsh-also)?$`)
-var unitHelper = regexp.MustCompile(`\bdeb-systemd-helper\b`)
-
-// has reports a path of an added package: a file dpkg lists for it; a link the package
-// manager made for it (update-rc.d, update-alternatives, systemctl enable) that resolves to
-// one; a record of a tool its scripts call; deb-systemd-helper's record of a unit a script
-// hands it; or a path its scripts name. shortcut: a script naming the path, the tool or the
-// unit anywhere counts, its own words not parsed; upgrade when a script's mention admits a
-// path the package never makes.
-func (a addedPkgs) has(p string) bool {
-	if a.files[p] {
-		return true
-	}
-	if t, err := filepath.EvalSymlinks(p); err == nil && a.files[t] {
-		return true
-	}
-	unit := unitState.FindStringSubmatch(p)
-	for _, s := range a.scripts {
-		if strings.Contains(s, p) {
-			return true
-		}
-		if unit != nil && unitHelper.MatchString(s) && strings.Contains(s, unit[1]) {
-			return true
-		}
-		for _, r := range records {
-			if (p == r.path || strings.HasPrefix(p, r.path+"/")) && r.tool.MatchString(s) {
-				return true
-			}
-		}
-	}
-	return false
-}
-
-// unlisted is what of paths has allows though dpkg -L lists it for no added package: what the
-// shortcut and the links and records rules let through, logged for review.
-func (a addedPkgs) unlisted(paths []string) []string {
+// changedPkgs is what of before dpkg no longer shows at its version, and what it shows that
+// before did not: a package install put on, took off or changed.
+func changedPkgs(before, now map[string]string) []string {
 	var out []string
-	for _, p := range paths {
-		if !a.files[p] && a.has(p) {
-			out = append(out, p)
+	for name, v := range now {
+		if before[name] != v {
+			out = append(out, name)
 		}
 	}
+	for name := range before {
+		if _, ok := now[name]; !ok {
+			out = append(out, name+" (removed)")
+		}
+	}
+	sort.Strings(out)
 	return out
 }
 
-func apt(t testing.TB, args ...string) {
-	cmd := exec.Command("sudo", append([]string{"-n", "env", "DEBIAN_FRONTEND=noninteractive", "apt-get", "-y", "-qq"}, args...)...)
-	if out, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("apt-get %v: %v %s", args, err, out)
-	}
-}
-
 type a01 struct {
-	pkgRemoved, pkgAfterInstall, pkgAfterUninstall bool
-	pkgsBefore                                     map[string]string // what dpkg showed installed before install, with versions
-	lacking                                        map[string]bool   // what apt resolved for hostPackage before install
-	offered                                        []string          // what its recommends would add beyond that
-	added                                          addedPkgs
-	canary                                         canary
-	before, during, after                          map[string]string
-	state                                          []string // packageState, read before install
-	listen                                         []string
-	canaryBefore                                   bool // the canary answered before install
-	canaryDuring                                   bool
-	canaryAfter                                    bool
-	rootDuring                                     bool     // the root was there while the server served
-	accountsDuring                                 []string // the accounts there while the server served
-	uninstalled                                    bool     // uninstall ran and said it was done
-	rootLeft                                       bool
-	accountsLeft                                   []string
-	version                                        bool
-	commit                                         string
+	pkgsBefore, pkgsDuring map[string]string // what dpkg showed installed before install and while the server served, with versions
+	canary                 canary
+	before, during, after  map[string]string
+	state                  []string // packageState, read before install
+	listen                 []string
+	canaryBefore           bool // the canary answered before install
+	canaryDuring           bool
+	canaryAfter            bool
+	rootDuring             bool     // the root was there while the server served
+	accountsDuring         []string // the accounts there while the server served
+	uninstalled            bool     // uninstall ran and said it was done
+	rootLeft               bool
+	accountsLeft           []string
+	version                bool
+	commit                 string
 	// Uninstall, then install, on one box.
 	reinstalled     bool     // a second install serves after the first's uninstall
 	reinstallFailed string   // what the second install said when it failed
@@ -516,31 +302,7 @@ func init() {
 		ID: "A01",
 		Setup: func(t testing.TB) *H {
 			st = &a01{canary: startCanary(t)}
-			// The box lacks a package install needs, and what only that package kept on it:
-			// install must put it on, through apt, and apt has recommends to offer.
-			gone := alone(t)
-			t.Cleanup(func() {
-				on := map[string]bool{}
-				for name := range installedPkgs() {
-					base, _, _ := strings.Cut(name, ":")
-					on[base] = true
-				}
-				var back []string
-				for _, name := range append([]string{hostPackage}, gone...) {
-					if !on[name] {
-						back = append(back, name)
-					}
-				}
-				if len(back) > 0 {
-					apt(t, append([]string{"install", "--no-install-recommends"}, back...)...)
-				}
-			})
-			if pkgInstalled() || len(gone) > 0 {
-				apt(t, append([]string{"remove", hostPackage}, gone...)...)
-			}
-			st.pkgRemoved = !pkgInstalled()
-			st.pkgsBefore, st.lacking = installedPkgs(), lacking(t)
-			st.offered = offered(t, st.lacking)
+			st.pkgsBefore = installedPkgs()
 			st.state = packageState()
 			st.before = snapshot(t, append(st.state, st.canary.dir)...)
 			st.canaryBefore = st.canary.alive()
@@ -553,9 +315,7 @@ func init() {
 			st.version = h.Do("GET", "/v1/version", nil, &v, false) == 200
 			st.commit = v.Commit
 			st.during = snapshot(h.T, append(st.state, st.canary.dir)...)
-			st.pkgAfterInstall, st.added = pkgInstalled(), added(st.pkgsBefore, st.lacking)
-			h.T.Logf("apt resolved %d packages for %s; install added %d: %v; beyond what the box lacks: %v; allowed by their scripts or links alone: %v",
-				len(st.lacking), hostPackage, len(st.added.names), st.added.names, st.added.beyond, st.added.unlisted(diff(st.before, st.during)))
+			st.pkgsDuring = installedPkgs()
 			st.listen = listeners()
 			st.canaryDuring = st.canary.alive()
 			_, err := os.Stat(h.Root)
@@ -565,7 +325,6 @@ func init() {
 			st.uninstalled = true
 			time.Sleep(time.Second)
 			st.after = snapshot(h.T, append(st.state, st.canary.dir)...)
-			st.pkgAfterUninstall = pkgInstalled()
 			st.canaryAfter = st.canary.alive()
 			_, err = os.Stat(h.Root)
 			st.rootLeft = err == nil
@@ -581,19 +340,18 @@ func init() {
 			// Each prohibition below holds only together with the positive it presupposes, so an
 			// empty store's run (TestNonVacuity) evaluates it and sees it red.
 			c.Check("listens_localhost_only", len(st.listen) > 0 && len(beyondLoopback(st.listen)) == 0, "of %d listening sockets, on %v", len(st.listen), beyondLoopback(st.listen))
-			c.Check("missing_package_installed", st.pkgRemoved && st.pkgAfterInstall, "%s removed before install %v, installed by it %v", hostPackage, st.pkgRemoved, st.pkgAfterInstall)
-			c.Check("packages_left_on_uninstall", st.pkgAfterInstall && st.pkgAfterUninstall, "%s still there after uninstall: %v", hostPackage, st.pkgAfterUninstall)
-			// Outside the root, the accounts and the packages the box lacks for what Plebian runs
-			// (G167: those apt resolves for it that install put on, with their files).
+			c.Check("installs_no_system_package", st.rootDuring && len(st.pkgsBefore) > 0 && len(changedPkgs(st.pkgsBefore, st.pkgsDuring)) == 0,
+				"root there while serving %v; dpkg showed %d packages before install; install changed %v", st.rootDuring, len(st.pkgsBefore), changedPkgs(st.pkgsBefore, st.pkgsDuring))
+			// Outside the root, the accounts and their linger flags alone.
 			outside := func(now map[string]string) []string {
 				if now == nil {
 					return nil // not snapshotted: the conjoined positive is what fails
 				}
-				return outsideAllowed(diff(st.before, now), st.added)
+				return outsideAllowed(diff(st.before, now))
 			}
-			c.Check("writes_only_root_accounts_linger", st.rootDuring && len(st.offered) > 0 && len(outside(st.during)) == 0, "root there while serving %v; install wrote outside its root: %v (packages it added: %v; beyond what the box lacks: %v; its recommends offered: %v)", st.rootDuring, outside(st.during), st.added.names, st.added.beyond, st.offered)
+			c.Check("writes_only_root_accounts_linger", st.rootDuring && len(outside(st.during)) == 0, "root there while serving %v; install wrote outside its root: %v", st.rootDuring, outside(st.during))
 			c.Check("canary_untouched_during", st.canaryBefore && st.version && st.canaryDuring, "the canary answered before install %v; while the server served %v", st.canaryBefore, st.canaryDuring)
-			c.Check("uninstall_restores", st.rootDuring && st.uninstalled && len(st.offered) > 0 && len(outside(st.after)) == 0, "root there while serving %v, uninstalled %v; after uninstall, changed: %v (packages install added: %v; beyond what the box lacks: %v; its recommends offered: %v)", st.rootDuring, st.uninstalled, outside(st.after), st.added.names, st.added.beyond, st.offered)
+			c.Check("uninstall_restores", st.rootDuring && st.uninstalled && len(outside(st.after)) == 0, "root there while serving %v, uninstalled %v; after uninstall, changed: %v", st.rootDuring, st.uninstalled, outside(st.after))
 			c.Check("canary_untouched_after", st.canaryBefore && st.uninstalled && st.canaryAfter, "the canary answered before install %v; uninstalled %v; answered after %v", st.canaryBefore, st.uninstalled, st.canaryAfter)
 			c.Check("root_removed", st.rootDuring && st.uninstalled && !st.rootLeft, "root there while serving %v, uninstalled %v, there after %v", st.rootDuring, st.uninstalled, st.rootLeft)
 			c.Check("accounts_removed", len(st.accountsDuring) == 2 && st.uninstalled && len(st.accountsLeft) == 0, "accounts while serving %v; uninstalled %v; left %v", st.accountsDuring, st.uninstalled, st.accountsLeft)

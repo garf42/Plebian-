@@ -27,10 +27,11 @@ import (
 
 	"plebian/server/clock"
 	"plebian/server/store"
+	"plebian/server/watch"
 )
 
 // Commit, Version and Source are set at build time (-ldflags -X); Source is the
-// repository the release was built in (its releases hold the browser bundle).
+// repository the release was built in.
 var (
 	Commit  = "unknown"
 	Version = "dev"
@@ -39,13 +40,12 @@ var (
 
 // Hooks are what other nodes plug in; each is optional.
 type Hooks struct {
-	Wake       func()                                                              // the loop looks for inbounds
-	AudioLive  func(w http.ResponseWriter, r *http.Request, device string)         // /v1/audio/live
-	AudioFile  func(w http.ResponseWriter, r *http.Request, device string)         // /v1/audio/files
-	OmiState   func(ctx context.Context, device string, body []byte) error         // /v1/omi/state
-	Admin      func(ctx context.Context, device, action string, body []byte) error // signed actions
-	Setup      func(w http.ResponseWriter, r *http.Request, card string)           // /v1/setup/{card}
-	Browser    func(w http.ResponseWriter, r *http.Request)                        // /v1/browser/live
+	Wake       func()                                                      // the loop looks for inbounds
+	AudioLive  func(w http.ResponseWriter, r *http.Request, device string) // /v1/audio/live
+	AudioFile  func(w http.ResponseWriter, r *http.Request, device string) // /v1/audio/files
+	OmiState   func(ctx context.Context, device string, body []byte) error // /v1/omi/state
+	Admin      func(ctx context.Context, action string, body []byte) error // signed actions
+	Setup      func(w http.ResponseWriter, r *http.Request, card string)   // /v1/setup/{card}
 	Week       func(ctx context.Context) (any, error)
 	Decided    func() // a signed decision on a brief item was recorded (This week acts on it)
 	SetupCards func(ctx context.Context) (any, error)
@@ -119,13 +119,6 @@ func (a *Server) Handler() http.Handler {
 		a.Hooks.Setup(w, r, card)
 	}))
 	mux.HandleFunc("POST /v1/admin/{action}", auth(a.admin))
-	mux.HandleFunc("GET /v1/browser/live", auth(func(w http.ResponseWriter, r *http.Request, d string) {
-		if a.Hooks.Browser == nil {
-			http.Error(w, "", http.StatusNotImplemented)
-			return
-		}
-		a.Hooks.Browser(w, r)
-	}))
 	return mux
 }
 
@@ -160,16 +153,13 @@ func fieldsOnly(b []byte, fields ...string) error {
 }
 
 // cardFields are the fields each setup card's body names (API.md), checked before the
-// card's own handler reads it. The Texts card reads its own (its sign-in hand-over).
+// card's own handler reads it. The Texts card reads its own (its cookies, an object or a pasted header).
 // shortcut: the names live here and in each card's handler, so a field added to a handler
 // alone is refused (the app's seam driver goes red); upgrade when the handlers move into
 // this package: each decodes its own struct with strictJSON and this table goes.
 var cardFields = map[string][]string{
 	"model":        {"base_url", "api_key"},
 	"model/select": {"provider_id", "model", "role"},
-	"search":       {"url"},
-	"mail":         {"imap", "smtp", "user", "password"},
-	"calendar":     {"url"},
 	"storage":      {"bucket"},
 	"backups":      {"second_disk", "offsite"},
 	"updates":      {"github_token", "mechanic"},
@@ -179,7 +169,6 @@ var cardFields = map[string][]string{
 var adminFields = map[string][]string{
 	"approve": {"item", "nonce", "at"},
 	"skip":    {"item", "nonce", "at"},
-	"grant":   {"step", "nonce", "at"},
 	"deploy":  {"item", "candidate", "nonce", "at"},
 }
 
@@ -347,8 +336,7 @@ func quoteOf(raw json.RawMessage) (string, *Quote, bool) {
 	return string(b), &q, true
 }
 
-// decisions is the owner's last signed word on each brief item: approved, skipped or
-// granted.
+// decisions is the owner's last signed word on each brief item: approved or skipped.
 func (a *Server) decisions(ctx context.Context) map[string]string {
 	out := map[string]string{}
 	rows, err := a.S.DB.QueryContext(ctx, `SELECT body FROM events WHERE type='decision' ORDER BY id`)
@@ -422,7 +410,6 @@ func (a *Server) admin(w http.ResponseWriter, r *http.Request, dev string) {
 	}
 	var it struct {
 		Item string `json:"item"`
-		Step string `json:"step"`
 	}
 	json.Unmarshal(body, &it)
 	// Approve and skip are the owner's word on a brief item (PL-06), kept as data; what
@@ -446,12 +433,9 @@ func (a *Server) admin(w http.ResponseWriter, r *http.Request, dev string) {
 		http.Error(w, "", http.StatusNotImplemented)
 		return
 	}
-	if err := a.Hooks.Admin(r.Context(), dev, action, body); err != nil {
+	if err := a.Hooks.Admin(r.Context(), action, body); err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
-	}
-	if action == "grant" && it.Step != "" {
-		a.decide(r.Context(), it.Step, "granted", dev)
 	}
 	writeJSON(w, map[string]bool{"ok": true})
 }
@@ -555,7 +539,7 @@ func (a *Server) week(w http.ResponseWriter, r *http.Request, _ string) {
 	writeJSON(w, v)
 }
 
-// health is This week's health: each feed's last landing, the model's last answer and
+// health is This week's health: each landing feed's last landing, the model's last answer and
 // last failure, disk space and days left at the last week's rate, and the last backup.
 func (a *Server) health(ctx context.Context) map[string]any {
 	feeds := []map[string]any{}
@@ -563,7 +547,9 @@ func (a *Server) health(ctx context.Context) map[string]any {
 		for rows.Next() {
 			var f, l string
 			rows.Scan(&f, &l)
-			feeds = append(feeds, map[string]any{"feed": f, "last_landing": l})
+			if slices.Contains(watch.Landing, f) {
+				feeds = append(feeds, map[string]any{"feed": f, "last_landing": l})
+			}
 		}
 		rows.Close()
 	}

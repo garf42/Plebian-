@@ -28,10 +28,15 @@ import (
 )
 
 type Loop struct {
-	S       *store.Store
-	Clock   clock.Clock
-	P       core.Params
-	Tools   *tools.Registry
+	S     *store.Store
+	Clock clock.Clock
+	P     core.Params
+	// Tools is the owner band: every exchange carries it but the sweep's (G298).
+	Tools *tools.Registry
+	// Sweep is the weekly sweep's band: the owner band and the web reads (fetch, search).
+	// Only an exchange a sweep inbound opened carries it (core.Swept); nil, that one
+	// carries Tools too.
+	Sweep   *tools.Registry
 	Counter *models.Counter
 	Secrets *config.Secrets
 	Log     *log.Logger
@@ -54,10 +59,6 @@ type Loop struct {
 	// Budget moves each model's B as exchanges open (TP-06); without it B stays where the
 	// budget table holds it.
 	Budget *budget.Controller
-	// Unheld hears that no draft waiting on the owner carries browser_send {"held": n}
-	// any longer (declined, failed, superseded with no repeat, released past its line):
-	// the browser drops what it holds for n (n.browser, Box.Drop; G011).
-	Unheld func(ctx context.Context, held int64)
 
 	lastActive   time.Time
 	sleptAt      int64
@@ -76,10 +77,11 @@ type Loop struct {
 	standInMu sync.Mutex // one stand-in writer at a time (standin.go)
 
 	arrMu    sync.Mutex
-	arr      chan struct{} // closed at the next Wake (jobs.go)
-	openedBy core.Opener   // the current exchange's opener, which its jobs keep
-	exFrom   int64         // the current exchange's first turn
-	exOwner  []byte        // the owner's words that opened it, if an owner message did
+	arr      chan struct{}   // closed at the next Wake (jobs.go)
+	openedBy core.Opener     // the current exchange's opener, which its jobs keep
+	ex       *tools.Registry // the current exchange's band (inBand)
+	exFrom   int64           // the current exchange's first turn
+	exOwner  []byte          // the owner's words that opened it, if an owner message did
 }
 
 func (l *Loop) Init(ctx context.Context) error {
@@ -279,7 +281,7 @@ type inbound struct {
 }
 
 // pendingInbound takes the oldest queued inbound that isn't an owner message: landings,
-// questions code raises, clock and order turns, job results, the wheel handed back.
+// questions code raises, clock and order turns, job results.
 func (l *Loop) pendingInbound(ctx context.Context, filter string) (*inbound, error) {
 	var id int64
 	var kind, body, at string
@@ -304,6 +306,11 @@ func (l *Loop) pendingInbound(ctx context.Context, filter string) (*inbound, err
 	case "clock":
 		in.opener = core.ByClock
 		in.parts = []core.Part{{Kind: core.PartClock, Writer: core.Harness, At: at, Text: []byte(body)}}
+	case "sweep":
+		// The weekly sweep's turn: a clock turn whose part says so, which picks the sweep's
+		// band for it (inBand), live and in replay alike.
+		in.opener = core.ByClock
+		in.parts = []core.Part{{Kind: core.PartClock, Writer: core.Harness, At: at, Meta: core.SweepMeta, Text: []byte(body)}}
 	case "readings":
 		// Readings keep the opener of the exchange whose calls they answer, so the draft
 		// rule sees what that exchange saw.
@@ -328,11 +335,6 @@ func (l *Loop) pendingInbound(ctx context.Context, filter string) (*inbound, err
 	case "order":
 		in.opener = core.ByOrder
 		in.parts = []core.Part{{Kind: core.PartClock, Writer: core.Harness, At: at, Text: []byte(body)}}
-	case "wheel":
-		// The owner's turn at the browser wheel ended: the page as handed back, outside
-		// words (AG-04). The owner's hand is not a word to go out on (AG-05).
-		in.opener = core.ByWheel
-		in.parts = []core.Part{{Kind: core.PartWheel, Writer: core.Tool, At: at, Meta: "- 0 read 1 -", Text: []byte(body)}}
 	default:
 		return nil, fmt.Errorf("unknown inbound kind %q", kind)
 	}
@@ -340,7 +342,7 @@ func (l *Loop) pendingInbound(ctx context.Context, filter string) (*inbound, err
 }
 
 // Enqueue adds an inbound for the loop (landings, questions code raises, clock turns, the
-// owner handing the browser wheel back).
+// sweep).
 func (l *Loop) Enqueue(ctx context.Context, kind, body string) error {
 	_, err := l.S.DB.ExecContext(ctx, `INSERT INTO inbounds(kind, body, at) VALUES(?,?,?)`, kind, body, l.now())
 	l.Wake()

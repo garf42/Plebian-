@@ -13,9 +13,7 @@ import (
 
 	"plebian/server/config"
 	"plebian/server/feeds"
-	"plebian/tests/fixtures/model"
 	"plebian/tests/fixtures/texts"
-	"plebian/tests/kit"
 )
 
 // gm is the texts feed on libgm against the fake Google Messages.
@@ -29,7 +27,7 @@ type gm struct {
 
 func newGM(t *testing.T) *gm {
 	e := newEnv(t)
-	g := &gm{e: e, fake: texts.New("owner@example.com", "pw-google")}
+	g := &gm{e: e, fake: texts.New("owner@example.com")}
 	srv := httptest.NewServer(g.fake.Handler())
 	t.Cleanup(srv.Close)
 	life, cancel := context.WithCancel(ctx) // ends a pairing still waiting, before the server closes
@@ -192,8 +190,8 @@ func TestTextsPairOnShownEmoji(t *testing.T) {
 }
 
 // Texts land as received, at the phone's stamp, under the sender's contact name; a
-// text the phone holds while offline lands when it comes back; the owner's own sends
-// do not land.
+// text the phone holds while offline lands when it comes back; the owner's own text, sent
+// from the phone, does not land (the phone pushes it before the next one, which does).
 func TestTextsLand(t *testing.T) {
 	g := newGM(t)
 	g.pair(t)
@@ -216,12 +214,10 @@ func TestTextsLand(t *testing.T) {
 	if r := rows(t, g.e.s, "text")[1]; !bytes.Contains(r.b, []byte("+15550199")) {
 		t.Fatalf("a sender with no contact name lands under the number: %q", r.b)
 	}
-	res, err := feeds.TextTool{T: g.feed}.Run(ctx, json.RawMessage(`{"conversation_id":"c-dale","text":"no rush"}`))
-	if err != nil || res.Exit != 0 {
-		t.Fatalf("text_send: %v %s", err, res.Reading)
-	}
-	time.Sleep(2 * time.Second)
-	if n := len(rows(t, g.e.s, "text")); n != 2 {
+	g.fake.Inject(texts.Message{ConversationID: "c-dale", MessageID: "o1", Sender: "+15550104", Text: "no rush", TsMs: at.Add(2 * time.Minute).UnixMilli(), Own: true})
+	g.fake.Inject(texts.Message{ConversationID: "c-ana", MessageID: "m3", Sender: "+15550199", Text: "and the lids", TsMs: at.Add(3 * time.Minute).UnixMilli()})
+	until(t, 30*time.Second, "the text after the owner's own", func() bool { return len(rows(t, g.e.s, "text")) >= 3 })
+	if n := len(rows(t, g.e.s, "text")); n != 3 {
 		t.Fatalf("the owner's own text landed as heard (%d rows)", n)
 	}
 }
@@ -352,7 +348,7 @@ func TestTextsRestartBeforeAnyText(t *testing.T) {
 
 // D23: a read-back that fails leaves the stream up and the cursor where it was, as the
 // bridge's (handlegmessages.go: go syncMissedEvents): a text pushed meanwhile lands at once,
-// never after the feed's retry (half the owner's usual time to answer; the fake clock
+// never after the feed's retry (the owner's usual time to answer; the fake clock
 // stands still), whether the phone answers the read-back with what the link cannot read or
 // never answers it (libgm gives up after 60 s); the next BROWSER_ACTIVE reads back from
 // the same cursor and lands the text the failed one missed.
@@ -492,44 +488,13 @@ func TestTextsStreamBackoff(t *testing.T) {
 	before := connects()
 	g.control(t, "/control/poll", map[string]int{"status": 403}, nil) // not a sign-out: the link stays paired
 	time.Sleep(3 * time.Second)
-	// One reconnect at most, on the wake the pairing's end left; the next waits for half
-	// an hour (Usual is an hour here).
+	// One reconnect at most, on the wake the pairing's end left; the next waits for an
+	// hour (Usual is an hour here).
 	if n := connects() - before; n > 1 {
 		t.Fatalf("the feed connected %d times in 3s after Google ended the stream", n)
 	}
 	if p, _ := g.link.Paired(ctx); !p {
 		t.Fatal("a 403 on the long poll unpaired the link")
-	}
-}
-
-// D2 for texts: a text goes out only on an approved draft, once.
-func TestTextOnlyOnApprovedDraft(t *testing.T) {
-	g := newGM(t)
-	g.pair(t)
-	g.run(t)
-	g.fake.Inject(texts.Message{ConversationID: "c-dale", MessageID: "m1", Sender: "+15550104", Name: "Dale", Text: "you around?"})
-	until(t, 30*time.Second, "the text", func() bool { return len(rows(t, g.e.s, "text")) == 1 })
-	call := func() *model.Step { // a step is used once
-		return &model.Step{Reply: &model.Reply{ToolCalls: []model.ToolCall{{Name: "text_send", Input: json.RawMessage(`{"conversation_id":"c-dale","text":"on my way"}`)}}}}
-	}
-	k := kit.New(t, "anthropic", model.Script{Steps: []*model.Step{call(), say("Drafted.")}}, feeds.TextTool{T: g.feed})
-	k.Say("tell Dale I'm on my way")
-	sent := func() (s []texts.Sent) {
-		resp, err := http.Get(g.url + "/control/sent")
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer resp.Body.Close()
-		json.NewDecoder(resp.Body).Decode(&s)
-		return s
-	}
-	if n := len(sent()); n != 0 {
-		t.Fatalf("the phone sent %d texts before any approval", n)
-	}
-	k.Model.SetScript(model.Script{Steps: []*model.Step{call(), say("Sent.")}})
-	k.Say("yes, send it")
-	if s := sent(); len(s) != 1 || s[0].Text != "on my way" || s[0].ConversationID != "c-dale" {
-		t.Fatalf("after approval the phone sent %+v", s)
 	}
 }
 

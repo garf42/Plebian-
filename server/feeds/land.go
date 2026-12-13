@@ -1,7 +1,6 @@
-// Package feeds is n.feeds: mail over IMAP IDLE, calendar entries from an iCalendar
-// feed, texts through a linked-device link; every message or entry lands as received in
-// the blob store and as a heard row with its sender and wall time; the send paths run
-// only on an approved draft.
+// Package feeds is n.feeds: texts through a linked-device link; every message lands as
+// received in the blob store and as a heard row with its sender and wall time. It sends
+// nothing.
 package feeds
 
 import (
@@ -24,7 +23,7 @@ type Lander struct {
 	Land  func(ctx context.Context, id int64) // the underlay's landing
 }
 
-// Put lands one message or entry: the original goes to the blob store by its sha256, the
+// Put lands one message: the original goes to the blob store by its sha256, the
 // row to the heard table. ext is the source's own key; a row already landed under it
 // with the same bytes lands nothing (MR-2), with other bytes the new row covers it (an
 // edit). It returns the row id and whether anything landed.
@@ -85,6 +84,6 @@ func setCursor(ctx context.Context, s *store.Store, feed, c string) error {
 	return err
 }
 
-// retry is how long a feed waits after its connection fails: half the owner's usual
-// time to answer, the cadence the calendar fetch keeps (gap G026).
-func retry(usual time.Duration) time.Duration { return usual / 2 }
+// retry is how long a feed waits after its connection fails: the owner's usual time to
+// answer, so a broken connection retries within one stop window (gap G026).
+func retry(usual time.Duration) time.Duration { return usual }

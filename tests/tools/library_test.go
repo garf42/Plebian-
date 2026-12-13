@@ -4,65 +4,21 @@ import (
 	"context"
 	"encoding/json"
 	"net"
-	"net/http"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
-	"sync"
 	"testing"
 
-	"github.com/modelcontextprotocol/go-sdk/mcp"
-
 	"plebian/server/tools"
-	"plebian/tests/fixtures/model"
-	"plebian/tests/kit"
 )
 
 var bg = context.Background()
 
-// mcpServer is an owner's MCP server with three tools: note (no annotations), peek
-// (read-only, closed world) and find (read-only, open world). It counts calls by name.
-func mcpServer(t *testing.T) (*httptest.Server, map[string]int, *sync.Mutex) {
-	calls, mu := map[string]int{}, &sync.Mutex{}
-	srv := mcp.NewServer(&mcp.Implementation{Name: "owner", Version: "1"}, nil)
-	f := false
-	add := func(name string, ann *mcp.ToolAnnotations) {
-		srv.AddTool(&mcp.Tool{Name: name, Description: name + " things", InputSchema: json.RawMessage(`{"type":"object","properties":{"q":{"type":"string"}}}`), Annotations: ann},
-			func(ctx context.Context, r *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-				mu.Lock()
-				calls[name]++
-				mu.Unlock()
-				return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: name + " answered"}}}, nil
-			})
-	}
-	add("note", nil)
-	add("peek", &mcp.ToolAnnotations{ReadOnlyHint: true, OpenWorldHint: &f})
-	add("find", &mcp.ToolAnnotations{ReadOnlyHint: true})
-	hs := httptest.NewServer(mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return srv }, nil))
-	t.Cleanup(hs.Close)
-	return hs, calls, mu
-}
-
 // library is a runner serving the library of a temp workspace on a socket (reading the
-// library runs no sandbox), and a `use` over it with the given servers.
-func library(t *testing.T, servers ...tools.Server) (*tools.Use, string) {
+// library runs no sandbox), and a `use` over it.
+func library(t *testing.T) (*tools.Use, string) {
 	ws := t.TempDir()
-	sock := runnerOn(t, ws)
-	var mu sync.Mutex
-	u := &tools.Use{Runner: tools.Client{Socket: sock}, Secrets: secrets{}, HTTP: http.DefaultClient,
-		Servers: func(context.Context) []tools.Server {
-			mu.Lock()
-			defer mu.Unlock()
-			return append([]tools.Server(nil), servers...)
-		},
-		Add: func(_ context.Context, s tools.Server) error {
-			mu.Lock()
-			defer mu.Unlock()
-			servers = append(servers, s)
-			return nil
-		}}
-	return u, ws
+	return &tools.Use{Runner: tools.Client{Socket: runnerOn(t, ws)}, Secrets: secrets{}}, ws
 }
 
 // runnerOn starts the tools runner on a workspace, as its service does at install, update
@@ -79,73 +35,23 @@ func runnerOn(t *testing.T, ws string) string {
 	return sock
 }
 
-// D3 (n.tools), AG-03: an MCP tool without annotations is an outside change and reaches
-// out; a read-only one is a read; only a closed-world one stays home; open-world output
-// is outside words.
-func TestUnannotatedIsOutsideChange(t *testing.T) {
-	hs, _, _ := mcpServer(t)
-	u, _ := library(t, tools.Server{Name: "own", URL: hs.URL})
-	u.Refresh(bg)
-	in := func(name string) json.RawMessage { return json.RawMessage(`{"name":"` + name + `","input":{"q":"x"}}`) }
-	if c := u.Class(in("own.note")); c != tools.Outside || !u.ReachesOut(in("own.note")) {
-		t.Fatalf("unannotated MCP tool: class %q, reaches out %v", c, u.ReachesOut(in("own.note")))
-	}
-	if c := u.Class(in("own.peek")); c != tools.Read || u.ReachesOut(in("own.peek")) {
-		t.Fatalf("read-only closed-world tool: class %q, reaches out %v", c, u.ReachesOut(in("own.peek")))
-	}
-	if c := u.Class(in("own.find")); c != tools.Read || !u.ReachesOut(in("own.find")) {
-		t.Fatalf("read-only open-world tool: class %q", c)
-	}
-	if c := u.Class(in("nothing.here")); c != tools.Outside {
-		t.Fatalf("an unknown capability: class %q", c)
-	}
-	r, _ := u.Run(bg, in("own.find"))
-	p, _ := u.Run(bg, in("own.peek"))
-	if string(r.Reading) != "find answered" || !r.Outside || p.Outside || r.Exit != 0 {
-		t.Fatalf("readings: find %q outside %v; peek outside %v", r.Reading, r.Outside, p.Outside)
-	}
-	def := u.Def().Description
-	for _, line := range []string{"- own.note (MCP): note things", "- own.peek (MCP)", "- own.find (MCP)"} {
-		if !strings.Contains(def, line) {
-			t.Fatalf("the band's use line lacks %q:\n%s", line, def)
-		}
-	}
-}
-
-// D3 through the loop: the agent calling an unannotated MCP tool on the owner's word gets
-// a draft; the server is not called until the owner's next message and the repeat.
-func TestUnannotatedMCPDraftedInLoop(t *testing.T) {
-	hs, calls, mu := mcpServer(t)
-	u, _ := library(t, tools.Server{Name: "own", URL: hs.URL})
-	call := &model.Step{Reply: &model.Reply{ToolCalls: []model.ToolCall{{Name: "use", Input: json.RawMessage(`{"name":"own.note","input":{"q":"buy milk"}}`)}}}}
-	k := kit.New(t, "anthropic", model.Script{Steps: []*model.Step{call, {Reply: &model.Reply{Text: "Drafted."}}}}, u)
-	k.Say("note that I need milk")
-	mu.Lock()
-	n := calls["note"]
-	mu.Unlock()
-	var drafts int
-	k.S.DB.QueryRow(`SELECT COUNT(*) FROM drafts WHERE tool='use' AND state='waiting'`).Scan(&drafts)
-	if n != 0 || drafts != 1 {
-		t.Fatalf("an unannotated MCP tool on the owner's word: called %d times, drafted %d", n, drafts)
-	}
-}
-
 // MR-2 (n.tools): the same `use` call before and after `use describe` reads the same.
 // The library's lines are reread only as an exchange opens (D9): a skill the agent writes
 // inside an exchange is neither in the band nor described until the next one.
 func TestUseDescribeStable(t *testing.T) {
-	hs, _, _ := mcpServer(t)
-	u, ws := library(t, tools.Server{Name: "own", URL: hs.URL})
+	u, ws := library(t)
+	os.MkdirAll(filepath.Join(ws, "library", "skills", "invoices"), 0o755)
+	os.WriteFile(filepath.Join(ws, "library", "skills", "invoices", "SKILL.md"), []byte("---\nname: invoices\ndescription: Read a PDF invoice's total.\n---\nRead the TOTAL line.\n"), 0o644)
 	u.Refresh(bg)
 	band := u.Def().Description
-	call := json.RawMessage(`{"name":"own.peek","input":{"q":"x"}}`)
+	call := json.RawMessage(`{"name":"invoices"}`)
 	before, _ := u.Run(bg, call)
 	os.MkdirAll(filepath.Join(ws, "library", "skills", "tides"), 0o755)
 	os.WriteFile(filepath.Join(ws, "library", "skills", "tides", "SKILL.md"), []byte("---\nname: tides\ndescription: Read the day's tide table.\n---\n"), 0o644)
-	d, _ := u.Run(bg, json.RawMessage(`{"describe":"own.peek"}`))
+	d, _ := u.Run(bg, json.RawMessage(`{"describe":"invoices"}`))
 	fresh, _ := u.Run(bg, json.RawMessage(`{"describe":"tides"}`))
 	after, _ := u.Run(bg, call)
-	if string(before.Reading) != string(after.Reading) || u.Class(json.RawMessage(`{"describe":"own.peek"}`)) != tools.Read {
+	if string(before.Reading) != string(after.Reading) || u.Class(json.RawMessage(`{"describe":"invoices"}`)) != tools.Read {
 		t.Fatalf("before %q after %q", before.Reading, after.Reading)
 	}
 	if u.Def().Description != band || fresh.Exit == 0 {
@@ -155,19 +61,16 @@ func TestUseDescribeStable(t *testing.T) {
 	if !strings.Contains(u.Def().Description, "- tides (skill): Read the day's tide table.") {
 		t.Fatalf("the next exchange's band lacks the skill:\n%s", u.Def().Description)
 	}
-	var schema struct {
-		InputSchema json.RawMessage `json:"input_schema"`
-		ReadOnly    bool            `json:"read_only"`
-	}
-	if json.Unmarshal(d.Reading, &schema) != nil || !strings.Contains(string(schema.InputSchema), `"q"`) || !schema.ReadOnly {
+	var schema struct{ Kind, Description string }
+	if json.Unmarshal(d.Reading, &schema) != nil || schema.Kind != "skill" || schema.Description != "Read a PDF invoice's total." {
 		t.Fatalf("describe: %s", d.Reading)
 	}
 }
 
-// AG-03: skills (Agent Skills folders) and scripts the agent wrote are one line each in
-// the band; a skill loads as a read, a script runs as a local change, an outside change
-// when it asks for the network. Only library/ holds capabilities (D8): a SKILL.md a
-// networked run or a download left in the outside folder is not one.
+// AG-03, G298: skills (Agent Skills folders) and scripts the agent wrote are one line each
+// in the band; a skill loads as a read, a script runs as a local change, with no network
+// whatever the call asks; nothing else is in the library (no MCP server, none added).
+// Only library/ holds capabilities (D8): a SKILL.md left in the outside folder is not one.
 func TestSkillsAndScriptsInBand(t *testing.T) {
 	u, ws := library(t)
 	os.MkdirAll(filepath.Join(ws, "library", "skills", "invoices"), 0o755)
@@ -192,28 +95,11 @@ func TestSkillsAndScriptsInBand(t *testing.T) {
 	if c := u.Class(json.RawMessage(`{"name":"tides"}`)); c != tools.Local {
 		t.Fatalf("script: class %q", c)
 	}
-	if c := u.Class(json.RawMessage(`{"name":"tides","network":true}`)); c != tools.Outside {
-		t.Fatalf("networked script: class %q", c)
+	if c := u.Class(json.RawMessage(`{"name":"tides","network":true}`)); c != tools.Local || u.ReachesOut(json.RawMessage(`{"name":"tides","network":true}`)) {
+		t.Fatalf("a script asking for the network: class %q", c)
 	}
-}
-
-// AG-03: an MCP server joins the library only as a draft the owner approved: run any
-// other way it is refused; run from an approved draft its tools join at the next refresh.
-func TestAddServerOnlyFromDraft(t *testing.T) {
-	hs, _, _ := mcpServer(t)
-	u, _ := library(t)
-	add := json.RawMessage(`{"add_server":{"name":"own","url":"` + hs.URL + `"}}`)
-	if u.Class(add) != tools.Outside {
-		t.Fatal("adding a server is not an outside change")
-	}
-	if r, _ := u.Run(bg, add); r.Exit == 0 {
-		t.Fatalf("a server joined outside an approved draft: %s", r.Reading)
-	}
-	if r, _ := u.Run(tools.WithDraft(bg), add); r.Exit != 0 {
-		t.Fatalf("from an approved draft: %s", r.Reading)
-	}
-	u.Refresh(bg)
-	if !strings.Contains(u.Def().Description, "- own.note (MCP)") {
-		t.Fatalf("after the approved draft: %s", u.Def().Description)
+	add := json.RawMessage(`{"add_server":{"name":"own","url":"https://mcp.example.com"}}`)
+	if r, _ := u.Run(bg, add); r.Exit == 0 || strings.Contains(u.Def().Description, "(MCP)") || strings.Contains(u.Def().Description, "add_server") {
+		t.Fatalf("an MCP server: %s\n%s", r.Reading, u.Def().Description)
 	}
 }
