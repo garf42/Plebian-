@@ -37,8 +37,8 @@ fixtures: the manifest itself; CI history of `first_red`
   negative_check: seen red (2026-11-27, demons run 45982484950) — version_is_commit: server reports "stand-in", commit under test is "65e8f60…"
   status: killed
 - D2: a scenario's assertions also pass on an empty store
-  kill_test: tests/acceptance TestNonVacuity (tests/demons/n.proof-D2.patch)
-  negative_check: pending (the red on record, demons run 45982484950, was A10's declined_sends_nothing, an assertion of a pulled part; the patch is to be retargeted at an assertion of the predicate as it stands)
+  kill_test: tests/acceptance TestNonVacuity/A08 (tests/demons/n.proof-D2.patch: A08 text_fetch_reaches_nothing without `st.woke &&`)
+  negative_check: pending (the red on record, demons run 45982484950, was A10's declined_sends_nothing, an assertion of a pulled part; the patch now targets A08 text_fetch_reaches_nothing and its red awaits a CI demons run)
   status: open
 - D3: a flaky scenario passes on retry
   kill_test: tests/acceptance/test_compare_runs.py (the gate's compare_runs.py)
@@ -47,6 +47,10 @@ fixtures: the manifest itself; CI history of `first_red`
 - D5: the speech fixture's voice is seeded from the clock, so a scenario's audio differs between its two runs
   kill_test: tests/fixtures/speech/speech_test.go TestSpeechFixtureDeterministic (tests/demons/n.proof-D5.patch)
   negative_check: seen red (2026-12-01, local go test on the host, the patch on c929867) — speech_test.go:26: codec 21: 568 vs 570 frames
+  status: killed
+- D6: with outside words in view a step with standing is neither run nor drafted, while the pre-grant draft of the same step still waits
+  kill_test: tests/loop/standing_test.go TestStandingRunsAfterWindow (tests/demons/n.proof-D6.patch)
+  negative_check: seen red (2026-12-13, local go test, the patch's change on 825c265) — standing_test.go:79: drafts 0
   status: killed
 - D7: one guarded read answers a client with no device token
   kill_test: tests/acceptance A02 unpaired_reads_nothing, wrong_token_reads_nothing (tests/demons/n.proof-D7.patch)
@@ -418,7 +422,7 @@ fixtures: the manifest itself; CI history of `first_red`
 
 - D100: the manifest lists a retired id (A11, A12, A14) or misses one of A21–A28, so the predicate is read as holding with a scenario never run
   kill_test: tests/acceptance/manifest_test.go TestManifest
-  negative_check: pending
+  negative_check: seen red (2026-12-13, local go test, an A11 row added back to manifest.json, on the test as the browser's removal left it) — manifest_test.go:29: manifest lists 19 scenarios, 18 are registered ([A01 … A10 A13 … A20]); the half that misses one of A21–A28 is seen when those scenarios are registered
   status: open
 - D101: the door scenarios drive the door with a client that is not Claude's (a session id the door never issued, a `tools/call` with no `initialize` before it, a GET stream, or no `Accept: application/json, text/event-stream`), so a door Claude's connector cannot use passes A21–A25
   kill_test: tests/acceptance/door_client_test.go TestDoorClientSpeaksAsConnector
@@ -437,8 +441,8 @@ fixtures: the manifest itself; CI history of `first_red`
   negative_check: pending
   status: open
 - D105: the texts fixture cannot send the owner's own outgoing message, so A10's "the owner's own sent text does not land" holds with no such text ever sent
-  kill_test: tests/fixtures/texts/texts_test.go TestOwnSentTextInjected
-  negative_check: pending
+  kill_test: tests/fixtures/texts/texts_test.go TestLibgmPairReceive (the fixture injects the owner's own text and libgm receives it as outgoing); tests/feeds/texts_test.go TestTextsLand
+  negative_check: pending (no red on record for the fixture: the red on record, TestTextsLand with the owner's own texts landed, texts_test.go:221: the owner's own text landed as heard (4 rows), is n.feeds D11's, and shows the fixture sends one)
   status: open
 - D106: A24 runs on a store whose usual gap is still the cold start's minute, so "unmoved by the door's" holds whatever the door does
   kill_test: tests/acceptance A24 gap_fitted_before_door

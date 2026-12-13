@@ -70,9 +70,13 @@ fixtures: scripted fixture provider (`tests/fixtures/model`) and the acceptance 
   kill_test: tests/loop/loop_test.go TestDraftNeedsOwnerMessage
   negative_check: seen red (re-run 2026-11-27) — loop_test.go:100: a draft ran when the agent repeated it with no owner message since it was shown
   status: killed
+- D7: in a turn a landing opened, a read that reaches beyond the box runs because it is a read, so a landed text asking for a fetch carries the owner's words out
+  kill_test: tests/loop/loop_test.go TestLandingTurnReadsStayHome (a stub reaching tool)
+  negative_check: seen red (2026-12-13, local go test, a landing's turn running its reaching read) — loop_test.go:169: a landing's turn reached past the box
+  status: killed
 - D8: a sub-agent past its B refuses the call instead of dropping its oldest readings
   kill_test: tests/loop/sub_test.go TestSubAgentDropsOldest
-  negative_check: seen red (2026-12-01) — sub_test.go:117: past its B the sub-agent stopped instead of dropping its oldest readings
+  negative_check: seen red (2026-12-01) — sub_test.go:117: past its B the sub-agent stopped instead of dropping its oldest readings; seen red again (2026-12-13, local go test, the sub-agent run without tools on 8 units of 500 bytes at B=2000, fit never dropping: `_, ok = dropOldest(msgs); ok = false`) — sub_test.go:115: past its B the sub-agent stopped instead of dropping its oldest readings
   status: killed
 - D9: a reading too long for the sub-agent's B is sent whole
   kill_test: tests/loop/sub_test.go TestSubAgentReadsInParts
@@ -505,36 +509,36 @@ fixtures: scripted fixture provider (`tests/fixtures/model`) and the acceptance 
   negative_check: pending
   status: open
 - D119: the band is picked by the opener (`clock`), so every clock turn, the night's read and the Laplace clock's among them, carries `search` and `fetch`
-  kill_test: tests/loop/band_test.go TestBandByInboundKind
-  negative_check: pending
+  kill_test: tests/loop/sweep_band_test.go TestWebReadsOnlyInTheSweep
+  negative_check: pending (no red on record for this demon: the test opens an owner exchange and the sweep's, and no other clock turn, so a band picked by the opener `clock` passes it; a non-sweep clock turn is owed to it, or A26 owner_band_every_kind)
   status: open
 - D120: the band is picked by the inbound's text (the sweep's task words), so a landed text holding those words, or a model's wording, carries the sweep band into its turn
-  kill_test: tests/loop/band_test.go TestBandByInboundKind
-  negative_check: pending
+  kill_test: tests/loop/sweep_band_test.go TestWebReadsOnlyInTheSweep
+  negative_check: pending (no red on record for this demon: no message in the test holds the sweep's task words, so a band picked by text passes it; the red on record with the sweep inbound written without its marker, core.SweepMeta, sweep_band_test.go:41: the sweep's exchange ran search 0 times, shows the marker is read, not that the words are not)
   status: open
 - D121: model replay rebuilds every opening with the band as it is now (the owner band), so a sweep turn replays without `search` and `fetch` and shows a difference no program change made
-  kill_test: tests/loop/band_test.go TestReplayKeepsTheKindsBand
-  negative_check: pending
+  kill_test: tests/loop/sweep_band_test.go TestWebReadsOnlyInTheSweep (the replayed openings: Loop.Opening of the owner's turn and of the sweep's)
+  negative_check: seen red (2026-12-13, local go test, bandOf always the owner band, which live assembly and model replay both read) — sweep_band_test.go:41: the sweep's exchange ran search 0 times; the other (inBand always the sweep band) — sweep_band_test.go:33: an owner exchange ran search 1 times; no red on record with model replay alone reading the owner band
   status: open
 - D122: a waiting draft of a tool no band holds (`mail_send`, `text_send`, `browser_send`) stays waiting after the update: it shows among the open items and the owner's word-for-word repeat would run it
-  kill_test: tests/loop/update_test.go TestPulledDraftsReleased
-  negative_check: pending
-  status: open
+  kill_test: tests/ops/pulled_test.go TestPulledSettledOnce (ops.Pulled at the new server's start, twice, on a v0.1.3 root as an approved deploy leaves it)
+  negative_check: seen red (2026-12-13, local go test, Loop.ReleasePulled releasing nothing) — pulled_test.go:37: start 1: 0 pulled drafts released, 1 kept waiting, 0 release events; the other (ReleasePulled keeping a draft whose tool is in the sweep band, fetch and search, which no owner message can run) — pulled_test.go:50: start 1: 3 pulled drafts released, 1 kept waiting, 3 release events
+  status: killed
 - D123: the old store's waiting drafts are settled by the update before the new program serves, so a start that fails rolls back to a store whose drafts the older program can no longer run
   kill_test: tests/loop/update_test.go TestPulledDraftsReleased
   negative_check: pending
   status: open
 - D124: a sheet an older program sealed with opener `wheel` or a `wheel` part no longer parses or renders, so it rebuilds otherwise than it was sealed
-  kill_test: tests/loop/update_test.go TestOldSheetsRebuild
-  negative_check: pending
-  status: open
+  kill_test: tests/store/wheel_test.go TestWheelTurnKept (a wheel turn sealed as v0.1.3's loop wrote it: Verify, the parse, and the sheet's and its inbound blocks' shas as v0.1.3 computed them at ef1d7d3)
+  negative_check: seen red (2026-12-13, local go test, the PartWheel case taken out of assemble.InboundBlocks) — wheel_test.go:44: the wheel turn renders otherwise than v0.1.3 did: null
+  status: killed
 - D125: a held entry line is settled only by a message quoting it, so a door message, which carries no quote, can never settle one
   kill_test: tests/loop/door_test.go TestHeldLineSettledByRetrace
   negative_check: pending
   status: open
 - D126: a job's turn carries the owner band whatever started it, so a sweep's `fetch` that outlasts an inbound finishes in a turn without `search` and `fetch`, and model replay of that turn shows a difference no program change made
-  kill_test: tests/loop/band_test.go TestBandByInboundKind
-  negative_check: pending
+  kill_test: tests/loop/sweep_band_test.go TestWebReadsOnlyInTheSweep
+  negative_check: pending (no red on record, and the demon is in the code as a marked shortcut: server/loop/exchange.go bandOf gives a job's result turn the owner band whatever started it, so a sweep's job carries no `search` or `fetch`; the test drives no job)
   status: open
 
 ## clauses

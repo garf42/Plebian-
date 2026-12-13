@@ -31,6 +31,7 @@ Decisions taken by default. Reviewed in batch at phase boundaries, never mid-bui
   How long Google takes to reflect an edit in a secret iCal feed is unknown.
   Assumed: entries land when the feed shows them; the fetch cadence follows the owner's time to answer. Reversible: yes.
   Blocks: the calendar half of A10 and A13 (live use only; fixtures unaffected).
+  Closed (2026-12-13): The calendar feed is gone, and the update removes its secret (G306).
 
 - G006 — node: n.feeds — volatility: high — last_reviewed: phase-5
   The Google Messages linked-device protocol is unofficial and can break without notice.
@@ -42,6 +43,7 @@ Decisions taken by default. Reviewed in batch at phase boundaries, never mid-bui
   Assumed: yes; if a host refuses user namespaces, tools still run as the tools user without namespaces, Chromium runs without its sandbox, and the install reports the weaker sandbox in This week. Reversible: yes.
   Blocks: the sandbox half of n.tools on arm64.
   Amended (2026-12-04): Tools run only inside bubblewrap: a shell step on a host that refuses user namespaces fails with bwrap's error and runs nothing, and its Done.Sandbox is always "bubblewrap" (server/tools/sandbox.go Runner.Run); no run without namespaces is built. Chromium keeps its own sandbox except when the server runs as root, and nothing drops it when namespaces are refused (server/browser/guard.go Launch). Nothing reports a weaker sandbox in This week; the setup skill reads kernel.apparmor_restrict_unprivileged_userns at step 1 and says shell steps fail where it is 1 (.claude/skills/setup/SKILL.md; G071). The release's bwrap runs the Runner's command lines on amd64 and on ubuntu-22.04 and ubuntu-22.04-arm runners, and a turn's sandboxed step in the pi job's Debian 13 arm64 box (build/prefabs.jsonl, bubblewrap row; G070). On the owner's box (Raspberry Pi 5, Raspberry Pi OS trixie, 16K pages), the Claude Code session that installed v0.0.7 there reports first-run item box.sandbox as `sandbox ok` on 2026-12-03 (tests/probes/owner/first_run_checklist.md); it installed with --browser-from none, so Chromium's sandbox on the owner's box is unchecked.
+  Amended (2026-12-13): Chromium is gone with the agent's browser (G304, G306); what stands is bubblewrap's: tools run only inside it, and a shell step on a host that refuses user namespaces fails with bwrap's error.
 
 - G008 — node: n.ops — volatility: medium — last_reviewed: phase-5
   Custody of the APK release signing key.
@@ -65,6 +67,7 @@ Decisions taken by default. Reviewed in batch at phase boundaries, never mid-bui
   Assumed: a draft whose request can no longer be sent fails visibly and the agent re-asks in the thread. Reversible: yes.
   Blocks: long-waiting drafts in A12.
   Amended (2026-12-04): Built: the guard holds a request only while an agent action is open (from its Step to the next Step or to Settle), so a draft is raised whole and takes nothing more; a request no open action holds (the page's own after the task, or while only the live view shows the page) and a group that cannot be raised as a draft are failed in the page (BlockedByClient), unsent and undrafted (n.browser D12, D13). Guard.Release sends a draft's held requests once and fails the draft, saying the page can no longer send it, when Chromium refuses one; browser_send's failure is a failed outside call that opens a redline. Once no waiting draft carries browser_send {"held": n} (turned down, failed, released past the question pool's line; the agent's repeat drafted again carries it on), the loop calls Loop.Unheld and the browser fails n's held requests, forgets them and closes when no task or live view needs it; only a group a draft names keeps it open (Box.Drop; tests/browser/unheld_test.go, guard_test.go; n.browser D9, D10, D12, D13). Until then a held draft that was turned down kept the browser open until a restart (final audit at 7ecd1c7, issue 2). A late request of a task's last action, arriving after Settle, is failed, not drafted. One browse task runs at a time on a Box: a browse call while another runs (a browse job included) is refused with a reading and its sub-agent never starts, so the guard's Step and Settle come from one task and a group is raised once, as one draft (server/browser/browse.go; server/browser/busy_test.go; n.browser D25). Until then two tasks shared the guard's one open action and Playwright MCP's one page: one task's Settle and the other's Step raised the same group as two drafts, and the one not released kept the browser and the loopback gate open (final audit at a79f8de). Guard.raise itself still checks and records a group's draft on either side of Draft; only its one caller keeps two raises from overlapping. Browse.Run starts the browser and admits its task in two steps: a call that got the browser as another task ended and closed it is admitted onto a closed session and fails with that error, nothing drafted and nothing sent.
+  Closed (2026-12-13): The agent's browser is gone: no path needs it, texts pair from pasted cookies (G304), and the update removes the browser's directories (G306), so no page holds a request.
 
 - G012 — node: n.loop — volatility: low — last_reviewed: phase-0
   Which model sub-agents use by default.
@@ -75,6 +78,7 @@ Decisions taken by default. Reviewed in batch at phase boundaries, never mid-bui
   Which results page `search` reads when the owner has set none.
   Assumed: DuckDuckGo's plain-HTML results page (a GET needing no key, account or JavaScript); a bot wall there is a reading like any other, and the agent can search through `browse` instead. Reversible: yes (one setting).
   Blocks: live search with no results URL set (fixtures set their own).
+  Amended (2026-12-13): The `browse` fallback is gone with the agent's browser and the results-page setting with owner-side web research (G298); `search` runs only in the weekly sweep's band and always reads the constant tools.DefaultSearch, DuckDuckGo's plain-HTML results page. What stays open is the choice of that page.
 
 - G014 — node: n.audio — volatility: medium — last_reviewed: phase-5
   The similarity at which a voice's embedding counts as a voice already heard or named.
@@ -87,24 +91,28 @@ Decisions taken by default. Reviewed in batch at phase boundaries, never mid-bui
   Assumed: the owner signs in within the throwaway context; if Google refuses, the pasted cookies pair the same way. Reversible: yes.
   Blocks: the texts half of A10 (live use only) on n.browser and n.feeds.
   Amended (2026-12-04): on a box without the browser the sign-in cannot open (issue 3: the Google circle opened a live view the server refused). The texts card carries sign_in, the box's browser being installed (feeds.Setup.SignIn, browser Box.Installed), and the app draws the Google circle unless it is false; the pasted-cookies field is always there (n.feeds D31, D32; n.app D27, D31). Installed says the browser's programs exist, not that they start: a browser that is there and fails to launch still answers 503 and the page comes and goes. Whether such a box should offer the sign-in at all was the owner's to choose; built as recommended (no circle).
+  Closed (2026-12-13): The sign-in in Plebian's browser is gone; pasted cookies are the texts link's connect path (G304).
 
 - G016 — node: n.browser — volatility: medium — last_reviewed: phase-5
   Chromium's DevTools endpoint on a localhost port takes no credentials, so anything that reaches the box's loopback, a networked `run` included, could drive the agent's signed-in browser.
   Assumed: the server holds DevTools over `--remote-debugging-pipe` and relays it to Playwright MCP and the live view on a Unix socket only the server user can open; if Playwright MCP can attach only over TCP, the port stays on loopback and networked `run` calls get a network namespace without the host's loopback. Reversible: yes.
   Blocks: n.tools' guarantee that the browser profile is out of the tools user's reach, on n.browser and n.tools.
   Amended (2026-12-04): Built: exclusion in time, not the assumed pipe relay or namespace. DevTools listens on a free port on 127.0.0.1 (--remote-debugging-port=0, server/browser/guard.go); the guard, the live view and Playwright MCP (--cdp-endpoint) attach over it; a networked sandbox job shares the host's network (bwrap --share-net, server/tools/sandbox.go). One gate, tools.Loopback (server/tools/sandbox.go, marked shortcut), keeps them apart: every networked job passes it in tools.Client.Do (run, use's library scripts, the brief's mechanic, any later caller) and holds it until the runner answers, which the runner does once the job's pid namespace is empty: a stopped call is ended through its sandbox's pid 1, read from bwrap --info-fd, a stop that comes before bwrap has written the pid waits for it, and an info fd closed with no pid kills bwrap's process group; browser.Launch takes the other side before Chromium starts and holds it until Chromium has exited; the side that finds the other held is refused with a reading (tests/tools/gate_test.go; n.tools D14 to D19). Until then run alone checked for the browser: use's networked library scripts passed no check, and a networked job already running kept the loopback when the browser opened (final audit at 7ecd1c7, issue 2). Of the other routes the agent's input steers, fetch, search and the owner's MCP servers (and the calendar feed, sharing the program's client) dial through tools.Transport, whose dialer refuses at connect time, on the address dialed, a loopback or unspecified address on an open browser's DevTools port (browser.Launch records it in tools.Loopback) and every loopback port while a browser's port is not yet known; redirects and names resolving to loopback pass the same check (tests/tools/devtools_test.go, tests/browser/devtools_test.go; n.tools D20 to D25; G266). Not closed: a restart of the server empties its in-process gate while the runner is still ending the jobs whose connections closed; a page in Chromium can send a blind GET to the port, whose answer it cannot read and whose number and target ids it does not know. The assumed design stays the better approach: it needs a new system dependency (slirp4netns or pasta) or a probe of --remote-debugging-pipe with Playwright MCP on the owner's OS, and it removes the refusals. Blocks now: a networked run, library script or mechanic while the browser is open (refused, not queued); the browser (browse, the live view, a sign-in) while one runs.
+  Closed (2026-12-13): The browser's DevTools and the networked `run` are both gone: `run` has no network in any turn (G298) and the agent's browser is gone: no path needs it, texts pair from pasted cookies (G304), and the update removes the browser's directories (G306).
 
 - G017 — node: n.browser — volatility: medium — last_reviewed: phase-5
   Some sites read with POSTs whose bytes don't mark them as reads (a persisted GraphQL document sent only as an id, a search API that takes POST); such a read stalls on a held request.
   Assumed: held and drafted like any change, the body decoded in the draft so a search reads as a search; the owner's word lets it out, or the owner takes the wheel. Reversible: yes.
   Blocks: none (fixtures mark their reads).
   Amended (2026-12-04): Built: a request goes out as a read when its method is safe (GET, HEAD, OPTIONS, TRACE, QUERY) or its body carries, in its own bytes, a GraphQL document selecting only queries (server/browser/graphql.go); a beacon (Ping, CSP report) is failed, neither sent nor drafted; while the owner holds the wheel every request goes out. Any other request, a persisted GraphQL id or a search API's POST among them, is held in the agent action's group and drafted as its method, URL, every header and its body bytes as the page sent them, with no further decoding (Request.Shown, server/browser/guard.go), and goes out by browser_send on the owner's word (server/browser/browse.go; n.browser D5).
+  Closed (2026-12-13): The agent's browser is gone: no path needs it, texts pair from pasted cookies (G304), and the update removes the browser's directories (G306), so no page's POST is held.
 
 - G018 — node: n.loop — volatility: high — last_reviewed: phase-5
   In a turn the owner opened, a page read along the way can steer a later outbound read to an address that carries words the turn holds: the Rule of Two's third leg, reached by reading.
   Assumed: accepted as the price of research, bounded by structure: browser and research sub-agents hold only their task and their own readings (never the memory bands or lookup), landing turns draft their outbound reads, and every outbound read is in the store byte for byte. Reversible: yes.
   Blocks: none.
   Amended (2026-12-04): two of the three bounds are built, and the third holds only for the agent's own calls. The browse sub-agent holds only its task, Playwright MCP's tools and its own readings (server/browser/browse.go Browse.Run). The heard and output readers hold no tools (server/loop/sub.go readHeard, readOutput). There is no research sub-agent. A read that reaches out is drafted in every turn except one opened by an owner message, a kept order or the clock (server/loop/exchange.go; core.Opener.WordToGoOut), so a landing's turn drafts its outbound reads. Each call's input is kept in its sealed turn, and each browse sub-agent tool call's input and output is kept in sub_readings (server/loop/sub.go keepRaw). The read requests a page sends while the browse sub-agent drives it (safe methods and GraphQL queries) go out at once and are recorded nowhere (server/browser/guard.go paused). The bytes those requests carried are therefore not in the store; only the sub-agent's tool calls that set them off are.
+  Amended (2026-12-13): The browse sub-agent is gone with the agent's browser (G304); `fetch` and `search` run only in the weekly sweep's band (G298), where a fetched page can still name the next address and a request can carry the turn's words in its URL, so the Rule of Two's third leg stands there and only there.
 
 - G019 — node: n.ops — volatility: low — last_reviewed: phase-0
   The watchdog interval (systemd WatchdogSec) has no spec, protocol or fitted source.
@@ -147,6 +155,7 @@ Decisions taken by default. Reviewed in batch at phase boundaries, never mid-bui
   No spec gives how long a feed waits after its connection fails.
   Assumed: half the owner's usual time to answer, the cadence the calendar fetch already keeps, so a broken connection retries within one stop window. Reversible: yes (feeds.retry).
   Blocks: nothing.
+  Amended (2026-12-13): The retry is now the owner's usual time to answer itself (feeds.retry returns usual, server/feeds/land.go), and the calendar fetch whose cadence it matched is gone (G306); texts are the one feed that retries.
 
 - G027 — node: n.feeds — volatility: high — last_reviewed: phase-5
   libgm pairs from Google cookies that only n.browser's throwaway context can supply, and n.browser is not built yet.
@@ -158,6 +167,7 @@ Decisions taken by default. Reviewed in batch at phase boundaries, never mid-bui
   The agent opens a PDF "the way it reads any file" with the host's pdftotext (the sandbox sees the host's /usr); install puts poppler-utils on through apt when it is missing (L0051), and A01 removes it before installing to check that.
   Assumed: a Debian-family host with apt-get; on another, install names the package to add. Reversible: yes (ship a reader under bin/ like bubblewrap).
   Blocks: PDF reading on a box without apt-get.
+  Closed (2026-12-13): Put-out and poppler are gone with mail, and A01 installs no system package (G305).
 
 - G029 — node: n.store — volatility: low — last_reviewed: phase-4
   No spec says whether a bucket, once set, can be unset, or whether the nightly backup copies a bucket's originals.
@@ -179,6 +189,7 @@ Decisions taken by default. Reviewed in batch at phase boundaries, never mid-bui
   Resolved: each release carries plebian-browser-linux-<arch>.tar.gz, built by server/browser/bundle/build.sh from Node.js (pinned by nodejs.org's checksum), Playwright MCP 0.0.86 (npm ci against the committed lockfile) and the Chromium that Playwright pins. Install fetches it by the sum stamped into the program and its .sha256, stages it root-owned, checks Chromium's libraries from the staged copy (Playwright's list when the loader finds any missing) and swaps it in whole (L0051). Still open: the fetch runs only from a release (CI tests the same bundle from the same script); Playwright's Debian 12 arm64 list has run only on the owner's box; the download has no deadline and apt does not wait for a held dpkg lock.
   Assumed: the release's bundle is the one acceptance built and tested from the same script and pins. Reversible: yes (install --browser-from <dir> or none).
   Blocks: nothing.
+  Closed (2026-12-13): The agent's browser is gone: no path needs it, texts pair from pasted cookies (G304), and the update removes the browser's directories (G306); no release carries its bundle.
 
 - G033 — node: n.loop — volatility: medium — last_reviewed: phase-5
   The n.loop guarantee that a call still running when its turn would end becomes a job (its result arriving later as an inbound) is not built: every call runs to its end inside the exchange, and a standing step's stop window blocks the exchange while it waits.
@@ -189,6 +200,7 @@ Decisions taken by default. Reviewed in batch at phase boundaries, never mid-bui
 - G034 — node: n.tools — volatility: high — last_reviewed: phase-4
   The sandbox's networked runs share the host network, where Chromium's DevTools listens on loopback with no credential. Held now by time: a networked run refuses to start while the browser is up, and the browser closes when no task, live view or held request needs it. A pipe-only DevTools (or a network namespace without host loopback) would hold it by place instead.
   Blocks: a networked run while a held browser request waits for the owner.
+  Closed (2026-12-13): `run` has no network in any turn (G298) and the agent's browser is gone: no path needs it, texts pair from pasted cookies (G304), and the update removes the browser's directories (G306).
 
 - G035 — node: n.feeds — volatility: medium — last_reviewed: phase-5
   Dependencies in use without a probe row: go-imap v2.0.0-beta.9 and go-ical (n.feeds), coder/websocket v1.8.15 (n.api, n.browser), the sherpa-onnx Go binding v1.13.8 (n.audio; the speech probe ran the Python wheel 2.0.3, same models), tailscale.com v1.106.1 tsnet (n.api; needs the owner's tailnet), universal_ble 3.3.0 (n.app_device; needs the owner's phone and Omi). Each is exercised by its node's tests against fixtures (the IMAP fixture is built on go-imap itself, so those tests do not separate the library from the fixture).
@@ -226,6 +238,7 @@ Decisions taken by default. Reviewed in batch at phase boundaries, never mid-bui
   Choices the API does not settle: kept orders are quoted as kind `line` (the quote kinds have no order); Deploy shows on a brief item whose state is `ready` (/v1/week lists no candidates); entry lines carry no time, so they quote but do not long-press into taps; the browser live view sends typed text as `text`, Enter on submit and Backspace from its own control (no Tab or Escape control); a notification is raised for every `notify: true` message even with Today on screen; the paired device's name is the OS name and host name.
   Assumed: as listed. Reversible: yes.
   Blocks: nothing.
+  Amended (2026-12-13): The browser live view is gone (G304); the other choices stand as listed.
 
 - G042 — node: n.app — volatility: low — last_reviewed: phase-0
   Live audio has no per-frame acknowledgement: frames handed to a socket that then fails count as sent (at most the socket's buffer is lost on a drop; everything before is on disk in the spool until sent).
@@ -296,6 +309,7 @@ Decisions taken by default. Reviewed in batch at phase boundaries, never mid-bui
   Derived from the conventions where the design is silent (each to confirm): today's row (the day by the hour) and the night's claims top chat; the ribbon is 24 hatched bars with the taps as marks above them; the heard day sits behind a door on the day page; draft states map waiting → PENDING (yellow bubble), ran → PLACED (green), declined → DROPPED (red), failed → FAILED (red); a closed question is a clear square; a tool step is a clear square and a browser step's ↗ circle opens the live view; queued and refused messages show the word in their stamp; presence (the agent working) is not shown; the Omi page pairs pendants in a grow bubble; feed and system forms are nested grow bubbles of fields with a check on the last; the live view's wheel is a toggle and its keys field shows only while held, x for backspace; the first run is a page with the code field; search results open under a header that counts each body; a tap's stamp says how it was made and its nearest heard line carries the mark; the find circle and a tap note's check pop in once there is text; a tap's one note is an orange square with an x that takes it off; a proposal reads PENDING, APPROVED or DENIED and offers the one signed decision its state allows (approve, grant, or deploy once ready); a tool step says only PENDING (held) or FAILED; the nav's labels carry their dot's state for TalkBack; Settings → Model shows the server's model status above its fields; pages not on view refetch when shown.
   Assumed: as listed. Reversible: yes.
   Blocks: nothing.
+  Amended (2026-12-13): The grant circle and the Standing lane are gone (G299), and so are the browser step's live view and the browser draft (G304); a proposal offers approve, or deploy once ready.
 
 - G055 — node: n.app — volatility: low — last_reviewed: redesign
   Where the reference prototype departs from the conventions, the conventions are built: chat's left padding is 14 (the prototype has 24); the day cycle is off; gaps between boxes and controls the prototype hand-picks (10, 8, 7, 5) are the rim, and the 3 and 4 between lines in a box are the 2 a message's STAMP sits below its TEXT; the toggle and the role labels take their own width (not 118 and 72); the day header's date is black (not #9A9A9A); zero counts show nothing (WAITING, a draft's record, a day's heard); unplayed waveform bars stay ink and the playhead is vivid while playing; reduced motion fades in the conventions' 0.2 s. Vivid stays on tap marks, the count badge and the open-tasks dot as the prototype draws them, though the conventions keep vivid for what is being operated.
@@ -312,16 +326,19 @@ Decisions taken by default. Reviewed in batch at phase boundaries, never mid-bui
   These prototype-absent items are kept in the prototype's style because an original spec requires them. Today's row tops chat as Journal's day row (original PL-01 'Each night's page tops it'). The ribbon sits in the day header (original PL-03 and PL-04, the n.app guarantee). The heard door and page stay (original PL-03 peek; PL-02.8 settling needs heard lines reachable). The search header counts each body (PL-03). A tap's stamp says how it was made (original PL-04). Model and Pair have status lines (PL-08). The setup forms are nested grow bubbles (PL-08). Pendants stay on the Omi page (PL-08). Questions and browser steps appear in chat (PL-09). These stage 1 additions were removed: claims and the ribbon on chat, '· LIVE', counts under a day row, the heard count in the day header, the note's x circle, the find circle, and the tap's discuss circle (its line quotes, original PL-04).
   Assumed: the original handoff outranks the prototype on what exists; the prototype outranks stage 1 on how it looks. Reversible: yes.
   Blocks: nothing.
+  Amended (2026-12-13): Browser steps are gone with the agent's browser (G304); questions still appear in chat.
 
 - G058 — node: n.app — volatility: medium — last_reviewed: redesign
   Derived where the prototype is silent. A browser draft is a cart card: tag DRAFT, its held request bodies as TEXT (else 'METHOD url'), the first URL without its scheme as STAMP, and ↗ to the cart page while pending. The cart page shows the whole shown text, the step's record and a discuss circle. A heard line inside a tap names only its speaker, and is read 'heard · speaker'. A decided proposal stays in place while its colour sweeps (T) and is then consumed (the door counts it). Approve is labelled for the action it signs (Approve, Grant or Deploy). Model's role rows show only once a listing exists. The ribbon shows only when the day has talk or taps. The note's save circle and Model's connect circle are always shown, as in the prototype; the D1 kill test types the owner's words into a field before pressing that field's circle.
   Assumed: as listed. Reversible: yes.
   Blocks: nothing.
+  Amended (2026-12-13): The browser draft's cart card and cart page are gone (G304), and Approve is no longer labelled Grant (G299); the rest stands as listed.
 
 - G059 — node: n.browser — volatility: medium — last_reviewed: redesign
   A browser draft's shown text writes request bodies raw (form-urlencoded or JSON), not 'decoded for reading' (PL-01). The app reads the URL and bodies by parsing Request.Shown's layout (app/lib/ui/common.dart heldOf).
   Assumed: the app parses 'METHOD URL' / headers / blank / body; requests a blank line apart. Reversible: yes.
   Blocks: a readable cart text; a layout change in Shown() breaks the cart card. Closes when: the draft event carries each held request's method, url and decoded fields.
+  Closed (2026-12-13): The agent's browser is gone: no path needs it, texts pair from pasted cookies (G304), and the update removes the browser's directories (G306), so no browser draft has a shown text.
 
 - G060 — node: n.app_device — volatility: medium — last_reviewed: phase-5
   universal_ble 3.3.0 connects by MAC with BluetoothAdapter.getRemoteDevice and names no address type. On Android 14+, Omi's app connects with getRemoteLeDevice(address, ADDRESS_TYPE_RANDOM) (OmiBleManager.connectGatt, with a comment saying that is the correct type). After a phone restart, the stack may not know the Omi's address type until a scan sees it.
@@ -352,6 +369,7 @@ Decisions taken by default. Reviewed in batch at phase boundaries, never mid-bui
   Better approach, one sentence (settled stays settled): a batch a feed delivers at once (a texts or mail backfill on first link) could count as one arrival, as a live Omi stream now does, so a feed whose history is one burst would not ask 'quiet … (0s), longer than its longest quiet so far (0s)' after its first second of quiet.
   Assumed: As specified: each message is an arrival, timed when the server lands it; at cold start the first quiet past the burst's processing gaps asks once (A08 shows two such texts questions). Reversible: yes (server/watch, server/feeds Put).
   Blocks: nothing (the question is asked and answered like any other). Closes when: an owner decision on whether a backfill counts as one arrival.
+  Amended (2026-12-13): Mail is gone (G305, G306); a texts backfill on first link is the batch that stands.
 
 - G066 — node: n.audio — volatility: medium — last_reviewed: phase-5
   A live stream's newest frame is kept in memory and written to the store only when the stream closes (avoids a store write per frame, about 50 a second). After a crash mid-stream, the Omi's quiet counts from the stream's first frame, so one early question is possible. A stall inside an open stream asks once but does not join the quiet history.
@@ -410,6 +428,7 @@ Decisions taken by default. Reviewed in batch at phase boundaries, never mid-bui
   Pi 5 kernels use 16K pages; v0.0.1's arm64 program, speech libraries, restic, bubblewrap, Node and Chromium all have 64K-aligned LOAD segments (readelf), so they load; running correctly under 16K pages is unverified (CI runners use 4K).
   Assumed: they run. Reversible: yes (Raspberry Pi OS can boot its 4K kernel).
   Blocks: nothing known. Closes when: the owner's first run on the Pi.
+  Amended (2026-12-13): Node and Chromium no longer ship (G304, G306); the program, the speech libraries, restic and bubblewrap stand.
 
 - G075 — node: n.loop — volatility: medium — last_reviewed: phase-5
   TP-02 step 11's threshold (a sub-agent runs a tool whose readings have run longer than the median line, or that has none yet) is not built as written. Sub-agents run for browse, and for lookup rows longer than half of what B leaves after the request (the same 'half of the rest' rule as the strata fill).
@@ -437,6 +456,7 @@ Decisions taken by default. Reviewed in batch at phase boundaries, never mid-bui
   A declined standing offer never returns. TP-07 says it returns when its record beats where it stood when declined, but the decision overlay is keyed by the step name.
   Assumed: skip is final per step. Reversible: yes (version the offer id).
   Blocks: re-offers.
+  Amended (2026-12-13): The brief's Standing lane, which showed the offer, is gone (G299); the standing rule and its record stay on stub tools, so the reading stands for them.
 
 - G080 — node: n.ops — volatility: medium — last_reviewed: phase-5
   When an update is ready, a difference waits, or the mechanic fails, nothing notifies the owner; only the Proposals badge counts it. Claude Duet messages the user 'when something is done or needs a decision' (Anthropic's research preview of Oct 21 2026, as reported by hackernoon.com/what-is-claude-duet-inside-anthropics-always-on-ai-assistant and betanews.com/article/proactive-ai-agent-claude-duet). AG-07 notifications are only messages the agent starts.
@@ -448,11 +468,13 @@ Decisions taken by default. Reviewed in batch at phase boundaries, never mid-bui
   Owner-added MCP servers speak streamable HTTP only. A stdio server would have to run as the tools user through the runner, and that is not built.
   Assumed: remote (HTTP) MCP servers. Reversible: yes.
   Blocks: stdio MCP servers.
+  Closed (2026-12-13): The MCP client is gone; `use` is skills and local scripts (G298).
 
 - G082 — node: n.tools — volatility: medium — last_reviewed: phase-5
   G082 (restated, kept open): no path for the owner to set a named secret, though AG-03 has tools, the shell's `secrets` list and `use` add_server's `secret` refer to secrets by name. Not built: (1) the original handoff's Setup cards (PL-08: Model, Mail/Calendar/Texts, Storage/Backups, Updates) name none; (2) the prototype's Settings sections (proposals, model, pair, feeds, system, spend; docs/design/reference/app-logic.js) have no such entry, and UI follows the prototype; (3) a reply in the owner's own words lands in the store the model reads, which AG-03 forbids for a secret. When built, follow Claude's own credential request: the agent asks for a key by name and host, a secure form takes the value, only the secrets file holds it, and the model sees only the name and whether it is set. Until then a tool needing one reads 'no secret named <name>'.
   Assumed: none needed by the scenarios. Reversible: yes.
   Blocks: MCP servers and scripts that need a key.
+  Amended (2026-12-13): The owner's MCP servers and `use` add_server are gone (G298); the shell's `secrets` list stands, so the gap stands for scripts and commands that need a key.
 
 - G083 — node: n.models — volatility: medium — last_reviewed: phase-5
   No output_config.effort or thinking parameter is sent, so the provider's default effort applies (medium on the current Opus). The spec picks no effort.
@@ -481,6 +503,7 @@ Decisions taken by default. Reviewed in batch at phase boundaries, never mid-bui
   Assumed: Refused whole (400) with nothing taken, so drift between the app and the server fails where it is sent (n.api D7). POST /v1/setup/texts reads its own body until the sign-in hand-over settles (G027). Reversible: yes (strictJSON/fieldsOnly in server/api/api.go).
   Blocks: nothing.
   Amended (2026-12-04): POST /v1/omi/state requires `charging` (true, false or null), so the Omi report needs the app and the server from the same release: an app from before the field is refused by a server that requires it, and an app sending it is refused by a server from before it. Either way the Omi page and the agent's omi skill show no Omi state until both are updated, the link taking the refusal silently (app/lib/link.dart postOmiState).
+  Amended (2026-12-13): The sign-in hand-over is gone (G304); POST /v1/setup/texts reads its own body, its cookies as an object or a pasted header (server/api/api.go cardFields). The Omi report's `charging` stands as amended.
 
 - G088 — node: n.api — volatility: medium — last_reviewed: phase-5
   The setup cards' and signed actions' field names live in two places: cardFields/adminFields in server/api/api.go and each handler in server/cmd/plebian and server/feeds.
@@ -698,6 +721,7 @@ Decisions taken by default. Reviewed in batch at phase boundaries, never mid-bui
   The search tool's live endpoint (html.duckduckgo.com, the DefaultSearch HTML results page) has no prefab row: its markup and any bot wall for a home address are met only at first run; A11 reads a fixture page.
   Assumed: the results page keeps its markup. Reversible: yes.
   Blocks: search at first run if the markup moved.
+  Amended (2026-12-13): A11 is retired (G310); `search` runs only in the weekly sweep's band (G298), so its live markup is met at the first sweep.
 
 - G127 — node: n.proof — volatility: low — last_reviewed: phase-5
   Every release-asset download in the workflows (restic, the speech models, the release's own fetches) retries 5 times on any error with curl's doubling backoff (about 31 s in all). The count is picked: GitHub's release CDN answered two demon jobs of one run with HTTP 618 at the same moment (demons run 46678055890), and an earlier demons job died at the speech models' fetch (run 46608388332); no published figure gives how long such an outage lasts.
@@ -734,6 +758,7 @@ Decisions taken by default. Reviewed in batch at phase boundaries, never mid-bui
   Google Calendar's steps to a calendar's secret iCal address are not pinned: support.google.com is unreachable from the build session. Claude on the box reads Google's own help at run time and relays it.
   Assumed: The box reaches Google's help pages. Reversible: Yes.
   Blocks: calendar.live on a box that cannot reach them. Closes when: A build session that reaches support.google.com pins the steps in PL-07 with their source.
+  Closed (2026-12-13): The calendar feed is gone, and the update removes its secret (G306).
 
 - G134 — node: n.ops — volatility: medium — last_reviewed: phase-5
   Unverified: whether Claude Code's `!` shell mode answers sudo's password prompt. The CHANGELOG suggests `!` for interactive commands and fixed `!` commands that read stdin, but sudo reads from /dev/tty. The skill sends the long install to a second SSH session in any case.
@@ -803,11 +828,13 @@ Decisions taken by default. Reviewed in batch at phase boundaries, never mid-bui
   RFC 5545 3.8.4.4's RANGE=THISANDFUTURE override moves its instance and every later one by the same offset and gives them its duration. The feed reads every RECURRENCE-ID entry as replacing only its own instance, so after a THISANDFUTURE change the later instances come due at the master's old times. No spec says the owner's feeds write RANGE. Google's secret iCal address is believed to split a series into a new UID instead (not verified on a live feed).
   Assumed: A RECURRENCE-ID entry replaces exactly one instance, whatever its RANGE. Reversible: Yes (entry.starts).
   Blocks: Entries from a producer that writes RANGE=THISANDFUTURE come due at their old times after the moved one.
+  Closed (2026-12-13): The calendar feed is gone, and the update removes its secret (G306).
 
 - G147 — node: n.feeds — volatility: low — last_reviewed: phase-5
   No spec says what identifies a mail account. The feed takes the IMAP address as the owner typed it (host:port) plus the user. The same mailbox reached under another address therefore counts as another account: its cursor restarts and every message lands again as new rows.
   Assumed: An account is its IMAP address as typed plus the user (Account.key). Reversible: Yes (Account.key).
   Blocks: Nothing, unless the owner retypes the server address of the same mailbox in Settings.
+  Closed (2026-12-13): The mail feed is gone, and the update removes its secret (G305, G306).
 
 - G148 — node: n.loop — volatility: medium — last_reviewed: phase-5
   TP-07's owner-side loop closings are not built. A question never closes on the owner's reply: TP-07 says it closes when the reply retraces it, or, if the reply is too short to retrace anything, when it is the newest one open. G022 assumes the reply closes it, but no code writes closed_turn on a question except the G120 release. The owner cannot dismiss a loop (no API), and a draft the owner turns down is not settled as failed.
@@ -884,6 +911,7 @@ Decisions taken by default. Reviewed in batch at phase boundaries, never mid-bui
   The grammar keeps every symbol in Go memory: after 20,000 mail landings (*G).Spell holds 12.9 of 16.5 MB in use (newLabel 6.2 MB cumulative, terminal 2.6 MB), so the process's peak heap grows with what has landed (19 MB at 90 days of mail, 43 MB at 365; tests/probes/imap heap profile, round 4 feeds run). TP names no bound for the index in memory.
   Assumed: Memory grows with distinct words and labels. Reversible: yes.
   Blocks: A Pi's memory after years of mail and talk. Closes when: a bound from TP, or symbols read from the store on demand.
+  Amended (2026-12-13): Mail is gone (G305, G306); the growth stands for talk, transcripts and texts, at a rate no measurement here has read.
 
 - G162 — node: n.feeds — volatility: medium — last_reviewed: phase-5
   A UIDVALIDITY change makes every message land again as new rows: Lander.Put keys by ext, and ext carries UIDVALIDITY. One option: on a new UIDVALIDITY, skip a message whose original sha256 already landed from the same account.
@@ -1049,6 +1077,7 @@ Decisions taken by default. Reviewed in batch at phase boundaries, never mid-bui
   A browser's held requests turned down are a failure outcome charged to no wording. Their call {"held":N} is the harness's: the word held and the draft's number, never the agent's words. The browse call that set them off is not blamed, because the browser's Draft hook (server/browser/guard.go Draft(ctx, group, reqs)) does not carry that call's turn and id. Better approach in one sentence: pass the browse call's turn and call id through the Draft hook and charge its wording.
   Assumed: The CUSUM still sees the owner's turn-down; no step's wording learns from it. Reversible: yes.
   Blocks: Blame for a browse task whose held requests the owner turns down.
+  Closed (2026-12-13): The agent's browser is gone: no path needs it, texts pair from pasted cookies (G304), and the update removes the browser's directories (G306), so no held request is turned down.
 
 - G192 — node: n.app — volatility: medium — last_reviewed: phase-5
   A draft event with state released (a draft the loop released past the question line, n.loop D48) is shown as pending: draftState in app/lib/ui/common.dart maps any state it does not name to (Kind.yellow, open, S.pending). A superseded draft (which emits no event) stays pending the same way. Better approach in one sentence: map released, like superseded, to a closed status with an existing word.
@@ -1062,6 +1091,7 @@ Decisions taken by default. Reviewed in batch at phase boundaries, never mid-bui
   Under TP-07's redo rule, suppose the owner leaves a draft waiting and then asks again in a way that leads the agent to call the same step with other arguments. The draft is settled as changed: a failure on the step's wording, which can drop the step's standing below the line a grant drew after the draft. A14's script now has its owner turn the pre-grant draft down ('not yet') before granting. Better approach in one sentence: none; this is what TP-07 specifies.
   Assumed: As specified. Reversible: yes.
   Blocks: a step's standing after an unanswered draft is redone.
+  Amended (2026-12-13): A14 is retired (G310) and the grant's surfaces are gone (G299); the redo rule, the standing rule and the grant stay on stub tools, so the reading stands for them.
 
 - G194 — node: n.loop — volatility: medium — last_reviewed: phase-5
   Reading of the idle gap (TP-04 Cache lifetimes, TP-05): the gap is wall time since the newest sheet's seal, which is the reply to the last request to read the strata breakpoints. The re-rank happens at the next exchange's opening, never on a timer, so idle time decides only when a re-rank happens, never what it shows (TP-T15).
@@ -1104,11 +1134,13 @@ Decisions taken by default. Reviewed in batch at phase boundaries, never mid-bui
   Residual of G162: mail rows landed before the content key (ext account/INBOX/UIDVALIDITY/UID: every store installed with v0.0.1-v0.0.4) are found only as the same row (heard.sha) from the same original. A rebuild that also changes a message's INTERNALDATE, or an update that changes how ParseMail reads it, lands that older message once more. Marked shortcut: in mail.go land. Closes when a migration rekeys those rows to account/INBOX/blob; that needs a migration number, and 13 and 14 are taken.
   Assumed: Servers keep INTERNALDATE across a rebuild (RFC 3501 2.3.1.1 rebuilds are rare). Reversible: yes.
   Blocks: a store from before this change whose server rebuilds INBOX and moves dates.
+  Closed (2026-12-13): The mail feed is gone, and the update removes its secret; rows already landed stay as they are and nothing lands them again (G305, G306).
 
 - G201 — node: n.feeds — volatility: medium — last_reviewed: phase-5
   Reading of RFC 5545 3.8.5.3 for all-day recurrences (review finding). 3.8.5.3 says a DTEND gives every instance 'the same exact duration'. When DTSTART and DTEND are both DATEs, the span is built as whole days on every instance, because a DATE has no time and no zone (3.3.4): the exact duration between two DATEs is days, which no clock change alters. So a weekly all-day entry whose instance crosses a clock change ends at local midnight. The other reading, n x 24 h exact for every instance, would end that instance at 23:00 or 01:00. A DATE-TIME DTEND stays exact. PL-07 states the built reading and cites 3.3.4 and 3.6.1.
   Assumed: A span between two DATE values is a whole number of calendar days. Reversible: yes.
   Blocks: nothing.
+  Closed (2026-12-13): The calendar feed is gone, and the update removes its secret (G306).
 
 - G202 — node: n.loop — volatility: medium — last_reviewed: phase-5
   A superseded draft emits no event: makeDraft (server/loop/exchange.go) runs UPDATE drafts SET state='superseded' without an emit. The app's thread therefore keeps the earlier draft as waiting (yellow, Pending), even though the app now maps superseded to a closed status. Better approach in one sentence: emit {draft_id, state: superseded} for each draft makeDraft supersedes, as the question line does for released.
@@ -1208,6 +1240,7 @@ Decisions taken by default. Reviewed in batch at phase boundaries, never mid-bui
   Assumed: An undriven red plus the per-check positive (n.proof D25) is enough to show a prohibition can fail. Reversible: yes.
   Blocks: nothing.
   Amended (2026-12-04): 61 of 127 sites hold undriven reds alone. A02/grant_needs_signature is no longer a site: A02 held only its refusal, and A14's bearer_grant_refused and signed_grant_accepted hold both halves of that clause. A19's tool_call_ran and exchange_completed hold driven reds from TestA19StandIn, the model fixture standing in for the provider (n.proof D87); A19/provider_detected holds its undriven red alone.
+  Amended (2026-12-13): A10/declined_sends_nothing and A10/google_password_nowhere are gone with A10's re-grounding, and A14's sites with A14 (G310); A13/none_opened_before and A16/not_rerun stand.
 
 - G221 — node: n.proof — volatility: medium — last_reviewed: phase-5
   The CI reds of the workflow rows added on 2026-12-03 are unseen until those workflows run on a push: demons.yml's n.loop-D19, n.ops-D60, n.proof-D41 (TestA17 and TestA20) and n.proof-D42, app.yml's n.firmware-D12, probes.yml's s3demon step (n.proof D31). Each went red on the build host, except D12, whose host red is of 2026-12-02 (the build session has no Flutter).
@@ -1346,6 +1379,7 @@ Decisions taken by default. Reviewed in batch at phase boundaries, never mid-bui
   A unit test's fixed sleep stays where it only gives wrong behaviour time to show (the watch's 100 ms and 30 ms, the browser guard's 700, 500 and 300 ms, TestMechanicRunsOnceOnBranch's 400 ms before its restart check): under load such a check is weaker, never red, and the mechanic's may run before the second run has started. The arm64 red of TestOmiQuietFromStreams (L0366) was reproduced from a delay put in the watch's path, not from load on the build's box, so the 200 greens under that delay are the evidence the wait holds on the runner. tests/feeds keeps its own `until` beside kit.Until: moving it shifts the lines some twenty negative_checks of n.feeds quote. A demon whose kill test now waits fails after its suite's 10 s, not at once. Better approach in one sentence: the watch, the guard and the mechanic each signal when they are idle, so a test waits for idleness and asserts the negative with no window.
   Assumed: A negative that load weakens is still seen red on an unloaded run, which every demon's negative_check records. Reversible: yes.
   Blocks: nothing a scenario names.
+  Amended (2026-12-13): The browser guard's sleeps are gone with the agent's browser (G304); the watch's and the mechanic's stand.
 
 - G246 — node: n.underlay — volatility: medium — last_reviewed: phase-5
   Found by the final check of 31a2b4f, the commit v0.0.6 is built from, and not built before it. Find's filter of the rows a newer reading covers is an uncorrelated `id NOT IN (SELECT covers …)`, which reads all of heard_covers on every call: with a million heard rows, every second one a newer reading of the one before, a lookup bounded to one second read 1680 pages against 9 at a thousand (bound 18); newer readings come from naming a voice and from a feed's edits. The bounded-lookup clause says so and holds of a store with none. No lookup test holds the covers filter, the source filter, a speaker's match or the words' case: a mutant of each passes every test, the code being right (a differential test of 306,456 lookups against a plain filter found no row wrong). Forcing INDEXED BY on an unbounded lookup also passes every test. Better approach in one sentence: the filter correlated, `NOT EXISTS (SELECT 1 FROM heard c WHERE c.covers=heard.id)`, one probe of heard_covers per row in range, the flat test's filler given covers, and a lookup test over several sources with a covered row and a mixed-case speaker.
@@ -1472,12 +1506,14 @@ Decisions taken by default. Reviewed in batch at phase boundaries, never mid-bui
   tools.Transport (fetch, search, the owner's MCP servers, the calendar feed) sets no proxy, so HTTP_PROXY and HTTPS_PROXY in the server's environment are ignored: a proxy dials on the client's behalf, where the connect-time DevTools check cannot see the address (net/http's ProxyFromEnvironment sends 0.0.0.0 and names that resolve to loopback to the proxy).
   Assumed: the owner's box reaches the web directly (the systemd user unit sets no proxy). Reversible: yes (a proxy could be allowed for hosts the check resolves first).
   Blocks: a box that can reach the web only through a proxy.
+  Amended (2026-12-13): tools.Transport carries the sweep's `fetch` and `search` alone (G298); the owner's MCP servers and the calendar feed are gone (G306), and so is the DevTools port; it still sets no proxy (server/tools/builtin.go), since a proxy would dial where the connect-time public-address check cannot see.
 
 - G267 — node: n.browser — volatility: medium — last_reviewed: phase-5
   Playwright MCP 0.0.86 bounds every host path its tools take (browser_file_upload, browser_drop, a filename to save to) to its working directory when the client names no roots (coreBundle.js checkFile, initializeServer; tools.ConnectMCP names none), and refuses file: URLs in browser_navigate and browser_tabs; Chromium refuses a page's own navigation to a file: URL. Box.Start runs it in a directory made empty for it, os.MkdirTemp(Box.Work, "playwright-mcp-") with Work the root's run/ (as backup's restore makes its temporary directory there), and removes it when the browser closes; the prefix and the place were picked. Before this the directory was the server's own, its home under its systemd user unit, holding plebian.service: the band could upload from there and save into it (tests/browser/files_test.go; n.browser D14 to D16). A server killed while the browser is open leaves that directory, with the snapshots and console logs saved into it, in run/; the next band cannot reach it. Playwright MCP inherits the server's environment, PLAYWRIGHT_MCP_ALLOW_UNRESTRICTED_FILE_ACCESS included were it set there; the agent's input sets no environment.
   Assumed: nothing of the server's is put into that directory, and the server's unit sets no PLAYWRIGHT_MCP_ variable. Reversible: yes.
   Blocks: nothing.
   Amended (2026-12-04): downloads no longer land in that directory: the guard sets every context's download behaviour (allowAndName into the profile's Downloads folder) before its pages run, overriding the behaviour Playwright MCP sets on contexts it makes (<working directory>/.playwright-mcp/traces and a saved copy .playwright-mcp/<name>), and puts each into the tools' outside folder (n.browser D17 to D20; G269).
+  Closed (2026-12-13): The agent's browser is gone: no path needs it, texts pair from pasted cookies (G304), and the update removes the browser's directories (G306), and with it Playwright MCP.
 
 - G268 — node: n.proof — volatility: low — last_reviewed: phase-5
   A negative_check quotes its red as the run printed it: its <file>_test.go:<line> is the line as numbered in the tree, or the mutated copy, of its dated run, and later edits of the test file move the failure call without the record following (at a79f8de, 271 of 749 such citations no longer land on a failure call; each spot-checked message still stands in its file at another line). check.py holds that a negative_check exists and reads "seen red", and holds no line.
@@ -1488,6 +1524,7 @@ Decisions taken by default. Reviewed in batch at phase boundaries, never mid-bui
   A download the guard puts is read whole into the server's memory and sent to the runner in one put job; the runner's wire (tools.Client.Do's json.Encoder, tools.Runner.Serve's json.Decoder) has no frame or body limit, and no spec names one. MaxDownload (server/browser/download.go, marked shortcut) is 64 MiB, picked: the ceiling the code already sets on a body read whole into memory (server/models/wire.go maxBody, server/feeds/calendar.go and server/ops/brief.go ReadAllLimit, server/firmware/firmware.go). It bounds one browser session, from the guard's Watch to the browser's close: one running sum (Guard.used) holds the bytes of the downloads kept and still arriving, each at the largest of its received and announced bytes heard; a download whose Browser.downloadProgress takes the sum past MaxDownload is canceled as it arrives (Browser.cancelDownload), and a completed one that would take it past is not kept, so one check bounds one download and the session alike; a canceled download stays in the sum, growing as it is heard to and not canceled again, until Chromium says its end (Chromium answers a cancel before it stops writing), and a download not kept gives its bytes back at its end; the reading says why a download was not kept. So the outside folder takes at most 64 MiB per session, whatever the page does: one page that set off 572 downloads of 16 MiB each, without a click, left 50331672 bytes (TestBrowseDownloadsSessionBound). The profile's Downloads folder holds at most what Chromium writes between two progress events past the bound (94 to 100 MiB of a stream sent at 100 MiB/s on loopback, TestBrowseDownloadsBounded), and the browser's copy of a download is removed once read for the put. The guard reads and puts one download at a time. A step waits for the task's downloads still arriving (every one begun since the task started) no longer than Playwright MCP waits for the responses to an action's requests when none is a navigation (5 s: waitForCompletion, @playwright/mcp 0.0.86 coreBundle.js:66336), and names those still arriving; the task's end cancels what still arrives and waits as long again for the ends Chromium says; a download Chromium completed is put whatever a later cancel says. A page-chosen name longer than the file system takes is refused by the runner's put with a reading, not shortened. A download set off while no browse task runs is put, while the browser stays open, and read by no task. What a released draft's request is answered with is read by nothing: browser_send closes the browser as Release returns, and the last live view closes it as it ends, unless a task, a live view or another held draft keeps it open; a download that answer sets off, or one still arriving then, is put only if it ends before the browser closes (the second review's probe: of 7 released POSTs answered with an attachment, 2 put and 5 lost). Nothing prunes the outside folder: sessions add to it, each within the bound.
   Assumed: no download the owner needs is over 64 MiB, and no session's downloads together are; a released request's answer is read by the site's effect alone, never by a download; Chromium keeps answering a cancel of a completed download with no event after it, and naming a download in progress <guid>.crdownload, as seen once in a test that was not kept (no probe under tests/probes/browser holds a download; prefab row 3 says which committed test shows which fact). Reversible: yes (one constant; upgrade: hand the runner the open file over its socket and drop the bound; for a released request, a wait for its answer and its downloads in browser_send before the browser closes).
   Blocks: a download over 64 MiB, or one that would take a browser session's downloads past 64 MiB; one that takes longer than the task that set it off; a download a released draft's request sets off, or one still arriving when the last live view closes.
+  Closed (2026-12-13): The agent's browser is gone: no path needs it, texts pair from pasted cookies (G304), and the update removes the browser's directories (G306), so no download is put.
 
 - G270 — node: n.tools — volatility: low — last_reviewed: phase-5
   ship() (server/tools/library.go) writes the release's skills through plain paths: with library/ itself a symlink a run left there, it lays them, and removes folders of the same names, under the link's target. The library's read goes through one root and refuses a library folder that is a symlink, so the band then has no skills until the link is removed.
@@ -1504,11 +1541,13 @@ Decisions taken by default. Reviewed in batch at phase boundaries, never mid-bui
   The live view's reopening of the agent's page (n.browser D31–D33) has these limits. It holds the box's lock until the page has loaded or the view's request ends, so a browse task's start, browser_send and the loop's unheld path wait on it (seen in a probe not kept: a remembered page whose image never answers held Box.Guard for the 3 s until the client left, after which the browser closed and a new start succeeded; the app's dial sets no connect timeout). It GETs the kept address as it was, query and fragment included, so a one-time GET link is fetched a second time, and a page reached by a POST opens as a GET of its address. The address kept is the last http or https one a close read: a browser that closes on a blank or error page keeps the older address. While a sign-in's view holds a browser it started, the agent's live view shows a blank page. A restart of the server forgets the address (Box.last, marked shortcut).
   Assumed: pages reach their load event; the last web page the agent's browser stood on is the one the owner wants; a second GET of an address is a read (the guard's rule, D12). Reversible: yes (the reopening outside the lock behind a starting state; the address in the store).
   Blocks: nothing.
+  Closed (2026-12-13): The agent's browser is gone: no path needs it, texts pair from pasted cookies (G304), and the update removes the browser's directories (G306), and with it the live view.
 
 - G273 — node: n.browser — volatility: low — last_reviewed: phase-5
   A browse task counts itself busy in a second hold of the box's lock after Box.Start returns (Browse.Run), so a StopIfIdle from elsewhere between the two (a live view closing, a released draft's send returning, a reopening that failed) closes the browser under the task before its first step. Read in the code, not seen in a run.
   Assumed: the task's first step then fails and is a failed step like any other (A04: a redline, the repeat held once). Reversible: yes (the task counted busy inside the start's own hold).
   Blocks: nothing.
+  Closed (2026-12-13): The agent's browser is gone: no path needs it, texts pair from pasted cookies (G304), and the update removes the browser's directories (G306), so no browse task starts.
 
 - G274 — node: n.browser — volatility: high — last_reviewed: phase-5
   The browser closes by a kill of its process group (Chrome.Close), and Chromium writes its cookie store to disk only now and then. Seen once, by the builder of D31–D33 in a test not kept and not run again by its verifier: the cookies a sign-in in the live view set (one with no Expires, one with Max-Age) were gone when the next start opened the same profile at once, and both were there when it opened 35 s later. So a sign-in the owner makes in the live view and leaves within that time is lost at the browser's idle stop, and AG-04's "the profile keeps its sign-ins on disk" and PL-09's "sign-ins persist there" hold only for cookies older than Chromium's last write.
@@ -1520,21 +1559,25 @@ Decisions taken by default. Reviewed in batch at phase boundaries, never mid-bui
   A server run concludes success while a scenario fails: its gate holds the proof's tests and A01–A03 (constitution), the acceptance jobs succeed whatever their scenarios say, and the status job prints each scenario's state and fails on none. A12 was fail on both architectures in the runs of five candidates (47264753751 on a79f8de, 47270217785 on 6ec4949, 47276358508 on 0dda19a, 47287183857 on 7c87145, 47293354878 on d44087e), four of which concluded success and were read as green; the release check refused the ask (status.py check: DISAGREE A12, n.proof D49), so nothing was released on them.
   Assumed: the release check is what holds a release to its scenarios; a candidate's states are read with status.py show after its run, not from its conclusion. Reversible: yes (the status job failing on a scenario the committed Status table gives pass and the run gives fail).
   Blocks: nothing.
+  Amended (2026-12-13): A12 is retired (G310); the status job and the release check stand as described.
 
 - G276 — node: n.browser — volatility: high — last_reviewed: phase-5
   Session cookies are kept by Chromium's --restore-last-session, whose tab restore is defeated by removing the profile's Default/Sessions and Default/Sessions_Encrypted before each start: file names seen on Chromium 158 amd64 in a test, not documented, read from no source (the build's proxy refused Chromium's source and the protocol's pages). If a Chromium names them otherwise, its start restores the last tabs and TestStartRestoresNothing goes red. CloseWait (10 s) bounds the clean exit and, again, the group's exit after a kill: the 10 s was picked at f56821e for the wait after the kill, from no source, and StopIfIdle can now hold the box's lock up to PageInfoWait + 2×CloseWait (about 21 s seen) for a Chromium that does not answer.
   Assumed: the release's bundle (Playwright's Chromium for amd64 and arm64) names those files the same (CI runs the test on both); a Chromium that exits when asked does so in well under 10 s (63–94 ms over 12 closes here). Reversible: yes (the box keeping the default context's session cookies itself over Storage.getCookies and setCookies, in a file of the profile's directory).
   Blocks: nothing.
+  Closed (2026-12-13): The agent's browser is gone: no path needs it, texts pair from pasted cookies (G304), and the update removes the browser's directories (G306), so no Chromium restores a session.
 
 - G277 — node: n.browser — volatility: medium — last_reviewed: phase-5
   A stop of the server (its shutdown closes nothing of the box, and systemd sends SIGTERM to the unit's whole control group, Chromium included) or the kill of a Chromium that has not exited within CloseWait closes the browser without Browser.close, so what a site set shortly before it is lost. Seen in the verifier's test, Chromium 158 amd64: everything set just before a group SIGTERM was gone at the next start, and all of it was kept when the SIGTERM came 40 s after the set.
   Assumed: the browser is rarely open at a server stop (a task, a live view or a held draft at an update or a reboot). Reversible: yes (KillMode=mixed in the unit, and the server closing the box through Chrome.Close on its shutdown, within the unit's stop timeout).
   Blocks: nothing.
+  Closed (2026-12-13): The agent's browser is gone: no path needs it, texts pair from pasted cookies (G304), and the update removes the browser's directories (G306), so a server stop closes no Chromium.
 
 - G278 — node: n.loop — volatility: medium — last_reviewed: phase-5
   TP-08's sleep pass refits "the owner's usual time to answer the agent", and the Parameter schedule's "Stop window · lead" row says "Fit by the sleep pass". That fit is not built. Loop.window and Loop.Usual return the cold start's prior, core.Defaults.UsualGap (one minute), for every owner and every store. It feeds a standing step's stop window, a kept order's lead, the models' retry window, the calendar fetch's pacing and due window, mail's and texts' retries and the ops brief's poll; none of them reads the usual gap's fit, which can learn 0 (G197). The calendar's due window uses the prior's minute where the "Stop window · lead" row says a calendar entry comes due at the reminder set on it until the fit exists (server/feeds/calendar.go). No kill test holds the models' retry window apart from the whole window reading the fit (n.loop D110).
   Assumed: the prior until the fit is built; the fit would be the median gap from an agent reply's turn to the owner's next message, past ColdStart samples, in a settings row the sleep pass writes. Reversible: yes.
   Blocks: TP-08's refit of the owner's time to answer, on n.loop, n.models, n.feeds and n.ops.
+  Amended (2026-12-13): The calendar fetch's pacing and due window and mail's retries are gone (G306); the prior still feeds a standing step's stop window (stub tools, G299), a kept order's lead, the models' retry window, texts' retries and the ops brief's poll.
 
 - G279 — node: n.app — volatility: medium — last_reviewed: phase-5
   On the dock the level the Omi sends is the firmware's own: the last level read off the dock, held, or after a start on the dock the charging curve's reading of the voltage under charge (omi@2fd0a9d omi/firmware/omi/src/battery.c battery_soc_policy). Neither is the charge left (issue 3: 100, then 66, for a nearly flat pendant). The Omi page reads `live · charging` and draws no Battery row while the Omi charges; Battery returns with the first level off the dock. Not taken: the number beside charging, or in half ink as a secondary value.
@@ -1721,4 +1764,9 @@ Decisions taken by default. Reviewed in batch at phase boundaries, never mid-bui
 - G314 — node: n.app — volatility: medium — last_reviewed: phase-6
   The box and the phone update separately, so for a while one is ahead of the other.
   Assumed: either order works for everything that remains: the server lists the setup cards, a route that is gone answers as any unknown route, and new event fields are additions an older app ignores. The older app's mail, calendar and browser surfaces show nothing. Reversible: yes.
+  Blocks: nothing.
+
+- G315 — node: n.proof — volatility: low — last_reviewed: phase-6
+  The probes workflow's in-use job keeps `timeout-minutes: 120`, whose only ground was the mail probe (a year of mail landed twice); that probe is gone.
+  Assumed: the number stays until a probes run of the remaining in-use probes gives their durations to fit it from. Reversible: yes (one line of probes.yml).
   Blocks: nothing.

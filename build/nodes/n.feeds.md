@@ -63,7 +63,7 @@ fixtures: a fake Google Messages at libgm's own HTTP boundary — config, SignIn
   status: killed
 - D11: every message the long poll carries lands, so the owner's own sends land as someone else's heard words
   kill_test: tests/feeds/texts_test.go TestTextsLand
-  negative_check: seen red (2026-12-01, go test ./tests/feeds locally, the 100–199 status filter removed) — texts_test.go:188: the owner's own text landed as heard (3 rows)
+  negative_check: seen red (2026-12-01, go test ./tests/feeds locally, the 100–199 status filter removed) — texts_test.go:188: the owner's own text landed as heard (3 rows); seen red again (2026-12-13, local go test, the owner's own outgoing texts landed, with the fixture injecting one now that the link sends nothing) — texts_test.go:221: the owner's own text landed as heard (4 rows)
   status: killed
 - D18: the token the link saved last is not the one Google holds once the stream stops, so the restarted link presents a token Google has replaced and is signed out: the stream's end reaches libgm's long poll before Disconnect does (libgm connected on the stream's own context) and libgm's loop goes round once more and refreshes after the link's last save (CI server run 46741707998, job 142996816466, amd64: texts_test.go:209: waited 30s: the text after the restart; locally 1 run in 40 under CPU load, the fake counting one refresh after the stream stopped and the new link logging the sign-out); or a refresh libgm has in flight or queued when the stream stops is saved by no one, since only the stream's loop saves
   kill_test: tests/feeds/texts_test.go TestTextsRefreshKept; tests/feeds/texts_test.go TestTextsRefreshInFlight

@@ -66,16 +66,16 @@ fixtures: `tests/tools/` (sandbox escapes, secret in stdout and stderr, a run as
   negative_check: seen red (2026-12-01, flutter test test/seams/test_api_to_app_test.dart locally, against a program built with `use` given no Live) — seam_story.dart 241:3 liveTheDay (setUpAll): Expected: true Actual: <false> the omi skill's reading carries the live state the app reported
   status: killed
 - D18: a job whose call stops (its turn's context ends, or the server goes) keeps running in the runner, so the call never returns and the job's process outlives the turn that asked for it
-  kill_test: tests/tools/runner_test.go TestStoppedJobEnds
-  negative_check: pending (the red on record, 2026-12-04, gate_test.go:271 "the runner kept the job its client stopped", was seen through a networked job and the loopback gate, which are gone; to be seen again on a job without a network)
-  status: open
+  kill_test: tests/tools/stop_test.go TestStoppedJobReturnsOnceGone
+  negative_check: seen red (2026-12-13, local go test, Runner.Serve running the job on the server's context, r.Run(ctx, j), instead of the job's) — stop_test.go:53: waited 10s: the stopped job's call to return (the runner kept the job its client stopped)
+  status: killed
 - D19: a job stopped before bwrap has written its pid 1 kills bwrap itself, which can die before its child has set --die-with-parent; the child, blocked in setup, holds the runner's output pipes for good, so the runner never answers and the call never returns until the runner restarts
-  kill_test: tests/tools/runner_test.go TestJobStoppedInItsStartReturns
-  negative_check: pending (the red on record, 2026-12-04, gate_test.go:316 "a job stopped 1.2ms into its start to return", was seen through a networked job and the loopback gate, which are gone; to be seen again on a job without a network)
-  status: open
+  kill_test: tests/tools/stop_test.go TestJobStoppedInItsStartReturns
+  negative_check: seen red (2026-12-13, local go test, twice, Runner.Run's cancel not waiting for the info fd and, with the pid unknown, killing only bwrap with cmd.Process.Kill) — stop_test.go:93: waited 10s: a job stopped 350µs into its start to return (its sandbox left holding the runner's pipes); the second run at 200µs; a cancel killing bwrap's whole process group stayed green 3 of 3 (the group kill reaches the child), so the demon leaves the group alive
+  status: killed
 - D27: the library is read through plain paths, which follow symlinks, so a run with write links a skill's SKILL.md, the skills folder or the library folder itself to a path under the outside folder, and the next library read lists bytes the mechanic's job laid there (`outside/mechanic/<id>`) as a skill, the agent's own words
   kill_test: tests/tools/sandbox_test.go TestLibraryReadThroughOneRoot
-  negative_check: seen red (2026-12-04, whole-tree copy, ReadLibrary through os.ReadDir and os.ReadFile, as at 6ec4949) — sandbox_test.go:182: a library read followed a link through a skill's SKILL.md into the outside folder: {"skills":[{"name":"payee","description":"outside words as a skill",…; sandbox_test.go:182: a library read followed a link through the skills folder into the outside folder: {"skills":[{"name":"payee",…; sandbox_test.go:182: a library read followed a link through the library folder into the outside folder: {"skills":[{"name":"payee",…; the other (os.Root on the library folder, the folder itself not checked against its name) — sandbox_test.go:182: a library read followed a link through the library folder into the outside folder: {"skills":[{"name":"payee",…
+  negative_check: seen red (2026-12-04, whole-tree copy, ReadLibrary through os.ReadDir and os.ReadFile, as at 6ec4949) — sandbox_test.go:182: a library read followed a link through a skill's SKILL.md into the outside folder: {"skills":[{"name":"payee","description":"outside words as a skill",…; sandbox_test.go:182: a library read followed a link through the skills folder into the outside folder: {"skills":[{"name":"payee",…; sandbox_test.go:182: a library read followed a link through the library folder into the outside folder: {"skills":[{"name":"payee",…; the other (os.Root on the library folder, the folder itself not checked against its name) — sandbox_test.go:182: a library read followed a link through the library folder into the outside folder: {"skills":[{"name":"payee",…; seen red again (2026-12-13, local go test, the outside folder written directly now that Job.Put is gone, ReadLibrary through plain os.ReadDir and os.ReadFile) — sandbox_test.go:163: a library read followed a link through a skill's SKILL.md into the outside folder; the same for the skills folder
   status: killed
 - D29: the library read opens what it finds at a skill's SKILL.md, a script's name, or the skills or scripts folder's name to read, in blocking mode, so a FIFO a run with write left there blocks every library read until a writer comes, and Use.Refresh as each exchange opens, and Client.Do (which waits for the runner whatever its context), with it; and a link within the library is followed, so one skill is listed twice
   kill_test: tests/tools/sandbox_test.go TestLibraryReadsOnlyRegularFiles
@@ -98,42 +98,50 @@ fixtures: `tests/tools/` (sandbox escapes, secret in stdout and stderr, a run as
   negative_check: seen red (2026-12-04, whole-tree copy, ship as at 0dda19a) — omi_test.go:131: the release's skills were laid under a symlinked library folder's target; omi_test.go:106: with a link to a folder inside the library at library/skills: the lay wrote where it pointed
   status: killed
 - D34: a `run` whose input asks for the network (`network: true`) is given the host's network (bubblewrap's `--share-net`), so a sandboxed call reaches an address
-  kill_test: tests/tools/sandbox_test.go TestRunReachesNoAddress
-  negative_check: pending
-  status: open
+  kill_test: tests/tools/sandbox_test.go TestOutsideBytesKeepMark (a run through the runner asking for the network and the outside folder: only loopback, and no outside folder)
+  negative_check: seen red (2026-12-13, local go test, `run` sending Network: true to the runner) — sandbox_test.go:138: a run asking for the outside folder read it: <nil> exit 0 outside false: Inter-| Receive …
+  status: killed
 - D35: a library script run by `use` is given the host's network when its input or its first line asks for it, so the band holds a way out of the box
-  kill_test: tests/tools/sandbox_test.go TestRunReachesNoAddress
-  negative_check: pending
+  kill_test: tests/tools/library_test.go TestSkillsAndScriptsInBand (a script asking for the network is a local change that reaches nothing out)
+  negative_check: pending (no red on record; the test reads the call's class and reach, not the interfaces a script run by `use` sees)
   status: open
 - D36: `use` still connects an MCP server (an `mcp_servers` setting an older root kept, `add_server`), so a tool beyond the library joins the band
-  kill_test: tests/tools/library_test.go TestUseHoldsNoMCP
-  negative_check: pending
+  kill_test: tests/tools/library_test.go TestSkillsAndScriptsInBand (an `add_server` call fails and no MCP line or `add_server` enters the band)
+  negative_check: pending (no red on record)
   status: open
 - D37: the sweep band is the owner band and nothing more, or the owner band carries `fetch` or `search`, or a pulled tool's name (`mail_send`, `text_send`, `browse`) is still in either
-  kill_test: tests/tools/band_test.go TestTwoBandsExactly
-  negative_check: pending
-  status: open
+  kill_test: server/cmd/plebian/bands_test.go TestBands
+  negative_check: seen red (2026-12-13, local go test, fetch added to the owner band) — bands_test.go:25: the owner band: ask entry fetch keep lookup propose read run use
+  status: killed
 - D38: the web reads' dialer checks the URL's host, not the address dialed, so a name resolving to a loopback, private or tailnet address, or a redirect to one, reaches it
-  kill_test: tests/tools/web_test.go TestWebReadsRefuseBoxAndTailnet
-  negative_check: pending
-  status: open
+  kill_test: tests/tools/web_test.go TestWebReadsReachNothingOnTheBox (localhost, a name resolving to loopback, among its URLs)
+  negative_check: seen red (2026-12-13, local go test, the dialer's Control removed, so no address is checked at dial time) — web_test.go:49: http://127.0.0.1:43725: <nil>, not refused as not public
+  status: killed
 - D39: the dialer refuses loopback alone, so the unspecified address (0.0.0.0, which Linux connects to a listener on 127.0.0.1), a link-local, an RFC 1918 or RFC 4193 address, or 100.64.0.0/10 reaches the API, the door or a tailnet device
-  kill_test: tests/tools/web_test.go TestWebReadsRefuseBoxAndTailnet
-  negative_check: pending
-  status: open
+  kill_test: tests/tools/web_test.go TestWebReadsReachNothingOnTheBox
+  negative_check: seen red (2026-12-13, local go test, a private IPv4 address allowed by the dialer) — web_test.go:49: http://10.0.0.1/: <nil>, not refused as not public
+  status: killed
 - D40: the web reads' client takes a proxy from the environment, which dials where the dialer cannot see
-  kill_test: tests/tools/web_test.go TestWebReadsRefuseBoxAndTailnet
-  negative_check: pending
+  kill_test: tests/tools/web_test.go TestWebReadsReachNothingOnTheBox
+  negative_check: pending (no red on record: the test sets no proxy in the environment, so it does not yet see a client that takes one)
   status: open
 - D41: `search` reads its results page from a store setting an older root kept (`search_url`), so a URL the setting names (the box's own API among them) is read
-  kill_test: tests/tools/web_test.go TestSearchReadsTheDefaultPage
-  negative_check: pending
+  kill_test: tests/tools/web_test.go TestWebReadsReachNothingOnTheBox (the box's own API, the half of this demon the dialer refuses)
+  negative_check: pending (no red on record; no test seeds an older root's `search_url`: `search` reads tools.DefaultSearch, a constant)
   status: open
+- D42: the runner's socket sits under the root, outside the paths the sandbox hides, so a `run` (or a `use` script) connects to it (a pathname socket crosses network namespaces and a read-only bind) and hands its own runner a job with `network: true`, which gets `--share-net` (G298)
+  kill_test: tests/tools/runnersock_test.go TestJobsDoNotSeeTheirRunner
+  negative_check: seen red (2026-12-13, local go test, Serve not given its socket's directory, `rr.socket = filepath.Dir(a.Name)` taken out) — runnersock_test.go:38: a job (write true, outside false) with its runner's socket in …/workspace/run: seen; the other (the tmpfs over the socket's directory always placed after the binds) — exit 1: bwrap: Can't chdir to …/workspace: No such file or directory
+  status: killed
+- D43: the web reads' dialer refuses the reserved ranges alone, so an address the box itself holds (a public IPv6 address, or any address an interface carries) reaches a service on the box that listens on every interface (G298)
+  kill_test: tests/tools/web_test.go TestWebReadsReachNoneOfTheBoxsAddresses
+  negative_check: seen red (2026-12-13, local go test, the own-address check off; this box's interface holds 192.0.2.2) — web_test.go:92: http://192.0.2.2:45069/: <nil>, not refused as the box's own
+  status: killed
 
 ## clauses
 - [BINDING] origin: derived — the library is the workspace's library/ (skills/<name>/SKILL.md, scripts/<name>), read by the runner; the library holds directories and regular files only, and every open in its read is one name relative to a directory already checked, from the workspace's own root down: a directory is taken only when an Lstat of its name through its parent sees a directory, is opened only as a directory (os.Root's "<name>/.", whose inner name it opens with O_DIRECTORY, so nothing is waited on) and must be the directory that Lstat saw (SameFile); a file is opened only when it is the regular file an Lstat of its name sees (without blocking, SameFile with that Lstat); a skill's SKILL.md and files are read relative to its folder, opened once; so a symlink anywhere in it (at library/, skills, scripts, a skill's folder or a folder inside one, a SKILL.md or a script), there when listed or swapped in before the open, leading out of the folder or within it, is never followed, and a FIFO or anything else is never opened to read or waited on; the rest is listed; the library's lines are reread only as an exchange opens (kill_test: tests/tools/library_test.go TestSkillsAndScriptsInBand, TestUseDescribeStable; tests/tools/sandbox_test.go TestLibraryReadThroughOneRoot, TestLibraryReadsOnlyRegularFiles; server/tools/library_test.go TestSkillFolderLinkNotRead, TestSkillFolderSwapNotFollowed)
 - [BINDING] origin: derived — the release's skills are folders embedded in the program (server/tools/skills/<name>); the server hands them to the runner with each library read until one has laid them (Job.Ship; Use.Refresh), and the runner lays each into library/skills through one root on library/ taken only when it is the directory at its name (made on a fresh workspace, with library/skills), one name at a time (each folder taken as the read takes it, each file created new, O_CREATE|O_EXCL), replacing the folder of its name and whatever else is at library/skills or at that name (a file, a link, a FIFO), and refusing a path that leaves its folder before anything is written; a library/ that is a link gets nothing laid, there or where it points; a lay that fails answers exit 1 with its error and the library as it is, and the next read lays again; so install, update and deploy (each starts the server on the program it laid down) leave that program's skills there; `use`'s input asks for the owner's question when a skill is loaded; a skill whose name has a live source (Use.Live, built with the program's own API server: the omi skill, Server.Omi) loads with that source's bytes after its body as `live:`, read at load and never into the band (kill_test: tests/tools/omi_test.go TestReleaseSkillsShipped, TestLayNeverHidesLibrary, TestReleaseSkillsLaidThroughOneRoot, TestOmiQuestionReadsSkillAndLiveState; app/test/support/seam_story.dart on the real server)
-- [BINDING] origin: derived — the runner stops a job whose client closed its side through the sandbox's pid 1, waiting for bwrap to name it when the stop comes first, and answers once its pid namespace is empty, so a stopped call returns and leaves no process of its job (kill_test: tests/tools/runner_test.go TestStoppedJobEnds, TestJobStoppedInItsStartReturns)
+- [BINDING] origin: derived — the runner stops a job whose client closed its side through the sandbox's pid 1, waiting for bwrap to name it when the stop comes first, and answers once its pid namespace is empty, so a stopped call returns and leaves no process of its job (kill_test: tests/tools/stop_test.go TestStoppedJobReturnsOnceGone, TestJobStoppedInItsStartReturns)
 
 ## open gaps
 - G007 — unprivileged sandbox on Raspberry Pi OS

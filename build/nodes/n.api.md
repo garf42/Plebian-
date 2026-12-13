@@ -39,6 +39,10 @@ fixtures: `tests/api/`; scenarios A02, A03, A21, A25, A26, A28
 - MR-2: change the owner's time zone ⇒ only page cut points move
 
 ## demons
+- D1: an admin action (approve, skip, deploy) is taken with a bearer token alone, or with a signature from a key no paired device holds
+  kill_test: tests/api/admin_sig_test.go TestAdminRequiresSignature
+  negative_check: seen red (2026-12-13, local go test, the signature check skipped) — admin_sig_test.go:68: a deploy signed by another key answered 200 and ran [deploy]
+  status: killed
 - D2: listens on every interface
   kill_test: tests/acceptance A01 (tests/demons/n.api-D2.patch)
   negative_check: seen red (2026-11-27, demons run 45982484950) — listens_localhost_only: listens on *:44049

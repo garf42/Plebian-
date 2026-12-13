@@ -168,8 +168,8 @@ fixtures: `tests/underlay/` scripted moments (two spoken answers, an overheard g
   negative_check: seen red (2026-12-03, local amd64 go test -overlay on wf/r11-lookup): fold returning -1 for U+FFFD — lookup_test.go:140: 104 of 3080 lookups found wrong, the first: [words "\xff" who "" source "" from 00:00:00: found [1 3 18 4 10 14 5 15 20 13 8 16 7 9 6 19 12 17 21 11], want [16 19 17] …]; fold returning '?' for U+FFFD — lookup_test.go:140: 35 of 3080 lookups found wrong, the first: [words "" who "bad?name" source "" from 00:00:00: found [20], want [] …]; fold_test.go:52: 1 wrong, the first: [U+003F and U+FFFD fold alike ("?"), unconnected by the mappings]; fold mapping `strings.ToValidUTF8(s, "\uFFFD")`, a run of invalid bytes one U+FFFD — lookup_test.go:140: 12 of 3080 lookups found wrong, the first: [words "\xff\xfe" who "" source "" from 00:00:00: found [16 19 17], want [19] …]; who matched against the speaker with its invalid bytes written "?" (`fold(strings.ToValidUTF8(l.Speaker, "?"))`) — lookup_test.go:140: 24 of 3080 lookups found wrong, the first: [words "" who "bad\xffname" source "" from 00:00:00: found [], want [20] …]
   status: killed
 - D36: a row of a source no feed lands any more (mail, calendar) is refused by the source enum, left out of lookup or never lit, so what landed before the update is lost to the owner (A28, G306)
-  kill_test: tests/underlay/landed_test.go TestPulledSourcesStillLight; tests/acceptance A28 mail_row_lit
-  negative_check: pending
+  kill_test: tests/underlay/lookup_test.go TestLookupFilters (rows of source `mail` found by lookup, the source filter `mail` among its cases); tests/underlay/wake_test.go TestMessageLinesWake (a landed `mail` row's lines wake the agent); tests/acceptance A28 mail_row_lit
+  negative_check: pending (no red on record; the two unit tests hold mail rows as stored data, and no test yet lights a mail row a v0.1.3 store holds)
   status: open
 
 ## clauses
