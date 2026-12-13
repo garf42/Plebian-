@@ -428,7 +428,7 @@ func Components() []string {
 			out = append(out, d.Path+" "+d.Version)
 		}
 	}
-	return append(out, "restic (bin/restic)", "bubblewrap (bin/bwrap)", "Chromium, Node.js and Playwright MCP (the browser bundle)", "sherpa-onnx speech models")
+	return append(out, "restic (bin/restic)", "bubblewrap (bin/bwrap)", "sherpa-onnx speech models")
 }
 
 // decisions acts on the owner's word given since it last looked.
@@ -642,8 +642,6 @@ func Branch(id string) string { return "plebian/brief-" + id }
 // the item's text in PLEBIAN_TASK; the branch is pushed for CI to build. It runs once.
 func (b *Brief) mechanic(ctx context.Context, r, id, text string) {
 	branch := Branch(id)
-	var wasBranch, wasReplay string
-	b.S.DB.QueryRowContext(ctx, `SELECT COALESCE(branch,''), COALESCE(replay,'') FROM brief WHERE id=?`, id).Scan(&wasBranch, &wasReplay)
 	b.set(ctx, id, "state", "running", "branch", branch, "replay", "the mechanic is working on "+branch)
 	go func() {
 		dir := "outside/mechanic/" + id
@@ -667,12 +665,6 @@ func (b *Brief) mechanic(ctx context.Context, r, id, text string) {
 			Env: map[string]string{GitHubTokenSecret: b.Secrets.Get(GitHubTokenSecret), "PLEBIAN_TASK": text, "PLEBIAN_TITLE": title, "PLEBIAN_BRANCH": branch}}
 		d, err := b.Runner.Do(context.WithoutCancel(ctx), job)
 		bctx := context.WithoutCancel(ctx)
-		if errors.Is(err, tools.ErrBrowserOpen) {
-			// The browser held the loopback gate (G016): nothing ran, and the item stays
-			// approved for a later pass, as it was.
-			b.set(bctx, id, "state", "approved", "branch", wasBranch, "replay", wasReplay)
-			return
-		}
 		// shortcut: the session's link is read once the mechanic's command exits (a remote
 		// session's command exits as the session starts); a local session that keeps the
 		// command running shows its link only after. Upgrade: stream the runner's output.

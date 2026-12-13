@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -101,9 +100,6 @@ func (s Shell) Run(ctx context.Context, in json.RawMessage) (Result, error) {
 		env[name] = v
 	}
 	d, err := s.Runner.Do(ctx, Job{Command: x.Command, Write: s.Write, Network: x.Network, Outside: x.Outside, Env: env})
-	if errors.Is(err, ErrBrowserOpen) {
-		return Result{Reading: []byte(err.Error()), Exit: 1}, nil
-	}
 	if err != nil {
 		return Result{}, err
 	}
@@ -335,14 +331,13 @@ func Results(page []byte, base string) []SearchResult {
 
 // Transport carries every HTTP request the agent's input steers: fetch, search and the
 // owner's MCP servers. Its
-// dialer is net/http's DefaultTransport's (30 s to connect, 30 s keep-alive) with the
-// loopback gate's check at connect time (Loopback.Dial), so no redirect and no name
-// that resolves to loopback reaches the browser's DevTools (G016). It names no proxy: a
-// proxy from the environment would dial on its behalf, where the check sees nothing.
+// dialer is net/http's DefaultTransport's (30 s to connect, 30 s keep-alive). It names no
+// proxy: a proxy from the environment would dial on its behalf, where a connect-time check
+// sees nothing.
 var Transport http.RoundTripper = func() *http.Transport {
 	t := http.DefaultTransport.(*http.Transport).Clone()
 	t.Proxy = nil
-	t.DialContext = (&net.Dialer{Timeout: 30 * time.Second, KeepAlive: 30 * time.Second, Control: Loopback.Dial}).DialContext
+	t.DialContext = (&net.Dialer{Timeout: 30 * time.Second, KeepAlive: 30 * time.Second}).DialContext
 	return t
 }()
 

@@ -964,7 +964,7 @@ func (l *Loop) run(ctx context.Context, turn int64, id, name string, class tools
 	}
 	// Write-ahead: the sheet is sealed; mark the call running durably before it runs.
 	l.S.Durable(ctx, `UPDATE calls SET state='running' WHERE turn=? AND call_id=?`, turn, id)
-	l.emit(ctx, "step", map[string]any{"tool": name, "summary": summarize(input), "state": "running", "browser": name == "browse"}, turn)
+	l.emit(ctx, "step", map[string]any{"tool": name, "summary": summarize(input), "state": "running"}, turn)
 	since := l.markNow(ctx)
 	var inView [][]byte
 	for _, sh := range l.tail {
@@ -981,7 +981,7 @@ func (l *Loop) run(ctx context.Context, turn int64, id, name string, class tools
 		return l.finish(ctx, turn, id, name, class, input, res), ""
 	}
 	j := l.newJob(ctx, turn, id, "running", time.Time{}, 0)
-	l.emit(ctx, "step", map[string]any{"tool": name, "summary": "job " + j + ": " + summarize(input), "state": "job", "browser": name == "browse"}, turn)
+	l.emit(ctx, "step", map[string]any{"tool": name, "summary": "job " + j + ": " + summarize(input), "state": "job"}, turn)
 	l.goJob(func() { l.runJob(ctx, j, turn, id, name, class, input, done) })
 	return reading(l.now(), id, 0, class, false, false, jobStarted(j)), j
 }
@@ -996,22 +996,19 @@ func jobStarted(j string) []byte {
 // of the call. The reading keeps the run's exit code and marks, so the draft rule holds
 // on the notes as on the output.
 func (l *Loop) finish(ctx context.Context, turn int64, id, name string, class tools.Class, input []byte, res tools.Result) core.Part {
-	text, raws := res.Reading, res.Raw
-	if !res.Summary && len(raws) == 0 {
-		if why := l.subReads(ctx, name); why != "" {
-			if notes := l.readOutput(ctx, name, input, res); notes != "" {
-				text = []byte("read by a sub-agent (" + why + "); its notes:\n" + notes)
-				raws = []sub.Raw{{Tool: name, Input: input, Failed: res.Exit != 0, Output: string(res.Reading)}}
-			}
+	text := res.Reading
+	if why := l.subReads(ctx, name); why != "" {
+		if notes := l.readOutput(ctx, name, input, res); notes != "" {
+			text = []byte("read by a sub-agent (" + why + "); its notes:\n" + notes)
+			l.keepRaw(ctx, turn, id, []sub.Raw{{Tool: name, Input: input, Failed: res.Exit != 0, Output: string(res.Reading)}})
 		}
 	}
-	l.keepRaw(ctx, turn, id, raws)
 	state := "done"
 	if res.Exit != 0 {
 		state = "failed"
 	}
 	l.S.DB.ExecContext(ctx, `UPDATE calls SET state=?, exit_code=?, words=? WHERE turn=? AND call_id=?`, state, res.Exit, len(strings.Fields(string(res.Reading))), turn, id)
-	l.emit(ctx, "step", map[string]any{"tool": name, "summary": summarize(input), "state": state, "browser": name == "browse"}, turn)
+	l.emit(ctx, "step", map[string]any{"tool": name, "summary": summarize(input), "state": state}, turn)
 	return reading(l.now(), id, res.Exit, class, res.Outside, name == "lookup" && res.Exit == 0, text)
 }
 
@@ -1076,7 +1073,6 @@ func (l *Loop) settleDraft(ctx context.Context, id int64, state string, how sett
 		return false
 	}
 	l.emit(ctx, "draft", map[string]any{"draft_id": id, "state": state}, turn)
-	l.unheld(ctx, id)
 	return true
 }
 
@@ -1124,16 +1120,13 @@ func (l *Loop) makeDraft(ctx context.Context, turn int64, id, name string, class
 	// The repeat that is drafted again supersedes the earlier waiting draft of the same call:
 	// closed unsettled, and its new state sent, as the release sends released (G202).
 	// The same call is read as matchingDraft reads it: canonically, however the model spaced it.
-	var superseded []int64
 	for _, d := range l.waitingDrafts(ctx, name, input) {
 		if closedOne(l.S.DB.ExecContext(ctx, `UPDATE drafts SET state='superseded' WHERE id=? AND state='waiting'`, d.id)) {
 			l.emit(ctx, "draft", map[string]any{"draft_id": d.id, "state": "superseded"}, turn)
-			superseded = append(superseded, d.id)
 		}
 	}
 	res, err := l.S.DB.ExecContext(ctx, `INSERT INTO drafts(turn, call_id, step, tool, call, payload, shown, state, shown_at) VALUES(?,?,?,?,?,?,?, 'waiting', ?)`,
 		turn, id, step(name, input), name, input, payload, shown, at)
-	l.unheld(ctx, superseded...) // after the repeat is recorded: it carries what they held
 	if err != nil {
 		return reading(at, id, 1, class, false, false, []byte("draft not recorded: "+err.Error()))
 	}

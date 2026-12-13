@@ -29,7 +29,7 @@ type gm struct {
 
 func newGM(t *testing.T) *gm {
 	e := newEnv(t)
-	g := &gm{e: e, fake: texts.New("owner@example.com", "pw-google")}
+	g := &gm{e: e, fake: texts.New("owner@example.com")}
 	srv := httptest.NewServer(g.fake.Handler())
 	t.Cleanup(srv.Close)
 	life, cancel := context.WithCancel(ctx) // ends a pairing still waiting, before the server closes

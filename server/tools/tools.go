@@ -9,7 +9,6 @@ import (
 	"sort"
 
 	"plebian/server/models"
-	"plebian/server/sub"
 )
 
 type Class string
@@ -26,12 +25,6 @@ type Result struct {
 	Reading []byte
 	Exit    int
 	Outside bool
-	// Raw is every raw output a sub-agent saw while running this call; the harness keeps
-	// each as a reading of the call (AG-01).
-	Raw []sub.Raw
-	// Summary marks a reading that is already a sub-agent's summary (browse): TP-02 step
-	// 11's sub-agent never reads it again.
-	Summary bool
 }
 
 // Tool is one line of the band.
@@ -39,7 +32,7 @@ type Tool interface {
 	Def() models.Tool
 	// Class is the step's class for this input; anything that can't be shown is Outside.
 	Class(input json.RawMessage) Class
-	// ReachesOut reports a read that leaves the machine (fetch, search, browse, open-world MCP).
+	// ReachesOut reports a read that leaves the machine (fetch, search, open-world MCP).
 	ReachesOut(input json.RawMessage) bool
 	Run(ctx context.Context, input json.RawMessage) (Result, error)
 }

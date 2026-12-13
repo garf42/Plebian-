@@ -38,7 +38,8 @@ func TestCheckStamps(t *testing.T) {
 		t.Fatalf("first_red.py stamps: %v", err)
 	}
 	want := strings.Split(strings.TrimSpace(string(out)), "\n")
-	if len(got) < 100 || strings.Join(got, "\n") != strings.Join(want, "\n") {
+	// Every registered scenario has at least one site, so an empty reading fails here.
+	if len(got) < len(scenarios) || strings.Join(got, "\n") != strings.Join(want, "\n") {
 		t.Fatalf("%d sites stamped here, %d by first_red.py; first difference: %s", len(got), len(want), firstDiff(got, want))
 	}
 

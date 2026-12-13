@@ -30,7 +30,6 @@ func (r Root) Workspace() string  { return r.P("workspace") }
 func (r Root) Outside() string    { return r.P("workspace", "outside") }
 func (r Root) Config() string     { return r.P("config.json") }
 func (r Root) Tailnet() string    { return r.P("tailscale") }
-func (r Root) Browser() string    { return r.P("browser") }
 func (r Root) Speech() string     { return r.P("speech") }
 func (r Root) RunnerSock() string { return r.P("run", "runner", "runner.sock") }
 

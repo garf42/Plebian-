@@ -1,5 +1,5 @@
-// Package texts is a fake Google Messages at the boundary libgm speaks: the Google
-// account's sign-in page, Messages for web's config, the Tachyon registration and
+// Package texts is a fake Google Messages at the boundary libgm speaks: Messages for
+// web's config, the Tachyon registration and
 // messaging endpoints (pblite over HTTP, the long poll included) and the phone behind
 // them. Pairing runs UKEY2 as the phone does: the emoji comes from the handshake, and
 // the owner's tap on the phone must pick that same emoji. Every Google host maps onto
@@ -45,10 +45,8 @@ import (
 	"encoding/binary"
 	"encoding/hex"
 	"fmt"
-	"html"
 	"io"
 	"net/http"
-	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -115,7 +113,7 @@ type conversation struct {
 
 // GM is the fake's state.
 type GM struct {
-	User, Password string
+	User string
 
 	mu         sync.Mutex
 	cookies    map[string]string // the signed-in session; nil before a sign-in
@@ -151,10 +149,10 @@ type GM struct {
 	listsHeld  []func() // the answers it holds, each sent by calling it (g.mu held)
 }
 
-// New returns a Google account (user, password) with a phone that is online and has
-// account pairing turned on.
-func New(user, password string) *GM {
-	return &GM{User: user, Password: password, ttl: 24 * time.Hour, changed: make(chan struct{}), log: fixtures.NewLog(), redeliver: true,
+// New returns a Google account (user) with a phone that is online and has account
+// pairing turned on.
+func New(user string) *GM {
+	return &GM{User: user, ttl: 24 * time.Hour, changed: make(chan struct{}), log: fixtures.NewLog(), redeliver: true,
 		phone: phone{online: true, pairable: true, regID: uuid.New(), ts: uint64(time.Now().UnixMicro())},
 		convs: map[string]*conversation{}}
 }
@@ -239,43 +237,9 @@ func (g *GM) issue() map[string]string {
 	return c
 }
 
-func setCookie(w http.ResponseWriter, name, value string) {
-	http.SetCookie(w, &http.Cookie{Name: name, Value: value, Path: "/", HttpOnly: true, SameSite: http.SameSiteLaxMode})
-}
-
-const signinPage = `<!doctype html><meta charset="utf-8"><title>Sign in</title>
-<form method="post" action="/signin"><input type="hidden" name="continue" value="%s">
-<label>Email <input name="identifier" type="email" autocomplete="username"></label>
-<label>Password <input name="password" type="password" autocomplete="current-password"></label>
-<button type="submit">Next</button></form>`
-
 // Handler serves the Google hosts and the control API.
 func (g *GM) Handler() http.Handler {
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /AccountChooser", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		fmt.Fprintf(w, signinPage, html.EscapeString(r.URL.Query().Get("continue")))
-	})
-	mux.HandleFunc("POST /signin", func(w http.ResponseWriter, r *http.Request) {
-		r.ParseForm()
-		if subtle.ConstantTimeCompare([]byte(r.PostForm.Get("identifier")), []byte(g.User)) != 1 ||
-			subtle.ConstantTimeCompare([]byte(r.PostForm.Get("password")), []byte(g.Password)) != 1 {
-			w.WriteHeader(401)
-			fmt.Fprintf(w, signinPage, html.EscapeString(r.PostForm.Get("continue")))
-			return
-		}
-		c := g.issue()
-		for _, name := range Cookies {
-			if name != "OSID" { // OSID is Messages' own, set when Messages for web opens
-				setCookie(w, name, c[name])
-			}
-		}
-		next := r.PostForm.Get("continue")
-		if u, err := url.Parse(next); err != nil || u.Host != r.Host {
-			next = "/web/config"
-		}
-		http.Redirect(w, r, next, http.StatusSeeOther)
-	})
 	mux.HandleFunc("GET /web/config", g.config)
 	mux.HandleFunc("POST /control/phone", func(w http.ResponseWriter, r *http.Request) {
 		var x struct{ Online, Pairable *bool }
@@ -478,26 +442,8 @@ func (g *GM) Handler() http.Handler {
 	return root
 }
 
-// config is Messages for web's config. Opened in a browser after the sign-in it sets
-// Messages' own cookie (OSID), as messages.google.com does.
+// config is Messages for web's config: the account's email only for a signed-in session.
 func (g *GM) config(w http.ResponseWriter, r *http.Request) {
-	g.mu.Lock()
-	c := g.cookies
-	g.mu.Unlock()
-	if c != nil {
-		if sid, err := r.Cookie("SID"); err == nil && sid.Value == c["SID"] {
-			if _, err := r.Cookie("OSID"); err != nil {
-				setCookie(w, "OSID", c["OSID"])
-			}
-		}
-	}
-	if !g.signedIn(r) && c != nil {
-		if _, err := r.Cookie("OSID"); err != nil {
-			// The browser's first visit after the sign-in: OSID is on its way.
-			writePB(w, 200, &gmproto.Config{ClientVersion: "2026090200"})
-			return
-		}
-	}
 	info := &gmproto.Config_DeviceInfo{}
 	if g.signedIn(r) {
 		info = &gmproto.Config_DeviceInfo{Email: g.User, DeviceID: uuid.NewString()}

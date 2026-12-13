@@ -69,7 +69,7 @@ func TestReleaseSkillsShipped(t *testing.T) {
 // FIFO, which a lay through plain paths opens and waits on) is replaced by the directory
 // the release lays, so the band carries the omi skill beside the agent's scripts, and where
 // the link pointed is left as it was. A lay that fails (a skill path that leaves its
-// folder) still answers with the library as it is. The wait is bounded as the gate's tests
+// folder) still answers with the library as it is. The wait is bounded as the runner's stop tests
 // bound theirs, 10 s.
 func TestLayNeverHidesLibrary(t *testing.T) {
 	for _, c := range []struct {

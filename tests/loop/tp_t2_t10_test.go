@@ -13,7 +13,6 @@ import (
 	"strings"
 	"testing"
 
-	"plebian/server/browser"
 	"plebian/server/config"
 	"plebian/server/feeds"
 	"plebian/server/loop"
@@ -59,17 +58,14 @@ func TestNoMemoryTools(t *testing.T) {
 	k.Say("the gravel comes Wednesday") // a store with memory in it
 	sec := t.TempDir()
 	secrets := &config.Secrets{Path: filepath.Join(sec, "secrets.json")}
-	box := &browser.Box{Chrome: "/nonexistent", Node: "/nonexistent", MCPCli: "/nonexistent", Profile: sec}
 	all := append(loop.CoreTools(k.S, nil),
 		tools.Fetch{HTTP: page.Client()}, tools.Search{HTTP: page.Client(), URL: func() string { return page.URL + "/?q=" }},
-		feeds.TextTool{T: &feeds.Texts{L: &feeds.Lander{S: k.S, Clock: k.Clock}, Link: &feeds.Messages{Secrets: secrets}}},
-		browser.Browse{B: box}, browser.Send{B: box})
+		feeds.TextTool{T: &feeds.Texts{L: &feeds.Lander{S: k.S, Clock: k.Clock}, Link: &feeds.Messages{Secrets: secrets}}})
 	inputs := map[string]string{
 		"ask": `{"question":"When does the gravel come?"}`, "keep": `{"words":"the gravel comes Wednesday"}`,
 		"lookup": `{"words":"gravel"}`, "entry": `{"lines":[{"text":"Gravel Wednesday."}]}`,
 		"fetch": `{"url":"` + page.URL + `"}`, "search": `{"query":"gravel"}`,
 		"text_send": `{"conversation_id":"c","text":"x"}`,
-		"browse": `{"task":"x"}`, "browser_send": `{"held":1}`,
 	}
 	before := memoryHash(t, k.S)
 	for _, tl := range all {

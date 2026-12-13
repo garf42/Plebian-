@@ -18,7 +18,6 @@ import (
 	"os/signal"
 	"os/user"
 	"path/filepath"
-	"runtime"
 	"sort"
 	"strings"
 	"sync"
@@ -33,7 +32,6 @@ import (
 	"plebian/server/api"
 	"plebian/server/assemble"
 	"plebian/server/audio"
-	"plebian/server/browser"
 	"plebian/server/budget"
 	"plebian/server/clock"
 	"plebian/server/config"
@@ -139,15 +137,6 @@ func hostTZ() string {
 	return "UTC"
 }
 
-// browserURL is this release's browser bundle: the release named by the build's version
-// in the repository it was built in; empty for a build that is not a release.
-func browserURL() string {
-	if api.Source == "" || !strings.HasPrefix(api.Version, "v") {
-		return ""
-	}
-	return api.Source + "/releases/download/" + api.Version + "/" + ops.BrowserAsset(runtime.GOARCH)
-}
-
 // firmwareURL is this release's Omi firmware package (n.firmware), the asset name without its
 // extension; empty for a build that is not a release.
 func firmwareURL() string {
@@ -170,7 +159,6 @@ func install(cmd string, args []string) error {
 	authKey := fs.String("auth-key-file", "", "a Tailscale auth key file, instead of the sign-in link")
 	control := fs.String("control-url", "", "a Headscale server's URL (empty = Tailscale)")
 	speechFrom := fs.String("speech-from", "", "a directory holding the speech model files instead of downloading them; none skips them")
-	browserFrom := fs.String("browser-from", "", "a directory holding chromium/, node/ and mcp/ for the box's browser; empty fetches this release's bundle; none skips it")
 	fs.Parse(args)
 	r := ops.Root(*root)
 	cfg := ops.Config{TZ: *tz, ClockSource: *clk, TextsSource: *texts, Tailnet: !*noTailnet, AuthKeyFile: *authKey, ControlURL: *control}
@@ -196,7 +184,7 @@ func install(cmd string, args []string) error {
 	if _, err := time.LoadLocation(cfg.TZ); err != nil {
 		return fmt.Errorf("--tz: %v", err)
 	}
-	if err := ops.Install(ops.InstallOptions{Root: r, Config: cfg, Out: os.Stdout, SpeechFrom: *speechFrom, BrowserFrom: *browserFrom, BrowserURL: browserURL(), FirmwareURL: firmwareURL()}); err != nil {
+	if err := ops.Install(ops.InstallOptions{Root: r, Config: cfg, Out: os.Stdout, SpeechFrom: *speechFrom, FirmwareURL: firmwareURL()}); err != nil {
 		return err
 	}
 	fmt.Println("Plebian is installed in", r)
@@ -396,29 +384,6 @@ func serve(args []string) error {
 	gm := &feeds.Messages{Secrets: secrets, Source: cfg.TextsSource, Life: ctx, Log: logger}
 	textsFeed := &feeds.Texts{L: lander, Watch: feedWatch("texts"), Link: gm, Usual: usual, Log: logger}
 	gm.Changed = textsFeed.Kick
-	signIn, signInCookies, signInRequired := gm.SignIn()
-	chrome := r.P("browser", "chromium", "chrome")
-	if m, _ := filepath.Glob(r.P("browser", "chromium", "*", "chrome")); len(m) > 0 {
-		chrome = m[0]
-	}
-	box := &browser.Box{Chrome: chrome, Node: r.P("browser", "node", "bin", "node"), Profile: r.P("browser", "profile"), Work: r.Run(), Runner: runner,
-		MCPCli: r.P("browser", "mcp", "node_modules", "@playwright", "mcp", "cli.js"),
-		// The texts link's Google sign-in, by the owner in the live view (AG-04).
-		SignIns: map[string]browser.SignIn{"texts": {URL: signIn, Cookies: signInCookies, Required: signInRequired, Open: gm.SigningIn,
-			Hand: func(ctx context.Context, c map[string]string) error { go textsFeed.Connect(ctx, c); return nil }}},
-		Draft: func(ctx context.Context, _ int64, reqs []browser.Request) (int64, error) {
-			var shown []string
-			for _, q := range reqs {
-				shown = append(shown, q.Shown())
-			}
-			return lp.HeldDraft(ctx, strings.Join(shown, "\n\n"))
-		},
-		// The owner's turn at the wheel ended: an inbound of its own (AG-01).
-		HandBack: func(ctx context.Context, page string) {
-			if err := lp.Enqueue(ctx, "wheel", page); err != nil {
-				logger.Printf("wheel: %v", err)
-			}
-		}}
 	// The API server holds what the app reports (the Omi's live state the omi skill reads
 	// with its body), so `use` is built with it.
 	srv := &api.Server{S: s, Clock: clk, Log: logger, DataDir: r.P("data"), FirmwareDir: r.Firmware()}
@@ -441,8 +406,6 @@ func serve(args []string) error {
 			return s.SetSetting(ctx, "mcp_servers", string(b))
 		}}
 	reg := tools.NewRegistry(append(loop.CoreTools(s, an.Name),
-		browser.Browse{B: box, Model: subModel{&lp}},
-		browser.Send{B: box},
 		feeds.TextTool{T: textsFeed},
 		tools.Shell{Write: false, Runner: runner, Secrets: secrets},
 		tools.Shell{Write: true, Runner: runner, Secrets: secrets},
@@ -466,9 +429,7 @@ func serve(args []string) error {
 			return rc.KeepMedianWord(ctx)
 		},
 		OwnClock: map[string]bool{ops.ProposeTool: true},
-		// A held draft no longer waiting on the owner lets the browser close (G011).
-		Unheld: box.Drop,
-		Budget: &budget.Controller{S: s, P: core.Defaults}}
+		Budget:   &budget.Controller{S: s, P: core.Defaults}}
 	if err := lp.Init(ctx); err != nil {
 		return err
 	}
@@ -487,7 +448,7 @@ func serve(args []string) error {
 	go an.Watch.Run(ctx)
 	go textsFeed.Watch.Run(ctx)
 	go textsFeed.Run(ctx)
-	fs := &feeds.Setup{Texts: textsFeed, SignIn: box.Installed}
+	fs := &feeds.Setup{Texts: textsFeed}
 	bk := &ops.Backup{S: s, Root: r, Secrets: secrets, Clock: clk, Log: logger, Page: newestPage, Loc: func(ctx context.Context) *time.Location { return api.Location(ctx, s) }}
 	go bk.Run(ctx)
 	brief := &ops.Brief{S: s, Root: r, Clock: clk, Secrets: secrets, Runner: runner, HTTP: &http.Client{Timeout: 5 * time.Minute}, Repo: api.Source, Log: logger,
@@ -579,7 +540,6 @@ func serve(args []string) error {
 		}
 		return fmt.Errorf("unknown admin action %q", action)
 	}
-	srv.Hooks.Browser = box.Live
 	srv.Hooks.AudioLive = an.LiveHandler
 	srv.Hooks.AudioFile = an.FileHandler
 	srv.Hooks.OmiState = func(ctx context.Context, _ string, b []byte) error { return an.OmiState(ctx, b) }
@@ -879,17 +839,4 @@ func replayPages(s *store.Store, since string) error {
 		fmt.Println(r)
 	}
 	return err
-}
-
-// subModel is the sub-agents' model, read through the loop once it exists (the tools are
-// registered before the loop is built).
-type subModel struct{ lp **loop.Loop }
-
-func (m subModel) B(ctx context.Context) int { return (*m.lp).SubModel().B(ctx) }
-func (m subModel) Count(ctx context.Context, r models.Request) (int, error) {
-	return (*m.lp).SubModel().Count(ctx, r)
-}
-func (m subModel) CountText(b []byte) int { return (*m.lp).SubModel().CountText(b) }
-func (m subModel) Send(ctx context.Context, r models.Request) (models.Response, error) {
-	return (*m.lp).SubModel().Send(ctx, r)
 }

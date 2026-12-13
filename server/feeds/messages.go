@@ -45,7 +45,7 @@ type Messages struct {
 	Changed func()
 
 	mu     sync.Mutex
-	state  string // the card's status while not paired: signing in, pairing, emoji …, or why it stopped
+	state  string // the card's status while not paired: pairing, emoji …, or why it stopped
 	cancel context.CancelFunc
 	cli    *libgm.Client // the streaming client, for sends
 	convs  map[string]*gmproto.Conversation
@@ -170,22 +170,9 @@ func (p *payloads) next() ([]byte, error) {
 	}
 }
 
-// SignIn is where the owner signs into Google for the link, and the cookies the link
-// needs (name → domain), as mautrix-gmessages' login asks for them.
-func (m *Messages) SignIn() (string, map[string]string, []string) {
-	required := []string{"SID", "HSID", "OSID", "SSID", "APISID", "SAPISID"}
-	if m.Source != "" {
-		u, _ := url.Parse(m.Source)
-		want := map[string]string{}
-		for _, c := range required {
-			want[c] = u.Hostname()
-		}
-		return m.Source + "/AccountChooser?continue=" + url.QueryEscape(m.Source+"/web/config"), want, required
-	}
-	return "https://accounts.google.com/AccountChooser?continue=https://messages.google.com/web/config",
-		map[string]string{"OSID": "messages.google.com", "SID": ".google.com", "HSID": ".google.com", "SSID": ".google.com",
-			"APISID": ".google.com", "SAPISID": ".google.com", "__Secure-1PSIDTS": ".google.com"}, required
-}
+// Cookies are the Google cookies the link signs in with, as mautrix-gmessages' login
+// asks for them.
+var Cookies = []string{"SID", "HSID", "OSID", "SSID", "APISID", "SAPISID", "__Secure-1PSIDTS"}
 
 func (m *Messages) set(state string) {
 	m.mu.Lock()
@@ -199,15 +186,6 @@ func (m *Messages) set(state string) {
 
 // State is the link's status while it is not paired ("" when nothing is under way).
 func (m *Messages) State() string { m.mu.Lock(); defer m.mu.Unlock(); return m.state }
-
-// SigningIn marks the owner signing into Google in the browser.
-func (m *Messages) SigningIn(on bool) {
-	if on {
-		m.set("signing in")
-	} else if m.State() == "signing in" {
-		m.set("")
-	}
-}
 
 func (m *Messages) session() *libgm.AuthData {
 	s := m.Secrets.Get(textsSecret)

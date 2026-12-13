@@ -478,10 +478,9 @@ func (u *Use) session(ctx context.Context, s Server) (*mcp.ClientSession, error)
 	return ConnectMCP(ctx, &mcp.StreamableClientTransport{Endpoint: s.URL, HTTPClient: hc, DisableStandaloneSSE: true})
 }
 
-// ConnectMCP is Plebian's one MCP client, for the owner's servers and the browser's
-// Playwright MCP alike. It asks for 2026-07-28 and, as that revision's backward
-// compatibility directs, falls back to the initialize handshake for a server of the
-// handshake era (2025-11-25, which Playwright MCP 0.0.86 speaks); both work (L0006).
+// ConnectMCP is Plebian's one MCP client, for the owner's servers. It asks for 2026-07-28
+// and, as that revision's backward compatibility directs, falls back to the initialize
+// handshake for a server of the handshake era (2025-11-25); both work (L0006).
 func ConnectMCP(ctx context.Context, t mcp.Transport) (*mcp.ClientSession, error) {
 	return mcp.NewClient(&mcp.Implementation{Name: "plebian", Version: "1"}, nil).Connect(ctx, t, nil)
 }
@@ -659,9 +658,6 @@ func (u *Use) Run(ctx context.Context, in json.RawMessage) (Result, error) {
 			cmd += " " + shellQuote(arg)
 		}
 		d, err := u.Runner.Do(ctx, Job{Command: cmd, Write: true, Network: x.Network})
-		if errors.Is(err, ErrBrowserOpen) {
-			return Result{Reading: []byte(err.Error()), Exit: 1}, nil
-		}
 		if err != nil {
 			return Result{}, err
 		}

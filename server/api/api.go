@@ -31,7 +31,7 @@ import (
 )
 
 // Commit, Version and Source are set at build time (-ldflags -X); Source is the
-// repository the release was built in (its releases hold the browser bundle).
+// repository the release was built in.
 var (
 	Commit  = "unknown"
 	Version = "dev"
@@ -46,7 +46,6 @@ type Hooks struct {
 	OmiState   func(ctx context.Context, device string, body []byte) error         // /v1/omi/state
 	Admin      func(ctx context.Context, device, action string, body []byte) error // signed actions
 	Setup      func(w http.ResponseWriter, r *http.Request, card string)           // /v1/setup/{card}
-	Browser    func(w http.ResponseWriter, r *http.Request)                        // /v1/browser/live
 	Week       func(ctx context.Context) (any, error)
 	Decided    func() // a signed decision on a brief item was recorded (This week acts on it)
 	SetupCards func(ctx context.Context) (any, error)
@@ -120,13 +119,6 @@ func (a *Server) Handler() http.Handler {
 		a.Hooks.Setup(w, r, card)
 	}))
 	mux.HandleFunc("POST /v1/admin/{action}", auth(a.admin))
-	mux.HandleFunc("GET /v1/browser/live", auth(func(w http.ResponseWriter, r *http.Request, d string) {
-		if a.Hooks.Browser == nil {
-			http.Error(w, "", http.StatusNotImplemented)
-			return
-		}
-		a.Hooks.Browser(w, r)
-	}))
 	return mux
 }
 

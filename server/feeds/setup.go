@@ -6,15 +6,13 @@ import (
 	"errors"
 	"net/http"
 	"regexp"
+	"slices"
 	"strings"
 )
 
 // Setup serves the Texts card.
 type Setup struct {
 	Texts *Texts
-	// SignIn reports whether the live view's Google sign-in can open (the browser
-	// is on the box); the texts card carries it.
-	SignIn func() bool
 }
 
 const maxBody = 1 << 20
@@ -33,8 +31,7 @@ func (s *Setup) Handle(w http.ResponseWriter, r *http.Request) bool {
 	}
 	switch r.PathValue("card") {
 	case "texts":
-		// The Google session's cookies, from a sign-in elsewhere when Google refuses the
-		// one in Plebian's browser (G015); the live view's sign-in hands them over itself.
+		// The Google session's cookies, from a sign-in in a browser elsewhere (G304).
 		var x struct {
 			Cookies json.RawMessage `json:"cookies"`
 		}
@@ -78,18 +75,16 @@ func CookieMap(raw json.RawMessage) map[string]string {
 			}
 		}
 	}
-	_, want, _ := (&Messages{}).SignIn()
 	out := map[string]string{}
 	for name, v := range m {
-		if _, ok := want[name]; ok && v != "" {
+		if slices.Contains(Cookies, name) && v != "" {
 			out[name] = v
 		}
 	}
 	return out
 }
 
-// Cards is the texts card's status: the link's own, or its last landing; it also says
-// whether its sign-in can open.
+// Cards is the texts card's status: the link's own, or its last landing.
 func (s *Setup) Cards(ctx context.Context) []map[string]any {
-	return []map[string]any{{"id": "texts", "status": s.Texts.Status(ctx), "required": false, "sign_in": s.SignIn != nil && s.SignIn()}}
+	return []map[string]any{{"id": "texts", "status": s.Texts.Status(ctx), "required": false}}
 }

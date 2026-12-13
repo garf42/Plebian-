@@ -117,84 +117,9 @@ type InstallOptions struct {
 	Config     Config
 	Out        io.Writer
 	SpeechFrom string // a directory holding the speech model files; empty = download
-	// BrowserFrom is a directory holding chromium/, node/ and mcp/ (Playwright MCP's
-	// node_modules); empty fetches BrowserURL's bundle; none leaves the browser out.
-	BrowserFrom string
-	BrowserURL  string // this release's browser bundle; empty when the build names no release
 	// FirmwareURL is this release's Omi firmware package, the asset name without its
 	// extension (n.firmware); empty when the build names no release.
 	FirmwareURL string
-}
-
-// swapBrowser puts a bundle's chromium/, node/ and mcp/ in place whole: each is laid
-// down as <name>.new (moved when it was staged on this filesystem, copied otherwise),
-// and only when all three are complete do they replace the old ones, so a failed copy
-// leaves the old browser as it was and no directory of an earlier bundle survives.
-func swapBrowser(r Root, from string, move bool, uid, gid int) error {
-	names := []string{"chromium", "node", "mcp"}
-	clean := func() {
-		for _, d := range names {
-			os.RemoveAll(r.P("browser", d+".new"))
-		}
-	}
-	clean()
-	for _, d := range names {
-		src, dst := filepath.Join(from, d), r.P("browser", d+".new")
-		if move && os.Rename(src, dst) == nil {
-			filepath.Walk(dst, func(p string, _ os.FileInfo, _ error) error { return os.Lchown(p, uid, gid) })
-			continue
-		}
-		if err := copyTree(src, dst, uid, gid); err != nil {
-			clean()
-			return err
-		}
-	}
-	for _, d := range names {
-		cur := r.P("browser", d)
-		os.RemoveAll(cur + ".old")
-		if err := os.Rename(cur, cur+".old"); err != nil && !os.IsNotExist(err) {
-			clean()
-			return err
-		}
-		if err := os.Rename(cur+".new", cur); err != nil {
-			os.Rename(cur+".old", cur)
-			clean()
-			return err
-		}
-		os.RemoveAll(cur + ".old")
-	}
-	return nil
-}
-
-// copyTree copies a directory, modes kept, owned by uid:gid.
-func copyTree(src, dst string, uid, gid int) error {
-	return filepath.Walk(src, func(p string, fi os.FileInfo, err error) error {
-		if err != nil {
-			return err
-		}
-		rel, _ := filepath.Rel(src, p)
-		t := filepath.Join(dst, rel)
-		switch {
-		case fi.IsDir():
-			if err := os.MkdirAll(t, fi.Mode().Perm()|0o700); err != nil {
-				return err
-			}
-		case fi.Mode()&os.ModeSymlink != 0:
-			l, err := os.Readlink(p)
-			if err != nil {
-				return err
-			}
-			os.Remove(t)
-			if err := os.Symlink(l, t); err != nil {
-				return err
-			}
-		default:
-			if err := copyFile(p, t, fi.Mode().Perm()); err != nil {
-				return err
-			}
-		}
-		return os.Lchown(t, uid, gid)
-	})
 }
 
 // Install lays the root down, creates the accounts, enables their linger flags and starts
@@ -285,7 +210,6 @@ func Install(o InstallOptions) (err error) {
 		{r.Workspace(), tuid, tgid, 0o700},
 		{r.Outside(), tuid, tgid, 0o700},
 		{r.Tailnet(), suid, sgid, 0o700},
-		{r.Browser(), suid, sgid, 0o700},
 		{r.Speech(), suid, sgid, 0o755},
 	}
 	for _, d := range dirs {
@@ -331,34 +255,6 @@ func Install(o InstallOptions) (err error) {
 			}
 		}
 	}
-	browserFrom, fetched, kept := o.BrowserFrom, false, false
-	switch browserFrom {
-	case "none":
-		browserFrom = ""
-	case "":
-		if o.BrowserURL == "" {
-			fmt.Fprintln(o.Out, "browser not installed: this build names no release to fetch it from (install --browser-from <dir>)")
-			break
-		}
-		if BrowserKept(context.Background(), o.BrowserURL, r.Browser()) {
-			kept = true
-			fmt.Fprintln(o.Out, "browser kept: as installed, by its pinned sum")
-			break
-		}
-		// Staged in a directory only root can write, on the root's filesystem: the libraries
-		// are checked from it before anything is handed to the server's account.
-		stage := r.P(".browser-stage")
-		os.RemoveAll(stage)
-		defer os.RemoveAll(stage)
-		if err := os.Mkdir(stage, 0o700); err != nil {
-			return fmt.Errorf("browser: %w", err)
-		}
-		if d, err := FetchBrowser(context.Background(), o.BrowserURL, stage); err != nil {
-			fmt.Fprintln(o.Out, "browser not installed:", err)
-		} else {
-			browserFrom, fetched = d, true
-		}
-	}
 	// The Omi firmware package, when CI built one for this release; the app offers it on
 	// the Omi page. A build that names no release carries none.
 	if o.FirmwareURL == "" {
@@ -373,37 +269,6 @@ func Install(o InstallOptions) (err error) {
 		fmt.Fprintln(o.Out, "speech models not installed:", err)
 	} else if kept == len(SpeechFiles) {
 		fmt.Fprintln(o.Out, "speech models kept: as installed, by their pinned sums")
-	}
-	// What the box's own system must provide (Chromium's libraries) is installed through
-	// its package manager; without it the rest still runs.
-	hostBrowser := browserFrom
-	if kept {
-		hostBrowser = r.Browser()
-	}
-	if err := EnsureHost(o.Out, hostBrowser); err != nil {
-		fmt.Fprintln(o.Out, "the box's system packages:", err)
-	}
-	if browserFrom != "" {
-		// Until the new bundle is in place whole, no sums vouch for what is there.
-		os.Remove(BrowserSums(r.Browser()))
-		// The browser directory is the server account's: Chromium keeps its profile there.
-		if err := os.MkdirAll(r.P("browser", "profile"), 0o700); err != nil {
-			return fmt.Errorf("browser: %w", err)
-		}
-		for _, d := range []string{r.P("browser"), r.P("browser", "profile")} {
-			if err := os.Chown(d, suid, sgid); err != nil {
-				return fmt.Errorf("browser: %w", err)
-			}
-		}
-		if err := swapBrowser(r, browserFrom, fetched, suid, sgid); err != nil {
-			return fmt.Errorf("browser: %w", err)
-		}
-		if fetched {
-			// The released bundle's sums go with it; a browser from a directory has none.
-			if err := os.Rename(BrowserSums(browserFrom), BrowserSums(r.Browser())); err != nil {
-				return fmt.Errorf("browser: %w", err)
-			}
-		}
 	}
 	if o.Config.AuthKeyFile != "" {
 		// Read here, as root: the owner's file may be where only they can read. The server's
@@ -440,9 +305,6 @@ func Install(o InstallOptions) (err error) {
 	if _, err := os.Stat(r.Speech()); err == nil {
 		read = append(read, r.Speech())
 	}
-	if browserFrom != "" || kept {
-		read, write = append(read, r.Browser()), append(write, r.P("browser", "profile"))
-	}
 	for _, a := range []struct {
 		user        string
 		read, write []string
@@ -475,8 +337,7 @@ func Install(o InstallOptions) (err error) {
 		return err
 	}
 	if !fresh {
-		// A running service is the program it started as, with the libraries and browser it
-		// found then: an install over a root restarts both, so the same command updates (PL-08).
+		// A running service is the program it started as, with the libraries it found then: an install over a root restarts both, so the same command updates (PL-08).
 		os.Remove(r.APIFile())
 		if err := userCtl(ToolsUser, "restart", "plebian-runner.service"); err != nil {
 			return err
@@ -485,7 +346,17 @@ func Install(o InstallOptions) (err error) {
 			return err
 		}
 	}
-	return waitAPI(r, 60*time.Second)
+	if err := waitAPI(r, 60*time.Second); err != nil {
+		return err
+	}
+	// A v0.1.3 root's browser and its staging directory go once the new server is up: the
+	// profile holds Google cookies (G306). The packages Playwright installed stay.
+	for _, d := range []string{"browser", ".browser-stage"} {
+		if err := os.RemoveAll(r.P(d)); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // accountRoot is the root a Plebian account lives in, read from its home (<root>/home/server

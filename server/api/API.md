@@ -1,6 +1,6 @@
 # Server API v1
 
-The app's only surface on the server. JSON over HTTP; one WebSocket for events, one for live audio, one for the browser live view.
+The app's only surface on the server. JSON over HTTP; one WebSocket for events, one for live audio.
 
 ## Listener
 
@@ -39,7 +39,7 @@ The app's only surface on the server. JSON over HTTP; one WebSocket for events, 
   - `message` — `{"from": "owner|agent", "text", "notify": bool, "client_msg_id"?, "quote"?: Quote}`; `notify` true for every message the agent starts (not a reply); an owner message carries the `client_msg_id` and the quote it was sent with.
   - `draft` — `{"draft_id", "step", "shown": "<exact bytes as UTF-8, decoded for reading>", "record": {"as_drafted", "changed", "turned_down"}, "state": "waiting|ran|failed|declined|released|superseded"}`; a draft that changes state after it is shown sends `{"draft_id", "state"}` alone (`released`: past the question line; `superseded`: the agent drafted the same call again while it waited), and the app merges it into the draft by `draft_id`.
   - `question` — `{"question_id", "text", "state": "open|closed"}`.
-  - `step` — `{"tool", "summary", "state": "running|done|failed|held|interrupted|announced", "browser"?: bool}`; each state is its own event; `announced`: a step with standing, before its stop window ends.
+  - `step` — `{"tool", "summary", "state": "running|done|failed|held|interrupted|announced"}`; each state is its own event; `announced`: a step with standing, before its stop window ends.
   - `heard` — `HeardRow` (a stretch, message or entry landed).
   - `tap` — `Tap`.
   - `entry` — no fields: the night's entry was written (its lines are on the page).
@@ -77,15 +77,10 @@ The app's only surface on the server. JSON over HTTP; one WebSocket for events, 
 ## This week and Setup
 
 - `GET /v1/week` — `{"brief": [{"id", "lane": "breakage|security|ideas|standing", "text", "replay": "...", "state", "link"?}], "health": {"feeds": [{"feed", "last_landing"}], "model": {"last_answer", "last_failure"}, "backup", "restore_drill", "disk": {"free_bytes", "written_last_7_days", "days_left"?}}, "spend": [{"model", "day", "in", "out", "cached"}]}`. `feeds` lists the feeds that land (`omi`, `texts`). `backup` and `restore_drill` are statuses with their time (`""` before the first); `days_left` at the last week's rate, absent before anything was written. `state`: `proposed`, `offered` (standing) or `ready` (to deploy) while it waits on the owner; `approved`, `skipped`, `granted` or `deployed` once decided. Each item reads the owner's last decision on it; decided items stay in the brief. Ids: `c<n>` a change the sweep proposed (approve sends it to the mechanic or an issue; its `replay` follows it: issue, branch, CI), `d<n>` a candidate whose pages differ (approve accepts that difference), `u<n>` a candidate ready to deploy, a standing step by its own name (grant `{"step": id}`). A change that names a model (`propose` with `model`) is replayed on the owner's exchanges instead of built; its `u<n>` or `d<n>` reads "Switch main to …" or "Steps differ under …". `link`: an approved change's hands-on link (its issue, or its mechanic's remote session).
-- `GET /v1/setup` — `{"cards": [{"id": "server|pair|model|omi|texts|storage|backups|updates", "status": "...", "required": bool}]}`. The model card also carries `"roles": {"main"?, "sub"?, "stand_in"?, "fallback"?}` (each role's model id) and `"models": [{"provider_id", "id", "context"}]` (every connected endpoint's listing). The texts card also carries `"sign_in": bool`, true when the live view's sign-in (`?sign_in=texts`) can open, that is when the browser is on the box.
+- `GET /v1/setup` — `{"cards": [{"id": "server|pair|model|omi|texts|storage|backups|updates", "status": "...", "required": bool}]}`. The model card also carries `"roles": {"main"?, "sub"?, "stand_in"?, "fallback"?}` (each role's model id) and `"models": [{"provider_id", "id", "context"}]` (every connected endpoint's listing).
 - `POST /v1/setup/model` — `{"base_url": "..."|"", "api_key": "..."|""}` → `{"provider_id", "format": "anthropic|openai", "models": [{"id", "context", "max_out"}]}`. `POST /v1/setup/model/select` — `{"provider_id", "model", "role": "main|sub|stand_in|fallback"}`; there is one fallback, and choosing it again replaces it.
-- `POST /v1/setup/texts` — `{"cookies": {"SID": "…", …} | "<a Cookie header or a cURL command>"}`: a Google session signed in elsewhere → `{"emoji": "..."}`, the emoji to tap on the phone. The live view's sign-in (`?sign_in=texts`) hands the cookies over itself. The card's status (`GET /v1/setup`) follows the pairing; each change is a `setup` event `{"id": "texts", "status"}`.
+- `POST /v1/setup/texts` — `{"cookies": {"SID": "…", …} | "<a Cookie header or a cURL command>"}`: a Google session signed in elsewhere → `{"emoji": "..."}`, the emoji to tap on the phone. The card's status (`GET /v1/setup`) follows the pairing; each change is a `setup` event `{"id": "texts", "status"}`.
 - `POST /v1/setup/storage` — `{"bucket": {"endpoint", "bucket", "key", "secret", "region"} | null}`.
 - `POST /v1/setup/backups` — `{"second_disk": "/path"|"", "offsite": "<restic repository>"|""}` → `{"key": "..."}` shown once.
 - `POST /v1/setup/updates` — `{"github_token", "mechanic": "<command>"|""}` → `{"ok", "status"}`; a token the repository refuses → `502`, the earlier token kept. The mechanic command reads the item's text from `PLEBIAN_TASK`.
 - Signed: `POST /v1/admin/grant` `{"step", "nonce", "at"}`; `POST /v1/admin/approve` `{"item", "nonce", "at"}`; `POST /v1/admin/skip` `{"item", "nonce", "at"}`; `POST /v1/admin/deploy` `{"item": "u<n>"} | {"candidate"}` with `"nonce", "at"`: a ready item, or a candidate tarball (absolute path or https URL, its `.sha256` beside it). The deploy replays again and goes only when every page matches, or the pages that differ are the difference the owner approved for that item; otherwise it is blocked and the difference waits in the brief as a `d<n>` item. A ready model switch is not replayed again: it makes its model the main one; a model is never deployed as a `candidate`. A deploy naming an item that is not ready, both an item and a candidate, or neither → `400`. Approve, skip and grant each record a `decision` event on the item; approve and skip are data only, read by what acts on the brief.
-
-## Browser live view
-
-- `GET /v1/browser/live` — WebSocket. Server → app binary JPEG frames. App → server text frames: `{"type": "take"|"give"}`, `{"type": "mouse", "x", "y", "event": "down|up|move"}`, `{"type": "key", "text"}`, `{"type": "key", "key": "Tab|Enter|Backspace|Escape"}`. Nothing typed is recorded.
-- `GET /v1/browser/live?sign_in=texts` — the same, on the Google sign-in's throwaway page, the wheel the owner's from the start. The server closes it (normal closure) once it has Messages' cookies; `404` for an unknown sign-in.

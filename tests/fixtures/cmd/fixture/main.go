@@ -31,7 +31,7 @@ func main() {
 	fs := flag.NewFlagSet(kind, flag.ExitOnError)
 	addr := fs.String("addr", "127.0.0.1:0", "listen address")
 	key := fs.String("key", "", "credential the fixture accepts (random when empty)")
-	user := fs.String("user", "owner", "account name (web, texts)")
+	user := fs.String("user", "owner", "account name (s3, texts)")
 	dev := omi.DefaultConfig()
 	fs.StringVar(&dev.Firmware, "firmware", dev.Firmware, "DIS firmware revision; picks the storage protocol (omi)")
 	codecID := fs.Int("codec", dev.Codec.ID, "Opus codec id, 21 or 20 (omi)")
@@ -71,9 +71,9 @@ func main() {
 	case "time":
 		serve(clock.New().Handler())
 	case "texts":
-		serve(texts.New(*user, *key).Handler())
+		serve(texts.New(*user).Handler())
 	case "web":
-		serve(web.New(*user, *key).Handler())
+		serve(web.New().Handler())
 	case "s3":
 		b := s3.New(*user, *key)
 		serve(b.Handler())
@@ -129,7 +129,7 @@ func main() {
 	if _, ok := srv.Info["key"]; !ok {
 		srv.Info["key"] = *key
 	}
-	if kind == "s3" || kind == "web" || kind == "texts" {
+	if kind == "s3" || kind == "texts" {
 		srv.Info["user"] = *user
 	}
 	b, _ := json.Marshal(srv.Info)

@@ -123,7 +123,8 @@ func InboundBlocks(parts []core.Part, spot []byte) []models.Block {
 			f := append(strings.Fields(p.Meta), "", "", "", "", "", "")
 			rest = append(rest, models.Block{Type: "text", Text: fmt.Sprintf("<reading job=\"%s\" tool=\"%s\" exit=\"%s\" at=\"%s\">\n%s\n</reading>", attr(f[0]), attr(f[5]), attr(f[1]), attr(p.At), outside(p.Text, f[3] == "1"))})
 		case core.PartWheel:
-			// The owner handed the browser wheel back: the page as it stands, outside words.
+			// A stored v0.1.3 turn's page handed back from the browser, outside words: kept so
+			// that turn rebuilds byte-exact (G306).
 			rest = append(rest, models.Block{Type: "text", Text: fmt.Sprintf("<harness kind=\"wheel\" at=\"%s\">\n%s\n</harness>", attr(p.At), outside(p.Text, true))})
 		}
 	}

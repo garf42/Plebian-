@@ -54,10 +54,6 @@ type Loop struct {
 	// Budget moves each model's B as exchanges open (TP-06); without it B stays where the
 	// budget table holds it.
 	Budget *budget.Controller
-	// Unheld hears that no draft waiting on the owner carries browser_send {"held": n}
-	// any longer (declined, failed, superseded with no repeat, released past its line):
-	// the browser drops what it holds for n (n.browser, Box.Drop; G011).
-	Unheld func(ctx context.Context, held int64)
 
 	lastActive   time.Time
 	sleptAt      int64
@@ -279,7 +275,7 @@ type inbound struct {
 }
 
 // pendingInbound takes the oldest queued inbound that isn't an owner message: landings,
-// questions code raises, clock and order turns, job results, the wheel handed back.
+// questions code raises, clock and order turns, job results.
 func (l *Loop) pendingInbound(ctx context.Context, filter string) (*inbound, error) {
 	var id int64
 	var kind, body, at string
@@ -328,19 +324,13 @@ func (l *Loop) pendingInbound(ctx context.Context, filter string) (*inbound, err
 	case "order":
 		in.opener = core.ByOrder
 		in.parts = []core.Part{{Kind: core.PartClock, Writer: core.Harness, At: at, Text: []byte(body)}}
-	case "wheel":
-		// The owner's turn at the browser wheel ended: the page as handed back, outside
-		// words (AG-04). The owner's hand is not a word to go out on (AG-05).
-		in.opener = core.ByWheel
-		in.parts = []core.Part{{Kind: core.PartWheel, Writer: core.Tool, At: at, Meta: "- 0 read 1 -", Text: []byte(body)}}
 	default:
 		return nil, fmt.Errorf("unknown inbound kind %q", kind)
 	}
 	return &in, nil
 }
 
-// Enqueue adds an inbound for the loop (landings, questions code raises, clock turns, the
-// owner handing the browser wheel back).
+// Enqueue adds an inbound for the loop (landings, questions code raises, clock turns).
 func (l *Loop) Enqueue(ctx context.Context, kind, body string) error {
 	_, err := l.S.DB.ExecContext(ctx, `INSERT INTO inbounds(kind, body, at) VALUES(?,?,?)`, kind, body, l.now())
 	l.Wake()

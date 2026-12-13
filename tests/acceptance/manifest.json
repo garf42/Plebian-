@@ -11,8 +11,6 @@
     {"id": "A08", "runner": "go test ./tests/acceptance -run '^TestA08$'"},
     {"id": "A09", "runner": "go test ./tests/acceptance -run '^TestA09$'"},
     {"id": "A10", "runner": "go test ./tests/acceptance -run '^TestA10$'"},
-    {"id": "A11", "runner": "go test ./tests/acceptance -run '^TestA11$'"},
-    {"id": "A12", "runner": "go test ./tests/acceptance -run '^TestA12$'"},
     {"id": "A13", "runner": "go test ./tests/acceptance -run '^TestA13$'"},
     {"id": "A14", "runner": "go test ./tests/acceptance -run '^TestA14$'"},
     {"id": "A15", "runner": "go test ./tests/acceptance -run '^TestA15$'"},
