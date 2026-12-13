@@ -5,6 +5,7 @@ package kit
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -193,6 +194,36 @@ func (k *Kit) Post(text string) {
 		k.T.Fatal(err)
 	}
 	k.L.Wake()
+}
+
+// OpenDoor opens a door as the API's signed act does (n.door) and returns its id.
+func (k *Kit) OpenDoor() string {
+	tok := sha256.Sum256([]byte(store.NewID()))
+	id, err := k.S.OpenDoor(context.Background(), tok[:], "kit", k.Clock.Now().UTC().Format(time.RFC3339Nano))
+	if err != nil {
+		k.T.Fatal(err)
+	}
+	return id
+}
+
+// DoorPost receives text through door as a call of the door's tool does (the loop's
+// DoorMessage: a retry of the same text attaches to its exchange while it is open), wakes
+// the loop and returns the row, without running it.
+func (k *Kit) DoorPost(door, text string) int64 {
+	row, err := k.L.DoorMessage(context.Background(), door, text)
+	if err != nil {
+		k.T.Fatal(err)
+	}
+	k.L.Wake()
+	return row
+}
+
+// DoorSay sends text through door and runs the loop until it is idle: a door message waits
+// no pause.
+func (k *Kit) DoorSay(door, text string) int64 {
+	row := k.DoorPost(door, text)
+	k.Run()
+	return row
 }
 
 // SubRequests are the sub-agents' model's logged message calls.

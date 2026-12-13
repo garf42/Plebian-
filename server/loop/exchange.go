@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -29,7 +30,14 @@ func (v view) someone() bool { return v.heard || v.outside }
 
 // exchange runs one exchange: rounds of request → model → seal → calls, until the model
 // answers without a call.
-func (l *Loop) exchange(ctx context.Context, opener core.Opener, parts []core.Part, ownerIDs []int64) error {
+func (l *Loop) exchange(ctx context.Context, opener core.Opener, parts []core.Part, ownerIDs []int64) (err error) {
+	// The exchange hook (n.door): as the exchange returns, the owner messages that opened it
+	// end, and whoever waits on them is told, with the failed step the app shows if it did
+	// not end done. A door message's exchange is otherwise this same exchange.
+	rows := slices.Clone(ownerIDs)
+	var failed *Failure
+	defer func() { l.ended(ctx, rows, err, failed) }()
+	l.exDoor = l.doorOpened(ctx, rows)
 	routes, err := l.Routes(ctx)
 	if err != nil {
 		return err
@@ -72,7 +80,8 @@ func (l *Loop) exchange(ctx context.Context, opener core.Opener, parts []core.Pa
 	// An owner's message is read for re-tells against what the request it answers showed.
 	var retell *budget.View
 	var answered string
-	if l.Budget != nil && opener == core.ByOwner {
+	// Re-tells are fitted to how the owner writes: a door's words are none (G300).
+	if l.Budget != nil && opener == core.ByOwner && !l.exDoor {
 		retell, answered = l.retellView(ctx)
 	}
 	// After an idle gap past the strata's cache lifetime no cache is left to protect: both
@@ -182,7 +191,8 @@ func (l *Loop) exchange(ctx context.Context, opener core.Opener, parts []core.Pa
 			resp, rt, err = l.call(ctx, routes, start, spots, thinking, parts)
 		}
 		if err != nil {
-			l.emit(ctx, "step", map[string]any{"tool": "model", "summary": err.Error(), "state": "failed"}, 0)
+			failed = modelFailed(err)
+			l.emit(ctx, "step", failed, 0)
 			if errors.Is(err, errCeiling) && len(ownerIDs) > 0 && l.alone(ctx, routes, parts) {
 				// Words that alone pass every route's ceiling are neither cut (TP-08) nor sent
 				// (TP-T4), and no later pass makes them fit: the owner's messages of this opening
@@ -215,6 +225,11 @@ func (l *Loop) exchange(ctx context.Context, opener core.Opener, parts []core.Pa
 		if l.tailFrom == 0 {
 			l.tailFrom = n
 		}
+		// The messages are taken at the sheet that holds them before it is indexed, so the
+		// index reads which way they came (store.DoorTurn) from the store, never the sheet.
+		for _, id := range ownerIDs {
+			l.S.DB.ExecContext(ctx, `UPDATE owner_messages SET turn=? WHERE id=?`, n, id)
+		}
 		if l.Index != nil {
 			if err := l.Index(ctx, n, sh, meta.HeardOpened); err != nil {
 				l.Log.Printf("index turn %d: %v", n, err)
@@ -230,14 +245,13 @@ func (l *Loop) exchange(ctx context.Context, opener core.Opener, parts []core.Pa
 				}
 			}
 		}
-		for _, id := range ownerIDs {
-			l.S.DB.ExecContext(ctx, `UPDATE owner_messages SET turn=? WHERE id=?`, n, id)
-		}
 		ownerIDs = nil
 		if round == 0 && ownerOpened {
-			// The owner's reply closes the questions and drafts it answers (TP-07).
+			// The owner's reply closes the questions and drafts it answers (TP-07), and
+			// settles the held entry lines it quotes or retraces.
 			answeredAt = n
 			answeredDrafts, short = l.answered(ctx, n, l.exOwner)
+			l.settleLines(ctx, n, rows, l.exOwner)
 		}
 		l.spend(ctx, rt.Model.ID, resp.Usage)
 		l.tail = append(l.tail, sh)
@@ -250,7 +264,11 @@ func (l *Loop) exchange(ctx context.Context, opener core.Opener, parts []core.Pa
 		thinking[len(l.tail)-1] = th
 		for _, p := range out {
 			if p.Kind == core.PartAgent && len(bytes.TrimSpace(p.Text)) > 0 {
-				l.emit(ctx, "message", map[string]any{"from": "agent", "text": string(p.Text), "notify": opener != core.ByOwner}, n)
+				m := map[string]any{"from": "agent", "text": string(p.Text), "notify": opener != core.ByOwner}
+				if l.exDoor {
+					m["via"] = "door" // the reply in a door's exchange, as its message is
+				}
+				l.emit(ctx, "message", m, n)
 			}
 		}
 		var calls []core.Part
@@ -1086,7 +1104,9 @@ func (l *Loop) settleDraft(ctx context.Context, id int64, state string, how sett
 	tx.QueryRowContext(ctx, `SELECT d.shown_at, t.at FROM drafts d, turns t WHERE d.id=? AND t.id=?`, id, turn).Scan(&shown, &settled)
 	start, e1 := time.Parse(time.RFC3339Nano, shown)
 	end, e2 := time.Parse(time.RFC3339Nano, settled)
-	if e1 == nil && e2 == nil && !end.Before(start) {
+	// The owner's time to answer is fitted from the phone alone: a draft a door message
+	// settled is settled, but no sample (G300).
+	if e1 == nil && e2 == nil && !end.Before(start) && !l.exDoor {
 		if heldSample(ctx, tx, poolKey("question", ""), end.Sub(start)) != nil {
 			return false
 		}
