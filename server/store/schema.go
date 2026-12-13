@@ -256,6 +256,52 @@ CREATE INDEX decoys_score ON decoys(score);`,
 ALTER TABLE calls ADD COLUMN held_id TEXT;
 ALTER TABLE calls ADD COLUMN redone INTEGER NOT NULL DEFAULT 0;
 CREATE INDEX jobs_call ON jobs(turn, call_id);`,
+	// 18: the door (AG-10): Claude's way in, authorised by a paired device's signed act. A
+	// door is its own table, so a door is told from a phone by where its id is, never by a
+	// string: its id stands in owner_messages.device as a device's does, it has no public
+	// key (it signs nothing) and its token reads nothing on the API (device() reads devices
+	// alone). Only the token's SHA-256 is kept. Rows are never deleted, an id is never
+	// reused, and a revoked door stays revoked; at most one door is unrevoked (the partial
+	// unique index on a value every unrevoked row shares); an id is a device's or a door's,
+	// never both, whichever table is written first.
+	`CREATE TABLE doors(id TEXT PRIMARY KEY, token_hash BLOB NOT NULL UNIQUE, made_at TEXT NOT NULL, by_device TEXT NOT NULL, revoked_at TEXT);
+CREATE UNIQUE INDEX doors_unrevoked ON doors((revoked_at IS NULL)) WHERE revoked_at IS NULL;
+CREATE TRIGGER doors_kept BEFORE DELETE ON doors
+  BEGIN SELECT RAISE(ABORT, 'a door is never deleted'); END;
+CREATE TRIGGER doors_fixed BEFORE UPDATE OF id, token_hash, made_at, by_device ON doors
+  BEGIN SELECT RAISE(ABORT, 'a door changes only by being revoked'); END;
+CREATE TRIGGER doors_stay_revoked BEFORE UPDATE OF revoked_at ON doors WHEN OLD.revoked_at IS NOT NULL
+  BEGIN SELECT RAISE(ABORT, 'a revoked door stays revoked'); END;
+CREATE TRIGGER doors_not_devices BEFORE INSERT ON doors WHEN EXISTS (SELECT 1 FROM devices WHERE id=NEW.id)
+  BEGIN SELECT RAISE(ABORT, 'a door''s id is a device''s'); END;
+CREATE TRIGGER devices_not_doors BEFORE INSERT ON devices WHEN EXISTS (SELECT 1 FROM doors WHERE id=NEW.id)
+  BEGIN SELECT RAISE(ABORT, 'a device''s id is a door''s'); END;
+CREATE TRIGGER devices_id_fixed BEFORE UPDATE OF id ON devices
+  BEGIN SELECT RAISE(ABORT, 'a device''s id never changes'); END;`,
+	// 19: an owner message's exchange ends (n.loop's exchange hook, AG-10): ended is the last
+	// turn of the exchange the message opened, 0 for one refused past every ceiling, NULL
+	// while it is queued or running, so a door's retry of the same text finds the exchange
+	// still open off the open rows alone (G295). Messages answered before this record ends
+	// where they were taken: their exchanges' ends were not kept. The messages of an exchange
+	// still running come off the turn that took them on their own index (it holds only rows
+	// whose exchange has not ended, so no read of every message ever answered finds it
+	// shorter than the table), so reading which way a sheet's words came as it is indexed
+	// reads the same pages however many messages the owner has written (TP-08).
+	`ALTER TABLE owner_messages ADD COLUMN ended INTEGER;
+UPDATE owner_messages SET ended=turn WHERE turn IS NOT NULL;
+CREATE INDEX owner_messages_open ON owner_messages(device, text) WHERE ended IS NULL;
+CREATE INDEX owner_messages_taking ON owner_messages(turn) WHERE ended IS NULL;`,
+	// 20: the night's entry lines (TP-09, Plebian bindings): each line held until an owner
+	// message, from the phone or through the door, quotes it or retraces it as a reply
+	// retraces a question (TP-07); settled_turn is the turn whose owner words settled it.
+	// The lines still held come off their own index, so an owner message reads those alone.
+	// id is the line's id on the page: "<entry event id>.<index>".
+	`CREATE TABLE entry_lines(id TEXT PRIMARY KEY, text TEXT NOT NULL, settled_turn INTEGER);
+CREATE INDEX entry_lines_held ON entry_lines(id) WHERE settled_turn IS NULL;
+INSERT INTO entry_lines(id, text) SELECT e.id || '.' || j.key, json_extract(j.value, '$.text') FROM events e, json_each(e.body) j
+  WHERE e.type='entry' AND json_valid(e.body) AND json_type(e.body)='array' AND json_extract(j.value, '$.text') IS NOT NULL;
+UPDATE entry_lines SET settled_turn=(SELECT COALESCE(MIN(o.turn), 0) FROM owner_messages o WHERE o.quote != '' AND json_extract(o.quote, '$.kind')='line' AND json_extract(o.quote, '$.id')=entry_lines.id)
+  WHERE EXISTS (SELECT 1 FROM owner_messages o WHERE o.quote != '' AND json_extract(o.quote, '$.kind')='line' AND json_extract(o.quote, '$.id')=entry_lines.id);`,
 }
 
 func (s *Store) migrate() error {
