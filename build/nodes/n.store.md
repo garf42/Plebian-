@@ -98,11 +98,11 @@ fixtures: `tests/store/` (synthetic sheets with known bytes); probe `tests/probe
   negative_check: pending
   status: open
 - D18: a migration deletes rows (mail, calendar, drafts, the standing table's) or edits migration 0, so a v0.1.3 store loses what it held or its sealed turns no longer rebuild (A28, G306)
-  kill_test: server/store/schema_test.go TestMigrationsOnlyAdd; tests/acceptance/a28_test.go
+  kill_test: server/store/schema_test.go TestMigrationsOnlyAdd; tests/acceptance A28 rows_kept, turns_rebuild
   negative_check: pending
   status: open
 - D19: the store refuses to open with a schema ahead of its program, so the program a failed start puts back cannot open the store the new one migrated (A28, G314)
-  kill_test: server/store/schema_test.go TestOpensSchemaAhead; tests/acceptance/a28_test.go
+  kill_test: server/store/schema_test.go TestOpensSchemaAhead; tests/acceptance A28 rolled_back_to_v013
   negative_check: pending
   status: open
 

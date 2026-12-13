@@ -25,7 +25,7 @@ spec: PL-01 … PL-08, PL-10 (what the app does); AG-10 (the door's signed open 
 - Settings → Claude: the door's status and URL from the `door` card; a circle that signs `{"door":"open"}` with the device key and shows the URL and the token it answers once, each with copy; a circle that signs `{"door":"close"}`; the token is never kept by the app, never shown again and never read from the server after that answer (G294)
 - Settings → Pair: the pairing's status, the app's tailnet node's status, each key expiry (the box's, the phone's node's) as a date while it is finite, and a circle that opens the node's login URL; nothing else (G301, G303)
 - a message whose `via` is `door` carries the label `Claude` in the thread and on the day page, in the existing label style; a message typed on the phone carries none
-- no card, row, setting, page, string or control is left that only a pulled part could fill (mail, the calendar feed, text sending, the agent's browser and its carts and live view, owner-side web search, standing grants): every string in `S` is one `lib/ui` draws, every card the server lists is drawn, and nothing is drawn for a card the server no longer lists (G299)
+- no card, row, setting, page, string or control is left that only a pulled part could fill (mail, the calendar feed, text sending, the agent's browser and its carts and live view, owner-side web search, standing grants): every string in `S` is one `lib/ui` draws, every card the server lists that the app names is drawn, and nothing is drawn for a card the server does not list (G299, G314)
 - the door's card, like every surface, holds labels, values and statuses only, each string in `S` and `S.all`, at most four words
 - every message the agent starts raises an Android notification through the service's own server link (no push service); tapping it opens chat at that message; the agent's answers to the owner's own messages, typed or through the door, raise none; what waits on the owner and is answered through the door closes in the app as an answer typed there does
 - the APK installs on Android 10 and later (the first to give a foreground service the connected-device type its Omi and server links run under); the font is bundled with its licence and log
@@ -45,10 +45,10 @@ fixtures: the seam drivers (app/test/seams) on the host and Flutter integration 
   kill_test: app/test/app/test_every_control_has_effect_test.dart
   negative_check: seen red (2026-12-01, flutter test, the kill test opening every section, tap and form first and typing into every field that has its own circle, with a proposal's deny circle emptied) — Settings, open: control "Deny: The transcriber labels speakers differently." changed nothing
   status: killed
-- D2: a draft card with a Send button that posts fixed words
+- D2: a draft card with a Send button that posts fixed words, or a draft's or question's discuss circle in chat or Tasks that sends fixed words in place of quoting the item into the composer
   kill_test: app/test/app/test_no_canned_replies_test.dart
-  negative_check: seen red (2026-12-01, flutter test, the kill test over chat, the cart page, tasks, taps, search, the day, heard and archive pages, with the cart page's discuss circle sending fixed words) — Cart: "Discuss: lumberyard.example/cart" sent a message the owner did not type
-  status: killed
+  negative_check: pending (the red on record, 2026-12-01, was the cart page's discuss circle, a page that is gone; to be seen again on a draft's or question's discuss in chat or Tasks)
+  status: open
 - D3: what waits on the owner's word drawn like what is settled (a held line or an open heard line as a closed square)
   kill_test: app/test/app/test_heard_styling_test.dart
   negative_check: seen red (2026-12-01, flutter test, the kill test with an open heard line drawn closed) — a heard line waiting on the owner stays open: Expected: true / Actual: <false>
@@ -122,9 +122,9 @@ fixtures: the seam drivers (app/test/seams) on the host and Flutter integration 
   kill_test: app/test/app_device/test_battery_low_test.dart ("a drop below 20% notifies once; only a level above the line lets the next drop notify"; "an Omi attached in place of one that told its drop tells its own")
   negative_check: seen red (2026-12-02, flutter test on the host against `fixture omi`) — the told flag not checked: Expected: [19, 18] / Actual: [19, 15, 19, 19, 18]; the flag never cleared above the line: Expected: [19, 18] / Actual: [19]; seen red again (2026-12-02, the same two, against the link with the flag held per attached Omi) — the same two lines; seen red (2026-12-02, flutter test on the host against two `fixture omi`, the told flag a field of Link as it stood at 89f4366) — "an Omi attached in place of one that told its drop tells its own": Expected: [12, 14] / Actual: [12] (the second Omi's drop is its own)
   status: killed
-- D24: a pushed page built without the model: Scope sat in MaterialApp's home, below the navigator, so a day, the heard day, a cart, the archive and the browser's live view (the Google sign-in too) threw on AppModel.of while mounting and the release build drew Flutter's grey ErrorWidget in their place; the tests' host() put Scope above MaterialApp, so no widget test saw it
+- D24: a pushed page built without the model: Scope sat in MaterialApp's home, below the navigator, so a day, the heard day and the archive threw on AppModel.of while mounting and the release build drew Flutter's grey ErrorWidget in their place; the tests' host() put Scope above MaterialApp, so no widget test saw it
   kill_test: app/test/app/test_pushed_pages_test.dart (every pushed page opened through its control under PlebianApp, as main.dart runs it)
-  negative_check: seen red (2026-12-04, flutter test on the host, Scope back in home around the first page, as it stood at 8feba97) — all four cases, test_pushed_pages_test.dart:57: Expected: null / Actual: _TypeError:<Null check operator used on a null value>
+  negative_check: seen red (2026-12-04, flutter test on the host, Scope back in home around the first page, as it stood at 8feba97) — all four cases, test_pushed_pages_test.dart:57: Expected: null / Actual: _TypeError:<Null check operator used on a null value> (two of them, a day with its heard day and the archive, are pages that remain)
   status: killed
 - D25: a sent message drawn twice when the event stream's echo reaches the app before the POST's answer, or before the answer to a retry of a POST whose answer was lost (the server answers a replay with no echo): the answer added the message to the awaiting list after the echo had come, nothing removed it, and the unstamped copy stayed below everything for as long as the process lived; while the POST waited, the queued item was drawn beside its echo
   kill_test: app/test/app/test_one_message_once_test.dart

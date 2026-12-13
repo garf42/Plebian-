@@ -9,7 +9,8 @@ spec: AG-02 (spend), AG-06 (watchdog, backups, health), AG-08, AG-09; PL-06 (pro
 - in: n.loop — an exchange's opening request as the owner lived it (Loop.Lived, Loop.Requests, Loop.Opening, Loop.ReplayModel), rebuilt from each turn's record of what its request carried (turns.bands: the strata bands' shas, the tail's length; for an opening, its spotlight, its readings filled to the line and its tool band as blobs, and the request's sha)
 - in: n.firmware — the release's omi skill (server/tools/skills/omi/SKILL.md), held to the pin: the setup skill's one source for what the Omi itself does
 - in: src.host — a Debian/Ubuntu or Raspberry Pi OS host with systemd; the owner's Tailscale (or Headscale) tailnet, with Funnel where the owner turns on the door (a Headscale tailnet has none, G296); optionally an S3-compatible bucket
-- in: n.door — the door's listener on tsnet's Funnel 443, served by the server program; its `door` setup card
+- in: n.api — the door's listener on tsnet's Funnel 443, opened by the server program while an unrevoked door exists
+- in: n.door — the `door` setup card's status and URL
 - in: src.github — tags, CI, releases, issues
 
 ## guarantee
@@ -20,9 +21,10 @@ spec: AG-02 (spend), AG-06 (watchdog, backups, health), AG-08, AG-09; PL-06 (pro
 - with a bucket configured, audio and originals live in the bucket and nothing else changes
 - nightly backups (restic) go to a second disk and an offsite destination, encrypted with the owner's key; a restore into a fresh root replays a page byte-identical
 - replay gates every update (PL-06): a program candidate rebuilds every page and request since the last deploy from the store, the running program and the candidate each from one snapshot of it (each page as served; each exchange's opening request as the owner lived it, its spotlight, readings filled to the line and tool band as kept with its opening turn; a request whose rebuild is not the one whose sha its opening kept differs from what the owner lived, whatever the candidate prints); a switch of the main model replays every exchange's opening request on the candidate model, rebuilt the same way with the tool band as it is now (AG-08); any difference blocks the deploy until the owner approves exactly that difference in Settings → Proposals; a failed start after deploy rolls back to the previous version
-- update from a root v0.1.3 installed runs in place (A28): the program is kept and put back on a failed start; `<root>/browser` and `<root>/.browser-stage` are removed only after the new server answers with the new version; the mail and calendar secrets are removed from the root's secrets; no row of the store is deleted; files outside the root and the system packages v0.1.3 put on the box are left as they are (G306)
+- update from a root v0.1.3 installed runs in place (A28): the program is kept and put back on a failed start; `<root>/browser` and `<root>/.browser-stage` are removed only after the new server answers with the new version; the mail and calendar secrets are removed from the root's secrets only by the new server, as the last step of its start, after its listeners are up, so a start that fails leaves v0.1.3's secrets as they were; no row of the store is deleted; files outside the root and the system packages v0.1.3 put on the box are left as they are (G306)
 - the sweep runs on its own inbound kind `sweep`, whose band is the owner's band with `search` and `fetch`; no other inbound's band holds those two (A26)
-- the setup skill asks the door's first-run checks: the door reached from outside the tailnet, Claude connected and calling `message`, Claude's always-allow kept on `message`, a reply relayed from the phone through the door (G297, G302)
+- the setup skill asks the first-run checks CI cannot prove, each a numbered item with its id in a checklist under tests/probes/<part>/: `door.public-443` the door reached on 443 from the public internet, `door.connected` Claude connected to the door and calling `message`, `door.unasked` Duet using the door without being asked, `door.allow-survives-update` the always-allow choice still holding after an update, `door.phone-off` a message through the door answered with the phone off (tests/probes/door/); `texts.lands` a text from the owner's real phone landing (tests/probes/texts/); `omi.tailscale-off-home` and `omi.tailscale-off-away` the Omi's audio landing as it is heard with the Tailscale app off, at home and away (tests/probes/omi/); `tailnet.expiry-off-box` and `tailnet.expiry-off-phone` the box and the phone's app joined with key expiry off (tests/probes/tailnet/); `phone.update-in-place` the phone's app updated over v0.1.3 keeps the Omi landing with no re-pair (tests/probes/owner/) (G297, G301, G303, G304)
+- the setup skill has the owner turn off key expiry once for the box and once for the phone's app node, at each one's first connection, since the server cannot turn it off itself (G303)
 - the brief shows each feed's last landing, model reachability, spend per model per day, disk space and days left at the current rate, the last backup and the last restore drill
 - release builds are reproducible from the tagged commit in public CI
 
@@ -71,8 +73,8 @@ fixtures: scenarios A01, A17, A18, A20; probe `tests/probes/backup`; TestOwnerPa
   status: killed
 - D10: the owner's path ends as set up while install printed that it could not put a part on the box (`speech models not installed:`), so the box reads as working without what it needs to hear
   kill_test: tests/acceptance/owner_test.go TestOwnerPath (install's output and update's name nothing they could not do)
-  negative_check: seen red (2026-12-01, the tree of 3295c34 in the plebian-sysd:22.04 container, its apt pointed at a dead proxy) — owner_test.go:45: install: the box's system packages: apt-get install -y -qq --no-install-recommends poppler-utils: exit status 100
-  status: killed
+  negative_check: pending (the red on record, 2026-12-01, was install's system-package step, which install no longer has; the speech-model form is to be seen red)
+  status: open
 - D11: update, or install over a root, resets the settings the first install was given to install's defaults (the box's zone for the owner's, the tailnet back on, Tailscale for the owner's Headscale)
   kill_test: tests/acceptance/owner_test.go TestOwnerPath (installed with --tz America/Chicago and the tailnet off; `update` with no settings flags; the root's config after it)
   negative_check: seen red (2026-12-01, the tree of 3295c34 with update dropping the stored zone, plebian-sysd:22.04 container) — owner_test.go:196: after the update the root's settings are zone "UTC", tailnet false; installed with America/Chicago, tailnet off
@@ -248,26 +250,26 @@ fixtures: scenarios A01, A17, A18, A20; probe `tests/probes/backup`; TestOwnerPa
   negative_check: pending
   status: open
 - D65: update over a v0.1.3 root removes the browser before the new server answers, so a failed start rolls back to a program whose browser is gone (A28)
-  kill_test: tests/acceptance/a28_test.go
+  kill_test: tests/acceptance A28 browser_removed_after_answer, rolled_back_to_v013
   negative_check: pending
   status: open
-- D66: update over a v0.1.3 root leaves the mail or calendar secret in the root's secrets, so a credential nothing reads stays on the box (A28)
-  kill_test: tests/acceptance/a28_test.go
+- D66: update over a v0.1.3 root leaves the mail or calendar secret in the root's secrets, so a credential nothing reads stays on the box; or removes them before the new server's listeners are up, so a start that fails rolls back to a v0.1.3 whose mail and calendar feeds have lost their secrets (A28)
+  kill_test: tests/acceptance A28 secrets_removed_after_listen, rolled_back_to_v013
   negative_check: pending
   status: open
 - D67: update over a v0.1.3 root deletes rows (mail, calendar, drafts, the standing table's), or touches files outside the root or the packages v0.1.3 installed (A28, G306)
-  kill_test: tests/acceptance/a28_test.go
+  kill_test: tests/acceptance A28 rows_kept, outside_untouched
   negative_check: pending
   status: open
 - D68: a failed start after an update from v0.1.3 does not put v0.1.3's program back, or puts it back on a store it cannot open (A28, G314)
-  kill_test: tests/acceptance/a28_test.go
+  kill_test: tests/acceptance A28 rolled_back_to_v013
   negative_check: pending
   status: open
 - D69: the sweep runs on the owner's inbound, so its band lacks `search` and `fetch`, or another inbound's band carries them (A26)
-  kill_test: tests/ops/brief_test.go TestSweepBandByInbound; tests/acceptance/a26_test.go
+  kill_test: tests/ops/brief_test.go TestSweepBandByInbound; tests/acceptance A26 sweep_band_only
   negative_check: pending
   status: open
-- D70: the setup skill asks none of the door's first-run checks, so the door is left untried until the owner uses it from Claude (G297, G302)
+- D70: the setup skill leaves out a first-run check of the door, the texts from the real phone, the Omi with the Tailscale app off, key expiry or the phone's update in place, or the step turning key expiry off, so what only the owner's box, phone and Claude account can show is never asked (G297, G301, G303, G304)
   kill_test: tests/ops/setup_test.go TestSetupAsksEveryFirstRunItem
   negative_check: pending
   status: open
@@ -281,7 +283,7 @@ fixtures: scenarios A01, A17, A18, A20; probe `tests/probes/backup`; TestOwnerPa
 - [BINDING] origin: derived — the brief comes to the owner through the loop's question inbound (AG-07), at the state moves that need the owner: u ready, d waiting, a change failed (mechanic, CI, replay) or filed as an issue, a mechanic's session link; never on the owner's own approval (kill_test: tests/ops/brief_test.go TestOwnerToldWhatWaits, TestOwnerToldWhatFailed)
 - [BINDING] origin: derived — the sweep's step is `propose`; its cadence is loop.Window over propose's answered runs, else a week since the last sweep; the loop's clock leaves `propose` (Loop.OwnClock) (kill_test: tests/ops/brief_test.go TestSweepLearnsCadence; tests/loop/clock_own_test.go)
 - [BINDING] origin: derived — the sweep's turn opens on inbound kind `sweep`, whose band is the owner's with `search` and `fetch`; the band is read from the inbound kind alone (A26) (D69) (kill_test: tests/ops/brief_test.go TestSweepBandByInbound)
-- [BINDING] origin: derived — A28: update over a v0.1.3 root keeps the program to put back, removes `<root>/browser` and `<root>/.browser-stage` only after the new server answers with the new version, removes the mail and calendar secrets, deletes no row, and leaves what lies outside the root (D65, D66, D67, D68) (kill_test: tests/acceptance/a28_test.go)
+- [BINDING] origin: derived — A28: update over a v0.1.3 root keeps the program to put back, removes `<root>/browser` and `<root>/.browser-stage` only after the new server answers with the new version, removes the mail and calendar secrets only as the new server's last start step, after its listeners are up, deletes no row, and leaves what lies outside the root (D65, D66, D67, D68) (kill_test: tests/acceptance A28 browser_removed_after_answer, secrets_removed_after_listen, rows_kept, outside_untouched, rolled_back_to_v013)
 - [BINDING] origin: derived — a change whose candidate is `model:<provider> <model>` is replayed by Loop.ReplayModel on every exchange since the last deploy (opening requests rebuilt from bands, tail, inbound, and the spotlight and readings filled to the line its opening kept) and recorded as u/d like a program; deploying it calls SwitchModel (api.SetRole main) without a second replay; a model candidate outside a ready item is refused (kill_test: tests/ops/brief_test.go TestModelSwitchReplayedFirst; tests/loop/replay_model_test.go)
 - [BINDING] origin: specified — PL-06 for a program candidate: `plebian replay --pages <day> --store <copy>` prints each page's sha from that day on, then `turn <n> <sha>` for each exchange opened since that day's start (every turn by id from the first sealed at or after it, its wall time read as a time, an opening sealed before its record was kept among them), the sha of its opening request as Loop.Lived rebuilds it from the store, never the sha kept at seal, followed by ` lived <kept sha>` when the opening kept a sha and it is another; Prepare runs it with the running program and the candidate on one Snapshot copy, and the difference is each page or request that either prints and the other does not print the same, and each request the running program marks as not lived (kill_test: tests/ops/replay_requests_test.go TestCandidateRequestDiffers, TestRequestsSinceTheDayStart, TestRequestsRebuiltAsLived)
 - [BINDING] origin: derived — an exchange's opening turn keeps, in turns.bands, what no row holds: its spotlight, its readings filled to the line (by turn) and its tool band, each a blob by its sha, and the sha of its request as built; Loop.Lived rebuilds from the store alone the body the model received, its reply's room aside, with the spotlight, with a reading filled to the line and with the tool band it carried though the tools changed since (kill_test: tests/ops/replay_requests_test.go TestRequestsRebuiltAsLived)
@@ -307,8 +309,10 @@ fixtures: scenarios A01, A17, A18, A20; probe `tests/probes/backup`; TestOwnerPa
 - G261 — an account's user manager starts the box's globally enabled user units beside Plebian's
 - G278 — the owner's time to answer is not fitted: the stop window, leads, the retry window and the feeds' pacing use the cold start's minute
 - G296 — Headscale has no door
-- G302 — Funnel certificate renewal
+- G297 — the frozen MCP identity; what Claude keys the always-allow choice on
+- G301 — the app's own tailnet library
 - G303 — tailnet key expiry
+- G304 — texts pairing
 - G306 — the old store
 - G312 — Tailscale client diagnostics
 - G314 — version skew

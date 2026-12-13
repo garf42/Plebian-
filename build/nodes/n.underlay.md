@@ -6,7 +6,7 @@ spec: TP-01 (underlay lamp), TP-02 step 8 (lookup), TP-03 (`heard`), TP-07 (hear
 [BINDING] origin: specified
 - in: n.grammar — the round trip per source, on each source's own edit costs
 - in: n.audio — stretches: lines per speaker (named or an unknown-voice id), wall times, a pointer to the audio original; newer readings of the same audio; taps (wall time, made on the Omi or in the app, the owner's note); questions it raises (an unnamed voice heard twice, the Omi gone silent)
-- in: n.feeds — texts as received, with sender, wall time and a pointer to the original (the owner's own sent texts never among them); questions from its silence watch, which covers only feeds that still land (texts, the Omi)
+- in: n.feeds — texts as received, with sender, wall time and a pointer to the original (the owner's own sent texts never among them); questions from its silence watch, which covers only feeds that still land (texts, the Omi), and the texts link's re-pair emoji, raised once per re-pair (G304)
 - in: n.store — heard rows and heard_symbols: a heard line's words indexed apart from the thread's fragment_symbols, each index refusing the other's lines (migration 12); loops open and closed; the decoy record (migration 14: each landing's best decoy score and when it landed, indexed by score)
 
 ## guarantee
@@ -168,7 +168,7 @@ fixtures: `tests/underlay/` scripted moments (two spoken answers, an overheard g
   negative_check: seen red (2026-12-03, local amd64 go test -overlay on wf/r11-lookup): fold returning -1 for U+FFFD — lookup_test.go:140: 104 of 3080 lookups found wrong, the first: [words "\xff" who "" source "" from 00:00:00: found [1 3 18 4 10 14 5 15 20 13 8 16 7 9 6 19 12 17 21 11], want [16 19 17] …]; fold returning '?' for U+FFFD — lookup_test.go:140: 35 of 3080 lookups found wrong, the first: [words "" who "bad?name" source "" from 00:00:00: found [20], want [] …]; fold_test.go:52: 1 wrong, the first: [U+003F and U+FFFD fold alike ("?"), unconnected by the mappings]; fold mapping `strings.ToValidUTF8(s, "\uFFFD")`, a run of invalid bytes one U+FFFD — lookup_test.go:140: 12 of 3080 lookups found wrong, the first: [words "\xff\xfe" who "" source "" from 00:00:00: found [16 19 17], want [19] …]; who matched against the speaker with its invalid bytes written "?" (`fold(strings.ToValidUTF8(l.Speaker, "?"))`) — lookup_test.go:140: 24 of 3080 lookups found wrong, the first: [words "" who "bad\xffname" source "" from 00:00:00: found [], want [20] …]
   status: killed
 - D36: a row of a source no feed lands any more (mail, calendar) is refused by the source enum, left out of lookup or never lit, so what landed before the update is lost to the owner (A28, G306)
-  kill_test: tests/underlay/landed_test.go TestPulledSourcesStillLight; tests/acceptance/a28_test.go
+  kill_test: tests/underlay/landed_test.go TestPulledSourcesStillLight; tests/acceptance A28 mail_row_lit
   negative_check: pending
   status: open
 
@@ -188,5 +188,6 @@ fixtures: `tests/underlay/` scripted moments (two spoken answers, an overheard g
 - G244 — kept times differ in width; compared as text they misorder within a second
 - G249 — a one-sided lookup of a source walks every source's rows past its bound off heard_at, by Find's hint; a fractional to's next second untested
 - G257 — lookup's fold knows no language: I, i, İ and ı one class; ß never ss; letters compared as written
+- G304 — texts pairing
 - G305 — outside folder and attachments
 - G306 — the old store

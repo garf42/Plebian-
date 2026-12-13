@@ -420,12 +420,12 @@ fixtures: the manifest itself; CI history of `first_red`
   kill_test: tests/acceptance/manifest_test.go TestManifest
   negative_check: pending
   status: open
-- D101: the door scenarios drive the door with a client that is not Claude's (a bearer token where Claude sends none, no initialize, a session id the door never gave), so a door Claude's connector cannot use passes A21–A25
-  kill_test: tests/acceptance/door_client.go
+- D101: the door scenarios drive the door with a client that is not Claude's (a session id the door never issued, a `tools/call` with no `initialize` before it, a GET stream, or no `Accept: application/json, text/event-stream`), so a door Claude's connector cannot use passes A21–A25
+  kill_test: tests/acceptance/door_client_test.go TestDoorClientSpeaksAsConnector
   negative_check: pending
   status: open
 - D102: A28's v0.1.3 root is made by this commit's code (its migration, its fixtures), so an update that breaks a store v0.1.3 really made passes
-  kill_test: tests/acceptance/a28_test.go
+  kill_test: tests/acceptance A28 root_made_by_v013
   negative_check: pending
   status: open
 - D103: A27 runs with the emulator's OS route to the box open, so an app that never joins the tailnet by itself passes
@@ -433,11 +433,23 @@ fixtures: the manifest itself; CI history of `first_red`
   negative_check: pending
   status: open
 - D104: a door scenario sends its question through the phone's API and reads the answer there, so the door's own path is never driven
-  kill_test: tests/acceptance/door_client.go
+  kill_test: tests/acceptance A21 answered_in_the_call
   negative_check: pending
   status: open
 - D105: the texts fixture cannot send the owner's own outgoing message, so A10's "the owner's own sent text does not land" holds with no such text ever sent
-  kill_test: tests/fixtures/texts/texts_test.go
+  kill_test: tests/fixtures/texts/texts_test.go TestOwnSentTextInjected
+  negative_check: pending
+  status: open
+- D106: A24 runs on a store whose usual gap is still the cold start's minute, so "unmoved by the door's" holds whatever the door does
+  kill_test: tests/acceptance A24 gap_fitted_before_door
+  negative_check: pending
+  status: open
+- D107: A26 holds every clock turn to the owner band, the sweep's included, or lets any clock turn carry `search` and `fetch`, so its two halves cannot both pass or both pass vacuously
+  kill_test: tests/acceptance A26 owner_band_every_kind, sweep_band_only
+  negative_check: pending
+  status: open
+- D108: the web fixture listens on loopback or a private address and the refusal list takes an exception for tests, so the sweep's reads reach it only through a path the owner's box never has
+  kill_test: tests/acceptance A26 sweep_read_logged
   negative_check: pending
   status: open
 
@@ -479,9 +491,13 @@ fixtures: the manifest itself; CI history of `first_red`
 
 - [BINDING] origin: derived — the seam harness's server starts half a day from the turn of its page: serve.sh gives it, once, the zone the fixtures' program names (fixture zone -cut 4h; clock.FarZone: the tz database's Etc zone whose hour at that moment is the turn's and twelve more) unless PLEBIAN_TZ names one, the turn it names being the server's own (api.DayCut, PL-03); at every minute of a day that zone's page, by the server's DayOf and DayRange, began twelve hours or more before and ends more than eleven after, and the server under test's own page (GET /v1/today cut) began twelve to thirteen hours before a moment serve.sh was running; so no driver's run and no advance of the clock it makes reaches a turn (D99) (kill_test: tests/seams/harness_zone_test.go TestHarnessServerStandsHalfADayFromItsTurn; app/test/seams/test_api_to_app_test.dart)
 - [BINDING] origin: derived — the manifest lists exactly A01–A10, A13 and A15–A28 (D100) (kill_test: tests/acceptance/manifest_test.go TestManifest)
-- [BINDING] origin: derived — A21–A26 reach the door only through tests/acceptance's door client, which speaks MCP streamable HTTP as Claude's custom connector does: POST to `/mcp` on the door's listener, initialize, tools/list, tools/call `message`, the bearer token in Authorization (D101, D104) (kill_test: tests/acceptance/door_client.go)
-- [BINDING] origin: derived — A28's root is installed by v0.1.3's release artifact and filled through v0.1.3's own surfaces with v0.1.3's fixtures (mail, calendar, texts, the browser's opened turn), then updated by the artifact under test (D102) (kill_test: tests/acceptance/a28_test.go)
+- [BINDING] origin: derived — A21–A26 reach the door only through tests/acceptance's door client, which speaks MCP streamable HTTP as Claude's custom connector does: POST to `/mcp` on the door's listener, initialize, tools/list, tools/call `message`, the bearer token in Authorization on every request, `Accept: application/json, text/event-stream`, no session id, no GET (D101, D104) (kill_test: tests/acceptance/door_client_test.go TestDoorClientSpeaksAsConnector; tests/acceptance A21 answered_in_the_call)
+- [BINDING] origin: derived — A28's root is installed by v0.1.3's release artifact and filled through v0.1.3's own surfaces with v0.1.3's fixtures (mail, calendar, texts, the browser's opened turn), then updated by the artifact under test (D102) (kill_test: tests/acceptance A28 root_made_by_v013)
 - [BINDING] origin: derived — A27 runs on the emulator with its OS route to the box refused and the control, DERP and STUN fixtures on the host; the app joins through its node's login URL against the control fixture (D103) (kill_test: app/integration_test/tailnet_test.dart)
+- [BINDING] origin: derived — A24 is not met by an unfitted gap: it first fits the usual gap from at least ColdStart phone messages and asserts the fit is not the cold start's minute, then sends door messages and asserts the settings row "usual_gap" is byte-identical (D106) (kill_test: tests/acceptance A24 gap_fitted_before_door, gap_unmoved_by_door)
+- [BINDING] origin: derived — A26's "clock-opened exchange" is every clock turn but the sweep's: turns of inbound kind `sweep` are the "only the sweep's" half, and every other clock turn (the night's read, Laplace's clock, a kept order) is held to the owner band (D107) (kill_test: tests/acceptance A26 owner_band_every_kind, sweep_band_only)
+- [BINDING] origin: derived — the web fixture the sweep reads listens on an address of RFC 5737's TEST-NET-1 (192.0.2.0/24) bound on the box's own interface, a range the web reads' refusal list (loopback, unspecified, link-local, RFC 1918, RFC 4193, RFC 6598) does not hold, so the sweep's `search` and `fetch` reach it through the same dialer as on the owner's box, with no exception for tests; whether the CI box may bind that address is checked at the first build (D108) (kill_test: tests/acceptance A26 sweep_read_logged)
+- [BINDING] origin: derived — A28 also asserts the Omi keeps flowing: after the update, audio posted with the device token v0.1.3 paired lands as a heard row; the phone's own app updated over v0.1.3 is the first-run check `phone.update-in-place` (kill_test: tests/acceptance A28 omi_lands_after_update)
 
 ## open gaps
 - G002 — Remembers on a real year-long thread
