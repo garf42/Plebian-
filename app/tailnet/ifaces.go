@@ -8,6 +8,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net"
 	"net/netip"
@@ -68,15 +69,22 @@ func interfaces() ([]netmon.Interface, error) {
 	return out, nil
 }
 
+// setInterfaces takes the phone's network as the Kotlin side reads it. Only malformed
+// JSON is refused; an entry it cannot read (an interface with no name, an address that
+// is not a prefix, a gateway that is not an address) is left out and named in the
+// error, and the rest is applied: vendors' NetworkInterface output varies, and one odd
+// entry must not leave the node with no network.
 func setInterfaces(js []byte) error {
 	var nw Network
 	if err := json.Unmarshal(js, &nw); err != nil {
 		return err
 	}
+	var skipped []error
 	list := make([]netmon.Interface, 0, len(nw.Interfaces))
 	for _, f := range nw.Interfaces {
 		if f.Name == "" {
-			return fmt.Errorf("an interface has no name")
+			skipped = append(skipped, fmt.Errorf("interface %d has no name", f.Index))
+			continue
 		}
 		var fl net.Flags
 		for _, b := range []struct {
@@ -93,7 +101,8 @@ func setInterfaces(js []byte) error {
 		for _, a := range f.Addrs {
 			p, err := netip.ParsePrefix(a)
 			if err != nil {
-				return fmt.Errorf("%s: %w", f.Name, err)
+				skipped = append(skipped, fmt.Errorf("%s: %w", f.Name, err))
+				continue
 			}
 			addrs = append(addrs, &net.IPNet{IP: p.Addr().AsSlice(), Mask: net.CIDRMask(p.Bits(), p.Addr().BitLen())})
 		}
@@ -104,12 +113,13 @@ func setInterfaces(js []byte) error {
 	}
 	if nw.Gateway != "" {
 		if _, err := netip.ParseAddr(nw.Gateway); err != nil {
-			return fmt.Errorf("gateway: %w", err)
+			skipped = append(skipped, fmt.Errorf("gateway: %w", err))
+			nw.Gateway = ""
 		}
 	}
 	ifMu.Lock()
 	fed, isFed = list, true
 	ifMu.Unlock()
 	setDefaultRoute(nw.Default, nw.Gateway)
-	return nil
+	return errors.Join(skipped...)
 }

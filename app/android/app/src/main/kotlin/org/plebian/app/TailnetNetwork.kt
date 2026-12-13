@@ -20,7 +20,10 @@ import java.net.NetworkInterface
  * (as the Tailscale Android app, it is told): on every change of the default network
  * this sends, over the event channel, the interfaces from java.net.NetworkInterface
  * with the default network's interface name and gateway from its LinkProperties, as
- * the JSON the library's set_interfaces takes. Dart hands it to the node and pokes it.
+ * the JSON the library's set_interfaces takes, and the routes of every VPN network the
+ * app can use ("vpn"). Dart hands it to the node and pokes it, and gives the routes to
+ * the choke point, which lets a tailnet address the node does not carry take the
+ * ordinary route only where a VPN (the Tailscale app) routes it.
  */
 object TailnetNetwork {
     const val CHANNEL = "org.plebian.app/network"
@@ -55,7 +58,7 @@ object TailnetNetwork {
         })
     }
 
-    /** The JSON app/tailnet's set_interfaces takes (ifaces.go Network). */
+    /** The JSON app/tailnet's set_interfaces takes (ifaces.go Network), plus "vpn". */
     fun read(cm: ConnectivityManager): String {
         val ifaces = JSONArray()
         val all = try {
@@ -87,10 +90,20 @@ object TailnetNetwork {
         // likelyHomeRouterIP).
         val gateways = lp?.routes.orEmpty().filter { it.isDefaultRoute && it.hasGateway() }.mapNotNull { it.gateway }
         val gw = (gateways.firstOrNull { it is Inet4Address } ?: gateways.firstOrNull())?.hostAddress?.substringBefore('%')
+        // getAllNetworks: deprecated from API 31 for callbacks, still the one call that
+        // lists every network at once; minSdk is 29.
+        @Suppress("DEPRECATION")
+        val nets = cm.allNetworks
+        val vpn = JSONArray()
+        for (n in nets) {
+            if (cm.getNetworkCapabilities(n)?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) != true) continue
+            cm.getLinkProperties(n)?.routes?.forEach { vpn.put(it.destination.toString()) }
+        }
         return JSONObject()
             .put("interfaces", ifaces)
             .put("default", lp?.interfaceName ?: "")
             .put("gateway", gw ?: "")
+            .put("vpn", vpn)
             .toString()
     }
 }

@@ -70,6 +70,15 @@ android() {
 		GOOS=android GOARCH=$goarch GOARM=7 CGO_ENABLED=1 CC="$bin/$cc" \
 			go build -tags "$t" "${flags[@]}" -ldflags="-s -w -extldflags=$ld" -o "$out/$lib" .
 		rm -f "$out/${lib%.so}.h"
+		# What the APK needs of it: the SONAME, and on 64-bit every LOAD segment aligned
+		# to 16 KB (the page-size guide's check: readelf's LOAD alignment).
+		"$bin/llvm-readelf" -d "$out/$lib" | grep -q "(SONAME).*\[$lib\]" || { echo "$out/$lib: no SONAME $lib" >&2; exit 1; }
+		case $abi in arm64-v8a | x86_64)
+			if "$bin/llvm-readelf" -lW "$out/$lib" | awk '$1 == "LOAD" { print $NF }' | grep -vqx 0x4000; then
+				echo "$out/$lib: a LOAD segment is not 16 KB aligned" >&2
+				exit 1
+			fi ;;
+		esac
 		echo "$out/$lib $(stat -c %s "$out/$lib") bytes"
 	done
 }

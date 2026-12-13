@@ -86,6 +86,10 @@ func Start(t testing.TB, requireAuth bool, dir string) *Net {
 	return n
 }
 
+// Silence takes the box off the network without control hearing of it, as a box that
+// loses power: its node closes, and control (no Online tracking here) keeps it a peer.
+func (n *Net) Silence() { n.box.Close() }
+
 // derpAndSTUN is tstest/integration.RunDERPAndSTUN (tailscale.com v1.106.1,
 // BSD-3-Clause, Copyright (c) Tailscale Inc & contributors) on 127.0.0.1, without its
 // WebSocket wrapper. That package links every feature (feature/ssh among them), so it

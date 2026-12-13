@@ -15,8 +15,10 @@ import (
 	"plebian/app/tailnet/internal/testnet"
 )
 
-// tb is enough of testing.TB for the test servers outside a test binary (embedding the
-// interface supplies its unexported method; only the methods below are called).
+// tb is enough of testing.TB for the test servers outside a test binary. Embedding the
+// interface supplies its unexported method; the methods below are every one that
+// internal/testnet and stuntest call (testcontrol and derpserver take no TB; v1.106.1).
+// Any other would be a nil call and panic, naming itself in the trace.
 type tb struct {
 	testing.TB
 	cleanups []func()
@@ -27,9 +29,6 @@ func (*tb) Logf(string, ...any)          {}
 func (*tb) Fatal(args ...any)            { log.Fatal(args...) }
 func (*tb) Fatalf(f string, args ...any) { log.Fatalf(f, args...) }
 func (t *tb) Cleanup(f func())           { t.cleanups = append(t.cleanups, f) }
-func (*tb) Name() string                 { return "testnet" }
-func (*tb) Failed() bool                 { return false }
-func (*tb) TempDir() string              { d, _ := os.MkdirTemp("", "testnet"); return d }
 
 func main() {
 	t := &tb{}

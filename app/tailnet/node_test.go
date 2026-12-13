@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -16,6 +17,10 @@ import (
 
 	"plebian/app/tailnet/internal/testnet"
 	"tailscale.com/feature/buildfeatures"
+	"tailscale.com/ipn"
+	"tailscale.com/ipn/ipnstate"
+	"tailscale.com/net/netmon"
+	"tailscale.com/tailcfg"
 )
 
 // waitFor reads status at every change until cond holds, for at most the harness's
@@ -88,9 +93,57 @@ func node1(t *testing.T, requireAuth bool) (*testnet.Net, Config) {
 	tn := testnet.Start(t, requireAuth, t.TempDir())
 	dir := t.TempDir()
 	c := Config{Dir: filepath.Join(dir, "state"), Hostname: "phone", Control: tn.Control.BaseURL(),
-		Socket: filepath.Join(dir, "box.sock"), Target: tn.Box}
+		Sockets: filepath.Join(dir, "sockets"), Target: tn.Box}
 	t.Cleanup(stop)
 	return tn, c
+}
+
+// sock is the socket a connection to target goes through.
+func sock(c Config, target string) string { return filepath.Join(c.Sockets, target) }
+
+// ends reads conn until it ends, for at most the harness's allowance.
+func ends(t *testing.T, conn net.Conn, what string) {
+	t.Helper()
+	conn.SetReadDeadline(time.Now().Add(testnet.JoinWait))
+	if _, err := io.Copy(io.Discard, conn); err != nil {
+		var ne net.Error
+		if errors.As(err, &ne) && ne.Timeout() {
+			t.Fatalf("%s: the forwarded connection is still open after %v", what, testnet.JoinWait)
+		}
+	}
+}
+
+// forwarded opens a connection through the socket and has one exchange on it.
+func forwarded(t *testing.T, c Config, path string) net.Conn {
+	t.Helper()
+	conn, err := net.Dial("unix", sock(c, c.Target))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { conn.Close() })
+	if got, err := get(conn, path); got != want(path) {
+		t.Fatalf("%s through the socket: %q, %v", path, got, err)
+	}
+	return conn
+}
+
+// boxID is the box's node in control, and phone the node key of the node under test.
+func boxID(t *testing.T, tn *testnet.Net) tailcfg.NodeID {
+	for _, n := range tn.Control.AllNodes() {
+		if n.Hostinfo.Hostname() == "box" {
+			return n.ID
+		}
+	}
+	t.Fatal("control has no box")
+	return 0
+}
+
+func phone(t *testing.T) *ipnstate.PeerStatus {
+	st, err := cur.lc.StatusWithoutPeers(context.Background())
+	if err != nil || st.Self == nil {
+		t.Fatalf("own status: %v", err)
+	}
+	return st.Self
 }
 
 // (a) Requests written to the socket reach the box and their replies return, with two
@@ -104,12 +157,12 @@ func TestForward(t *testing.T) {
 		t.Fatalf("start again: %v", err)
 	}
 	waitFor(t, "running with the socket", running)
-	a, err := net.Dial("unix", c.Socket)
+	a, err := net.Dial("unix", sock(c, c.Target))
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer a.Close()
-	b, err := net.Dial("unix", c.Socket)
+	b, err := net.Dial("unix", sock(c, c.Target))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -123,7 +176,8 @@ func TestForward(t *testing.T) {
 			t.Fatalf("%s through the socket: %q, %v", x.path, got, err)
 		}
 	}
-	if s := status(); s.TargetDial != "ok" || s.TargetOnline == nil || len(s.Addresses) == 0 { // testcontrol reports no peer online
+	// testcontrol gives no Online word (its AllOnline is off), so target_online is absent.
+	if s := status(); s.TargetDial != "ok" || !s.TargetPeer || s.TargetOnline != nil || len(s.Addresses) == 0 {
 		t.Errorf("status after forwarding: %+v", s)
 	}
 }
@@ -141,14 +195,14 @@ func TestLoginPath(t *testing.T) {
 		t.Fatalf("status before login: %+v", s)
 	}
 	// Absent, so a dial fails at once (ENOENT) rather than waiting on the node.
-	if _, err := net.Dial("unix", c.Socket); err == nil || !errors.Is(err, os.ErrNotExist) {
+	if _, err := net.Dial("unix", sock(c, c.Target)); err == nil || !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("the socket before login: dial %v", err)
 	}
 	if !tn.Control.CompleteAuth(s.Login) {
 		t.Fatalf("control knows no login at %s", s.Login)
 	}
 	waitFor(t, "running after the login", running)
-	conn, err := net.Dial("unix", c.Socket)
+	conn, err := net.Dial("unix", sock(c, c.Target))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -158,7 +212,7 @@ func TestLoginPath(t *testing.T) {
 	conn.Close()
 
 	stop()
-	if _, err := os.Stat(c.Socket); !errors.Is(err, os.ErrNotExist) {
+	if _, err := os.Stat(sock(c, c.Target)); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("the socket after stop: %v", err)
 	}
 	if s := status(); s.State != "NoState" {
@@ -171,7 +225,7 @@ func TestLoginPath(t *testing.T) {
 	if s.Login != "" {
 		t.Fatalf("the restart asked for a login: %+v", s)
 	}
-	conn, err = net.Dial("unix", c.Socket)
+	conn, err = net.Dial("unix", sock(c, c.Target))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -225,7 +279,7 @@ func TestPoke(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitFor(t, "the forward back after the poke", func(s Status) bool { return s.Network && running(s) })
-	conn, err := net.Dial("unix", c.Socket)
+	conn, err := net.Dial("unix", sock(c, c.Target))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -242,7 +296,7 @@ func TestSocketMode(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitFor(t, "running", running)
-	fi, err := os.Stat(c.Socket)
+	fi, err := os.Stat(sock(c, c.Target))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -251,18 +305,184 @@ func TestSocketMode(t *testing.T) {
 	}
 }
 
-// Refused arguments are refused, and status says why.
+// Refused arguments are refused, and status says why. A target must be an ip:port in
+// Tailscale's own ranges, written as netip writes it.
 func TestRefusals(t *testing.T) {
-	if err := record(start(Config{Dir: t.TempDir(), Hostname: "phone", Socket: "s", Target: "box:80"})); err == nil {
-		t.Fatal("a target that is not ip:port was taken")
+	for _, target := range []string{"box:80", "127.0.0.1:80", "192.168.1.5:80", "100.064.0.1:80"} {
+		if err := record(start(Config{Dir: t.TempDir(), Hostname: "phone", Sockets: t.TempDir(), Target: target})); err == nil {
+			t.Fatalf("target %s was taken", target)
+		}
+		if s := status(); s.State != "NoState" || !strings.Contains(s.Error, "target") {
+			t.Fatalf("status after a refusal: %+v", s)
+		}
 	}
-	if s := status(); s.State != "NoState" || !strings.Contains(s.Error, "target") {
-		t.Fatalf("status after a refusal: %+v", s)
-	}
-	if err := setInterfaces([]byte(`{"interfaces":[{"name":"x","addrs":["nope"]}]}`)); err == nil {
-		t.Fatal("a bad address was taken")
+	if err := setInterfaces([]byte(`{"interfaces":`)); err == nil {
+		t.Fatal("malformed JSON was taken")
 	}
 	if poke() == nil || setTarget("100.64.0.1:80") == nil {
 		t.Fatal("a call with no node was taken")
 	}
+}
+
+// One entry the node cannot read is left out and named; the rest of the network is
+// taken, so the node is not left with none.
+func TestOddEntrySkipped(t *testing.T) {
+	t.Cleanup(func() { ifMu.Lock(); fed, isFed = nil, false; ifMu.Unlock() })
+	err := setInterfaces([]byte(`{"interfaces":[{"name":"wlan0","up":true,"addrs":["192.168.1.5/24","192.168.1.6/99"]},{"name":"","up":true}],"gateway":"nope"}`))
+	if err == nil || !strings.Contains(err.Error(), "wlan0") || !strings.Contains(err.Error(), "no name") || !strings.Contains(err.Error(), "gateway") {
+		t.Fatalf("what was left out is not named: %v", err)
+	}
+	ifs, _ := interfaces()
+	if len(ifs) != 1 || ifs[0].Name != "wlan0" || len(ifs[0].AltAddrs) != 1 || ifs[0].AltAddrs[0].String() != "192.168.1.5/24" {
+		t.Fatalf("the readable rest was not taken: %+v", ifs)
+	}
+}
+
+// A target no peer holds gets no socket, so nothing can be forwarded towards it; pointed
+// back at the box, the node forwards there again, and a connection to the old target
+// ends when the target changes.
+func TestTargetHeldByAPeer(t *testing.T) {
+	_, c := node1(t, false)
+	if err := start(c); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "running", running)
+	conn := forwarded(t, c, "/echo/before")
+	const nobody = "100.64.99.99:80" // in Tailscale's range, held by no node here
+	if err := setTarget(nobody); err != nil {
+		t.Fatal(err)
+	}
+	if s := status(); s.Socket || s.TargetPeer || s.Target != nobody {
+		t.Fatalf("a target no peer holds: %+v", s)
+	}
+	for _, p := range []string{sock(c, nobody), sock(c, c.Target)} {
+		if _, err := os.Stat(p); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("%s with the target held by no peer: %v", p, err)
+		}
+	}
+	ends(t, conn, "the target changed")
+	if err := setTarget(c.Target); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "the box's socket back", running)
+	forwarded(t, c, "/echo/after")
+}
+
+// Control reporting the box offline, or dropping it from the netmap, takes the socket
+// away and ends the connections already forwarded; back online, the socket returns.
+func TestBoxOfflineOrGone(t *testing.T) {
+	tn, c := node1(t, false)
+	if err := start(c); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "running", running)
+	id, me := boxID(t, tn), phone(t).PublicKey
+	send := func(mr *tailcfg.MapResponse) {
+		if !tn.Control.AddRawMapResponse(me, mr) {
+			t.Fatal("control has no map session with the node")
+		}
+	}
+	off, on := false, true
+
+	conn := forwarded(t, c, "/echo/1")
+	send(&tailcfg.MapResponse{PeersChangedPatch: []*tailcfg.PeerChange{{NodeID: id, Online: &off}}})
+	waitFor(t, "no socket with the box offline", func(s Status) bool { return !s.Socket && s.TargetOnline != nil && !*s.TargetOnline })
+	ends(t, conn, "the box offline")
+
+	send(&tailcfg.MapResponse{PeersChangedPatch: []*tailcfg.PeerChange{{NodeID: id, Online: &on}}})
+	waitFor(t, "the socket back with the box online", running)
+	conn = forwarded(t, c, "/echo/2")
+
+	send(&tailcfg.MapResponse{PeersRemoved: []tailcfg.NodeID{id}})
+	waitFor(t, "no socket with the box gone", func(s Status) bool { return !s.Socket && !s.TargetPeer })
+	ends(t, conn, "the box gone")
+}
+
+// The backend leaving Running ends the connections already forwarded.
+func TestNotRunningEndsForwards(t *testing.T) {
+	_, c := node1(t, false)
+	if err := start(c); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "running", running)
+	conn := forwarded(t, c, "/echo/1")
+	if _, err := cur.lc.EditPrefs(context.Background(), &ipn.MaskedPrefs{WantRunningSet: true}); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "stopped, no socket", func(s Status) bool { return s.State != "Running" && !s.Socket })
+	ends(t, conn, "the backend left Running")
+}
+
+// A box that goes silent without control hearing of it (power lost): a connection made
+// meanwhile ends within tsdial's peer dial timeout instead of hanging in netstack's
+// retries, and status says why.
+func TestSilentBoxDialBounded(t *testing.T) {
+	tn, c := node1(t, false)
+	if err := start(c); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "running", running)
+	tn.Silence()
+	conn, err := net.Dial("unix", sock(c, c.Target))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	ends(t, conn, "dialing a silent box")
+	if s := status(); s.TargetDial == "ok" || s.TargetDial == "" {
+		t.Fatalf("status after the dial failed: %+v", s)
+	}
+}
+
+// A poke with nothing changed wakes nothing: the monitor reads the interfaces again
+// but calls no one (netmon Poll). Each step waits for the monitor to have read, as
+// the monitor handles one change at a time.
+func TestPokeWithoutChange(t *testing.T) {
+	_, c := node1(t, false)
+	if err := start(c); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "running", running)
+	reads := make(chan struct{}, 64)
+	netmon.RegisterInterfaceGetter(func() ([]netmon.Interface, error) {
+		reads <- struct{}{}
+		return interfaces()
+	})
+	t.Cleanup(func() { netmon.RegisterInterfaceGetter(interfaces) })
+	calls := make(chan bool, 64)
+	unreg := cur.srv.Sys().NetMon.Get().RegisterChangeCallback(func(d *netmon.ChangeDelta) { calls <- d.AnyInterfaceUp() })
+	defer unreg()
+	read := func() {
+		select {
+		case <-reads:
+		case <-time.After(testnet.JoinWait):
+			t.Fatal("the monitor did not read the interfaces")
+		}
+	}
+	call := func(up bool) {
+		select {
+		case got := <-calls:
+			if got != up {
+				t.Fatalf("a change callback with an interface up=%v before the change to up=%v", got, up)
+			}
+		case <-time.After(testnet.JoinWait):
+			t.Fatalf("no change callback for up=%v", up)
+		}
+	}
+	drain := func() {
+		for len(reads) > 0 {
+			<-reads
+		}
+	}
+
+	setInterfaces([]byte(`{"interfaces":[]}`))
+	drain()
+	poke()
+	call(false)
+	drain()
+	poke() // nothing changed
+	read()
+	setInterfaces(hostNetwork(t))
+	poke()
+	call(true) // the first call after the unchanged poke is the change, not a forced one
 }

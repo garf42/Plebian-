@@ -7,14 +7,15 @@ import "C"
 
 import "unsafe"
 
-// The C surface, small and total. Each call returns 0 when done or -1 when refused,
-// and status's "error" then says why; status returns malloc'd JSON, freed with
+// The C surface, small and total. Each call returns 0 when done or -1 when refused
+// (set_interfaces: or applied without the entries it could not read), and status's
+// "error" then says why; status returns malloc'd JSON, freed with
 // plebian_tailnet_free.
 
 //export plebian_tailnet_start
-func plebian_tailnet_start(dir, hostname, control, socket, target *C.char) C.int {
+func plebian_tailnet_start(dir, hostname, control, sockets, target *C.char) C.int {
 	return rc(start(Config{Dir: C.GoString(dir), Hostname: C.GoString(hostname), Control: C.GoString(control),
-		Socket: C.GoString(socket), Target: C.GoString(target)}))
+		Sockets: C.GoString(sockets), Target: C.GoString(target)}))
 }
 
 //export plebian_tailnet_status
