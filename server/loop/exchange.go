@@ -37,9 +37,11 @@ func (l *Loop) exchange(ctx context.Context, opener core.Opener, parts []core.Pa
 	if len(routes) == 0 {
 		return errors.New("no model configured")
 	}
-	// Lines read from the machine (the library) are reread as an exchange opens, so the
-	// band never changes inside one.
-	l.Tools.Refresh(ctx)
+	// The band is the sweep's for the sweep's turn, else the owner's (G298). Lines read from
+	// the machine (the library) are reread as an exchange opens, so the band never changes
+	// inside one.
+	l.ex = l.bandOf(parts)
+	l.ex.Refresh(ctx)
 	l.emit(ctx, "presence", map[string]any{"working": true}, 0)
 	defer func() {
 		l.lastActive = l.Clock.Now()
@@ -275,7 +277,7 @@ func (l *Loop) exchange(ctx context.Context, opener core.Opener, parts []core.Pa
 		var readings []core.Part
 		for _, c := range calls {
 			id, name, _ := strings.Cut(c.Meta, " ")
-			l.S.DB.ExecContext(ctx, `INSERT INTO calls(turn, call_id, tool, class, state) VALUES(?,?,?,?, 'sealed')`, n, id, name, string(l.Tools.ClassOf(name, c.Text)))
+			l.S.DB.ExecContext(ctx, `INSERT INTO calls(turn, call_id, tool, class, state) VALUES(?,?,?,?, 'sealed')`, n, id, name, string(l.inBand().ClassOf(name, c.Text)))
 			// Held once: a call repeating word for word the one whose failure it answers, while
 			// its wording is struck (TP-07 circuit breaker).
 			var hold *against
@@ -315,6 +317,26 @@ func (l *Loop) exchange(ctx context.Context, opener core.Opener, parts []core.Pa
 		parts = readings
 		sheetOpener = core.ByTool
 	}
+}
+
+// bandOf is the band a turn with these inbound parts carries: the sweep's for the sweep's
+// turn (core.Swept), the owner's for every other.
+// shortcut: a sweep's call that outlasts its inbound becomes a job whose result opens a turn
+// with the owner band (no further web read); carry SweepMeta on the job's part if the
+// sweep's reads start outlasting their turn.
+func (l *Loop) bandOf(parts []core.Part) *tools.Registry {
+	if l.Sweep != nil && core.Swept(parts) {
+		return l.Sweep
+	}
+	return l.Tools
+}
+
+// inBand is the current exchange's band; before any exchange, the owner's.
+func (l *Loop) inBand() *tools.Registry {
+	if l.ex != nil {
+		return l.ex
+	}
+	return l.Tools
 }
 
 func sameCall(a, b core.Part) bool {
@@ -426,7 +448,7 @@ func (l *Loop) alone(ctx context.Context, routes []models.Route, parts []core.Pa
 		parts = c
 	}
 	for _, rt := range routes {
-		n, err := l.Counter.Count(ctx, &rt.Provider, assemble.Build(assemble.Input{Model: rt.Model.ID, Tools: l.Tools.Band(), Inbound: parts}, l.P))
+		n, err := l.Counter.Count(ctx, &rt.Provider, assemble.Build(assemble.Input{Model: rt.Model.ID, Tools: l.inBand().Band(), Inbound: parts}, l.P))
 		if err != nil || n <= l.Counter.Ceiling(rt.Model, l.P.BudgetCeiling) {
 			return false
 		}
@@ -514,7 +536,7 @@ func (l *Loop) fold(ctx context.Context, rt models.Route, k, up int, stayed bool
 // fixed is what the tool list, the system prompt and the spotlight cap take of B.
 func (l *Loop) fixed(rt models.Route, B int) int {
 	fixed := l.Counter.CountText(rt.Model.ID, []byte(assemble.System)) + int(float64(B)*l.P.SpotlightShare)
-	for _, t := range l.Tools.Band() {
+	for _, t := range l.inBand().Band() {
 		fixed += l.Counter.CountText(rt.Model.ID, append([]byte(t.Name+t.Description), t.Schema...))
 	}
 	return fixed
@@ -614,7 +636,7 @@ func (l *Loop) build(ctx context.Context, rt models.Route, start int, spots [][]
 			parts = c
 		}
 	}
-	in := assemble.Input{Model: rt.Model.ID, Tools: l.Tools.Band(), Tail: tail, Exchange: start, Spots: spots, Thinking: thinking, Inbound: parts}
+	in := assemble.Input{Model: rt.Model.ID, Tools: l.inBand().Band(), Tail: tail, Exchange: start, Spots: spots, Thinking: thinking, Inbound: parts}
 	if l.A != nil {
 		in.Deep, in.Recent = l.A.Bands(ctx)
 	}
@@ -904,7 +926,7 @@ type against struct {
 // repeat's call keeps the call it was held against, which its redo is of (redos).
 func (l *Loop) runOrDraft(ctx context.Context, turn int64, opener core.Opener, ownerEvent int64, v view, c core.Part, held *against) core.Part {
 	id, name, _ := strings.Cut(c.Meta, " ")
-	class := l.Tools.ClassOf(name, c.Text)
+	class := l.inBand().ClassOf(name, c.Text)
 	at := l.now()
 	if held != nil {
 		l.S.DB.ExecContext(ctx, `UPDATE calls SET state='held', held_turn=?, held_id=? WHERE turn=? AND call_id=?`, held.turn, held.id, turn, id)
@@ -921,7 +943,7 @@ func (l *Loop) runOrDraft(ctx context.Context, turn int64, opener core.Opener, o
 			return rd
 		}
 	}
-	reaches := l.Tools.ReachesOut(name, c.Text)
+	reaches := l.inBand().ReachesOut(name, c.Text)
 	draft := false
 	switch class {
 	case tools.Read:
@@ -958,7 +980,7 @@ func runTool(ctx context.Context, t tools.Tool, input []byte) tools.Result {
 // says so, and the job id is returned (jobs.go). An inbound already waiting when the call
 // starts is no arrival: it is taken next.
 func (l *Loop) run(ctx context.Context, turn int64, id, name string, class tools.Class, input []byte) (core.Part, string) {
-	t, ok := l.Tools.Get(name)
+	t, ok := l.inBand().Get(name)
 	if !ok {
 		return reading(l.now(), id, 127, class, false, false, []byte("no such tool: "+name)), ""
 	}
@@ -1139,7 +1161,7 @@ func (l *Loop) makeDraft(ctx context.Context, turn int64, id, name string, class
 }
 
 func (l *Loop) runDraft(ctx context.Context, turn int64, id, name string, class tools.Class, d draftRow) (core.Part, string) {
-	rd, job := l.run(tools.WithDraft(ctx), turn, id, name, class, d.payload)
+	rd, job := l.run(ctx, turn, id, name, class, d.payload)
 	state := "ran"
 	if f := strings.Fields(rd.Meta); len(f) > 1 && f[1] != "0" {
 		state = "failed"

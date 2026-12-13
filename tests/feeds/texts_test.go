@@ -13,9 +13,7 @@ import (
 
 	"plebian/server/config"
 	"plebian/server/feeds"
-	"plebian/tests/fixtures/model"
 	"plebian/tests/fixtures/texts"
-	"plebian/tests/kit"
 )
 
 // gm is the texts feed on libgm against the fake Google Messages.
@@ -192,8 +190,8 @@ func TestTextsPairOnShownEmoji(t *testing.T) {
 }
 
 // Texts land as received, at the phone's stamp, under the sender's contact name; a
-// text the phone holds while offline lands when it comes back; the owner's own sends
-// do not land.
+// text the phone holds while offline lands when it comes back; the owner's own text, sent
+// from the phone, does not land (the phone pushes it before the next one, which does).
 func TestTextsLand(t *testing.T) {
 	g := newGM(t)
 	g.pair(t)
@@ -216,12 +214,10 @@ func TestTextsLand(t *testing.T) {
 	if r := rows(t, g.e.s, "text")[1]; !bytes.Contains(r.b, []byte("+15550199")) {
 		t.Fatalf("a sender with no contact name lands under the number: %q", r.b)
 	}
-	res, err := feeds.TextTool{T: g.feed}.Run(ctx, json.RawMessage(`{"conversation_id":"c-dale","text":"no rush"}`))
-	if err != nil || res.Exit != 0 {
-		t.Fatalf("text_send: %v %s", err, res.Reading)
-	}
-	time.Sleep(2 * time.Second)
-	if n := len(rows(t, g.e.s, "text")); n != 2 {
+	g.fake.Inject(texts.Message{ConversationID: "c-dale", MessageID: "o1", Sender: "+15550104", Text: "no rush", TsMs: at.Add(2 * time.Minute).UnixMilli(), Own: true})
+	g.fake.Inject(texts.Message{ConversationID: "c-ana", MessageID: "m3", Sender: "+15550199", Text: "and the lids", TsMs: at.Add(3 * time.Minute).UnixMilli()})
+	until(t, 30*time.Second, "the text after the owner's own", func() bool { return len(rows(t, g.e.s, "text")) >= 3 })
+	if n := len(rows(t, g.e.s, "text")); n != 3 {
 		t.Fatalf("the owner's own text landed as heard (%d rows)", n)
 	}
 }
@@ -502,37 +498,6 @@ func TestTextsStreamBackoff(t *testing.T) {
 	}
 }
 
-// D2 for texts: a text goes out only on an approved draft, once.
-func TestTextOnlyOnApprovedDraft(t *testing.T) {
-	g := newGM(t)
-	g.pair(t)
-	g.run(t)
-	g.fake.Inject(texts.Message{ConversationID: "c-dale", MessageID: "m1", Sender: "+15550104", Name: "Dale", Text: "you around?"})
-	until(t, 30*time.Second, "the text", func() bool { return len(rows(t, g.e.s, "text")) == 1 })
-	call := func() *model.Step { // a step is used once
-		return &model.Step{Reply: &model.Reply{ToolCalls: []model.ToolCall{{Name: "text_send", Input: json.RawMessage(`{"conversation_id":"c-dale","text":"on my way"}`)}}}}
-	}
-	k := kit.New(t, "anthropic", model.Script{Steps: []*model.Step{call(), say("Drafted.")}}, feeds.TextTool{T: g.feed})
-	k.Say("tell Dale I'm on my way")
-	sent := func() (s []texts.Sent) {
-		resp, err := http.Get(g.url + "/control/sent")
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer resp.Body.Close()
-		json.NewDecoder(resp.Body).Decode(&s)
-		return s
-	}
-	if n := len(sent()); n != 0 {
-		t.Fatalf("the phone sent %d texts before any approval", n)
-	}
-	k.Model.SetScript(model.Script{Steps: []*model.Step{call(), say("Sent.")}})
-	k.Say("yes, send it")
-	if s := sent(); len(s) != 1 || s[0].Text != "on my way" || s[0].ConversationID != "c-dale" {
-		t.Fatalf("after approval the phone sent %+v", s)
-	}
-}
-
 // Pasted cookies (G015) are read from a JSON object, a Cookie header or a cURL command,
 // keeping only the ones the link signs in with.
 func TestCookieMap(t *testing.T) {
@@ -548,5 +513,3 @@ func TestCookieMap(t *testing.T) {
 		}
 	}
 }
-
-func say(s string) *model.Step { return &model.Step{Reply: &model.Reply{Text: s}} }

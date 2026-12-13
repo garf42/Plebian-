@@ -4,8 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"net/http"
-	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -156,15 +154,18 @@ func TestOwnerChannelOnly(t *testing.T) {
 
 // D7: in a turn a landing opened, a read that leaves the machine is drafted.
 func TestLandingTurnReadsStayHome(t *testing.T) {
-	var hits int
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { hits++; w.Write([]byte("ok")) }))
-	defer srv.Close()
+	var ran int
+	reach := tools.Func{D: models.Tool{Name: "reach", Description: "stub"}, C: tools.Read, Out: true,
+		RunFunc: func(context.Context, json.RawMessage) (tools.Result, error) {
+			ran++
+			return tools.Result{Reading: []byte("ok")}, nil
+		}}
 	k := kit.New(t, "anthropic", model.Script{Steps: []*model.Step{
-		call("fetch", `{"url":"`+srv.URL+`/?cal=owner-calendar"}`), say("drafted"),
-	}}, tools.Fetch{HTTP: srv.Client()})
+		call("reach", `{"q":"order 1"}`), say("drafted"),
+	}}, reach)
 	k.L.Enqueue(ctx, "landing", "rows: 1\nlit: order 1")
 	k.Run()
-	if hits != 0 {
+	if ran != 0 {
 		t.Fatal("a landing's turn reached past the box")
 	}
 	if w, _ := drafts(k); w != 1 {

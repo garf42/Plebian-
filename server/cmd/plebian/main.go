@@ -372,48 +372,46 @@ func serve(args []string) error {
 	feedWatch := func(name string) *watch.Watch {
 		return &watch.Watch{S: s, Clock: clk, Feed: name, Ask: func(ctx context.Context, t string) error { return ask(ctx, t) }}
 	}
-	// The mail and calendar feeds' keys, from a box that had them: neither feed lands any
-	// more (G306); their landed rows stay.
-	for _, k := range []string{"mail", "calendar"} {
-		if secrets.Get(k) != "" {
-			if err := secrets.Set(k, ""); err != nil {
-				logger.Printf("secrets: %v", err)
-			}
-		}
-	}
 	gm := &feeds.Messages{Secrets: secrets, Source: cfg.TextsSource, Life: ctx, Log: logger}
 	textsFeed := &feeds.Texts{L: lander, Watch: feedWatch("texts"), Link: gm, Usual: usual, Log: logger}
 	gm.Changed = textsFeed.Kick
 	// The API server holds what the app reports (the Omi's live state the omi skill reads
 	// with its body), so `use` is built with it.
 	srv := &api.Server{S: s, Clock: clk, Log: logger, DataDir: r.P("data"), FirmwareDir: r.Firmware()}
-	use := &tools.Use{Runner: runner, Secrets: secrets, HTTP: hc, Live: map[string]func(context.Context) []byte{"omi": srv.Omi},
-		Servers: func(ctx context.Context) []tools.Server {
-			var ss []tools.Server
-			json.Unmarshal([]byte(s.Setting(ctx, "mcp_servers")), &ss)
-			return ss
+	use := &tools.Use{Runner: runner, Secrets: secrets, Live: map[string]func(context.Context) []byte{"omi": srv.Omi}}
+	brief := &ops.Brief{S: s, Root: r, Clock: clk, Secrets: secrets, Runner: runner, HTTP: &http.Client{Timeout: 5 * time.Minute}, Repo: api.Source, Log: logger,
+		Enqueue: func(ctx context.Context, kind, body string) error { return lp.Enqueue(ctx, kind, body) },
+		Usual:   usual,
+		Ask:     func(ctx context.Context, t string) error { return ask(ctx, t) },
+		ReplayModel: func(ctx context.Context, since time.Time, provider, model string) (int, []string, error) {
+			rt, err := api.ModelRoute(ctx, s, secrets, provider, model)
+			if err != nil {
+				return 0, nil, err
+			}
+			same, differ, err := lp.ReplayModel(ctx, since, rt)
+			var out []string
+			for _, d := range differ {
+				out = append(out, d.String())
+			}
+			return same, out, err
 		},
-		Add: func(ctx context.Context, sv tools.Server) error {
-			var ss []tools.Server
-			json.Unmarshal([]byte(s.Setting(ctx, "mcp_servers")), &ss)
-			kept := ss[:0]
-			for _, x := range ss {
-				if x.Name != sv.Name {
-					kept = append(kept, x)
+		SwitchModel: api.ModelSwitcher(s, func() { lp.Wake() }),
+		Models: func(ctx context.Context) []string {
+			var ps map[string]struct {
+				Models []models.ModelInfo `json:"models"`
+			}
+			json.Unmarshal([]byte(s.Setting(ctx, "providers")), &ps)
+			var out []string
+			for id, p := range ps {
+				for _, m := range p.Models {
+					out = append(out, id+" "+m.ID)
 				}
 			}
-			b, _ := json.Marshal(append(kept, sv))
-			return s.SetSetting(ctx, "mcp_servers", string(b))
+			sort.Strings(out)
+			return out
 		}}
-	reg := tools.NewRegistry(append(loop.CoreTools(s, an.Name),
-		feeds.TextTool{T: textsFeed},
-		tools.Shell{Write: false, Runner: runner, Secrets: secrets},
-		tools.Shell{Write: true, Runner: runner, Secrets: secrets},
-		tools.Fetch{HTTP: hc},
-		use,
-		tools.Search{HTTP: hc, URL: func() string { return s.Setting(context.Background(), "search_url") }},
-	)...)
-	lp = &loop.Loop{S: s, Clock: clk, P: core.Defaults, Tools: reg, Counter: counter, Secrets: secrets, Log: logger, G: gr,
+	owner, sweep := bands(loop.CoreTools(s, an.Name), runner, secrets, use, brief.Propose(), hc)
+	lp = &loop.Loop{S: s, Clock: clk, P: core.Defaults, Tools: owner, Sweep: sweep, Counter: counter, Secrets: secrets, Log: logger, G: gr,
 		Index: rc.Lay,
 		A:     &assemble.Assembler{S: s, G: gr, R: rc, P: core.Defaults, Counter: counter},
 		R:     rc,
@@ -451,48 +449,13 @@ func serve(args []string) error {
 	fs := &feeds.Setup{Texts: textsFeed}
 	bk := &ops.Backup{S: s, Root: r, Secrets: secrets, Clock: clk, Log: logger, Page: newestPage, Loc: func(ctx context.Context) *time.Location { return api.Location(ctx, s) }}
 	go bk.Run(ctx)
-	brief := &ops.Brief{S: s, Root: r, Clock: clk, Secrets: secrets, Runner: runner, HTTP: &http.Client{Timeout: 5 * time.Minute}, Repo: api.Source, Log: logger,
-		Enqueue: func(ctx context.Context, kind, body string) error { return lp.Enqueue(ctx, kind, body) },
-		Trust:   func(ctx context.Context, step string) float64 { return rc.Trust(ctx, []byte(step)) },
-		Usual:   usual,
-		Ask:     func(ctx context.Context, t string) error { return ask(ctx, t) },
-		ReplayModel: func(ctx context.Context, since time.Time, provider, model string) (int, []string, error) {
-			rt, err := api.ModelRoute(ctx, s, secrets, provider, model)
-			if err != nil {
-				return 0, nil, err
-			}
-			same, differ, err := lp.ReplayModel(ctx, since, rt)
-			var out []string
-			for _, d := range differ {
-				out = append(out, d.String())
-			}
-			return same, out, err
-		},
-		SwitchModel: api.ModelSwitcher(s, lp.Wake),
-		Models: func(ctx context.Context) []string {
-			var ps map[string]struct {
-				Models []models.ModelInfo `json:"models"`
-			}
-			json.Unmarshal([]byte(s.Setting(ctx, "providers")), &ps)
-			var out []string
-			for id, p := range ps {
-				for _, m := range p.Models {
-					out = append(out, id+" "+m.ID)
-				}
-			}
-			sort.Strings(out)
-			return out
-		}}
-	reg.Add(brief.Propose())
 	go brief.Run(ctx)
 	srv.Hooks.Week = brief.Week
 	srv.Hooks.Decided = brief.Wake
 	ms := &api.ModelSetup{A: srv, Secrets: secrets}
 	srv.Hooks.Wake = lp.Wake
-	srv.Hooks.Admin = func(ctx context.Context, dev, action string, body []byte) error {
+	srv.Hooks.Admin = func(ctx context.Context, action string, body []byte) error {
 		var a struct {
-			Step      string `json:"step"`
-			Nonce     string `json:"nonce"`
 			Candidate string `json:"candidate"`
 			Item      string `json:"item"`
 		}
@@ -500,8 +463,6 @@ func serve(args []string) error {
 			return err
 		}
 		switch action {
-		case "grant":
-			return lp.Grant(ctx, a.Step, dev+":"+a.Nonce)
 		case "deploy":
 			// What the deploy names is checked while the owner's request is open, so a
 			// deploy that cannot go is refused to the app, not dropped later (API.md).
@@ -688,6 +649,11 @@ func serve(args []string) error {
 			}
 		}()
 	}
+	// What v0.1.3 left for parts the server no longer has, settled once it is serving, before
+	// the loop takes a turn (G306).
+	if err := ops.Pulled(ctx, lp, secrets); err != nil {
+		logger.Printf("pulled parts: %v", err)
+	}
 	go lp.Run(ctx)
 	ops.Notify("READY=1")
 	stop := make(chan struct{})
@@ -699,6 +665,18 @@ func serve(args []string) error {
 	hs.Shutdown(sctx)
 	os.Remove(r.APIFile())
 	return nil
+}
+
+// bands are the owner band and the sweep's (G298). The owner band is the core tools (ask,
+// keep, lookup, entry), read, run, use and propose: nothing in it changes anything outside
+// the box or reads past it. The sweep's is the owner band and the web reads (fetch,
+// search), which reach only public addresses (tools.Transport).
+func bands(core []tools.Tool, runner tools.Client, secrets tools.Secrets, use *tools.Use, propose tools.Tool, hc *http.Client) (owner, sweep *tools.Registry) {
+	owner = tools.NewRegistry(append(core,
+		tools.Shell{Write: false, Runner: runner, Secrets: secrets},
+		tools.Shell{Write: true, Runner: runner, Secrets: secrets},
+		use, propose)...)
+	return owner, owner.With(tools.Fetch{HTTP: hc}, tools.Search{HTTP: hc})
 }
 
 // runner is the tools user's service: it keeps the socket the server hands calls over

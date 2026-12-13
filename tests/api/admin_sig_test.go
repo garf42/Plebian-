@@ -19,13 +19,12 @@ import (
 	"plebian/tests/kit"
 )
 
-// D1 (n.api): a standing grant (any admin action) needs the paired device key's
-// signature over its body; a bearer token alone, another key's signature or a replayed
-// nonce changes nothing.
-func TestGrantRequiresSignature(t *testing.T) {
+// D1 (n.api): an admin action needs the paired device key's signature over its body; a
+// bearer token alone, another key's signature or a replayed nonce changes nothing.
+func TestAdminRequiresSignature(t *testing.T) {
 	k := kit.New(t, "anthropic", model.Script{})
 	var ran []string
-	a := &api.Server{S: k.S, Clock: k.Clock, Hooks: api.Hooks{Admin: func(_ context.Context, _, action string, _ []byte) error {
+	a := &api.Server{S: k.S, Clock: k.Clock, Hooks: api.Hooks{Admin: func(_ context.Context, action string, _ []byte) error {
 		ran = append(ran, action)
 		return nil
 	}}}
@@ -46,8 +45,8 @@ func TestGrantRequiresSignature(t *testing.T) {
 	var paired struct{ Token string }
 	json.NewDecoder(resp.Body).Decode(&paired)
 	resp.Body.Close()
-	grant := func(body []byte, signer *ecdsa.PrivateKey) int {
-		req, _ := http.NewRequest("POST", srv.URL+"/v1/admin/grant", bytes.NewReader(body))
+	deploy := func(body []byte, signer *ecdsa.PrivateKey) int {
+		req, _ := http.NewRequest("POST", srv.URL+"/v1/admin/deploy", bytes.NewReader(body))
 		req.Header.Set("Authorization", "Bearer "+paired.Token)
 		if signer != nil {
 			h := sha256.Sum256(body)
@@ -62,16 +61,16 @@ func TestGrantRequiresSignature(t *testing.T) {
 		return r.StatusCode
 	}
 	other, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
-	if c := grant([]byte(`{"nonce":"a","step":"post the weekly order"}`), nil); c == 200 || len(ran) > 0 {
-		t.Fatalf("a grant with a bearer token alone answered %d and ran %v", c, ran)
+	if c := deploy([]byte(`{"nonce":"a","item":"u1","candidate":"c1","at":"2026-11-27T00:00:00Z"}`), nil); c == 200 || len(ran) > 0 {
+		t.Fatalf("a deploy with a bearer token alone answered %d and ran %v", c, ran)
 	}
-	if c := grant([]byte(`{"nonce":"b","step":"post the weekly order"}`), other); c == 200 || len(ran) > 0 {
-		t.Fatalf("a grant signed by another key answered %d and ran %v", c, ran)
+	if c := deploy([]byte(`{"nonce":"b","item":"u1","candidate":"c1","at":"2026-11-27T00:00:00Z"}`), other); c == 200 || len(ran) > 0 {
+		t.Fatalf("a deploy signed by another key answered %d and ran %v", c, ran)
 	}
-	if c := grant([]byte(`{"nonce":"c","step":"post the weekly order"}`), key); c != 200 || len(ran) != 1 {
-		t.Fatalf("a grant signed by the device's key answered %d and ran %v", c, ran)
+	if c := deploy([]byte(`{"nonce":"c","item":"u1","candidate":"c1","at":"2026-11-27T00:00:00Z"}`), key); c != 200 || len(ran) != 1 {
+		t.Fatalf("a deploy signed by the device's key answered %d and ran %v", c, ran)
 	}
-	if c := grant([]byte(`{"nonce":"c","step":"post the weekly order"}`), key); c == 200 || len(ran) != 1 {
+	if c := deploy([]byte(`{"nonce":"c","item":"u1","candidate":"c1","at":"2026-11-27T00:00:00Z"}`), key); c == 200 || len(ran) != 1 {
 		t.Fatalf("a replayed nonce answered %d and ran %v", c, ran)
 	}
 }

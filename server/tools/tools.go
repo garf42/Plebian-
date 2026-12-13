@@ -32,7 +32,7 @@ type Tool interface {
 	Def() models.Tool
 	// Class is the step's class for this input; anything that can't be shown is Outside.
 	Class(input json.RawMessage) Class
-	// ReachesOut reports a read that leaves the machine (fetch, search, open-world MCP).
+	// ReachesOut reports a read that leaves the machine (fetch, search).
 	ReachesOut(input json.RawMessage) bool
 	Run(ctx context.Context, input json.RawMessage) (Result, error)
 }
@@ -54,6 +54,16 @@ func NewRegistry(ts ...Tool) *Registry {
 }
 
 func (r *Registry) Add(t Tool) { r.tools[t.Def().Name] = t }
+
+// With is another registry holding r's tools and ts: a band that adds to r's (the sweep's
+// adds the web reads to the owner's).
+func (r *Registry) With(ts ...Tool) *Registry {
+	w := NewRegistry(ts...)
+	for n, t := range r.tools {
+		w.tools[n] = t
+	}
+	return w
+}
 
 func (r *Registry) Get(name string) (Tool, bool) { t, ok := r.tools[name]; return t, ok }
 

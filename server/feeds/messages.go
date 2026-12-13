@@ -47,7 +47,6 @@ type Messages struct {
 	mu     sync.Mutex
 	state  string // the card's status while not paired: pairing, emoji …, or why it stopped
 	cancel context.CancelFunc
-	cli    *libgm.Client // the streaming client, for sends
 	convs  map[string]*gmproto.Conversation
 }
 
@@ -382,7 +381,7 @@ func (m *Messages) Stream(ctx context.Context, since time.Time, fn func(raw []by
 		return err
 	}
 	m.mu.Lock()
-	m.cli, m.convs = cli, map[string]*gmproto.Conversation{}
+	m.convs = map[string]*gmproto.Conversation{}
 	m.mu.Unlock()
 	m.set("")
 	// A read-back runs beside the stream, as the bridge's resync does (handlegmessages.go:
@@ -393,9 +392,6 @@ func (m *Messages) Stream(ctx context.Context, since time.Time, fn func(raw []by
 	reads, stopReads := context.WithCancel(ctx)
 	defer func() {
 		stopReads()
-		m.mu.Lock()
-		m.cli = nil
-		m.mu.Unlock()
 		cli.Disconnect()
 	}()
 	for {
@@ -588,32 +584,4 @@ func (m *Messages) sender(ctx context.Context, cli *libgm.Client, conv, particip
 		}
 	}
 	return participant
-}
-
-// Send sends a text in a conversation through the phone, as the bridge builds one
-// (handlematrix.go ConvertMatrixMessage): the conversation's outgoing participant and
-// SIM, one text part.
-func (m *Messages) Send(ctx context.Context, conv, text string) (string, error) {
-	m.mu.Lock()
-	cli := m.cli
-	m.mu.Unlock()
-	if cli == nil {
-		return "", errors.New("the texts link is not connected")
-	}
-	c := m.conversation(ctx, cli, conv)
-	if c == nil {
-		return "", fmt.Errorf("the phone has no conversation %s", conv)
-	}
-	tmp := uuid.NewString()
-	resp, err := cli.SendMessage(ctx, &gmproto.SendMessageRequest{ConversationID: conv, TmpID: tmp,
-		SIMPayload: c.GetSimCard().GetSIMData().GetSIMPayload(),
-		MessagePayload: &gmproto.MessagePayload{TmpID: tmp, TmpID2: tmp, ConversationID: conv, ParticipantID: c.GetDefaultOutgoingID(),
-			MessageInfo: []*gmproto.MessageInfo{{Data: &gmproto.MessageInfo_MessageContent{MessageContent: &gmproto.MessageContent{Content: text}}}}}})
-	if err != nil {
-		return "", err
-	}
-	if resp.GetStatus() != gmproto.SendMessageResponse_SUCCESS {
-		return "", fmt.Errorf("the phone did not send it (%s)", resp.GetStatus())
-	}
-	return tmp, nil
 }

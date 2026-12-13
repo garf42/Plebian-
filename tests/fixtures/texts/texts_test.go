@@ -2,7 +2,6 @@ package texts
 
 import (
 	"bufio"
-	"bytes"
 	"context"
 	"encoding/json"
 	"io"
@@ -114,8 +113,9 @@ func TestControlCookiesSignIn(t *testing.T) {
 	}
 }
 
-// libgm itself pairs against the fake, receives a text and sends one.
-func TestLibgmPairReceiveSend(t *testing.T) {
+// libgm itself pairs against the fake and receives a text, and the owner's own text sent
+// from the phone as the phone's outgoing one.
+func TestLibgmPairReceive(t *testing.T) {
 	g := New("owner@example.com")
 	srv := httptest.NewServer(g.Handler())
 	defer srv.Close()
@@ -178,13 +178,13 @@ func TestLibgmPairReceiveSend(t *testing.T) {
 	if err != nil || conv.GetParticipants()[0].GetFullName() != "Dale" {
 		t.Fatalf("conversation: %v %v", conv, err)
 	}
-	resp, err := cli.SendMessage(ctx, &gmproto.SendMessageRequest{ConversationID: "c1", TmpID: "t1", MessagePayload: &gmproto.MessagePayload{TmpID: "t1",
-		MessageInfo: []*gmproto.MessageInfo{{Data: &gmproto.MessageInfo_MessageContent{MessageContent: &gmproto.MessageContent{Content: "no rush"}}}}}})
-	if err != nil || resp.GetStatus() != gmproto.SendMessageResponse_SUCCESS {
-		t.Fatalf("send: %v %v", resp, err)
-	}
-	b, _ := json.Marshal(g.sent)
-	if !bytes.Contains(b, []byte(`"no rush"`)) {
-		t.Fatalf("the phone sent %s", b)
+	g.Inject(Message{ConversationID: "c1", MessageID: "o1", Sender: "+15550104", Text: "no rush", TsMs: 1764000060000, Own: true})
+	select {
+	case m := <-got:
+		if m.GetMessageID() != "o1" || m.GetMessageStatus().GetStatus() != gmproto.MessageStatusType_OUTGOING_COMPLETE || m.GetParticipantID() != "1" {
+			t.Fatalf("the owner's own text received as %v", m)
+		}
+	case <-time.After(20 * time.Second):
+		t.Fatal("libgm received nothing of the owner's own text")
 	}
 }

@@ -28,10 +28,15 @@ import (
 )
 
 type Loop struct {
-	S       *store.Store
-	Clock   clock.Clock
-	P       core.Params
-	Tools   *tools.Registry
+	S     *store.Store
+	Clock clock.Clock
+	P     core.Params
+	// Tools is the owner band: every exchange carries it but the sweep's (G298).
+	Tools *tools.Registry
+	// Sweep is the weekly sweep's band: the owner band and the web reads (fetch, search).
+	// Only an exchange a sweep inbound opened carries it (core.Swept); nil, that one
+	// carries Tools too.
+	Sweep   *tools.Registry
 	Counter *models.Counter
 	Secrets *config.Secrets
 	Log     *log.Logger
@@ -72,10 +77,11 @@ type Loop struct {
 	standInMu sync.Mutex // one stand-in writer at a time (standin.go)
 
 	arrMu    sync.Mutex
-	arr      chan struct{} // closed at the next Wake (jobs.go)
-	openedBy core.Opener   // the current exchange's opener, which its jobs keep
-	exFrom   int64         // the current exchange's first turn
-	exOwner  []byte        // the owner's words that opened it, if an owner message did
+	arr      chan struct{}   // closed at the next Wake (jobs.go)
+	openedBy core.Opener     // the current exchange's opener, which its jobs keep
+	ex       *tools.Registry // the current exchange's band (inBand)
+	exFrom   int64           // the current exchange's first turn
+	exOwner  []byte          // the owner's words that opened it, if an owner message did
 }
 
 func (l *Loop) Init(ctx context.Context) error {
@@ -300,6 +306,11 @@ func (l *Loop) pendingInbound(ctx context.Context, filter string) (*inbound, err
 	case "clock":
 		in.opener = core.ByClock
 		in.parts = []core.Part{{Kind: core.PartClock, Writer: core.Harness, At: at, Text: []byte(body)}}
+	case "sweep":
+		// The weekly sweep's turn: a clock turn whose part says so, which picks the sweep's
+		// band for it (inBand), live and in replay alike.
+		in.opener = core.ByClock
+		in.parts = []core.Part{{Kind: core.PartClock, Writer: core.Harness, At: at, Meta: core.SweepMeta, Text: []byte(body)}}
 	case "readings":
 		// Readings keep the opener of the exchange whose calls they answer, so the draft
 		// rule sees what that exchange saw.
@@ -330,7 +341,8 @@ func (l *Loop) pendingInbound(ctx context.Context, filter string) (*inbound, err
 	return &in, nil
 }
 
-// Enqueue adds an inbound for the loop (landings, questions code raises, clock turns).
+// Enqueue adds an inbound for the loop (landings, questions code raises, clock turns, the
+// sweep).
 func (l *Loop) Enqueue(ctx context.Context, kind, body string) error {
 	_, err := l.S.DB.ExecContext(ctx, `INSERT INTO inbounds(kind, body, at) VALUES(?,?,?)`, kind, body, l.now())
 	l.Wake()

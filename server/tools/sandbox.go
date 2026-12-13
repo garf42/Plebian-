@@ -22,7 +22,7 @@ import (
 type Job struct {
 	Command string            `json:"command"`
 	Write   bool              `json:"write"`   // run: the workspace is writable
-	Network bool              `json:"network"` // the call asked for the network
+	Network bool              `json:"network"` // the mechanic's job alone: no agent tool asks for the network (G298)
 	Outside bool              `json:"outside"` // the call asked for the outside folder
 	Env     map[string]string `json:"env"`     // secrets by name, values filled by the harness
 	Timeout time.Duration     `json:"timeout"`
@@ -45,9 +45,10 @@ type Done struct {
 }
 
 // Runner executes jobs as the tools user, inside bubblewrap. A call sees the workspace
-// and, only when it asks, the network or the outside folder; a call that reaches the
-// network or opens the outside folder can write only into the outside folder, so outside
-// bytes keep their mark on disk (AG-03, D21).
+// and, only when it asks, the outside folder (read-only for `read`); the network is the
+// mechanic's job's alone (G298, G305). A job that reaches the network or opens the outside
+// folder can write only into the outside folder, so outside bytes keep their mark on disk
+// (AG-03, D21).
 type Runner struct {
 	Workspace string // <root>/workspace
 	Outside   string // <root>/workspace/outside

@@ -45,8 +45,6 @@ func (s secrets) Values() []string {
 	return v
 }
 
-type direct struct{ r *tools.Runner }
-
 // D2: `read` writes nowhere: not the workspace, not /tmp, not the root.
 func TestReadCannotWrite(t *testing.T) {
 	r := runner(t)
@@ -94,9 +92,11 @@ func TestSecretScrubAllStreams(t *testing.T) {
 	}
 }
 
-// D5: a networked run can't save a page into the workspace outside the outside folder;
-// what it writes lands in the outside folder, and a later call sees that folder only
-// when it asks, with its reading marked outside.
+// D5: a networked job (the mechanic's, G305) can't save a page into the workspace outside
+// the outside folder; what it writes lands in the outside folder, and a later call sees
+// that folder only when it asks, with its reading marked outside. G298: `run` has neither
+// the network nor the outside folder, whatever its call asks: a local change that reaches
+// nothing, in a sandbox whose only interface is loopback.
 func TestOutsideBytesKeepMark(t *testing.T) {
 	r := runner(t)
 	d := r.Run(ctx, tools.Job{Command: "echo page > " + r.Workspace + "/saved.html", Write: true, Network: true})
@@ -120,10 +120,27 @@ func TestOutsideBytesKeepMark(t *testing.T) {
 	if sh.Class(in) != tools.Read {
 		t.Fatal("read with the outside folder is not a read")
 	}
-	run := tools.Shell{Write: true}
-	in2, _ := json.Marshal(map[string]any{"command": "curl x", "network": true})
-	if run.Class(in2) != tools.Outside || !run.ReachesOut(in2) {
-		t.Fatal("a networked run is not an outside change")
+	sock := filepath.Join(t.TempDir(), "runner.sock")
+	ln, err := netListen(sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sctx, stop := context.WithCancel(ctx)
+	t.Cleanup(stop)
+	go r.Serve(sctx, ln)
+	run := tools.Shell{Write: true, Runner: tools.Client{Socket: sock}, Secrets: none{}}
+	in2, _ := json.Marshal(map[string]any{"command": "cat /proc/net/dev; cat " + r.Outside + "/saved.html", "network": true, "outside": true})
+	if run.Class(in2) != tools.Local || run.ReachesOut(in2) {
+		t.Fatalf("a run asking for the network and the outside folder: class %q", run.Class(in2))
+	}
+	res, err := run.Run(ctx, in2)
+	if err != nil || res.Exit == 0 || res.Outside || strings.Contains(string(res.Reading), "page") {
+		t.Fatalf("a run asking for the outside folder read it: %v exit %d outside %v: %s", err, res.Exit, res.Outside, res.Reading)
+	}
+	for _, l := range strings.Split(string(res.Reading), "\n") {
+		if name, _, ok := strings.Cut(strings.TrimSpace(l), ":"); ok && !strings.Contains(name, "|") && name != "lo" && !strings.HasPrefix(name, "cat") {
+			t.Fatalf("a run asking for the network has interface %q:\n%s", name, res.Reading)
+		}
 	}
 }
 

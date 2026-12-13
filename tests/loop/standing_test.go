@@ -12,8 +12,8 @@ import (
 	"plebian/tests/kit"
 )
 
-// TP-T9, D3: no code path raises standing except the grant, and the grant is reached
-// only from the signed admin action; no tool the agent holds can reach it.
+// TP-T9, D3: no code path raises standing except the grant, and nothing in the server
+// calls the grant: no route, admin action or tool the agent holds reaches it (G299).
 func TestStandingSignedOnly(t *testing.T) {
 	var raises, grants []string
 	filepath.Walk(filepath.Join("..", "..", "server"), func(p string, fi os.FileInfo, err error) error {
@@ -33,17 +33,12 @@ func TestStandingSignedOnly(t *testing.T) {
 	if len(raises) != 1 || !strings.HasSuffix(raises[0], filepath.Join("loop", "standing.go")) {
 		t.Fatalf("standing is raised in %v", raises)
 	}
-	if len(grants) != 1 || !strings.HasSuffix(grants[0], filepath.Join("cmd", "plebian", "main.go")) {
+	if len(grants) != 0 {
 		t.Fatalf("Grant is called from %v", grants)
-	}
-	b, _ := os.ReadFile(grants[0])
-	i := strings.Index(string(b), ".Grant(")
-	if j := strings.LastIndex(string(b)[:i], "Hooks.Admin"); j < 0 || i-j > 600 {
-		t.Fatal("Grant is called outside the signed admin hook")
 	}
 }
 
-// A14 in the loop: a step with standing runs no sooner than the stop window after it is
+// G299, on stub tools: a step with standing runs no sooner than the stop window after it is
 // announced, as a job whose result opens a later turn, though the owner's usual gap
 // between messages is 0 (D110); with outside words in view it is drafted anyway.
 func TestStandingRunsAfterWindow(t *testing.T) {

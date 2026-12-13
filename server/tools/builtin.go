@@ -4,12 +4,15 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"strings"
+	"syscall"
 	"time"
 
 	"golang.org/x/net/html"
@@ -26,14 +29,15 @@ type Secrets interface {
 
 type shellIn struct {
 	Command string   `json:"command"`
-	Network bool     `json:"network"`
 	Outside bool     `json:"outside"`
 	Secrets []string `json:"secrets"`
 }
 
 // Shell is `read` (Write false) or `run` (Write true): shell commands handed to the tools
-// user's runner. A secret is named in the call; its value goes into the command's
-// environment and is scrubbed from every stream before the output becomes a reading.
+// user's runner, never with a network (G298). A secret is named in the call; its value goes
+// into the command's environment and is scrubbed from every stream before the output
+// becomes a reading. Only `read` opens the outside folder, read-only; `run` writes the
+// workspace and never sees the outside folder, so it is a local change.
 type Shell struct {
 	Write   bool
 	Runner  Client
@@ -42,11 +46,9 @@ type Shell struct {
 
 func (s Shell) Def() models.Tool {
 	if s.Write {
-		return models.Tool{Name: "run", Description: "Run shell commands in the sandbox with a writable workspace; network or the outside folder only when asked.",
+		return models.Tool{Name: "run", Description: "Run shell commands in a sandbox with a writable workspace and no network.",
 			Schema: Schema([]string{"command"}, map[string][2]string{
 				"command": {"string", "the shell command"},
-				"network": {"boolean", "the command needs the network"},
-				"outside": {"boolean", "the command reads the outside folder"},
 				"secrets": {"array", "names of secrets the command needs in its environment"},
 			})}
 	}
@@ -59,32 +61,21 @@ func (s Shell) Def() models.Tool {
 
 func (s Shell) parse(in json.RawMessage) (shellIn, error) {
 	var x shellIn
-	if err := json.Unmarshal(in, &x); err != nil {
-		return x, err
+	err := json.Unmarshal(in, &x)
+	if s.Write {
+		x.Outside = false
 	}
-	if !s.Write {
-		x.Network = false
-	}
-	return x, nil
+	return x, err
 }
 
-func (s Shell) Class(in json.RawMessage) Class {
-	x, err := s.parse(in)
-	switch {
-	case err != nil:
-		return Outside
-	case !s.Write:
-		return Read
-	case x.Network:
-		return Outside
+func (s Shell) Class(json.RawMessage) Class {
+	if s.Write {
+		return Local
 	}
-	return Local
+	return Read
 }
 
-func (s Shell) ReachesOut(in json.RawMessage) bool {
-	x, err := s.parse(in)
-	return err != nil || x.Network
-}
+func (Shell) ReachesOut(json.RawMessage) bool { return false }
 
 func (s Shell) Run(ctx context.Context, in json.RawMessage) (Result, error) {
 	x, err := s.parse(in)
@@ -99,7 +90,7 @@ func (s Shell) Run(ctx context.Context, in json.RawMessage) (Result, error) {
 		}
 		env[name] = v
 	}
-	d, err := s.Runner.Do(ctx, Job{Command: x.Command, Write: s.Write, Network: x.Network, Outside: x.Outside, Env: env})
+	d, err := s.Runner.Do(ctx, Job{Command: x.Command, Write: s.Write, Outside: x.Outside, Env: env})
 	if err != nil {
 		return Result{}, err
 	}
@@ -114,7 +105,7 @@ func (s Shell) Run(ctx context.Context, in json.RawMessage) (Result, error) {
 	if d.Error != "" {
 		b.WriteString(d.Error)
 	}
-	return Result{Reading: Scrub(b.Bytes(), s.Secrets.Values()), Exit: d.Exit, Outside: x.Network || x.Outside}, nil
+	return Result{Reading: Scrub(b.Bytes(), s.Secrets.Values()), Exit: d.Exit, Outside: x.Outside}, nil
 }
 
 // MaxPage bounds one fetched page (a page larger is cut and says so).
@@ -223,12 +214,9 @@ func (f Fetch) Run(ctx context.Context, in json.RawMessage) (Result, error) {
 	return Result{Reading: []byte(fmt.Sprintf("%s (%d)\n%s", x.URL, status, text)), Exit: exit, Outside: true}, nil
 }
 
-// Search is `search`: it reads a results page whose URL is a setting (with none set, a
-// keyless engine's plain-HTML page, gap G013) and returns titles, URLs and snippets.
-type Search struct {
-	HTTP *http.Client
-	URL  func() string // the results URL; the query is appended
-}
+// Search is `search`: it reads a keyless engine's plain-HTML results page (gap G013) and
+// returns titles, URLs and snippets.
+type Search struct{ HTTP *http.Client }
 
 // DefaultSearch is DuckDuckGo's plain-HTML results page (gap G013).
 const DefaultSearch = "https://html.duckduckgo.com/html/?q="
@@ -244,11 +232,7 @@ func (s Search) Run(ctx context.Context, in json.RawMessage) (Result, error) {
 	if json.Unmarshal(in, &x) != nil || strings.TrimSpace(x.Query) == "" {
 		return Result{Reading: []byte("needs a query"), Exit: 2}, nil
 	}
-	base := DefaultSearch
-	if s.URL != nil && s.URL() != "" {
-		base = s.URL()
-	}
-	u := base + url.QueryEscape(x.Query)
+	u := DefaultSearch + url.QueryEscape(x.Query)
 	b, _, status, err := get(ctx, s.HTTP, u)
 	if err != nil {
 		return Result{Reading: []byte(err.Error()), Exit: 1, Outside: true}, nil
@@ -329,17 +313,50 @@ func Results(page []byte, base string) []SearchResult {
 	return out
 }
 
-// Transport carries every HTTP request the agent's input steers: fetch, search and the
-// owner's MCP servers. Its
-// dialer is net/http's DefaultTransport's (30 s to connect, 30 s keep-alive). It names no
-// proxy: a proxy from the environment would dial on its behalf, where a connect-time check
-// sees nothing.
+// ErrNotPublic refuses a web read's connection to an address on the box or a network it
+// sits on.
+var ErrNotPublic = errors.New("not a public address: web reads reach nothing on the box or its networks")
+
+// Not public, besides what netip.Addr.IsGlobalUnicast leaves out (unspecified, loopback,
+// link-local, multicast, broadcast) and IsPrivate covers (RFC 1918, RFC 4193's fc00::/7,
+// which holds the tailnet's fd7a:115c:a1e0::/48): "this network" (RFC 1122 §3.2.1.3) and the
+// shared address space (RFC 6598), which holds the tailnet's IPv4 addresses.
+var notPublic = []netip.Prefix{netip.MustParsePrefix("0.0.0.0/8"), netip.MustParsePrefix("100.64.0.0/10")}
+
+// public is the dialer's check of the address it is about to connect to, after name
+// resolution: every connection, a redirect's and a re-resolved name's included, is checked
+// where it is made, so neither a redirect nor DNS rebinding reaches the API or the door.
+func public(_, address string, _ syscall.RawConn) error {
+	host, _, err := net.SplitHostPort(address)
+	if err != nil {
+		return err
+	}
+	ip, err := netip.ParseAddr(host)
+	if err != nil {
+		return err
+	}
+	ip = ip.Unmap()
+	if !ip.IsGlobalUnicast() || ip.IsPrivate() {
+		return ErrNotPublic
+	}
+	for _, p := range notPublic {
+		if p.Contains(ip) {
+			return ErrNotPublic
+		}
+	}
+	return nil
+}
+
+// Transport carries the sweep's web reads (fetch, search). Its dialer is net/http's
+// DefaultTransport's (30 s to connect, 30 s keep-alive) and connects only to public
+// addresses (public). It names no proxy: a proxy from the environment would dial on its
+// behalf, where a connect-time check sees nothing.
 var Transport http.RoundTripper = func() *http.Transport {
 	t := http.DefaultTransport.(*http.Transport).Clone()
 	t.Proxy = nil
-	t.DialContext = (&net.Dialer{Timeout: 30 * time.Second, KeepAlive: 30 * time.Second}).DialContext
+	t.DialContext = (&net.Dialer{Timeout: 30 * time.Second, KeepAlive: 30 * time.Second, Control: public}).DialContext
 	return t
 }()
 
-// HTTPClient is the client fetch, search and the owner's MCP servers use.
+// HTTPClient is the client fetch and search use.
 func HTTPClient() *http.Client { return &http.Client{Timeout: 60 * time.Second, Transport: Transport} }

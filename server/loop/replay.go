@@ -125,7 +125,7 @@ func (l *Loop) carryingOpening(ctx context.Context, rt models.Route, start int, 
 		b, _ := json.Marshal(l.cuts)
 		c.Cuts = put(b)
 	}
-	band, _ := json.Marshal(l.Tools.Band())
+	band, _ := json.Marshal(l.inBand().Band())
 	c.Tools = put(band)
 	req, _ := json.Marshal(l.build(ctx, rt, start, [][]byte{spot}, nil, parts))
 	h := core.Hash(req)
@@ -135,28 +135,26 @@ func (l *Loop) carryingOpening(ctx context.Context, rt models.Route, start int, 
 
 // Opening rebuilds the request that opened an exchange at sealed turn n, for model: the
 // strata bands and the tail its request carried (turns.bands), n's inbound, the spotlight
-// and the readings filled to the line it kept, and the tool band as it is now. A turn
+// and the readings filled to the line it kept, and the tool band of its kind as it is now
+// (the sweep's for the sweep's turn, bandOf). A turn
 // sealed before that record was kept (empty, or '[]') is read as before it: the bands rows
 // a fold at or before n wrote, and the tail since that fold (the newest sheet never folds,
 // so it starts one before the fold's turn); an opening sealed before its own blobs were
 // kept goes without its spotlight, its readings whole.
 func (l *Loop) Opening(ctx context.Context, n int64, model string) (models.Request, error) {
-	req, _, err := l.opening(ctx, n, model, l.Tools.Band(), false)
+	req, _, err := l.opening(ctx, n, model, false)
 	return req, err
 }
 
 // Lived rebuilds the request that opened the exchange at sealed turn n as the owner lived
-// it: for the model that answered it, with the tool band it carried. kept is the sha of
+// it: for the model that answered it, with the tool band it carried (one sealed before
+// that band was kept: the band of its kind as it is now). kept is the sha of
 // that request as it was built, nil for a turn sealed before it was kept. The update
 // replay prints its sha from the running program and from the candidate (PL-06).
 func (l *Loop) Lived(ctx context.Context, n int64) (req models.Request, kept []byte, err error) {
 	var model string
 	l.S.DB.QueryRowContext(ctx, `SELECT model FROM turns WHERE id=?`, n).Scan(&model)
-	var band []models.Tool
-	if l.Tools != nil {
-		band = l.Tools.Band()
-	}
-	return l.opening(ctx, n, model, band, true)
+	return l.opening(ctx, n, model, true)
 }
 
 // turnAt is a sealed turn's id and wall time.
@@ -230,12 +228,15 @@ func (l *Loop) Requests(ctx context.Context, since time.Time) ([]string, error) 
 	return out, nil
 }
 
-func (l *Loop) opening(ctx context.Context, n int64, model string, band []models.Tool, keptBand bool) (models.Request, []byte, error) {
+func (l *Loop) opening(ctx context.Context, n int64, model string, keptBand bool) (models.Request, []byte, error) {
 	sh, err := l.S.Turn(ctx, n)
 	if err != nil {
 		return models.Request{}, nil, err
 	}
-	in := assemble.Input{Model: model, Tools: band}
+	in := assemble.Input{Model: model}
+	if l.Tools != nil {
+		in.Tools = l.bandOf(sh.Parts).Band()
+	}
 	var raw string
 	l.S.DB.QueryRowContext(ctx, `SELECT bands FROM turns WHERE id=?`, n).Scan(&raw)
 	var from int64

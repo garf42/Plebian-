@@ -168,14 +168,14 @@ func TestSearchFindsTaps(t *testing.T) {
 // an approved change's hands-on link (PL-06, n.ops) reaches the archive's open circle.
 func TestBriefDecisionsAreSigned(t *testing.T) {
 	const link = "https://claude.ai/code/session_01ABC?from=cli"
-	brief := []map[string]any{{"id": "b1", "lane": "breakage", "text": "x", "state": "proposed", "link": link}, {"id": "p1", "lane": "security", "text": "y", "state": "proposed"}, {"id": "s1", "lane": "standing", "text": "z", "state": "offered"}}
-	var granted []string
+	brief := []map[string]any{{"id": "b1", "lane": "breakage", "text": "x", "state": "proposed", "link": link}, {"id": "p1", "lane": "security", "text": "y", "state": "proposed"}}
+	var reached []string
 	p := pairedServer(t, api.Hooks{
 		Week: func(context.Context) (any, error) {
 			return map[string]any{"brief": brief, "health": map[string]any{}, "spend": []any{}}, nil
 		},
-		Admin: func(_ context.Context, _, action string, body []byte) error {
-			granted = append(granted, action)
+		Admin: func(_ context.Context, action string, body []byte) error {
+			reached = append(reached, action)
 			return nil
 		},
 	})
@@ -196,7 +196,7 @@ func TestBriefDecisionsAreSigned(t *testing.T) {
 	for _, c := range []struct{ path, body string }{
 		{"/v1/admin/skip", `{"item":"p1","nonce":"n1","at":"2026-11-15T20:00:00Z"}`},
 		{"/v1/admin/approve", `{"item":"b1","nonce":"n2","at":"2026-11-15T20:00:01Z"}`},
-		{"/v1/admin/grant", `{"step":"s1","nonce":"n3","at":"2026-11-15T20:00:02Z"}`},
+		{"/v1/admin/deploy", `{"item":"b1","candidate":"c1","nonce":"n3","at":"2026-11-15T20:00:02Z"}`},
 	} {
 		if code, _ := p.do("POST", c.path, c.body, true); code != 200 {
 			t.Fatalf("%s answered %d", c.path, code)
@@ -205,15 +205,15 @@ func TestBriefDecisionsAreSigned(t *testing.T) {
 	if code, _ := p.do("POST", "/v1/admin/skip", `{"nonce":"n4","at":"2026-11-15T20:00:03Z"}`, true); code != 400 {
 		t.Fatalf("a skip naming no item answered %d", code)
 	}
-	if s := states(); s["p1"] != "skipped" || s["b1"] != "approved" || s["s1"] != "granted" || len(s) != 3 {
+	if s := states(); s["p1"] != "skipped" || s["b1"] != "approved" || len(s) != 2 {
 		t.Fatalf("brief after the decisions: %v", s)
 	}
 	_, out := p.do("GET", "/v1/week", "", false)
 	if b1 := out["brief"].([]any)[0].(map[string]any); b1["link"] != link {
 		t.Fatalf("the approved change's hands-on link did not reach the app: %v", b1)
 	}
-	if len(granted) != 1 || granted[0] != "grant" {
-		t.Fatalf("the admin hook ran %v; approve and skip are data, grant is the loop's", granted)
+	if len(reached) != 1 || reached[0] != "deploy" {
+		t.Fatalf("the admin hook ran %v; approve and skip are data, deploy is the mechanic's", reached)
 	}
 }
 
@@ -267,7 +267,7 @@ func TestModelCardNamesRolesAndListing(t *testing.T) {
 func TestBodyNamingAnUnreadFieldIsRefused(t *testing.T) {
 	var reached []string
 	p := pairedServer(t, api.Hooks{
-		Admin: func(_ context.Context, _, action string, _ []byte) error {
+		Admin: func(_ context.Context, action string, _ []byte) error {
 			reached = append(reached, action)
 			return nil
 		},
@@ -288,7 +288,6 @@ func TestBodyNamingAnUnreadFieldIsRefused(t *testing.T) {
 		{"POST", "/v1/omi/state", `{"connected":true,"battery":80,"firmware":"3.0.24","clock_offset_ms":0,"waiting_files":0,"x":1}`, false},
 		{"POST", "/v1/admin/approve", `{"item":"c1","nonce":"n1","at":"2026-11-15T20:00:00Z","x":1}`, true},
 		{"POST", "/v1/admin/skip", `{"item":"c1","nonce":"n2","at":"2026-11-15T20:00:00Z","x":1}`, true},
-		{"POST", "/v1/admin/grant", `{"step":"post dale","nonce":"n3","at":"2026-11-15T20:00:00Z","x":1}`, true},
 		{"POST", "/v1/admin/deploy", `{"item":"u1","nonce":"n4","at":"2026-11-15T20:00:00Z","x":1}`, true},
 		{"POST", "/v1/setup/model", `{"base_url":"","api_key":"k","x":1}`, false},
 		{"POST", "/v1/setup/model/select", `{"provider_id":"p","model":"m","role":"main","x":1}`, false},

@@ -167,7 +167,7 @@ func NewIn(t testing.TB, dir, format string, script model.Script, wrap func(http
 // initialized from what the store holds.
 func (k *Kit) Restart() {
 	old := k.L
-	k.L = &loop.Loop{S: old.S, Clock: old.Clock, P: old.P, Tools: old.Tools, Counter: old.Counter, Secrets: old.Secrets, Index: old.Index, A: old.A, R: old.R, G: old.G, Budget: old.Budget}
+	k.L = &loop.Loop{S: old.S, Clock: old.Clock, P: old.P, Tools: old.Tools, Sweep: old.Sweep, Counter: old.Counter, Secrets: old.Secrets, Index: old.Index, A: old.A, R: old.R, G: old.G, Budget: old.Budget}
 	if err := k.L.Init(context.Background()); err != nil {
 		k.T.Fatal(err)
 	}

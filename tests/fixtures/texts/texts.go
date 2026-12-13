@@ -11,7 +11,7 @@
 //	POST /control/phone      {"online","pairable"} the phone's state (both true at start)
 //	POST /control/phone_tap  {"emoji"} the owner taps an emoji on the phone -> {"paired"}
 //	POST /control/cookies    a session signed in elsewhere (a private window) -> the cookie map
-//	POST /control/inject     {"conversation_id","message_id","sender","name","text","ts_ms","quiet"} a text arrives (quiet: the phone keeps it and pushes it to no session)
+//	POST /control/inject     {"conversation_id","message_id","sender","name","text","ts_ms","quiet","own"} a text arrives (quiet: the phone keeps it and pushes it to no session; own: the owner sent it from the phone to the sender)
 //	POST /control/token_ttl  {"seconds"} the lifetime of tokens issued from now on
 //	POST /control/refresh    {"hold"} whether token refreshes wait (held) before Google answers them; false lets the held ones through
 //	POST /control/sign_out   the account signs Messages out on the phone
@@ -20,7 +20,6 @@
 //	POST /control/browser_active  the phone tells the active session again that it is the active one
 //	POST /control/fail_lists {"count","silent"} the phone fails its next count ListConversations: it answers what the link cannot read, or (silent) nothing
 //	POST /control/hold_lists {"count"} the phone holds its answers to its next count ListConversations, each listing the conversations as they stood when asked; count 0 sends those it holds
-//	GET  /control/sent       texts the phone sent for the link
 //	GET  /control/state      {"signed_in","pairing","paired","listeners","refreshes","holding","emoji","reads","lists","failed","lists_held"}
 //	GET  /control/requests   every request, byte-exact
 //
@@ -75,14 +74,7 @@ type Message struct {
 	Text           string `json:"text"`
 	TsMs           int64  `json:"ts_ms"`
 	Quiet          bool   `json:"quiet"` // the phone keeps it and pushes it to no session (a push Google lost)
-}
-
-// Sent is one text the phone sent for the link.
-type Sent struct {
-	ConversationID string    `json:"conversation_id"`
-	Text           string    `json:"text"`
-	TmpID          string    `json:"tmp_id"`
-	Time           time.Time `json:"time"`
+	Own            bool   `json:"own"`   // the owner sent it from the phone: the phone reports it as its own outgoing text
 }
 
 type phone struct {
@@ -131,9 +123,8 @@ type GM struct {
 	held       []*gmproto.OutgoingRPCData
 	convs      map[string]*conversation
 	waiting    []*gmproto.Message // texts the phone has not pushed yet
-	sent       []Sent
-	out        [][]byte // long-poll payloads, in order
-	delivered  int      // payloads some listener has taken
+	out        [][]byte           // long-poll payloads, in order
+	delivered  int                // payloads some listener has taken
 	listeners  int
 	poll       int  // the long poll's answer while not 0
 	redeliver  bool // a long poll opened later is handed what no open one took
@@ -387,12 +378,6 @@ func (g *GM) Handler() http.Handler {
 		g.redeliver = x.On
 		g.mu.Unlock()
 		fixtures.WriteJSON(w, 200, map[string]bool{"ok": true})
-	})
-	mux.HandleFunc("GET /control/sent", func(w http.ResponseWriter, r *http.Request) {
-		g.mu.Lock()
-		out := append([]Sent{}, g.sent...)
-		g.mu.Unlock()
-		fixtures.WriteJSON(w, 200, out)
 	})
 	mux.HandleFunc("GET /control/state", func(w http.ResponseWriter, r *http.Request) {
 		g.mu.Lock()
@@ -760,32 +745,6 @@ func (g *GM) handle(d *gmproto.OutgoingRPCData, ttl time.Duration) {
 			if c := g.convs[q.ConversationID]; c != nil {
 				g.respond(d, &gmproto.GetConversationResponse{Conversation: c.c})
 			}
-		case gmproto.ActionType_SEND_MESSAGE:
-			var q gmproto.SendMessageRequest
-			if proto.Unmarshal(plain, &q) != nil {
-				return
-			}
-			text := ""
-			for _, i := range q.GetMessagePayload().GetMessageInfo() {
-				text += i.GetMessageContent().GetContent()
-			}
-			c := g.convs[q.ConversationID]
-			if c == nil || text == "" {
-				g.respond(d, &gmproto.SendMessageResponse{Status: gmproto.SendMessageResponse_FAILURE_2})
-				return
-			}
-			g.seq++
-			g.sent = append(g.sent, Sent{ConversationID: q.ConversationID, Text: text, TmpID: q.TmpID, Time: time.Now().UTC()})
-			g.respond(d, &gmproto.SendMessageResponse{Status: gmproto.SendMessageResponse_SUCCESS})
-			// The phone then reports its own outgoing text, as it reports every message.
-			m := &gmproto.Message{MessageID: fmt.Sprintf("out-%d", g.seq), TmpID: q.TmpID,
-				MessageStatus: &gmproto.MessageStatus{Status: gmproto.MessageStatusType_OUTGOING_COMPLETE},
-				Timestamp:     time.Now().UnixMicro(), ConversationID: q.ConversationID, ParticipantID: "1", Type: 1,
-				MessageInfo: []*gmproto.MessageInfo{{Data: &gmproto.MessageInfo_MessageContent{MessageContent: &gmproto.MessageContent{Content: text}}}}}
-			c.msgs = append(c.msgs, m)
-			c.c.LastMessageTimestamp, c.c.LatestMessageID = m.Timestamp, m.MessageID
-			g.waiting = append(g.waiting, m)
-			g.flushWaiting()
 		}
 	}
 }
@@ -876,7 +835,8 @@ func (g *GM) clientFinished(d *gmproto.OutgoingRPCData, ttl time.Duration) {
 	}
 }
 
-// Inject delivers a text from someone to the owner's phone; the phone pushes it to
+// Inject delivers a text from someone to the owner's phone, or (Own) one the owner sent
+// from the phone, which the phone reports as its own outgoing text; the phone pushes it to
 // the linked browser once that browser has an active session.
 func (g *GM) Inject(m Message) Message {
 	g.mu.Lock()
@@ -903,8 +863,12 @@ func (g *GM) Inject(m Message) Message {
 	}
 	c.c.LastMessageTimestamp = m.TsMs * 1000
 	c.c.LatestMessageID = m.MessageID
+	status := gmproto.MessageStatusType_INCOMING_COMPLETE
+	if m.Own {
+		pid, status = "1", gmproto.MessageStatusType_OUTGOING_COMPLETE
+	}
 	msg := &gmproto.Message{MessageID: m.MessageID, ConversationID: m.ConversationID, ParticipantID: pid, Type: 1,
-		MessageStatus: &gmproto.MessageStatus{Status: gmproto.MessageStatusType_INCOMING_COMPLETE}, Timestamp: m.TsMs * 1000,
+		MessageStatus: &gmproto.MessageStatus{Status: status}, Timestamp: m.TsMs * 1000,
 		MessageInfo: []*gmproto.MessageInfo{{Data: &gmproto.MessageInfo_MessageContent{MessageContent: &gmproto.MessageContent{Content: m.Text}}}}}
 	c.msgs = append(c.msgs, msg)
 	if !m.Quiet {

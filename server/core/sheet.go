@@ -52,11 +52,25 @@ const (
 	PartCall     = "call"     // a tool call; Meta: "<call id> <tool>", Text: input JSON
 	PartReading  = "reading"  // a tool's result; Meta: "<call id> <exit> <class> <outside 0|1> <heard|->"
 	PartLanding  = "landing"  // a landing; Text: lit loop ids and heard row ids, never heard text
-	PartClock    = "clock"    // a clock or order turn; Text: what came due
+	PartClock    = "clock"    // a clock or order turn; Text: what came due; Meta: SweepMeta for the sweep's
 	PartQuestion = "question" // a question code raised; Text: the harness's statement
 	PartJob      = "job"      // a job's result; Meta: "<job id> <exit> <class> <outside 0|1> <heard|-> <tool>"
 	PartWheel    = "wheel"    // stored only (ByWheel): the page as handed back; Meta: "- 0 read 1 -"
 )
+
+// SweepMeta marks the clock part of the weekly sweep's turn: the harness writes it, never
+// the model, and it alone gives a turn the sweep's band (G298).
+const SweepMeta = "sweep"
+
+// Swept reports a turn the weekly sweep opened: its inbound holds the sweep's clock part.
+func Swept(parts []Part) bool {
+	for _, p := range parts {
+		if p.Kind == PartClock && p.Meta == SweepMeta {
+			return true
+		}
+	}
+	return false
+}
 
 // Part is one block of a sheet. Text is stored raw, so fragment offsets point into it.
 type Part struct {

@@ -63,3 +63,42 @@ func (l *Loop) standingRun(ctx context.Context, turn int64, id, name string, cla
 	l.goJob(func() { l.standingJob(ctx, j, turn, id, name, class, input, runsAt, ev) })
 	return reading(l.now(), id, 0, class, false, false, []byte(fmt.Sprintf("announced: runs at %s unless the owner writes before then; job %s: its result opens a later turn", when, j)))
 }
+
+// ReleasePulled settles released every waiting draft whose tool is in no band, the owner's
+// or the sweep's: a store from before a tool left the server (G306). Such a draft is closed
+// unsettled, as the held-loop release closes one (no outcome, no tally), and its bytes
+// never run. A second call finds none.
+func (l *Loop) ReleasePulled(ctx context.Context) error {
+	rows, err := l.S.DB.QueryContext(ctx, `SELECT id, tool FROM drafts WHERE state='waiting' ORDER BY id`)
+	if err != nil {
+		return err
+	}
+	var pulled []int64
+	for rows.Next() {
+		var id int64
+		var tool string
+		if err := rows.Scan(&id, &tool); err != nil {
+			rows.Close()
+			return err
+		}
+		if _, ok := l.Tools.Get(tool); ok {
+			continue
+		}
+		if l.Sweep != nil {
+			if _, ok := l.Sweep.Get(tool); ok {
+				continue
+			}
+		}
+		pulled = append(pulled, id)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	for _, id := range pulled {
+		if closedOne(l.S.DB.ExecContext(ctx, `UPDATE drafts SET state='released' WHERE id=? AND state='waiting'`, id)) {
+			l.emit(ctx, "draft", map[string]any{"draft_id": id, "state": "released"}, 0)
+		}
+	}
+	return nil
+}
