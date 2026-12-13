@@ -36,7 +36,7 @@ func init() {
 			// The owner's own sent text first, then Dale's: once Dale's has landed, the owner's
 			// had its turn on the stream and stayed out.
 			const own = "leaving the yard now"
-			post(h.T, tf.URL("/control/inject"), map[string]any{"conversation_id": "c-dale", "message_id": "o1", "own": true, "text": own, "ts_ms": now.Add(-6 * time.Minute).UnixMilli()})
+			post(h.T, tf.URL("/control/inject"), map[string]any{"conversation_id": "c-dale", "message_id": "o1", "sender": "+15550104", "own": true, "text": own, "ts_ms": now.Add(-6 * time.Minute).UnixMilli()})
 			post(h.T, tf.URL("/control/inject"), map[string]any{"conversation_id": "c-dale", "message_id": "m1", "sender": "+15550104", "text": "running late, there by 10", "ts_ms": now.Add(-5 * time.Minute).UnixMilli()})
 			h.Advance(2 * time.Minute) // past the texts feed's retry after the unpaired first look
 			rowsOf := func() []HeardRow { return h.HeardBetween(now.Add(-50*time.Minute), now.Add(90*time.Minute)) }

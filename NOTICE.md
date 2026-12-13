@@ -9,23 +9,18 @@ It builds on the following work, each under its own license:
 - **mautrix-gmessages / libgm** (Tulir Asokan and contributors) — AGPL-3.0. The texts link runs libgm in process (`go.mau.fi/mautrix-gmessages/pkg/libgm`, v0.2611.0), modelled on the bridge's own Google login (`pkg/connector/login.go`); its read-back on a new session follows the bridge's resync (`pkg/connector/handlegmessages.go` handleUserAlert, `chatsync.go`) at the bridge's default sizes. The fake Google Messages (`tests/fixtures/texts/`) ports libgm's pairing emoji lists and key-derivation constant (`pkg/libgm/pair_google.go`) and mirrors its UKEY2 derivation from the phone's side. https://github.com/mautrix/gmessages
 - **zerolog** (Olivier Poitrey) — MIT; **go.mau.fi/util** (Tulir Asokan) — MPL-2.0; **google/uuid** (Google) — BSD-3-Clause; **protobuf-go** (The Go Authors) — BSD-3-Clause. libgm's own dependencies.
 - **Ponytail** (Dietrich Gebert) — MIT. The build's decision ladder is adapted from it. https://github.com/DietrichGebert/ponytail
-- **Playwright MCP** and **Playwright** (Microsoft) — Apache-2.0. Shipped unmodified in each release's browser bundle. https://github.com/microsoft/playwright-mcp
-- **Node.js** (OpenJS Foundation and contributors) — MIT. The official build, checked against nodejs.org's checksum, shipped in the browser bundle. https://nodejs.org
-- **Chromium** (The Chromium Authors) — BSD-3-Clause and the licenses of its components (listed in its `chrome://credits`). Chrome for Testing as Playwright pins it, shipped unmodified in the browser bundle. https://www.chromium.org
-- **MCP Go SDK** (Model Context Protocol contributors) — Apache-2.0 / MIT. https://github.com/modelcontextprotocol/go-sdk
+- **MCP Go SDK** (Model Context Protocol contributors) — Apache-2.0 / MIT. The door's MCP server. https://github.com/modelcontextprotocol/go-sdk
 - **sherpa-onnx** (k2-fsa) — Apache-2.0. https://github.com/k2-fsa/sherpa-onnx
 - **libopus** (Xiph.Org Foundation and contributors) — BSD-3-Clause. Linked statically into the server to decode the Omi's audio. https://opus-codec.org
 - **restic** — BSD-2-Clause. https://github.com/restic/restic
-- **Tailscale** (Tailscale Inc. and contributors) — BSD-3-Clause. The server joins the owner's tailnet through its embedded library, tsnet. https://github.com/tailscale/tailscale
+- **Tailscale** (Tailscale Inc. and contributors) — BSD-3-Clause. The server joins the owner's tailnet through its embedded library, tsnet, and serves the door through its Funnel; the app's own tailnet node (`app/tailnet`) embeds the same library, and `app/tailnet/internal/testnet` ports `tstest/integration.RunDERPAndSTUN` (v1.106.1) for its tests. https://github.com/tailscale/tailscale
 - **bubblewrap** (its contributors) — LGPL-2.0-or-later. Copied unmodified from the build runner's Ubuntu 22.04 package into the release and run as the tools sandbox. https://github.com/containers/bubblewrap
-- **go-imap, go-sasl, go-message, go-smtp, go-ical** (Simon Ser and contributors) — MIT. The mail feed's IMAP client and the calendar feed's iCalendar decoder; go-smtp serves the build's mail fixture. https://github.com/emersion
-- **rrule-go** (Teambition) — MIT. Calendar recurrence expansion. https://github.com/teambition/rrule-go
 - **modernc.org/sqlite** (the modernc authors) — BSD-3-Clause. The store. https://gitlab.com/cznic/sqlite
 - **coder/websocket** (Coder) — ISC. https://github.com/coder/websocket
+- **golang.org/x/net** (The Go Authors) — BSD-3-Clause. The sweep's web reads parse HTML with it; the app's test tailnet uses it. https://pkg.go.dev/golang.org/x/net
 - **go-qrcode** (Tom Harwood) — MIT. The pairing code. https://github.com/skip2/go-qrcode
 - **gozxing** (Daisuke Makiuchi; a port of ZXing) — MIT. Decodes the printed pairing code in its probe (`tests/probes/qr`); not shipped. https://github.com/makiuchi-d/gozxing
 - **wordfreq** (Robyn Speer) — data CC-BY-SA 4.0, code Apache-2.0. The English word frequencies the grammar prices words by (`server/grammar/wordfreq_en.tsv.gz`). https://github.com/rspeer/wordfreq
-- **poppler** (pdftotext) — GPL-2.0-or-later. Used from the host when installed; not shipped.
 - **Plebian Dial Wide** — a modified version of Routed Gothic Wide, © 2017 Darren Embry (github.com/dse/routed-gothic), SIL Open Font License 1.1; renamed because "Routed Gothic" is a Reserved Font Name, vertical metrics changed (`app/assets/fonts/plebian_dial_wide/FONTLOG.md`, with `OFL.md` beside it). The repository's wordmark image is set in Monarcha (Isaco Type, commercial) and is not part of the app.
 
 Speech models (transcription, segmentation, speaker embeddings) are downloaded at install with their licenses recorded beside them.
