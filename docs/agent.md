@@ -128,9 +128,18 @@ Each tool is one line in the tool band (TP-04): a name and what it does. Each st
     - A read-back runs beside the stream, as the bridge's resync does: texts pushed while it waits on the phone land at once.
     - Read-backs may overlap: what each reads lands through the stream, and the cursor only moves forward.
     - A read-back that fails leaves the stream up and the cursor where it was; the next BROWSER_ACTIVE reads back from it.
-  - Google ending the session — the pairing gone, bad credentials, or the long poll answered 401, as mautrix-gmessages reads them — unpairs the link; any other dropped stream is tried again after the owner's usual time to answer (the retry window, D19).
-  - Reconnect without the owner: once the link is unpaired and saved cookies exist, the server re-pairs from them (the saved cookies and the phone's id, libgm's re-pair, which mautrix-gmessages offers as re-pairing by just tapping the emoji) and raises the emoji as a question code raises, which arrives as the phone's notification. Cookies Google refuses, or a re-pair the library refuses, put that reason on the Texts card and tell the owner once by notification; the silence watch stays the backstop (G304).
+  - Google's answers are read as mautrix-gmessages reads them:
+    - The pairing ended (a 404 at connect or on a ping, the pairing revoked on the phone, the Google account logged out): the link drops the pairing, keeps the cookies, and re-pairs.
+    - The cookies refused (bad credentials, the long poll answered 401, a config naming no account): the link drops the cookies, keeps the pairing, and the Texts card reads cookies ended.
+    - Any other dropped stream is tried again after the owner's usual time to answer (the retry window, D19).
+  - Reconnect without the owner: when Google ends the pairing and saved cookies exist, the server re-pairs from them once, with libgm's re-pair (the saved cookies and the phone's id, so only that phone is paired; mautrix-gmessages offers it as re-pairing by just tapping the emoji), and raises the emoji as a question code raises, which arrives as the phone's notification.
+    - A re-pair the library refuses puts its reason on the Texts card and is told once; nothing re-pairs again by itself, and the owner's next paste of cookies starts a new pairing.
+    - Cookies ended is told once, by notification; the silence watch stays the backstop (G304).
+    - A restart while unpaired waits for the owner's paste.
   - Every failure reason the library gives reaches the Texts card as a status, so a failed link names its cause.
+    - Fixed words: connected, last landing and its time, not connected, pairing, emoji (with the emoji), cookies ended.
+    - Any other status is the library's own words: a Google error's message when it carries one, else an HTTP error's own text, else the innermost error's text; cut at its first sentence, trailing full stop dropped, lower-case. An event or alert name becomes its words, lower-case (BROWSER_INACTIVE: browser inactive).
+    - While the stream is up, a passing state (browser inactive, phone not responding, the long poll failing) shows until its recovery event clears it.
   - Connect takes the active Messages for web session (libgm's SetActiveSession, at every connect and on every BROWSER_ACTIVE); Google keeps one computer active at a time, so a Messages for web tab the owner has open elsewhere goes inactive.
 
 ## AG-07 · Coming to the owner
