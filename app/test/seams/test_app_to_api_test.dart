@@ -77,7 +77,8 @@ void main() {
   });
 
   final disk = Directory.systemTemp.createTempSync('plebian-disk').path;
-  Future<(FakeApi, AppModel)> mount(WidgetTester t, Screen screen) async {
+  Future<(FakeApi, AppModel)> mount(WidgetTester t, String name) async {
+    final screen = realScreens(l!)[name]!;
     phone(t);
     final api = FakeApi(l!.routes);
     final m = await model(api);
@@ -86,6 +87,7 @@ void main() {
     await t.pumpWidget(const SizedBox());
     await t.pumpWidget(host(m, screen.$1(), tuned: still));
     await t.pumpAndSettle();
+    await onView[name]?.call(t);
     await expandAll(t);
     final values = typed(s!, disk);
     for (final el in find.byType(Field).evaluate()) {
@@ -109,12 +111,11 @@ void main() {
   // The screens are listed once the day is lived; each is its own test.
   for (final name in screens.keys) {
     testWidgets('$name: every control, over the real answers', (t) async {
-      final screen = realScreens(l!)[name]!;
-      var (api, _) = await mount(t, screen);
+      var (api, _) = await mount(t, name);
       keep(api);
       final n = find.byType(Act).evaluate().length;
       for (var i = 0; i < n; i++) {
-        final (api, m) = await mount(t, screen);
+        final (api, m) = await mount(t, name);
         final el = find.byType(Act).evaluate().elementAtOrNull(i);
         if (el == null || !offered(el)) continue;
         final act = el.widget as Act;

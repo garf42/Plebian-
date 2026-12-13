@@ -3,7 +3,8 @@
 // it heard out of range, owner messages (answering a question and an entry line by
 // quoting them), the agent asking, keeping an order, proposing, drafting a local change
 // with the heard rows it looked up in view and writing the entry, a tap made in the app
-// with its note, and a candidate whose pages differ approved into one ready to deploy.
+// with its note, a candidate whose pages differ approved into one ready to deploy, and the
+// door opened from the phone with a message through it.
 // Then every projection the app reads, as the server answers it.
 import 'dart:async';
 import 'dart:convert';
@@ -266,8 +267,49 @@ Future<Lived> liveTheDay(RealServer s) async {
   await signed(api, l.signer, '/v1/admin/approve', {'item': d['id']});
   expect(await until(() async => _brief(await _week(l)).any((b) => b['state'] == 'ready')), isTrue, reason: 'approved, the candidate is ready to deploy');
   await signed(api, l.signer, '/v1/admin/skip', {'item': _brief(await _week(l)).firstWhere((b) => b['lane'] == 'security')['id']});
+
+  // The door (PL-10): opened by the phone's signed act, then a message through it as Claude's
+  // connector sends one; the exchange stands in the thread with `via: "door"`. Left open, so
+  // its card lists the URL.
+  final door = await signed(api, l.signer, '/v1/admin/door', {'door': 'open'}) as Json;
+  final result = await callDoor('${door['url']}', '${door['token']}', 'what did dale quote for the culvert pipe');
+  expect(result['isError'], isNot(true), reason: 'the door answered: $result\n${s.log}');
+  expect(
+      await until(() => m.thread.any((e) => e['type'] == 'message' && e['from'] == 'agent' && e['via'] == 'door'), within: const Duration(seconds: 90)),
+      isTrue,
+      reason: 'the exchange through the door is in the thread, marked as come through it:\n${s.log}');
   await until(() => l.m.link.outbox.items.isEmpty);
   return l;
+}
+
+/// One call of the door's one tool as Claude's custom connector makes it: an MCP `tools/call`
+/// over streamable HTTP, the token as its bearer; the tool's result. A stateless server
+/// takes the call without an initialize (go-sdk v1.8.0 serveStateless).
+Future<Json> callDoor(String url, String token, String text) async {
+  final c = HttpClient();
+  try {
+    final req = await c.postUrl(Uri.parse(url));
+    req.headers
+      ..set('Authorization', 'Bearer $token')
+      ..set('Content-Type', 'application/json')
+      ..set('Accept', 'application/json, text/event-stream');
+    req.write(jsonEncode({
+      'jsonrpc': '2.0', 'id': 1, 'method': 'tools/call',
+      'params': {'name': 'message', 'arguments': {'text': text}},
+    }));
+    final res = await req.close();
+    final body = await res.transform(utf8.decoder).join();
+    expect(res.statusCode, 200, reason: body);
+    // One JSON body, or an event stream whose data lines carry the messages.
+    final messages = res.headers.contentType?.mimeType == 'text/event-stream'
+        ? [for (final line in LineSplitter.split(body)) if (line.startsWith('data:')) line.substring(5).trim()]
+        : [body];
+    final answer = messages.map(jsonDecode).whereType<Json>().lastWhere((x) => x['id'] == 1);
+    expect(answer['result'], isA<Json>(), reason: '$answer');
+    return answer['result'] as Json;
+  } finally {
+    c.close();
+  }
 }
 
 /// Reads every projection the app reads, keyed as FakeApi routes are.
