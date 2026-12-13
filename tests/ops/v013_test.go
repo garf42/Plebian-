@@ -187,7 +187,7 @@ func TestOlderProgramOpensNewerStore(t *testing.T) {
 }
 
 // TestV013SettledOnFirstStart (G306, A28 off the box): v0.1.3's root on this program's first
-// start, settled by ops.Pulled as serve runs it once its listeners are up. The device v0.1.3
+// start, settled by ops.Settle as serve runs it once its start is confirmed. The device v0.1.3
 // paired reads with its token; every past page is served and the landed mail, calendar and
 // text rows stay on their pages, the invoice's original through /v1/blobs and its put-out copy
 // in the outside folder; the waiting drafts of the pulled tools (mail_send, text_send,
@@ -225,7 +225,7 @@ func TestV013SettledOnFirstStart(t *testing.T) {
 		}
 	}
 	for start := 1; start <= 2; start++ {
-		if err := ops.Pulled(ctx, root, k.L, secrets); err != nil {
+		if _, err := ops.Settle(ctx, root, k.L, secrets); err != nil {
 			t.Fatalf("start %d: %v", start, err)
 		}
 		released(fmt.Sprintf("after start %d", start))

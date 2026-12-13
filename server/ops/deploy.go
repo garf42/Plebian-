@@ -287,8 +287,10 @@ var program = []string{"bin", "lib"}
 
 // swapIn lays each of paths (relative to both trees: a directory's own files, or one file)
 // from the tree at from into the tree at root, each file whole (written beside, then renamed
-// over), with its mode and, run as root, its owner. A path from does not hold is skipped.
-func swapIn(from, root string, paths ...string) error {
+// over), with its mode. With own, run as root, each keeps its owner (keep and restore: the
+// root's own files to run/previous and back); without, a file is the laying account's (a
+// release laid by root is root's, whoever unpacked it). A path from does not hold is skipped.
+func swapIn(from, root string, own bool, paths ...string) error {
 	for _, p := range paths {
 		fi, err := os.Stat(filepath.Join(from, p))
 		if os.IsNotExist(err) {
@@ -322,7 +324,7 @@ func swapIn(from, root string, paths ...string) error {
 			if err := copyFile(src, dst, fi.Mode()&0o755); err != nil {
 				return err
 			}
-			if st, ok := fi.Sys().(*syscall.Stat_t); ok && os.Geteuid() == 0 {
+			if st, ok := fi.Sys().(*syscall.Stat_t); ok && own && os.Geteuid() == 0 {
 				if err := os.Lchown(dst, int(st.Uid), int(st.Gid)); err != nil {
 					return err
 				}
@@ -332,41 +334,103 @@ func swapIn(from, root string, paths ...string) error {
 	return nil
 }
 
-// keep copies paths of the root into run/previous, which a start that fails swaps back in.
-func keep(r Root, paths ...string) (string, error) {
-	prev := r.P("run", "previous")
+func (r Root) previous() string { return r.P("run", "previous") }
+
+// keptFile is keep's record in run/previous, written once all it kept is there.
+const keptFile = "kept.json"
+
+type kept struct {
+	Commit string   `json:"commit"`
+	Paths  []string `json:"paths"`
+}
+
+// keep copies paths of the root into run/previous with their owners, which a start that
+// fails puts back (restore), and records them and commit, the program that held them. A record
+// already there is a keep whose update or deploy never finished (cut off before its start
+// was seen): what it kept goes back first, and its commit is the one returned. The server
+// settles nothing while run/previous exists (Settle).
+func keep(r Root, commit string, paths ...string) (string, error) {
+	prev := r.previous()
+	if b, err := os.ReadFile(filepath.Join(prev, keptFile)); err == nil {
+		var k kept
+		if err := json.Unmarshal(b, &k); err != nil {
+			return "", fmt.Errorf("%s: %w", filepath.Join(prev, keptFile), err)
+		}
+		if err := restore(r, k.Paths); err != nil {
+			return "", fmt.Errorf("an update that did not finish left %s; putting it back: %w", prev, err)
+		}
+		commit = k.Commit
+	}
 	if err := os.RemoveAll(prev); err != nil {
 		return "", err
 	}
-	return prev, swapIn(string(r), prev, paths...)
+	if err := os.MkdirAll(prev, 0o755); err != nil {
+		return "", err
+	}
+	if err := swapIn(string(r), prev, true, paths...); err != nil {
+		return "", err
+	}
+	b, _ := json.Marshal(kept{commit, paths})
+	return commit, os.WriteFile(filepath.Join(prev, keptFile), b, 0o644)
 }
 
-// commitOf is what the program at bin reports as its commit (`version`), "" when it reports none.
-func commitOf(bin, lib string) string {
-	cmd := exec.Command(bin, "version")
-	cmd.Env = append(os.Environ(), "LD_LIBRARY_PATH="+lib)
-	out, _ := cmd.Output()
-	if f := strings.Fields(string(out)); len(f) > 1 {
-		return f[1]
+// restore puts what keep kept back in the root exactly: each kept file as it was, with its
+// owner, and under a kept path whatever keep did not see goes (a file only the failed release
+// carried, a directory the replaced program had none of).
+func restore(r Root, paths []string) error {
+	prev := r.previous()
+	for _, p := range paths {
+		fi, err := os.Stat(filepath.Join(prev, p))
+		if os.IsNotExist(err) {
+			if err := os.RemoveAll(filepath.Join(string(r), p)); err != nil {
+				return err
+			}
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		if !fi.IsDir() {
+			continue
+		}
+		ents, _ := os.ReadDir(filepath.Join(string(r), p))
+		for _, e := range ents {
+			if _, err := os.Lstat(filepath.Join(prev, p, e.Name())); !e.IsDir() && os.IsNotExist(err) {
+				if err := os.Remove(filepath.Join(string(r), p, e.Name())); err != nil {
+					return err
+				}
+			}
+		}
 	}
-	return ""
+	return swapIn(prev, string(r), true, paths...)
+}
+
+// answers is the commit the server named in run/api.json reports (/v1/version); ok is false
+// when none answers within d.
+func answers(r Root, d time.Duration) (string, bool) {
+	b, err := os.ReadFile(r.APIFile())
+	if err != nil {
+		return "", false
+	}
+	var a struct{ Addr string }
+	if json.Unmarshal(b, &a) != nil || a.Addr == "" {
+		return "", false
+	}
+	resp, err := (&http.Client{Timeout: d}).Get("http://" + a.Addr + "/v1/version")
+	if err != nil {
+		return "", false
+	}
+	defer resp.Body.Close()
+	var v struct{ Commit string }
+	json.NewDecoder(resp.Body).Decode(&v)
+	return v.Commit, true
 }
 
 func started(r Root, expect string, d time.Duration) bool {
 	deadline := time.Now().Add(d)
 	for time.Now().Before(deadline) {
-		if b, err := os.ReadFile(r.APIFile()); err == nil {
-			var a struct{ Addr string }
-			if json.Unmarshal(b, &a) == nil && a.Addr != "" {
-				if resp, err := http.Get("http://" + a.Addr + "/v1/version"); err == nil {
-					var v struct{ Commit string }
-					json.NewDecoder(resp.Body).Decode(&v)
-					resp.Body.Close()
-					if expect == "" || v.Commit == expect {
-						return true
-					}
-				}
-			}
+		if c, ok := answers(r, time.Until(deadline)); ok && (expect == "" || c == expect) {
+			return true
 		}
 		time.Sleep(500 * time.Millisecond)
 	}
@@ -376,8 +440,7 @@ func started(r Root, expect string, d time.Duration) bool {
 // DeployHelper keeps the running program, puts the candidate's in its place, restarts
 // the server and waits for it; a failed start puts the kept program back.
 func DeployHelper(r Root, from, expect string, replayed int) error {
-	prev, err := keep(r, program...)
-	if err != nil {
+	if _, err := keep(r, "", program...); err != nil {
 		return err
 	}
 	restart := func() error {
@@ -387,18 +450,19 @@ func DeployHelper(r Root, from, expect string, replayed int) error {
 		return ownManager(exec.Command("systemctl", "--user", "restart", "plebian.service")).Run()
 	}
 	version := strings.TrimSpace(expect)
-	if err := swapIn(from, string(r), program...); err == nil {
+	if err := swapIn(from, string(r), false, program...); err == nil {
 		restart()
 		if started(r, expect, 60*time.Second) {
 			writeDeploy(r, DeployState{State: "deployed", Version: version, Detail: fmt.Sprintf("replayed %d pages and requests identical", replayed)})
 			os.WriteFile(r.P("run", "deployed-at"), []byte(time.Now().UTC().Format(time.RFC3339)), 0o600)
-			os.RemoveAll(prev)
+			os.RemoveAll(r.previous())
 			return nil
 		}
 	}
-	if err := swapIn(prev, string(r), program...); err != nil {
+	if err := restore(r, program); err != nil {
 		return err
 	}
+	os.RemoveAll(r.previous())
 	writeDeploy(r, DeployState{State: "rolled back", Version: version, Detail: "the candidate did not start; the previous program is back"})
 	return restart()
 }

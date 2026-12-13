@@ -1,7 +1,7 @@
 diff --git a/server/ops/deploy.go b/server/ops/deploy.go
 --- a/server/ops/deploy.go
 +++ b/server/ops/deploy.go
-@@ -376,6 +376,14 @@
+@@ -440,6 +440,14 @@ func started(r Root, expect string, d time.Duration) bool {
  // DeployHelper keeps the running program, puts the candidate's in its place, restarts
  // the server and waits for it; a failed start puts the kept program back.
  func DeployHelper(r Root, from, expect string, replayed int) error {
@@ -13,6 +13,6 @@ diff --git a/server/ops/deploy.go b/server/ops/deploy.go
 +		}
 +		return nil
 +	}
- 	prev, err := keep(r, program...)
- 	if err != nil {
+ 	if _, err := keep(r, "", program...); err != nil {
  		return err
+ 	}

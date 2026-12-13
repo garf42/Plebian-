@@ -3,6 +3,7 @@ package ops_test
 import (
 	"context"
 	"os"
+	"path/filepath"
 	"testing"
 
 	"plebian/server/models"
@@ -57,5 +58,37 @@ func TestPulledSettledOnce(t *testing.T) {
 		if left, _ := os.ReadDir(root.P("browser")); len(left) != 0 {
 			t.Fatalf("start %d: the browser directory still holds %d entries", start, len(left))
 		}
+	}
+}
+
+// G306: nothing of v0.1.3's is settled while an update or deploy waits on this start
+// (run/previous holds what it kept): a start that fails after listening puts v0.1.3 back over
+// a root whose waiting drafts, mail and calendar keys and browser profile are as it left
+// them. Once the keeper has seen this program answer and run/previous is gone, they settle.
+func TestSettleWaitsForConfirmedStart(t *testing.T) {
+	ctx := context.Background()
+	k := kit.New(t, "anthropic", model.Script{Default: &model.Reply{Text: "ok"}})
+	if _, err := k.S.DB.Exec(`INSERT INTO drafts(turn, call_id, step, tool, call, payload, shown, state, shown_at) VALUES(1, 'c-mail', 'mail_send', 'mail_send', '{}', '{}', '', 'waiting', '')`); err != nil {
+		t.Fatal(err)
+	}
+	k.L.Secrets.Set("mail", "imap-pass")
+	root := ops.Root(t.TempDir())
+	cookies := root.P("browser", "profile", "Default", "Cookies")
+	os.MkdirAll(filepath.Dir(cookies), 0o700)
+	os.WriteFile(cookies, []byte("google"), 0o600)
+	os.MkdirAll(root.P("run", "previous", "bin"), 0o755)
+	state := func() (draft string, secret bool, browser bool) {
+		k.S.DB.QueryRow(`SELECT state FROM drafts WHERE call_id='c-mail'`).Scan(&draft)
+		_, err := os.Stat(cookies)
+		return draft, k.L.Secrets.Get("mail") != "", err == nil
+	}
+	done, err := ops.Settle(ctx, root, k.L, k.L.Secrets)
+	if d, s, b := state(); done || err != nil || d != "waiting" || !s || !b {
+		t.Fatalf("with run/previous present: settled %v (%v); the mail draft %q, the mail key kept %v, the browser profile kept %v", done, err, d, s, b)
+	}
+	os.RemoveAll(root.P("run", "previous"))
+	done, err = ops.Settle(ctx, root, k.L, k.L.Secrets)
+	if d, s, b := state(); !done || err != nil || d != "released" || s || b {
+		t.Fatalf("once confirmed: settled %v (%v); the mail draft %q, the mail key kept %v, the browser profile kept %v", done, err, d, s, b)
 	}
 }

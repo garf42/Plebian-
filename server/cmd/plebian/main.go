@@ -649,15 +649,24 @@ func serve(args []string) error {
 			}
 		}()
 	}
-	// What v0.1.3 left for parts the server no longer has, settled once it is serving, before
-	// the loop takes a turn (G306).
-	if err := ops.Pulled(ctx, r, lp, secrets); err != nil {
-		logger.Printf("pulled parts: %v", err)
+	// What v0.1.3 left for parts the server no longer has, settled once this start is
+	// confirmed (G306): now, before the loop takes a turn, when no update or deploy waits on
+	// it; else on the watchdog's tick once the keeper has seen this program answer.
+	settle := func() bool {
+		done, err := ops.Settle(ctx, r, lp, secrets)
+		if err != nil {
+			logger.Printf("pulled parts: %v", err)
+		}
+		return done
 	}
+	settled := settle()
 	go lp.Run(ctx)
 	ops.Notify("READY=1")
 	stop := make(chan struct{})
-	go ops.Heartbeat(func() bool { return s.DB.PingContext(ctx) == nil }, stop)
+	go ops.Heartbeat(func() bool {
+		settled = settled || settle()
+		return s.DB.PingContext(ctx) == nil
+	}, stop)
 	<-ctx.Done()
 	close(stop)
 	sctx, scancel := context.WithTimeout(context.Background(), 10*time.Second)
