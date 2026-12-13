@@ -344,6 +344,19 @@ func public(_, address string, _ syscall.RawConn) error {
 			return ErrNotPublic
 		}
 	}
+	// The box's own addresses, a public one included (an IPv6 global address), read as the
+	// connection is made: a service on the box listening on every interface stays out of reach.
+	as, err := net.InterfaceAddrs()
+	if err != nil {
+		return err
+	}
+	for _, a := range as {
+		if n, ok := a.(*net.IPNet); ok {
+			if own, ok := netip.AddrFromSlice(n.IP); ok && own.Unmap() == ip {
+				return ErrNotPublic
+			}
+		}
+	}
 	return nil
 }
 

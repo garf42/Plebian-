@@ -3,6 +3,7 @@ package tools_test
 import (
 	"encoding/json"
 	"errors"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -52,6 +53,44 @@ func TestWebReadsReachNothingOnTheBox(t *testing.T) {
 	r, err := tools.Fetch{HTTP: hc}.Run(ctx, json.RawMessage(`{"url":"`+box.URL+`"}`))
 	if err != nil || r.Exit == 0 || !strings.Contains(string(r.Reading), "not a public address") {
 		t.Errorf("fetch of the box: %v exit %d: %s", err, r.Exit, r.Reading)
+	}
+	if n := hits.Load(); n != 0 {
+		t.Fatalf("a web read reached the box %d times", n)
+	}
+}
+
+// G298: the box's own addresses are refused too, a public one included (an IPv6 global
+// address, or here any address an interface holds), so a service on the box that listens on
+// every interface is out of a web read's reach. A host whose interfaces hold only loopback
+// and private addresses proves this through the first test alone.
+func TestWebReadsReachNoneOfTheBoxsAddresses(t *testing.T) {
+	var hits atomic.Int32
+	ln, err := net.Listen("tcp", ":0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { hits.Add(1) })}
+	go srv.Serve(ln)
+	defer srv.Close()
+	_, port, _ := net.SplitHostPort(ln.Addr().String())
+	as, err := net.InterfaceAddrs()
+	if err != nil {
+		t.Fatal(err)
+	}
+	hc := tools.HTTPClient()
+	for _, a := range as {
+		n, ok := a.(*net.IPNet)
+		if !ok || n.IP.IsLinkLocalUnicast() { // a link-local address needs its zone to be dialed
+			continue
+		}
+		u := "http://" + net.JoinHostPort(n.IP.String(), port) + "/"
+		resp, err := hc.Get(u)
+		if err == nil {
+			resp.Body.Close()
+		}
+		if !errors.Is(err, tools.ErrNotPublic) {
+			t.Errorf("%s: %v, not refused as the box's own", u, err)
+		}
 	}
 	if n := hits.Load(); n != 0 {
 		t.Fatalf("a web read reached the box %d times", n)
