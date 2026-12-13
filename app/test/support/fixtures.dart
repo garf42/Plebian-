@@ -1,6 +1,6 @@
 // Fixture JSON in the shapes of server/api/API.md: one Sunday, a thread with a
-// message each way (the owner's answering a quote), a drafted local change, a
-// question, a held step, two heard rows, taps, Open, search (said, heard and
+// message each way (the owner's answering a quote), an exchange through the door, a
+// drafted local change, a question, a held step, two heard rows, taps, Open, search (said, heard and
 // taps), the week's brief with pending and decided items, and Setup with the
 // model's roles.
 import 'dart:typed_data';
@@ -51,7 +51,17 @@ final thread = [
     'id': '7', 'at': '2026-11-15T20:15:00-05:00', 'type': 'message', 'from': 'owner', 'text': 'he said fifty', 'notify': false, 'client_msg_id': 'c2',
     'quote': {'kind': 'line', 'id': 'e1', 'who': 'heard · dale', 'text': 'Dale quoted the culvert pipe.', 'tone': 'yellow'},
   },
+  // An exchange through the door: the owner's message as Claude relayed it, and the reply.
+  {
+    'id': '10', 'at': '2026-11-15T20:30:00-05:00', 'type': 'message', 'from': 'owner', 'text': 'what did dale quote for the culvert pipe',
+    'notify': false, 'client_msg_id': 'd1', 'via': 'door',
+  },
+  {'id': '11', 'at': '2026-11-15T20:31:00-05:00', 'type': 'message', 'from': 'agent', 'text': 'Three forty, at 2:09.', 'notify': false, 'via': 'door'},
 ];
+
+/// The door as the box answers it (api-door: a name on the tailnet, a token of 32 bytes).
+const doorUrl = 'https://box.example.ts.net/mcp';
+const doorToken = 'BwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyAhIiMkJSY';
 
 Map<String, Object?> tap(String id, String at, {String how = 'omi', String? stretch = 'h1'}) =>
     {'id': id, 'at': at, 'how': how, 'title': 'Dale quoted the culvert pipe', 'note': '', 'stretch_id': stretch};
@@ -137,7 +147,8 @@ Map<String, Object?> fixtures({bool empty = false}) => {
       'GET /v1/setup': {
         'cards': [
           for (final (id, req) in const [
-            ('server', true), ('pair', true), ('model', true), ('omi', false), ('texts', false), ('storage', false), ('backups', false), ('updates', false),
+            ('server', true), ('pair', true), ('model', true), ('omi', false), ('texts', false), ('door', false), ('storage', false), ('backups', false),
+            ('updates', false),
           ])
             {
               'id': id,
@@ -147,12 +158,14 @@ Map<String, Object?> fixtures({bool empty = false}) => {
                 'roles': {'main': 'm1'},
                 'models': [{'provider_id': 'p1', 'id': 'm1', 'context': 200000}, {'provider_id': 'p1', 'id': 'm2', 'context': 100000}],
               },
+              if (id == 'door' && !empty) 'url': doorUrl,
             },
         ],
       },
       'POST /v1/setup/model': {'provider_id': 'p1', 'format': 'anthropic', 'models': [{'id': 'm1', 'context': 200000, 'max_out': 64000}]},
       'POST /v1/setup/backups': {'key': 'k-once'},
       'POST /v1/setup/texts': {'emoji': '🦊'},
+      'POST /v1/admin/door': {'url': doorUrl, 'token': doorToken},
       'POST /v1/messages': {'id': '77'},
       'POST /v1/pair': {'device_id': 'dev1', 'token': 'tok1'},
     };

@@ -238,6 +238,15 @@ String stamp(Object? at) {
   return t == null ? '' : '${hm(t)}${S.dot}${dow(t)} ${S.months[t.month - 1]} ${t.day}';
 }
 
+/// A message's STAMP line: its time, then its source after it when the owner sent it through
+/// the door (`via: "door"`; conventions: `07:02 · CLAUDE`, as a tap's line names how it was
+/// made). The agent's answers stand like any other (PL-01), whatever `via` they carry.
+String sourced(String time, Map<String, dynamic> e) =>
+    e['via'] == 'door' && e['from'] == 'owner' ? '$time${S.dot}${S.claude}' : time;
+
+/// A date that stands alone: Nov 15 2026 (a key's expiry).
+String longDate(DateTime t) => '${S.months[t.month - 1]} ${t.day} ${t.year}';
+
 /// Where the date is known from context: 14:09 · Sun.
 String hmDow(Object? at) {
   final t = at is DateTime ? at : when(at);

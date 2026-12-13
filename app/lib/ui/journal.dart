@@ -176,7 +176,7 @@ class _Day extends StatelessWidget {
               id: 'day:$date:e${e['id']}',
               mine: e['from'] == 'owner',
               text: e['text'] as String? ?? '',
-              stamp: hm(e['at']),
+              stamp: sourced(hm(e['at']), e),
               onTap: () => quoteAndGo(context, 'line', e['id'] as String, e['text'] as String? ?? '',
                   who: e['from'] == 'owner' ? S.you : S.plebian, when: stamp(e['at']), tone: e['from'] == 'owner' ? Kind.orange : Kind.clear),
               onLongPress: () => m.makeTap(e['at'] as String, {'kind': 'event', 'id': e['id']}),

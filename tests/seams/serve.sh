@@ -5,7 +5,10 @@
 #
 #   PLEBIAN_BIN=<server program> FIXTURE_BIN=<tests/fixtures CLI> serve.sh DIR
 #   optional: SPEECH_DIR (the speech models), RESTIC_BIN (backups), PLEBIAN_TZ (the
-#   server's zone; unset, the one whose clock stands half a day from the day's turn)
+#   server's zone; unset, the one whose clock stands half a day from the day's turn),
+#   TAILNET_CONTROL (a test tailnet's control URL, app/tailnet/cmd/testnet: the server
+#   joins it through its own tsnet, its sign-in opened as a browser would, and the
+#   pairing link names its tailnet address)
 #
 # Prints one JSON line once the server answers: {"addr", "link", "root", "pids",
 # "fixtures": {"time", "model", "s3", "omi"}} (each fixture's own line).
@@ -42,7 +45,7 @@ fixture omi
 clock=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["addr"])' "$dir/time.json")
 
 # The root as install lays it out (server/ops/root.go), with the time fixture as its clock
-# and no tailnet: the server listens on 127.0.0.1 alone.
+# and, without TAILNET_CONTROL, no tailnet: the server listens on 127.0.0.1 alone.
 root="$dir/root"
 rm -rf "$root"
 mkdir -p "$root/bin" "$root/data/blobs" "$root/run" "$root/secrets" "$root/home/server"
@@ -56,7 +59,8 @@ mkdir -p "$root/firmware" && cp "$dir/release/plebian-omi-firmware".{zip,json} "
 # A page turns at 04:00 in the server's zone (PL-03). No driver's run, and no advance of
 # the clock it makes, reaches a turn half a day off; in any one zone it does once a day.
 tz=${PLEBIAN_TZ:-$("$FIXTURE_BIN" zone -cut 4h)}
-printf '{"tz":"%s","clock_source":"http://%s/now","tailnet":false}\n' "$tz" "$clock" >"$root/config.json"
+if [ -n "${TAILNET_CONTROL:-}" ]; then tailnet='true,"control_url":"'$TAILNET_CONTROL'"'; else tailnet=false; fi
+printf '{"tz":"%s","clock_source":"http://%s/now","tailnet":%s}\n' "$tz" "$clock" "$tailnet" >"$root/config.json"
 # The tools runner on the same root, as its own service keeps it (the server reads the
 # library and runs calls through it), up before the server.
 mkdir -p "$root/workspace/outside" "$root/run/runner"
@@ -70,6 +74,21 @@ PLEBIAN_ROOT="$root" "$root/bin/plebian" serve >"$dir/serve.log" 2>&1 &
 pids+=($!)
 await $! "$root/run/api.json" "$dir/serve.log"
 addr=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["addr"])' "$root/run/api.json")
+# On the test tailnet: the box's sign-in link (api.json "login") opened at the control
+# server as this host reaches it, then its tailnet address (api.json "tailnet") awaited.
+api() { python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get(sys.argv[2], ""))' "$root/run/api.json" "$1" 2>/dev/null || true; }
+if [ -n "${TAILNET_CONTROL:-}" ]; then
+	# Bounded by tests/acceptance/tailnet_test.go's joinWait (60 s).
+	signed="" joined=$((SECONDS + 60))
+	while [ -z "$(api tailnet)" ]; do
+		{ kill -0 "${pids[-1]}" 2>/dev/null && [ $SECONDS -lt $joined ]; } || { echo "$dir/serve.log:" >&2 && cat "$dir/serve.log" >&2 && exit 1; }
+		login=$(api login)
+		if [ -n "$login" ] && [ "$login" != "$signed" ]; then
+			curl -sSf -o /dev/null "$TAILNET_CONTROL/auth/${login##*/auth/}" && signed=$login
+		fi
+		sleep 0.1
+	done
+fi
 link=$(PLEBIAN_ROOT="$root" "$root/bin/plebian" pair | grep '^plebian://')
 fx=""
 for k in time model s3 omi; do fx="$fx${fx:+,}\"$k\":$(cat "$dir/$k.json")"; done

@@ -15,6 +15,7 @@ import 'package:just_audio/just_audio.dart';
 
 import 'api.dart';
 import 'link.dart';
+import 'node.dart';
 import 'strings.dart';
 
 /// Server address, token and paired Omi, kept in the phone's secure storage.
@@ -149,8 +150,24 @@ abstract final class LinkService {
   /// dialog), as Omi's app does when its pendant's background link starts.
   static Future<void> unrestricted() => _call('unrestricted');
 
-  /// Opens an https link in the phone's browser (a change's hands-on link, PL-06).
-  static Future<void> view(String url) => url.startsWith('https://') ? _call('view', url) : Future.value();
+  /// Opens a change's hands-on link (PL-06) in the phone's browser; https only.
+  static Future<void> view(String url) => Uri.tryParse(url)?.scheme == 'https' ? _call('view', url) : Future.value();
+
+  /// Opens the tailnet node's login URL in the phone's browser: https, or plain http from
+  /// a control server other than Tailscale's that serves it so.
+  static Future<void> join(String url) => const ['https', 'http'].contains(Uri.tryParse(url)?.scheme) ? _call('join', url) : Future.value();
+
+  /// App-private storage Android leaves out of Auto Backup (Context.noBackupFilesDir);
+  /// null off Android.
+  static Future<String?> noBackupDir() async {
+    try {
+      return await _ch.invokeMethod<String>('noBackupDir');
+    } on MissingPluginException {
+      return null;
+    } on PlatformException {
+      return null;
+    }
+  }
 
   static Future<void> _call(String method, [Object? args]) async {
     try {
@@ -177,13 +194,18 @@ abstract final class LinkService {
   return (base, code);
 }
 
-/// Registers this phone's device key with the server and keeps the token.
-Future<void> pair(Vault vault, Signer signer, Uri base, String code, {http.Client? client}) async {
+/// The phone's name, as pairing gives it to the box and the node to the tailnet.
+String deviceName() => '${Platform.operatingSystem} ${Platform.localHostname}';
+
+/// Registers this phone's device key with the server and keeps the token. The node is
+/// aimed at the box first, so the pairing call itself rides it.
+Future<void> pair(Vault vault, Signer signer, Uri base, String code, {http.Client? client, PhoneNode? node}) async {
+  node?.follow(base);
   final api = HttpApi(base, null, client);
   final res = await api.send('POST', '/v1/pair', json: {
     'code': code,
     'public_key': await signer.publicKey(),
-    'name': '${Platform.operatingSystem} ${Platform.localHostname}',
+    'name': deviceName(),
   }) as Json;
   await vault.write('server', base.toString());
   await vault.write('token', res['token'] as String);

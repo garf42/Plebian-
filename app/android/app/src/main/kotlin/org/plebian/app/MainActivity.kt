@@ -44,12 +44,17 @@ object Engine {
                     }
                     result.success(null)
                 }
-                // A change's hands-on link (its issue, or its mechanic's remote session),
-                // opened in the phone's browser; only https.
-                "view" -> {
+                // App-private storage Auto Backup leaves out: the tailnet node's state and
+                // socket, so a restored backup never clones the phone's tailnet identity.
+                "noBackupDir" -> result.success(app.noBackupFilesDir.absolutePath)
+                // Opened in the phone's browser: "view", a change's hands-on link (its issue, or
+                // its mechanic's remote session), https only; "join", the tailnet node's login
+                // URL, also plain http from a control server that serves it so.
+                "view", "join" -> {
                     val url = call.arguments as? String
-                    if (url == null || !url.startsWith("https://")) {
-                        result.error("link", "not an https link", null)
+                    val scheme = url?.let { Uri.parse(it).scheme }
+                    if (url == null || !(scheme == "https" || (call.method == "join" && scheme == "http"))) {
+                        result.error("link", "not a web link", null)
                     } else {
                         try {
                             app.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
@@ -62,6 +67,8 @@ object Engine {
                 else -> result.notImplemented()
             }
         }
+        // The phone's network for the tailnet node, before main() listens for it.
+        TailnetNetwork.attach(app, engine.dartExecutor.binaryMessenger)
         engine.dartExecutor.executeDartEntrypoint(DartExecutor.DartEntrypoint.createDefault())
         FlutterEngineCache.getInstance().put(ID, engine)
         return engine

@@ -89,6 +89,7 @@ void main() {
       realScreens(l!)[name]!.$2?.call(m);
       await t.pumpWidget(host(m, realScreens(l!)[name]!.$1(), tuned: still));
       await t.pumpAndSettle();
+      await onView[name]?.call(t);
       await expandAll(t);
       final words = <String>{};
       void collect(Object? v) => v is Map

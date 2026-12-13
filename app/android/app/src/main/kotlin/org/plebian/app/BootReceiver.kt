@@ -18,7 +18,13 @@ class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         when (intent.action) {
             Intent.ACTION_BOOT_COMPLETED, Intent.ACTION_MY_PACKAGE_REPLACED ->
-                context.startForegroundService(Intent(context, LinkService::class.java))
+                // A start the platform refuses (ForegroundServiceStartNotAllowedException is an
+                // IllegalStateException) must not crash the app on every boot; the server's
+                // silence watch is the backstop until the owner opens the app.
+                try {
+                    context.startForegroundService(Intent(context, LinkService::class.java))
+                } catch (e: IllegalStateException) {
+                }
         }
     }
 }

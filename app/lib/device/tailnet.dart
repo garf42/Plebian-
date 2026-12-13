@@ -74,9 +74,20 @@ typedef _Wait = int Function(int);
 typedef _MallocC = Pointer<Uint8> Function(IntPtr);
 typedef _Malloc = Pointer<Uint8> Function(int);
 
+/// What the app asks of the node: [Tailnet] on the phone, a stand-in in widget tests.
+abstract interface class Node {
+  int start({required String dir, required String hostname, String control, required String sockets, String target});
+  int setTarget(String target);
+  int setInterfaces(String network);
+  int poke();
+  int stop();
+  TailnetStatus status();
+  Stream<TailnetStatus> changes();
+}
+
 /// The node, one per process: the foreground service's engine and the UI's engine
 /// share the process, and [start] is idempotent.
-class Tailnet {
+class Tailnet implements Node {
   /// Opens the library: by name from the APK's native libraries on Android, by [path]
   /// elsewhere (the host tests' linux build).
   Tailnet.open([String? path]) : this._(DynamicLibrary.open(path ?? library), path ?? library);
@@ -137,6 +148,7 @@ class Tailnet {
   /// refused ([status]'s error says why). [control] empty is Tailscale's control server;
   /// [sockets] is the directory the node's socket goes in (the choke point's);
   /// [target] is the paired box's tailnet `ip:port`, empty until paired.
+  @override
   int start({
     required String dir,
     required String hostname,
@@ -145,20 +157,25 @@ class Tailnet {
     String target = '',
   }) => _with([dir, hostname, control, sockets, target], (p) => _start(p[0], p[1], p[2], p[3], p[4]));
 
+  @override
   int setTarget(String target) => _with([target], (p) => _setTarget(p[0]));
 
   /// The phone's interfaces, default network interface and gateway as JSON
   /// (`{"interfaces":[{"name","index","mtu","up","loopback","p2p","multicast","addrs":["ip/bits"]}],
   /// "default","gateway"}`), as the Kotlin side reads them. An entry the node cannot
   /// read is left out (-1, and [status]'s error names it); the rest is taken.
+  @override
   int setInterfaces(String network) => _with([network], (p) => _setInterfaces(p[0]));
 
   /// The network may have changed: the node re-reads the interfaces and, if they
   /// differ, rebinds and re-STUNs.
+  @override
   int poke() => _poke();
 
+  @override
   int stop() => _stop();
 
+  @override
   TailnetStatus status() {
     final p = _status();
     try {
@@ -173,6 +190,7 @@ class Tailnet {
   }
 
   /// The status now and at every change after, with no timer.
+  @override
   Stream<TailnetStatus> changes() {
     final bumps = _bumps(_path);
     StreamSubscription<void>? sub;
@@ -193,7 +211,11 @@ class Tailnet {
   // listener would leave an isolate and its thread behind each time, each holding one
   // of the VM's places for isolates running at once.
   static Stream<void>? _waiter;
+
+  /// How many waiters this process has started (one at most).
+  static int waiters = 0;
   static Stream<void> _bumps(String path) => _waiter ??= () {
+    waiters++;
     final port = ReceivePort();
     Isolate.spawn(_waitLoop, (port.sendPort, path));
     return port.asBroadcastStream();
@@ -243,8 +265,14 @@ HttpClient route(
   List<String> Function() vpn, {
   Future<ConnectionTask<Socket>> Function(Uri) ordinary = _ordinary,
 }) {
-  client.connectionFactory = (uri, proxyHost, proxyPort) {
-    if (proxyHost != null) return Socket.startConnect(proxyHost, proxyPort!);
+  // No proxy: an http_proxy in the environment would carry a tailnet request, and its
+  // bearer token, to the proxy in the clear (HttpClient's default findProxy reads it).
+  client.findProxy = (_) => 'DIRECT';
+  client.connectionFactory = (uri, _, _) {
+    // A WebSocket's URL without a port reaches the factory with port 0 (dart:_http
+    // rebuilds ws:// as http:// carrying ws's port, 0); HttpClient itself reads 0 as the
+    // scheme's port.
+    if (uri.port == 0) uri = uri.replace(port: uri.isScheme('https') ? 443 : 80);
     final a = InternetAddress.tryParse(uri.host);
     if (a == null || !uri.isScheme('http') || !tailnetAddress(a)) return ordinary(uri);
     return _viaNode(uri, a, sockets, () => _covers(vpn(), a) ? ordinary(uri) : _noRoute(a, uri.port));
@@ -271,7 +299,7 @@ class TailnetOverrides extends HttpOverrides {
 /// current one at once, then every change of the default network. Each report gives
 /// [overrides] the VPNs' routes, and [node] (when the library is there) the interfaces,
 /// followed by a poke.
-StreamSubscription<void> followNetwork(TailnetOverrides overrides, Tailnet? node) =>
+StreamSubscription<void> followNetwork(TailnetOverrides overrides, Node? node) =>
     const EventChannel('org.plebian.app/network').receiveBroadcastStream().listen((network) {
       final s = network as String;
       overrides.vpn = [for (final r in (jsonDecode(s) as Map<String, Object?>)['vpn'] as List? ?? const []) r as String];

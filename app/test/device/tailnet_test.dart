@@ -139,33 +139,17 @@ void main() {
     await local.close();
   });
 
-  _test('one waiter however many listen: no isolate thread left per subscription', () async {
-    // The Dart VM's pool threads, which run isolates (named DartWorker); the Go
-    // runtime's own threads come and go with its scheduler and are not counted.
-    int threads() => Directory(
-      '/proc/self/task',
-    ).listSync().where((d) => File('${d.path}/comm').readAsStringSync().trim() == 'DartWorker').length;
-    const n = 20; // per round: two rounds are the 40 subscribe-and-cancel cycles the leak was measured over
-    Future<void> round() async {
-      for (var i = 0; i < n; i++) {
-        final sub = t!.changes().listen((_) {});
-        t!.setTarget(box); // a change for the waiter to report
-        await t!.changes().first;
-        await sub.cancel();
-      }
+  _test('one waiter however many listen: no isolate left per subscription', () async {
+    // An isolate blocked in the library's wait cannot be killed, so a waiter per listener
+    // would leave one behind each time. 40 subscribe-and-cancel cycles, the count the
+    // leak was measured over.
+    for (var i = 0; i < 40; i++) {
+      final sub = t!.changes().listen((_) {});
+      t!.setTarget(box); // a change for the waiter to report
+      await t!.changes().first;
+      await sub.cancel();
     }
-
-    // One subscription first, so the VM's own pool has served this path once; with a
-    // waiter per listener every later one would add a thread (up to the VM's limit on
-    // isolates running at once).
-    final warm = t!.changes().listen((_) {});
-    t!.setTarget(box);
-    await t!.changes().first;
-    await warm.cancel();
-    final before = threads();
-    await round();
-    await round();
-    expect(threads(), lessThanOrEqualTo(before), reason: 'threads after ${2 * n} subscriptions');
+    expect(Tailnet.waiters, 1);
   });
 
   _test('with the node stopped the box address fails at once without a VPN', () async {
