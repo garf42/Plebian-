@@ -1622,3 +1622,103 @@ Decisions taken by default. Reviewed in batch at phase boundaries, never mid-bui
   A13 fails when it starts in the three minutes or so before the acceptance harness's day turns. The acceptance harness installs with America/Chicago (tests/acceptance/harness.go Zone), and its scenarios are written to hold whenever a run starts (PagesBetween; A13's late note takes a run already past midnight). A13's third night does not: the owner's entry steps fall about two minutes after t0 on two nights, the clock keeps its window at that offset into the page (server/loop/clock.go: the page's start and the offset), and the scenario looks at t0+48h+5m. Begun between about 03:55 and 03:58 there (09:55 to 09:58 UTC in winter, 08:55 to 08:58 in summer), the steps are at the end of one page and the look at the start of the next, whose window is a day on: no clock request comes in the 90 s the scenario waits, and entry_written_by_clock and entry_held_until_answered are red for no fault of the commit. Read from the code, and from the window rule run on those times, by the two readers of G292's repair (2026-12-08: due begun at 03:50, 03:54, 03:58, 04:01 and 12:00; not due begun at 03:55 and 03:57); no CI run is known to have met it. The jump from t0+47h past the window and the turn together is the scenario's: a box running through the night passes the window. Taken by default: A13 stays as it is, and a red on those two assertions is read against the clock before the code. A better form, in one sentence: A13 moves the clock past the turn before its first night when the turn is nearer than its own look.
   Assumed: the other scenarios hold at any start (A03 reads its reply after its advance; the readers found no other reading of today across a turn). Reversible: yes (one scenario's driver).
   Blocks: nothing.
+
+- G294 — node: n.door — volatility: high — last_reviewed: phase-6
+  How Claude proves to the door that the owner authorised it. Claude's custom connectors take OAuth, a static request header, or nothing (research 2026-12-12, claude.com/docs and support.claude.com). OAuth needs a sign-in page and metadata endpoints that answer a client nobody has authorised, and tokens Claude must keep refreshing.
+  Assumed: a static header, `Authorization: Bearer <token>`: 32 bytes from crypto/rand, minted by a device-key-signed action, shown once on the phone, stored only as its SHA-256. A request without it gets no HTTP response. Nothing in it expires, so nothing is asked again; revoking ends it. A request with the token but another method than POST is dropped like any other, where the MCP transport would have a server answer 405; better form: let the stateless handler answer a tokened GET. Whether every plan's connector form offers the header field is a first-run check. Reversible: yes (one handler in front of the MCP server).
+  Blocks: A25 on n.door; the first-run checks door.reach and door.connect on n.ops.
+
+- G295 — node: n.door — volatility: high — last_reviewed: phase-6
+  Claude gives a connector's tool call 240 seconds on claude.ai and the desktop app (support.claude.com, read 2026-12-12); whether progress notifications lengthen it there is not documented, and Duet's own limit is not stated anywhere. An agent exchange is one or more model calls and has no upper bound.
+  Assumed: the exchange is never cut to fit. A caller that has gone leaves it running; it seals, and its reply stands in the thread for the next call. The same text arriving while its exchange is still queued or running attaches to that exchange, so a caller's retry is not a second message. Better form: MCP tasks, once Claude runs them in every chat. Reversible: yes.
+  Blocks: A21 on n.door.
+
+- G296 — node: n.door — volatility: medium — last_reviewed: phase-6
+  An owner on Headscale has no Funnel (Headscale's feature list leaves it unbuilt), so the box has no public HTTPS name and Claude's connectors cannot reach it.
+  Assumed: no door on Headscale; the card says so as a status. A reverse proxy or tunnel of the owner's own in front of the door's handler would serve, and is not built. Reversible: yes.
+  Blocks: the door for an owner on Headscale, on n.door.
+
+- G297 — node: n.door — volatility: high — last_reviewed: phase-6
+  What Claude's "always allow" attaches to, and what resets it, is not documented (research 2026-12-12; one open report says switching a connector off and on in a chat resets it). Whether Duet takes a custom connector from the owner's account and honours that choice is not stated on its page.
+  Assumed: the choice is keyed on things the door can hold still: its URL, the server's name and version, the tool's name, schema, description and annotations. All are constants pinned by a golden test (`plebian`, version `1`, one tool `message` taking `text`), never the build's version, so an update, restart or deploy changes none of them. The tool is marked not read-only, not destructive and not open-world, which is what it is. A reset the owner causes in Claude itself (the open report) is outside what a fixed identity can prevent. Reversible: yes.
+  Blocks: the first-run checks door.duet and door.update on n.ops.
+
+- G298 — node: n.tools — volatility: low — last_reviewed: phase-6
+  "The agent has no tool that sends a text or changes anything else outside the box" reaches further than the five parts named: `run` with a network, an MCP client and networked scripts can each change something outside.
+  Assumed: they go too. `run` has no network in any turn; `use` is skills and local scripts; `fetch` and `search` are in the weekly sweep's band only, told apart by the sweep's own inbound kind, and refuse loopback, link-local, private and tailnet addresses. The mechanic keeps its networked job: it is not a tool and runs on a device-key signature. The sweep's turn holds fetched pages and a web read together, and a fetch there is a read, never drafted, so a page it read can name the next address and what the request carries can ride in a URL; better form: the sweep's request carries no strata or tail, or a fetch with outside words in view is drafted. Reversible: yes (the band is one list per turn kind).
+  Blocks: A26 on n.tools.
+
+- G299 — node: n.loop — volatility: low — last_reviewed: phase-6
+  Tracer Paper's standing rule acts only on outside changes, and no registered tool is one.
+  Assumed: the rule, the `standing` table, the grant in the loop and the draft tally stay as built with their tests on stub tools (Tracer Paper's rules are out of scope); the brief's Standing lane, the app's lane and grant circle and the signed `grant` action go, having nothing to show. A14 is retired. Reversible: yes (the surfaces return with the first outside-change tool).
+  Blocks: nothing.
+
+- G300 — node: n.loop — volatility: medium — last_reviewed: phase-6
+  Which of the things fitted from the owner's messages are fitted to how and when the owner writes.
+  Assumed: the usual gap, the time-to-answer samples, the re-tell signal that moves B and the typing-cost fits read the phone's messages only; the door's messages are the owner's for everything that reads meaning (closing a loop, settling, redo, the clock, naming, kept orders). A door message is told from a phone's by its device row, not by its text. Reversible: yes (one filter per fit).
+  Blocks: A24 on n.loop.
+
+- G301 — node: n.app_device — volatility: high — last_reviewed: phase-6
+  How the app reaches the box with the Tailscale app off. pub.dev's `tailscale` (0.9.0) is pre-1.0 from an unverified publisher and keeps node keys in a store needing Android 12; `libtailscale` (1.2.0) needs Android 15; both pin a tsnet other than the box's.
+  Assumed: the app's own Go library, the box's pinned tsnet built c-shared per ABI and loaded by dart:ffi: userspace, no VPN slot, interfaces fed from Kotlin, a unix socket in the app's private storage forwarded to the paired box, reached by every client through one `HttpOverrides` choke point that falls back to the OS route until the node runs. Joined by one login URL. minSdk stays 29. Reversible: yes (one connection factory).
+  Blocks: A27 on n.app_device.
+
+- G302 — node: n.api — volatility: medium — last_reviewed: phase-6
+  tsnet v1.106.1 runs no background certificate refresh for a Funnel-only listener (its refresh loop reads Web and TerminateTLS entries); a certificate is renewed when a handshake finds it due.
+  Assumed: the server asks for the certificate itself on a tick it already has, so a quiet door's certificate never lapses, and a failed renewal is a status and one notification. Reversible: yes.
+  Blocks: nothing.
+
+- G303 — node: n.api — volatility: high — last_reviewed: phase-6
+  A tailnet device key can carry an expiry the tailnet sets; no node can lift its own, and Tailscale's defaults could not be read from here (tailscale.com is refused by this build's network).
+  Assumed: the server reads its own key's expiry and the phone node's from the network map; a finite one is shown as a date in Settings and told to the owner once through the notification, and stays open until it is gone. `/setup` has the owner turn expiry off for both devices at first connection (tailnet.expiry). Reversible: yes.
+  Blocks: the first-run check tailnet.expiry on n.ops.
+
+- G304 — node: n.feeds — volatility: high — last_reviewed: phase-6
+  Google Messages pairs only through a signed-in Google account now (QR pairing is gone upstream): cookies from a Google sign-in in some browser, then an emoji tapped on the phone. No path needs no browser at all; none needs the agent's. On the owner's box the link was never seen paired: it was installed without the browser, so the sign-in circle opened a view the server refused (L0435), and pushed pages drew blank on v0.0.7 (L0432); the pasted-cookies path was never recorded as tried.
+  Assumed: pasted cookies are the connect path; the server re-pairs from saved cookies when the link drops and raises the emoji as a question; dead cookies tell the owner once; every reason the library gives reaches the card as a status. A sign-in inside the app's own web view is not built (whether Google allows it there is unknown). Reversible: yes.
+  Blocks: the first-run check texts.land on n.ops.
+
+- G305 — node: n.tools — volatility: low — last_reviewed: phase-6
+  With mail gone nothing puts a file out for the agent, and poppler read only mailed PDFs.
+  Assumed: put-out, its lookup argument and poppler go, and with poppler the last system package install asked for, so A01 installs none. The outside folder stays for the mechanic's clone. Attachments of mail already landed stay in blobs, open in the app, and are not opened by the agent. Reversible: yes.
+  Blocks: nothing.
+
+- G306 — node: n.ops — volatility: low — last_reviewed: phase-6
+  What an update does with what a v0.1.3 box holds for the pulled parts.
+  Assumed: once at first start, drafts waiting on a tool no band holds are released and never run, and the `mail` and `calendar` secrets are removed; the update removes the browser's directories (they hold a Google session); landed rows, blobs, feeds rows and files already in the outside folder stay; Playwright's system packages stay, as uninstall leaves packages. Stored openers and parts of pulled kinds still parse and render. Reversible: no for the removed secrets and directories (the owner re-enters nothing: no part reads them).
+  Blocks: A28 on n.ops.
+
+- G307 — node: n.app_device — volatility: high — last_reviewed: phase-6
+  What the app's own tailnet node costs the battery, and how much it adds to the APK, is not measured: this build has no phone.
+  Assumed: acceptable while the node is held by the foreground service that already holds the Omi, uploads no logs, and wakes for Plebian's traffic and network changes only. Reversible: yes (the OS route still works with the Tailscale app on).
+  Blocks: the first-run check tailnet.battery on n.ops.
+
+- G308 — node: n.loop — volatility: medium — last_reviewed: phase-6
+  The loop gathers the owner's messages that arrive within the usual gap into one exchange. A door call has to be answered in the call.
+  Assumed: a door message opens its own exchange at once, never gathered with a phone's messages or another call's; calls queue in arrival order. Reversible: yes.
+  Blocks: A21 on n.loop.
+
+- G309 — node: n.door — volatility: low — last_reviewed: phase-6
+  The MCP transport says a server must validate Origin against DNS rebinding.
+  Assumed: the token decides alone. A browser page cannot set the Authorization header across origins without a preflight the door never answers, and a request without the token gets no response whatever its Origin. Reversible: yes.
+  Blocks: nothing.
+
+- G310 — node: n.proof — volatility: low — last_reviewed: phase-6
+  The intent predicate's revision: A01, A08 and A10 re-grounded on what remains; A11, A12 and A14 retired, their ids not reused; A21 to A28 added for the door, the bands, the app's own tailnet node and the update from v0.1.3.
+  Assumed: what needs the owner's account, phone or tailnet is a first-run check `/setup` records, not a scenario: the door reached on 443 from the public internet, connected from Claude, used from Duet unasked, the choice surviving an update, a text landing from the real phone, the Omi landing with the Tailscale app off. Reversible: yes.
+  Blocks: nothing.
+
+- G311 — node: n.door — volatility: low — last_reviewed: phase-6
+  A Funnel name is public by construction: anyone can complete a TLS handshake with the box, and the name is in certificate transparency logs.
+  Assumed: accepted; past the handshake a client without the token gets nothing from the door, and the listener exists only while a door is authorised. Go's HTTP server answers 400, 431 or 505 by itself to a request it cannot parse, before any handler runs; the door speaks HTTP/1.1 only, tsnet's Funnel listener offering no ALPN. Funnel's availability, limits and status on the owner's Tailscale plan, and that a Funnel name resolves to a public IPv4 address Claude accepts, could not be read from here and are the first-run check that the door is reached on 443 from the public internet. Reversible: yes (revoke closes the listener).
+  Blocks: nothing.
+
+- G312 — node: n.api — volatility: low — last_reviewed: phase-6
+  tsnet uploads the client's own diagnostic logs to Tailscale by default, on the box since it joined a tailnet.
+  Assumed: left as built on the box; off in the app, where each upload would wake the radio. Better form: off on both, one setting. Reversible: yes.
+  Blocks: nothing.
+
+- G314 — node: n.app — volatility: medium — last_reviewed: phase-6
+  The box and the phone update separately, so for a while one is ahead of the other.
+  Assumed: either order works for everything that remains: the server lists the setup cards, a route that is gone answers as any unknown route, and new event fields are additions an older app ignores. The older app's mail, calendar and browser surfaces show nothing. Reversible: yes.
+  Blocks: nothing.
