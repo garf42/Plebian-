@@ -121,12 +121,12 @@ fixtures: a fake Google Messages at libgm's own HTTP boundary — config, SignIn
   status: killed
 - D39: the Feeds cards list a source that lands nothing (mail, calendar), so a card reads a last landing that never moves
   kill_test: tests/feeds/setup_test.go TestCardsTextsOnly
-  negative_check: pending
-  status: open
+  negative_check: seen red (2026-12-14, local go test, Setup.Cards adding a mail and a calendar card before the texts card, each `last landing <its newest>`, v0.1.3's form) — setup_test.go:40: the Feeds cards are ["mail" "calendar" "texts"], want the texts card alone; the other (Setup.Cards adding a card for each feeds row other than texts and omi) — setup_test.go:40: the Feeds cards are ["texts" "calendar" "mail"], want the texts card alone
+  status: killed
 - D40: the silence watch watches a source that lands nothing (mail, calendar), so it asks the owner about a quiet nothing can end
-  kill_test: tests/feeds/feeds_test.go TestSilenceWatchesLandingFeedsOnly
-  negative_check: pending
-  status: open
+  kill_test: tests/feeds/feeds_test.go TestSilenceWatchesLandingFeedsOnly (a Watch made for each of mail, calendar and texts); the structure that puts the demon in a unit test's reach: watch.Watch.Run returns at once for a feed outside watch.Landing, and Run is the one place a watch asks about a quiet, so the guard covers every watch main.go makes
+  negative_check: seen red (2026-12-14, local go test, Run without its watch.Landing guard) — feeds_test.go:163: asked map[calendar:1 mail:1 texts:1], returned map[]: want only the texts watch asking, once; the other (watch.Landing holding mail and calendar) — the same line
+  status: killed
 - D41: a pairing the owner makes while a stream runs is overwritten by that stream's stale session (its last save, unpair, cookies ended, a token it refreshed), so the owner's new pairing is lost and the card asks for cookies the owner just pasted
   kill_test: tests/feeds/texts_test.go TestTextsPairWhileStreaming
   negative_check: seen red (2026-12-13, local go test, the stopStream calls removed from the pairing's finish and the generation checks removed from save and amend: the code before the repair) — texts_test.go:776: waited 30s: text b to land

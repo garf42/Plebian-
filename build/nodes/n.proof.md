@@ -429,8 +429,8 @@ fixtures: the manifest itself; CI history of `first_red`
   negative_check: pending
   status: open
 - D102: A28's v0.1.3 root is made by this commit's code (its migration, its fixtures), so an update that breaks a store v0.1.3 really made passes
-  kill_test: tests/acceptance A28 root_made_by_v013
-  negative_check: pending
+  kill_test: tests/acceptance A28 root_made_by_v013 (tests/demons/n.proof-D102.patch: Setup installing the root with this commit's own artifact, Artifact(t), in place of v0.1.3's, and without `--browser-from none`, a flag this commit's install does not take, so the red is the assertion's and not a Setup fatal)
+  negative_check: pending (expected red: root_made_by_v013, the root's version reading the patch's build and not v0.1.3; rolled_back_to_v013, pulled_drafts_released_not_run, secrets_removed_after_listen and browser_removed_after_answer likely with it, since this commit's first start settles v0.1.3's state; demons.yml's row for the patch awaits its first CI run)
   status: open
 - D103: A27 runs with the emulator's OS route to the box open, so an app that never joins the tailnet by itself passes
   kill_test: app/integration_test/tailnet_test.dart ("A27: the box over the app's own node, with no OS route; a message, its reply and a heard row", its first expectation: a plain Socket.connect to the box's tailnet ip:port throws a SocketException within joinWait, 60 s), run on the emulator by tests/seams/emulator.sh in the world tests/seams/tailnet.sh sets up
@@ -455,6 +455,10 @@ fixtures: the manifest itself; CI history of `first_red`
 - D108: the web fixture listens on loopback or a private address and the refusal list takes an exception for tests, so the sweep's reads reach it only through a path the owner's box never has
   kill_test: tests/acceptance A26 sweep_read_logged
   negative_check: pending
+  status: open
+- D109: A28's Omi check holds without a talk row landed after the update (only the update's success), so an update whose server does not land the audio of a device v0.1.3 paired passes
+  kill_test: tests/acceptance TestNonVacuity/A28 (A28 omi_lands_after_update run undriven: Setup, then Assert; tests/demons/n.proof-D109.patch: omi_lands_after_update reading the update's success without st.talkRows > 0)
+  negative_check: pending (expected: scenarios.go:64: A28: [omi_lands_after_update] hold on an empty store; demons.yml's row for the patch awaits its first CI run, and its control run, TestNonVacuity/A28 without the patch, has not run in CI)
   status: open
 
 ## clauses
@@ -501,7 +505,7 @@ fixtures: the manifest itself; CI history of `first_red`
 - [BINDING] origin: derived — A24 is not met by an unfitted gap: it first fits the usual gap from at least ColdStart phone messages and asserts the fit is not the cold start's minute, then sends door messages and asserts the settings row "usual_gap" is byte-identical (D106) (kill_test: tests/acceptance A24 gap_fitted_before_door, gap_unmoved_by_door)
 - [BINDING] origin: derived — A26's "clock-opened exchange" is every clock turn but the sweep's: turns of inbound kind `sweep` are the "only the sweep's" half, and every other clock turn (the night's read, Laplace's clock, a kept order) is held to the owner band (D107) (kill_test: tests/acceptance A26 owner_band_every_kind, sweep_band_only)
 - [BINDING] origin: derived — the web fixture the sweep reads listens on an address of RFC 5737's TEST-NET-1 (192.0.2.0/24) bound on the box's own interface, a range the web reads' refusal list (loopback, unspecified, link-local, RFC 1918, RFC 4193, RFC 6598) does not hold, so the sweep's `search` and `fetch` reach it through the same dialer as on the owner's box, with no exception for tests; whether the CI box may bind that address is checked at the first build (D108) (kill_test: tests/acceptance A26 sweep_read_logged)
-- [BINDING] origin: derived — A28 also asserts the Omi keeps flowing: after the update, audio posted with the device token v0.1.3 paired lands as a heard row; the phone's own app updated over v0.1.3 is the first-run check `phone.update-in-place` (kill_test: tests/acceptance A28 omi_lands_after_update)
+- [BINDING] origin: derived — A28 also asserts the Omi keeps flowing: after the update, audio posted with the device token v0.1.3 paired lands as a heard row; the phone's own app updated over v0.1.3 is the first-run check `phone.update-in-place`; the check needs a talk row landed after the update, not the update's success alone (D109) (kill_test: tests/acceptance A28 omi_lands_after_update)
 
 ## open gaps
 - G002 — Remembers on a real year-long thread
@@ -526,3 +530,4 @@ fixtures: the manifest itself; CI history of `first_red`
 - G323 — A27's and serve.sh's waits are the acceptance harness's joinWait
 - G324 — A27's sign-in is a GET of the login URL, not a browser
 - G325 — the test tailnet's DERP region lists loopback, then the emulator's name for the host
+- G334 — A28's box clock stands an hour after the fixture's last sealed turn

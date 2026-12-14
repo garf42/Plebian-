@@ -98,13 +98,13 @@ fixtures: `tests/store/` (synthetic sheets with known bytes); probe `tests/probe
   negative_check: pending
   status: open
 - D18: a migration deletes rows (mail, calendar, drafts, the standing table's) or edits migration 0, so a v0.1.3 store loses what it held or its sealed turns no longer rebuild (A28, G306)
-  kill_test: server/store/schema_test.go TestMigrationsOnlyAdd; tests/acceptance A28 rows_kept, turns_rebuild
-  negative_check: pending
-  status: open
+  kill_test: server/store/schema_test.go TestMigrationsOnlyAdd (migrations 1 to 17 on an empty store make exactly the sqlite_master of v0.1.3's store in tests/fixtures/v013/state.tar.gz, and store.Open of that store keeps every row it held; an edit of an old migration that leaves the schema it makes as it was is outside it); tests/ops/v013_test.go TestV013StoreRebuildsAsSealed, TestV013SettledOnFirstStart; tests/acceptance A28 rows_kept, sealed_turns_rebuild, cue_lights_mail_row (tests/demons/n.store-D18.patch: migration 20 ending with a DELETE of the heard rows of mail and calendar)
+  negative_check: seen red (2026-12-14, local go test in a copy of the tree, a migration appended that deletes the heard rows of mail and calendar) — schema_test.go:198: migrations 18 to 21 lost 53 of the 131048 rows v0.1.3 held; the other (a migration appended that deletes the waiting drafts of mail_send, text_send and browser_send) — schema_test.go:198: migrations 18 to 21 lost 3 of the 131048 rows v0.1.3 held; the other (migration 1 edited, turns.model DEFAULT '' made 'none') — schema_test.go:173: migrations 1 to 17 make table turns as "CREATE TABLE turns(… model TEXT NOT NULL DEFAULT 'none', …)", v0.1.3 made it as "CREATE TABLE turns(… model TEXT NOT NULL DEFAULT '', …)"; with tests/demons/n.store-D18.patch applied — v013_test.go:134: replay --verify on v0.1.3's store: 17 turns, 1 heard rows, <nil>; v0.1.3 sealed 17 and landed 54; v013_test.go:237: the cue "is Dale bringing the gravel wednesday?" lit "", not heard row 54; A28's red (rows_kept, sealed_turns_rebuild, cue_lights_mail_row) pending: demons.yml's row for the patch awaits its first CI run
+  status: killed
 - D19: the store refuses to open with a schema ahead of its program, so the program a failed start puts back cannot open the store the new one migrated (A28, G314)
-  kill_test: server/store/schema_test.go TestOpensSchemaAhead; tests/acceptance A28 rolled_back_to_v013
-  negative_check: pending
-  status: open
+  kill_test: tests/ops/v013_test.go TestOlderProgramOpensNewerStore (store.Open of v0.1.3's store moved one schema past this program's; tests/demons/n.store-D19.patch, run by demons.yml in tests/ops); A28's run does not reach this demon: its broken candidate exits at serve before it opens the store, and the program a failed start puts back is v0.1.3's own release
+  negative_check: seen red (2026-12-14, local go test in a copy of the tree, migrate() refusing a schema_version past len(migrations), the form of tests/demons/n.store-D19.patch) — v013_test.go:177: a store at schema 21 (this program's 20) refused: the store's schema 21 is ahead of this program's 20; the patch's red in demons.yml awaits its first CI run
+  status: killed
 
 ## clauses
 - [BINDING] origin: derived — no read before a reply scans the history: the newest fragments holding a symbol come off the (symbol, fragment) index, a label's pair off (left, right), an earlier reading of the same size off (kind, tokens, size, turn), open loops off a partial index, and the thread's fragment count off a counter the store's triggers keep (migration 10) (kill_test: tests/recall/flat_test.go TestTP16FlatPerTurn)
@@ -118,7 +118,7 @@ fixtures: `tests/store/` (synthetic sheets with known bytes); probe `tests/probe
 - [BINDING] origin: derived — migration 14: the heard wake's decoy record (decoys: id, at, score), its score indexed, so a landing ranks the record off the index's end and reads its ends by id, the same few pages however many landings it holds (kill_test: tests/underlay/decoy_test.go TestDecoyLineFlat)
 - [BINDING] origin: derived — a store records each migration it ran by its place in the list, so every migration changes the schema and none holds a place for one to come (a migration later put in a place a store already ran would never run there); a new migration is appended after the last (kill_test: server/store/schema_test.go TestEveryMigrationChangesTheSchema)
 - [BINDING] origin: derived — the doors table is an appended migration with token_hash unique and a partial unique index holding at most one unrevoked door; devices and doors share no id (D17) (kill_test: server/store/doors_test.go TestOneUnrevokedDoor)
-- [BINDING] origin: derived — no migration deletes a row or edits migration 0, and the store opens a schema ahead of its program (D18, D19) (kill_test: server/store/schema_test.go TestMigrationsOnlyAdd, TestOpensSchemaAhead)
+- [BINDING] origin: derived — no migration deletes a row or edits migration 0, and the store opens a schema ahead of its program (D18, D19) (kill_test: server/store/schema_test.go TestMigrationsOnlyAdd; tests/ops/v013_test.go TestOlderProgramOpensNewerStore)
 
 ## open gaps
 - G244 — kept times differ in width; compared as text they misorder within a second

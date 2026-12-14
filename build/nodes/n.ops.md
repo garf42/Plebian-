@@ -72,8 +72,8 @@ fixtures: scenarios A01, A17, A18, A20; probe `tests/probes/backup`; TestOwnerPa
   negative_check: seen red (2026-12-01, artifact of aced775 in the plebian-sysd:22.04 container) — tailnet_test.go:77: no "^On your tailnet as (\\S+)$" within 2m0s (the server's journal: tsnet.Up: backend: invalid authkey)
   status: killed
 - D10: the owner's path ends as set up while install printed that it could not put a part on the box (`speech models not installed:`), so the box reads as working without what it needs to hear
-  kill_test: tests/acceptance/owner_test.go TestOwnerPath (install's output and update's name nothing they could not do)
-  negative_check: pending (the red on record, 2026-12-01, was install's system-package step, which install no longer has; the speech-model form is to be seen red)
+  kill_test: tests/acceptance/owner_test.go TestOwnerPath (install's output and update's name nothing they could not do; tests/demons/n.ops-D10.patch: FetchFile opening the speech model under the URL's release directory inside --speech-from, so install prints `speech models not installed:` and goes on; demons.yml runs it on ubuntu-22.04, whose control run shows whether it passes there; its green runs are server.yml's pi docker job's)
+  negative_check: pending (the red on record, 2026-12-01, was install's system-package step, which install does not have; the speech-model form's red, expected `install: speech models not installed: open …/asr-models/…: no such file or directory`, awaits the first CI run of demons.yml's row for the patch)
   status: open
 - D11: update, or install over a root, resets the settings the first install was given to install's defaults (the box's zone for the owner's, the tailnet back on, Tailscale for the owner's Headscale)
   kill_test: tests/acceptance/owner_test.go TestOwnerPath (installed with --tz America/Chicago and the tailnet off; `update` with no settings flags; the root's config after it)
@@ -209,8 +209,8 @@ fixtures: scenarios A01, A17, A18, A20; probe `tests/probes/backup`; TestOwnerPa
   negative_check: seen red (2026-12-03, local amd64 go test on wf/r7d-contracts, the verifier's m1b: `if bk, ok := b[k]; !ok || a[k] == bk`) — replay_requests_test.go:235: the running program printing "turn 1 aaaa\\nturn 2 bbbb\\n", a candidate printing "turn 1 aaaa\\n": 3 pages and requests the same, these differ []; want 2, "turn 2"
   status: killed
 - D46: the replay compares the two programs' rebuilds and never what the owner lived (as at 815036d), so where the running program's rebuild is not the request the owner lived both agree and nothing waits; or Requests prints the sha kept at seal for the rebuild's, so both programs print the same line whatever they rebuild
-  kill_test: tests/ops/replay_requests_test.go TestRequestsRebuiltAsLived, TestCandidateRequestDiffers
-  negative_check: seen red (2026-12-03, local amd64 go test on wf/r7d-contracts) — Requests printing the kept sha (the verifier's m1c): replay_requests_test.go:136: turn 5 rebuilt with a tool band it did not carry prints "turn 5 50043e17…58de"; want its rebuild's sha, then "lived 50043e17…58de"; Requests without the mark: replay_requests_test.go:136: turn 5 … prints "turn 5 9f4fa880…8064"; want its rebuild's sha, then "lived 50043e17…58de"; Prepare reading the mark as any other line: replay_requests_test.go:235: the running program printing "turn 1 aaaa\\nturn 2 bbbb lived eeee\\n", a candidate printing the same: 3 pages and requests the same, these differ []; want 2, "turn 2"
+  kill_test: tests/ops/replay_requests_test.go TestRequestsRebuiltAsLived, TestCandidateRequestDiffers; tests/acceptance A28 replay_gate_difference_waits (tests/demons/n.ops-D46.patch: Requests printing the sha kept at seal in place of the rebuild's where they differ)
+  negative_check: seen red (2026-12-03, local amd64 go test on wf/r7d-contracts) — Requests printing the kept sha (the verifier's m1c): replay_requests_test.go:136 (:137 as merged): turn 5 rebuilt with a tool band it did not carry prints "turn 5 50043e17…58de"; want its rebuild's sha, then "lived 50043e17…58de"; Requests without the mark: replay_requests_test.go:136 (:137 as merged): turn 5 … prints "turn 5 9f4fa880…8064"; want its rebuild's sha, then "lived 50043e17…58de"; Prepare reading the mark as any other line: replay_requests_test.go:235: the running program printing "turn 1 aaaa\\nturn 2 bbbb lived eeee\\n", a candidate printing the same: 3 pages and requests the same, these differ []; want 2, "turn 2"; with tests/demons/n.ops-D46.patch applied (2026-12-14, local go test in a copy of the tree) — replay_requests_test.go:137: turn 5 rebuilt with a tool band it did not carry prints "turn 5 9e7dd418…74d6"; want its rebuild's sha, then "lived 9e7dd418…74d6"; each of the 11 openings in v0.1.3's fixture store keeps a request sha that differs from this commit's rebuild (a probe of Loop.Requests on the fixture's store, 2026-12-14), so under the patch the candidate prints the kept sha on every line; A28's red (replay_gate_difference_waits) pending: demons.yml's row for the patch awaits its first CI run
   status: killed
 - D47: Lived rebuilds an opening with the tool band as it is now, not the band its opening kept
   kill_test: tests/ops/replay_requests_test.go TestRequestsRebuiltAsLived
@@ -246,24 +246,24 @@ fixtures: scenarios A01, A17, A18, A20; probe `tests/probes/backup`; TestOwnerPa
   status: killed
 
 - D64: install puts a system package on the box (a library, a host program, a recommend), so the box after install holds more than the root, the two accounts and their linger flags (A01)
-  kill_test: tests/acceptance A01 writes_only_root_accounts_linger, uninstall_restores
-  negative_check: pending
+  kill_test: tests/acceptance A01 writes_only_root_accounts_linger, uninstall_restores (tests/demons/n.ops-D64.patch: install running apt-get install of the distribution's restic)
+  negative_check: pending (A01's red awaits the first CI run of demons.yml's row for the patch; the patch reddens only where the runner image lacks restic, which is not checked, so the red is the demon's when it names restic's files, not an apt failure)
   status: open
 - D65: update over a v0.1.3 root removes the browser before the new server answers, so a failed start rolls back to a program whose browser is gone (A28)
-  kill_test: tests/acceptance A28 browser_removed_after_answer, rolled_back_to_v013
-  negative_check: pending
+  kill_test: tests/acceptance A28 browser_removed_after_answer, rolled_back_to_v013 (tests/demons/n.ops-D65.patch: Install removing the root's browser and .browser-stage right after keep(), before the new server answers; a put-back restores only the kept paths, so after the failed start neither is there)
+  negative_check: pending (expected red: browser_removed_after_answer, rolled_back_to_v013; demons.yml's row for the patch awaits its first CI run)
   status: open
 - D66: update over a v0.1.3 root leaves the mail or calendar secret in the root's secrets, so a credential nothing reads stays on the box; or removes them before the new server's listeners are up, so a start that fails rolls back to a v0.1.3 whose mail and calendar feeds have lost their secrets (A28)
-  kill_test: tests/acceptance A28 secrets_removed_after_listen, rolled_back_to_v013
-  negative_check: pending
+  kill_test: tests/acceptance A28 secrets_removed_after_listen, rolled_back_to_v013 (tests/demons/n.ops-D66.patch, the early-removal half: Install deleting the mail and calendar keys from the root's secrets right after keep(), before the new server's listeners are up); the secrets-left half is ops.Pulled's, killed by tests/ops/pulled_test.go TestPulledSettledOnce (D71's red)
+  negative_check: pending for the early-removal half (expected red: secrets_removed_after_listen, rolled_back_to_v013; demons.yml's row for the patch awaits its first CI run); the secrets-left half seen red (2026-12-13, local go test, ops.Pulled keeping the secrets) — pulled_test.go:40 (:56 as merged): start 1: secrets mail "imap-pass", calendar "caldav-pass", texts "cookies"
   status: open
 - D67: update over a v0.1.3 root deletes rows (mail, calendar, drafts, the standing table's), or touches files outside the root or the packages v0.1.3 installed (A28, G306)
-  kill_test: tests/acceptance A28 rows_kept, outside_untouched
-  negative_check: pending
+  kill_test: tests/acceptance A28 rows_kept, outside_untouched (tests/demons/n.ops-D67.patch, the outside half: the update writing the program on the PATH, /usr/local/bin/plebian, a file A01's churn and allowed lists do not hold; the rows half is tests/demons/n.store-D18.patch, n.store D18's)
+  negative_check: pending (expected red: outside_untouched; demons.yml's row for the patch awaits its first CI run)
   status: open
 - D68: a failed start after an update from v0.1.3 does not put v0.1.3's program back, or puts it back on a store it cannot open (A28, G314)
-  kill_test: tests/acceptance A28 rolled_back_to_v013
-  negative_check: pending
+  kill_test: tests/acceptance A28 rolled_back_to_v013 (tests/demons/n.ops-D68.patch: the deferred rollback saying the program is back and serving without putting it back); the half of a store the program put back cannot open is n.store D19's, killed by tests/ops/v013_test.go TestOlderProgramOpensNewerStore
+  negative_check: pending (expected red: rolled_back_to_v013, the root's program left the broken candidate; demons.yml's row for the patch awaits its first CI run)
   status: open
 - D69: the sweep runs on the owner's inbound, so its band lacks `search` and `fetch`, or another inbound's band carries them (A26)
   kill_test: tests/ops/brief_test.go TestSweepWeekly (the sweep is enqueued as inbound kind `sweep`); tests/loop/sweep_band_test.go TestWebReadsOnlyInTheSweep (that kind's turn carries `search`, an owner's does not); tests/acceptance A26 sweep_band_only
@@ -271,12 +271,12 @@ fixtures: scenarios A01, A17, A18, A20; probe `tests/probes/backup`; TestOwnerPa
   status: open
 - D71: an update from v0.1.3 that is an approved deploy (the deploy helper swaps bin and lib and restarts; no install runs) leaves the mail and calendar secrets in the secrets file and the browser profile's Google cookies under `<root>/browser`, since only `plebian install` and `plebian update` clean them (G306)
   kill_test: tests/ops/pulled_test.go TestPulledSettledOnce (ops.Pulled at each start of the new server, twice)
-  negative_check: seen red (2026-12-13, local go test, ops.Pulled keeping the secrets) — pulled_test.go:40: start 1: secrets mail "imap-pass", calendar "caldav-pass", texts "cookies"; the other (Pulled emptying another directory) — pulled_test.go:52: start 1: the browser directory still holds 1 entries
+  negative_check: seen red (2026-12-13, local go test, ops.Pulled keeping the secrets) — pulled_test.go:40 (:56 as merged): start 1: secrets mail "imap-pass", calendar "caldav-pass", texts "cookies"; the other (Pulled emptying another directory) — pulled_test.go:52 (:59 as merged): start 1: the browser directory still holds 1 entries
   status: killed
 - D70: the setup skill leaves out a first-run check of the door, the texts from the real phone, the Omi with the Tailscale app off, key expiry or the phone's update in place, or the step turning key expiry off, so what only the owner's box, phone and Claude account can show is never asked (G297, G301, G303, G304)
-  kill_test: tests/ops/setup_test.go TestSetupAsksEveryFirstRunItem
-  negative_check: pending
-  status: open
+  kill_test: tests/ops/setup_test.go TestSetupAsksEveryFirstRunItem (every checklist id opens one bullet of the setup skill; a checklist item that has key expiry turned off needs a `- Key expiry` bullet in a numbered step that names its id and says the owner turns key expiry off)
+  negative_check: seen red (2026-12-14, local go test in copies of the tree holding .claude and tests/probes, one bullet of .claude/skills/setup/SKILL.md removed at a time) — setup_test.go:101 on 6e27feb (:104 as merged): tests/probes/door/first_run_checklist.md item 1 (door.public-443): no step of the setup skill asks it (no bullet opens with its id), and the same line for door.connected, texts.lands, omi.tailscale-off-away, tailnet.expiry-off-box and phone.update-in-place; the box's `- Key expiry` bullet removed, or reworded so it does not have the owner turn key expiry off (the bullet and its id kept) — setup_test.go:114: tests/probes/tailnet/first_run_checklist.md item 1 (tailnet.expiry-off-box): no step of the setup skill has the owner turn key expiry off (no bullet opening with Key expiry names it and says the owner turns key expiry off); the phone's bullet reworded the same way — setup_test.go:114, the same line for item 2 (tailnet.expiry-off-phone)
+  status: killed
 - D72: the new server settles v0.1.3's pulled parts (drafts released, mail and calendar secrets removed, the browser emptied) while `<root>/run/previous` is still there, so a start that fails after listening puts v0.1.3 back on a root that has lost its secrets, its browser profile and its waiting drafts (G306, G332)
   kill_test: tests/ops/pulled_test.go TestSettleWaitsForConfirmedStart
   negative_check: seen red (2026-12-13, local go test, Settle's run/previous gate disabled) — pulled_test.go:87: with run/previous present: settled true (<nil>); the mail draft "released", the mail key kept false, the browser profile kept false

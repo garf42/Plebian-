@@ -102,33 +102,33 @@ fixtures: `tests/tools/` (sandbox escapes, secret in stdout and stderr, a run as
   negative_check: seen red (2026-12-13, local go test, `run` sending Network: true to the runner) — sandbox_test.go:138: a run asking for the outside folder read it: <nil> exit 0 outside false: Inter-| Receive …
   status: killed
 - D35: a library script run by `use` is given the host's network when its input or its first line asks for it, so the band holds a way out of the box
-  kill_test: tests/tools/library_test.go TestSkillsAndScriptsInBand (a script asking for the network is a local change that reaches nothing out)
-  negative_check: pending (no red on record; the test reads the call's class and reach, not the interfaces a script run by `use` sees)
-  status: open
+  kill_test: tests/tools/library_test.go TestSkillsAndScriptsInBand (a script asking for the network is a local change that reaches nothing out; library/scripts/interfaces, whose first line, call and input ask for the network, run by `use` inside bubblewrap: it exits 0, outside false, and reads no interface but lo from /proc/net/dev)
+  negative_check: seen red (2026-12-14, local go test, useIn taking `network` and Use.Run's script case sending it to the runner, so the script gets `--share-net`) — library_test.go:111: a script run by use asking for the network has interface "ifb0"; the other (Use.Run giving the network when the script's first line names the network or its input carries `"network": true`) — the same line, the script seeing ifb0, ifb1 and eth0
+  status: killed
 - D36: `use` still connects an MCP server (an `mcp_servers` setting an older root kept, `add_server`), so a tool beyond the library joins the band
-  kill_test: tests/tools/library_test.go TestSkillsAndScriptsInBand (an `add_server` call fails and no MCP line or `add_server` enters the band)
-  negative_check: pending (no red on record)
-  status: open
+  kill_test: tests/tools/library_test.go TestSkillsAndScriptsInBand (an `add_server` call fails and no MCP line or `add_server` enters the band); the `mcp_servers` half by structure: tools.Use holds no store and main.go builds it with none, so no setting an older root kept reaches `use`
+  negative_check: seen red (2026-12-14, local go test, Use taking `add_server`: it appends a `- <name> (MCP): <url>` line to the band and answers `added` with exit 0) — library_test.go:116: an MCP server: added
+  status: killed
 - D37: the sweep band is the owner band and nothing more, or the owner band carries `fetch` or `search`, or a pulled tool's name (`mail_send`, `text_send`, `browse`) is still in either
   kill_test: server/cmd/plebian/bands_test.go TestBands
   negative_check: seen red (2026-12-13, local go test, fetch added to the owner band) — bands_test.go:25: the owner band: ask entry fetch keep lookup propose read run use
   status: killed
 - D38: the web reads' dialer checks the URL's host, not the address dialed, so a name resolving to a loopback, private or tailnet address, or a redirect to one, reaches it
   kill_test: tests/tools/web_test.go TestWebReadsReachNothingOnTheBox (localhost, a name resolving to loopback, among its URLs)
-  negative_check: seen red (2026-12-13, local go test, the dialer's Control removed, so no address is checked at dial time) — web_test.go:49: http://127.0.0.1:43725: <nil>, not refused as not public
+  negative_check: seen red (2026-12-13, local go test, the dialer's Control removed, so no address is checked at dial time) — web_test.go:49 (:65 as merged): http://127.0.0.1:43725: <nil>, not refused as not public
   status: killed
 - D39: the dialer refuses loopback alone, so the unspecified address (0.0.0.0, which Linux connects to a listener on 127.0.0.1), a link-local, an RFC 1918 or RFC 4193 address, or 100.64.0.0/10 reaches the API, the door or a tailnet device
   kill_test: tests/tools/web_test.go TestWebReadsReachNothingOnTheBox
-  negative_check: seen red (2026-12-13, local go test, a private IPv4 address allowed by the dialer) — web_test.go:49: http://10.0.0.1/: <nil>, not refused as not public
+  negative_check: seen red (2026-12-13, local go test, a private IPv4 address allowed by the dialer) — web_test.go:49 (:65 as merged): http://10.0.0.1/: <nil>, not refused as not public
   status: killed
 - D40: the web reads' client takes a proxy from the environment, which dials where the dialer cannot see
-  kill_test: tests/tools/web_test.go TestWebReadsReachNothingOnTheBox
-  negative_check: pending (no red on record: the test sets no proxy in the environment, so it does not yet see a client that takes one)
-  status: open
+  kill_test: tests/tools/web_test.go TestWebReadsReachNothingOnTheBox (its web reads run again in a child test process, since net/http reads the proxy variables once a process, with HTTP_PROXY, HTTPS_PROXY and their lower-case forms set to http://proxy.invalid, a name that never resolves (RFC 6761), and NO_PROXY and no_proxy empty; Go never proxies a loopback URL, so the private, link-local, shared and tailnet URLs carry the red)
+  negative_check: seen red (2026-12-14, local go test, Transport's `t.Proxy = nil` removed, so the clone of http.DefaultTransport keeps http.ProxyFromEnvironment) — web_test.go:35: with a proxy in the environment: exit status 1, the child's web_test.go:65: http://10.0.0.1/: Get "http://10.0.0.1/": proxyconnect tcp: dial tcp: lookup proxy.invalid on 203.0.113.53:53: no such host, not refused as not public, and the same for 172.16.0.1 and 192.168.1.1
+  status: killed
 - D41: `search` reads its results page from a store setting an older root kept (`search_url`), so a URL the setting names (the box's own API among them) is read
-  kill_test: tests/tools/web_test.go TestWebReadsReachNothingOnTheBox (the box's own API, the half of this demon the dialer refuses)
-  negative_check: pending (no red on record; no test seeds an older root's `search_url`: `search` reads tools.DefaultSearch, a constant)
-  status: open
+  kill_test: tests/tools/web_test.go TestWebReadsReachNothingOnTheBox (the box's own API, the half of this demon the dialer refuses: D38's and D39's reds); the setting half none while the structure holds: tools.Search carries no URL of its own (its Run builds the URL from the constant tools.DefaultSearch) and bands() in server/cmd/plebian/main.go takes no store, so an older root's `search_url` is a row nothing reads
+  negative_check: not installable as a mutation: the demon needs a URL field on tools.Search and a store handed to bands(), a change of type and signature
+  status: killed by structure (tools.Search has no URL field and bands() takes no store, so no setting reaches `search`)
 - D42: the runner's socket sits under the root, outside the paths the sandbox hides, so a `run` (or a `use` script) connects to it (a pathname socket crosses network namespaces and a read-only bind) and hands its own runner a job with `network: true`, which gets `--share-net` (G298)
   kill_test: tests/tools/runnersock_test.go TestJobsDoNotSeeTheirRunner
   negative_check: seen red (2026-12-13, local go test, Serve not given its socket's directory, `rr.socket = filepath.Dir(a.Name)` taken out) — runnersock_test.go:38: a job (write true, outside false) with its runner's socket in …/workspace/run: seen; the other (the tmpfs over the socket's directory always placed after the binds) — exit 1: bwrap: Can't chdir to …/workspace: No such file or directory

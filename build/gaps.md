@@ -1876,3 +1876,8 @@ Decisions taken by default. Reviewed in batch at phase boundaries, never mid-bui
   First-run ids the node file did not list, and the door's public check.
   Assumed: `door.texts` (PL-08: a question through the door answered from a real text), `tailnet.battery` (G307) and `box.update-in-place` (the owner's own update over v0.1.3, which A28 stands for in CI) are asked; `omi.away` is retired, not reworded, since ids are never reused; a record whose id no step asks is history. `door.public-443` passes on the door's URL resolving to public IPv4 only and curl's `000`, `Empty reply from server`, exit 52 on both the door's path and the API's without the token. The skill has the agent read Tailscale's pages for HTTPS certificates and Funnel at first run rather than state their steps, and asks the owner what Claude's connector form offers. Whether a tagged box needs its tag in the `funnel` attribute's targets is inferred, stated as what to check. Reversible: yes.
   Blocks: nothing.
+
+- G334 — node: n.proof — volatility: low — last_reviewed: phase-6
+  Where A28's box clock stands when v0.1.3 starts on the fixture's state. Nothing specifies an instant: v0.1.3 holds a waiting draft for a day until its pool fits a line (TP-07), so a clock a day or more past the turn that showed the drafts lets v0.1.3 release them at its first turn, before any update runs.
+  Assumed: an hour after the fixture's last sealed turn (the manifest turns' last `at`), read from the manifest. Any instant after that turn and inside the day v0.1.3 holds a waiting draft would do; the hour is the same step tests/ops/v013_test.go TestV013SettledOnFirstStart takes past the fixture's clock end. Reversible: yes (a28_test.go's clock set).
+  Blocks: nothing.

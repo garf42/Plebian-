@@ -509,25 +509,25 @@ fixtures: scripted fixture provider (`tests/fixtures/model`) and the acceptance 
   negative_check: pending
   status: open
 - D119: the band is picked by the opener (`clock`), so every clock turn, the night's read and the Laplace clock's among them, carries `search` and `fetch`
-  kill_test: tests/loop/sweep_band_test.go TestWebReadsOnlyInTheSweep
-  negative_check: pending (no red on record for this demon: the test opens an owner exchange and the sweep's, and no other clock turn, so a band picked by the opener `clock` passes it; a non-sweep clock turn is owed to it, or A26 owner_band_every_kind)
-  status: open
+  kill_test: tests/loop/sweep_band_test.go TestClockTurnKeepsTheOwnersBand (a plain clock turn, the night's read, whose model calls search: search is neither run nor offered, live or in the replayed opening, Loop.Opening; helper bandRun)
+  negative_check: seen red (2026-12-14, local go test in a copy of the tree at 6e27feb, Loop's inbound read writing the clock part with Meta core.SweepMeta, so every clock turn is a sweep turn) — sweep_band_test.go:193 (the bandRun call; :223 as merged): a turn no sweep opened ran search 1 times; the other (loop.swept true for any clock part, the opener picking the band) — the same line; TestWebReadsOnlyInTheSweep stays green under the second; under the first it was not run
+  status: killed
 - D120: the band is picked by the inbound's text (the sweep's task words), so a landed text holding those words, or a model's wording, carries the sweep band into its turn
-  kill_test: tests/loop/sweep_band_test.go TestWebReadsOnlyInTheSweep
-  negative_check: pending (no red on record for this demon: no message in the test holds the sweep's task words, so a band picked by text passes it; the red on record with the sweep inbound written without its marker, core.SweepMeta, sweep_band_test.go:41: the sweep's exchange ran search 0 times, shows the marker is read, not that the words are not)
-  status: open
+  kill_test: tests/loop/sweep_band_test.go TestSweepWordsKeepTheOwnersBand (a landing and an owner message holding ops.Brief.SweepTask whole, and an owner message whose model reply writes the task's first line beside its search call; each scripted turn calls search, which is neither run nor offered, live or in the replayed opening; helpers bandRun, searchStep)
+  negative_check: seen red (2026-12-14, local go test in a copy of the tree, core.Swept also true when any part's text holds a phrase of the sweep's task) — "Search the web and write each finding": sweep_band_test.go:236: a turn no sweep opened ran search 1 times; "write each finding into the brief with propose": the same line; core.Swept true when only the model's (Agent) parts hold "This week's sweep" — sweep_band_test.go:236: the replayed opening of turn 5 offers search
+  status: killed
 - D121: model replay rebuilds every opening with the band as it is now (the owner band), so a sweep turn replays without `search` and `fetch` and shows a difference no program change made
   kill_test: tests/loop/sweep_band_test.go TestWebReadsOnlyInTheSweep (the replayed openings: Loop.Opening of the owner's turn and of the sweep's)
   negative_check: seen red (2026-12-13, local go test, bandOf always the owner band, which live assembly and model replay both read) — sweep_band_test.go:41: the sweep's exchange ran search 0 times; the other (inBand always the sweep band) — sweep_band_test.go:33: an owner exchange ran search 1 times; no red on record with model replay alone reading the owner band
   status: open
 - D122: a waiting draft of a tool no band holds (`mail_send`, `text_send`, `browser_send`) stays waiting after the update: it shows among the open items and the owner's word-for-word repeat would run it
-  kill_test: tests/ops/pulled_test.go TestPulledSettledOnce (ops.Pulled at the new server's start, twice, on a v0.1.3 root as an approved deploy leaves it)
-  negative_check: seen red (2026-12-13, local go test, Loop.ReleasePulled releasing nothing) — pulled_test.go:37: start 1: 0 pulled drafts released, 1 kept waiting, 0 release events; the other (ReleasePulled keeping a draft whose tool is in the sweep band, fetch and search, which no owner message can run) — pulled_test.go:50: start 1: 3 pulled drafts released, 1 kept waiting, 3 release events
+  kill_test: tests/ops/pulled_test.go TestPulledSettledOnce (ops.Pulled at the new server's start, twice, on a v0.1.3 root as an approved deploy leaves it); tests/ops/v013_test.go TestV013SettledOnFirstStart; tests/acceptance A28 pulled_drafts_released_not_run (tests/demons/n.loop-D122.patch: Pulled not calling Loop.ReleasePulled)
+  negative_check: seen red (2026-12-13, local go test, Loop.ReleasePulled releasing nothing) — pulled_test.go:37 (:53 as merged): start 1: 0 pulled drafts released, 1 kept waiting, 0 release events; the other (ReleasePulled keeping a draft whose tool is in the sweep band, fetch and search, which no owner message can run) — pulled_test.go:50 (:53 as merged): start 1: 3 pulled drafts released, 1 kept waiting, 3 release events; with tests/demons/n.loop-D122.patch applied (2026-12-14, local go test in a copy of the tree) — pulled_test.go:53: start 1: 0 pulled drafts released, 1 kept waiting, 0 release events; v013_test.go:223: pulled draft 1 is "waiting" after start 1; want released; A28's red (pulled_drafts_released_not_run) pending: demons.yml's row for the patch awaits its first CI run
   status: killed
 - D123: the old store's waiting drafts are settled by the update before the new program serves, so a start that fails rolls back to a store whose drafts the older program can no longer run
-  kill_test: tests/loop/update_test.go TestPulledDraftsReleased
-  negative_check: pending
-  status: open
+  kill_test: tests/ops/pulled_test.go TestSettleWaitsForConfirmedStart (with run/previous present, Settle, the one caller of Pulled, settles nothing); tests/acceptance A28 rolled_back_to_v013 (tests/demons/n.loop-D123.patch: Install, right after keep(), opens the root's store with sql.Open, which runs no migration, and releases the waiting drafts of mail_send, text_send and browser_send before the new program serves; the UPDATE runs while v0.1.3 serves, under the store DSN's busy_timeout(10000), and whether v0.1.3 holds a write lock longer than that is not checked)
+  negative_check: seen red (2026-12-14, local go test in a copy of the tree, Settle without its os.Lstat(r.previous()) guard) — pulled_test.go:87: with run/previous present: settled true (<nil>); the mail draft "released", the mail key kept false, the browser profile kept false; A28's red (rolled_back_to_v013) pending: demons.yml's row for the patch awaits its first CI run
+  status: killed
 - D124: a sheet an older program sealed with opener `wheel` or a `wheel` part no longer parses or renders, so it rebuilds otherwise than it was sealed
   kill_test: tests/store/wheel_test.go TestWheelTurnKept (a wheel turn sealed as v0.1.3's loop wrote it: Verify, the parse, and the sheet's and its inbound blocks' shas as v0.1.3 computed them at ef1d7d3)
   negative_check: seen red (2026-12-13, local go test, the PartWheel case taken out of assemble.InboundBlocks) — wheel_test.go:44: the wheel turn renders otherwise than v0.1.3 did: null

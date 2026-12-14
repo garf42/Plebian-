@@ -46,9 +46,9 @@ fixtures: the seam drivers (app/test/seams) on the host and Flutter integration 
   negative_check: seen red (2026-12-01, flutter test, the kill test opening every section, tap and form first and typing into every field that has its own circle, with a proposal's deny circle emptied) — Settings, open: control "Deny: The transcriber labels speakers differently." changed nothing; seen red (2026-12-13, local flutter test, the copy circle's onTap emptied, the clipboard counted as an effect) — "Claude: just connected: every control has an effect": Expected: not <the signature before the press> (the clipboard did not change)
   status: killed
 - D2: a draft card with a Send button that posts fixed words, or a draft's or question's discuss circle in chat or Tasks that sends fixed words in place of quoting the item into the composer
-  kill_test: app/test/app/test_no_canned_replies_test.dart ("no reply buttons: drafts and questions carry no yes, no, send or approve"; "a quoted draft goes out with the owner's own words and the quote")
-  negative_check: pending (the red on record, 2026-12-01, was the cart page's discuss circle, a page that is gone; to be seen again on a draft's or question's discuss in chat or Tasks)
-  status: open
+  kill_test: app/test/app/test_no_canned_replies_test.dart ("no reply buttons: drafts and questions carry no yes, no, send or approve"; "a quoted draft goes out with the owner's own words and the quote"; "no control sends words the owner did not type", one test per conversation screen, every control tapped)
+  negative_check: seen red (2026-12-14, TZ=UTC flutter test locally, a draft's discuss in Chat, app/lib/ui/common.dart, posting S.discuss through the outbox in place of quoteAndGo) — test_no_canned_replies_test.dart:38:9: Expected: empty Actual: [Call:POST /v1/messages {…"text":"Discuss"…}] Chat: "Draft · run echo · {…}" sent a message the owner did not type ("a quoted draft goes out with the owner's own words and the quote" red with it); the other (a question's discuss in Tasks, app/lib/ui/tasks.dart, the same call) — test_no_canned_replies_test.dart:38:9: Tasks: "Question · Who is the second voice at 2:09?" sent a message the owner did not type; the other (a question's answer in Chat sending S.discuss through the outbox) — test_no_canned_replies_test.dart:38: Chat: "Question · Who is the second voice at 2:09?" sent a message the owner did not type
+  status: killed
 - D3: what waits on the owner's word drawn like what is settled (a held line or an open heard line as a closed square)
   kill_test: app/test/app/test_heard_styling_test.dart
   negative_check: seen red (2026-12-01, flutter test, the kill test with an open heard line drawn closed) — a heard line waiting on the owner stays open: Expected: true / Actual: <false>
@@ -240,8 +240,8 @@ fixtures: the seam drivers (app/test/seams) on the host and Flutter integration 
   status: killed
 - D56: the Texts row loses its Cookies field or posts the cookies other than as typed, so with no sign-in on the phone texts can never connect (G304)
   kill_test: app/test/app/test_texts_link_test.dart ("pasted cookies post as typed")
-  negative_check: pending (no red on record)
-  status: open
+  negative_check: seen red (2026-12-14, TZ=UTC flutter test locally, _SetupFormState._submit posting texts' cookies split into a map of name to value) — test_texts_link_test.dart:28:5 (:27 where it was seen): Expected: {'cookies': 'SID=a; HSID=b'} Actual: {'cookies': {'SID': 'a', 'HSID': 'b'}}; the other (the `texts` form with no fields) — test_texts_link_test.dart:23:21 (:22 where it was seen): Bad state: No element; the other (_submit stripping the spaces) — Expected: {'cookies': 'SID=a; HSID=b'} Actual: {'cookies': 'SID=a;HSID=b'}
+  status: killed
 - D57: the Texts row drops the emoji the texts card carries, so the owner, asked to tap it on the phone, is not shown which (G304)
   kill_test: app/test/app/test_texts_link_test.dart ("the texts row shows the card's status, its emoji included")
   negative_check: seen red (2026-12-13, local flutter test on a whole-tree copy, the emoji not appended) — Expected: exactly one matching candidate / Actual: _TextWidgetFinder:<Found 0 widgets with text "EMOJI · 🦊": []>

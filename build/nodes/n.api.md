@@ -166,21 +166,25 @@ fixtures: `tests/api/`; scenarios A02, A03, A21, A25, A26, A28
   negative_check: pending
   status: open
 - D32: `GET /v1/setup` lists a search card, or a mail or calendar card from the secrets an older root keeps
-  kill_test: tests/api/app_data_test.go TestSetupListsNoPulledCard
-  negative_check: pending
-  status: open
+  kill_test: tests/api/app_data_test.go TestSetupListsNoPulledCard (v0.1.3's leftovers: its secret names and a `search_url` setting; ModelSetup.Cards and feeds.Setup.Cards joined as main.go joins them, so a card added in main.go's own SetupCards composition alone is not reached)
+  negative_check: seen red (2026-12-14, local go test in a copy of the tree, ModelSetup.Cards adding a search card from the kept `search_url` setting) — app_data_test.go:414: GET /v1/setup lists the pulled search card: map[id:search required:false status:https://search.example/?q=]; the other (ModelSetup.Cards adding a mail card, `connected` when the `mail` secret is set) — app_data_test.go:414: GET /v1/setup lists the pulled mail card: map[id:mail required:false status:connected]
+  status: killed
 - D33: the week's health lists every row of the feeds table, so a box updated from an older release shows mail and calendar with a last landing that never moves
-  kill_test: tests/api/app_data_test.go TestHealthListsLandingFeedsOnly
-  negative_check: pending
-  status: open
+  kill_test: tests/api/app_data_test.go TestHealthListsLandingFeedsOnly (GET /v1/week over feeds rows written in v0.1.3's columns)
+  negative_check: seen red (2026-12-14, local go test, health() without its watch.Landing filter) — app_data_test.go:436: the week's health lists feeds ["calendar 2026-12-01T15:00:00Z" "mail 2026-12-01T15:02:00Z" "omi 2026-12-01T15:03:00Z" "texts 2026-12-01T15:02:00Z"], want the landing feeds ["omi 2026-12-01T15:03:00Z" "texts 2026-12-01T15:02:00Z"]
+  status: killed
 - D34: a route an older app still calls (a pulled setup card's, the browser's live view) answers otherwise than an unknown route (a 500, a 503, a body the older app reads as a card)
-  kill_test: tests/api/app_data_test.go TestPulledRoutesAnswerAsUnknown
-  negative_check: pending
-  status: open
+  kill_test: tests/api/app_data_test.go TestPulledRoutesAnswerAsUnknown (POST /v1/setup/mail, calendar and search and GET /v1/browser/live, each against the answer of a route the server never had, with and without the server's setup hooks); the structure: cardFields lists the server's cards, and POST /v1/setup/{card...} answers any other card with http.NotFound before the setup hook is read
+  negative_check: seen red (2026-12-14, local go test, server/api/api.go as at 2b29420: POST /v1/setup/{card...} handing every card to Hooks.Setup, or 501 with no hook) — app_data_test.go:466: no setup hook: POST /v1/setup/mail answered 501 "\n", an unknown route 404 "404 page not found\n" (calendar and search the same, with and without the server's setup hooks); the other (a GET /v1/browser/live route answering 503) — app_data_test.go:466: the server's setup hooks: GET /v1/browser/live answered 503 "\n", an unknown route 404 "404 page not found\n"
+  status: killed
 - D35: a door message's `message` event, thread row or day-page row carries no `via`, so the app cannot label it
   kill_test: tests/api/door_test.go TestDoorMessagesCarryVia
   negative_check: pending
   status: open
+- D36: a token's hash this release reads is not the one v0.1.3's pairing stored (a keyed or prefixed hash), so the phone and the Omi v0.1.3 paired read nothing after the update (A28)
+  kill_test: tests/ops/v013_test.go TestV013SettledOnFirstStart (v0.1.3's device token reads the thread on v0.1.3's store); tests/acceptance A28 token_reads, omi_lands_after_update, cue_lights_mail_row (tests/demons/n.api-D36.patch: tokenHash over a prefix and the token)
+  negative_check: seen red (2026-12-14, local go test in a copy of the tree, tests/demons/n.api-D36.patch applied) — v013_test.go:297: the device's token reads the thread: 401; A28's red (token_reads, omi_lands_after_update, cue_lights_mail_row: a message sent with v0.1.3's token answers 401) pending: demons.yml's row for the patch awaits its first CI run
+  status: killed
 
 ## clauses
 - [ADVISORY] origin: derived — Settings → Model's role choice and a deployed model switch from the brief (n.ops) are one call, api.SelectModel (ModelRoute, then SetRole): main takes the main route's place and the fallback stays; the brief's switch is api.ModelSwitcher (SelectModel with role main, then the loop's wake), which main.go hands the brief as it is and the test runs (D10); GET /v1/week passes each brief item through whole with the owner's last decision as its state, `link` (an approved change's hands-on link, which the archive opens with the open circle, n.ops D27) among its fields (D11) (kill_test: tests/ops/brief_test.go TestModelSwitchReplayedFirst; tests/api/app_data_test.go TestBriefDecisionsAreSigned)
