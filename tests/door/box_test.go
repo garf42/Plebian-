@@ -23,6 +23,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -103,15 +104,32 @@ func (b *box) start() {
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
 	go func() { b.k.L.Run(ctx); close(done) }()
+	// The listener closes after the context ends, on its own goroutine: its word that the
+	// door is down is not written once the box has stopped, when the directory is going.
+	var mu sync.Mutex
+	stopped := false
 	b.a = &api.Server{S: b.k.S, Clock: b.k.Clock, Door: door.New(b.k.S, spy{b: b}),
 		OnDoorURL: func(u string) {
+			mu.Lock()
+			defer mu.Unlock()
+			if stopped {
+				return
+			}
 			j, _ := json.Marshal(map[string]string{"door": u})
 			os.WriteFile(filepath.Join(b.dir, "api.json"), j, 0o644)
 		}}
 	b.a.StartDoor(ctx)
 	hs := httptest.NewServer(b.a.Handler())
 	b.api = hs.URL
-	b.stop = func() { hs.Close(); cancel(); <-done; b.k.L.Wait() }
+	b.stop = func() {
+		hs.Close()
+		cancel()
+		<-done
+		b.k.L.Wait()
+		mu.Lock()
+		stopped = true
+		mu.Unlock()
+	}
 	b.t.Cleanup(func() {
 		if b.stop != nil {
 			b.stop()
