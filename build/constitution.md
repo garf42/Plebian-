@@ -71,8 +71,8 @@ Plebian is done when every scenario A01–A10, A13 and A15–A28 in `tests/accep
 - keys: message id within conversation id
 - cardinality: one phone; many conversations
 - cadence: long-poll stream while the phone is online
-- late/null: phone offline → nothing; backfill on reconnect; a dropped link re-pairs from the saved cookies with the emoji tap; dead cookies are one status and one notification; the owner's own sent texts never land
-- units/tz: millisecond UTC timestamps
+- late/null: phone offline → nothing; backfill on reconnect; a link whose pairing Google ends re-pairs from the saved cookies with the emoji tap, and a stream that drops with the pairing kept is tried again; dead cookies are one status and one notification; the owner's own sent texts never land
+- units/tz: microsecond UTC timestamps
 - access: local, read only: the build uses a fixture at the texts library's interface; at first run the owner pastes the cookies of a Google sign-in made in a browser elsewhere and taps the emoji; texts landing from the real phone is a first-run check
 - unknowns: G006, G304
 
