@@ -4,7 +4,7 @@ on:
   push:
     # The seam drivers run the app against the server built from the same commit, so a
     # change on either side of the seam (or to the fixtures between them) runs them.
-    paths: ['app/**', 'server/**', 'tests/seams/**', 'tests/fixtures/**', 'tests/demons/n.proof-D2[67].patch', 'tests/demons/n.proof-D33.patch', 'tests/demons/n.firmware-D12.patch', 'tests/demons/n.app_device-D9.patch', 'go.mod', 'go.sum', '.github/workflows/app.yml']
+    paths: ['app/**', 'server/**', 'tests/seams/**', 'tests/fixtures/**', 'tests/demons/n.proof-D2[67].patch', 'tests/demons/n.proof-D33.patch', 'tests/demons/n.proof-D103.patch', 'tests/demons/n.proof-D111.patch', 'tests/demons/n.firmware-D12.patch', 'tests/demons/n.app_device-D9.patch', 'go.mod', 'go.sum', '.github/workflows/app.yml']
   workflow_dispatch:
 
 permissions:
@@ -249,6 +249,26 @@ jobs:
           SPEECH_DIR: ${{ runner.temp }}/speech
           TESTNET_BIN: ${{ github.workspace }}/app/tailnet/build/linux/testnet
         run: tests/seams/tailnet.sh "$RUNNER_TEMP/tailnet" >> "$GITHUB_ENV"
+      # A27's world demons, each a world of its own made with its patch installed, which
+      # emulator.sh runs tailnet_test.dart in after the green run: n.proof D103 puts the box
+      # at an address the emulator's OS routes to (killed by app_no_os_route), D111 has the
+      # tailnet ask no login (killed by app_joined_by_itself).
+      - name: Scenario A27's demon worlds (n.proof D103, D111)
+        if: steps.app.outputs.present == 'yes' && hashFiles('app/integration_test/**') != ''
+        env:
+          PLEBIAN_BIN: ${{ runner.temp }}/plebian
+          FIXTURE_BIN: ${{ runner.temp }}/fixture
+          SPEECH_DIR: ${{ runner.temp }}/speech
+          TESTNET_BIN: ${{ github.workspace }}/app/tailnet/build/linux/testnet
+        run: |
+          set -e
+          git apply "tests/demons/n.proof-D103.patch"
+          tests/seams/tailnet.sh "$RUNNER_TEMP/tailnet-D103" > "$RUNNER_TEMP/n.proof-D103.world"
+          git apply -R "tests/demons/n.proof-D103.patch"
+          git apply "tests/demons/n.proof-D111.patch"
+          tests/seams/tailnet.sh "$RUNNER_TEMP/tailnet-D111" > "$RUNNER_TEMP/n.proof-D111.world"
+          git apply -R "tests/demons/n.proof-D111.patch"
+          echo "A27_DEMONS=n.proof-D103:app_no_os_route n.proof-D111:app_joined_by_itself" >> "$GITHUB_ENV"
       - name: Integration tests on an Android emulator (the Omi simulator behind the device seam, the server under test behind the API; then a fingerprint enrolled and the biometric_signature probe)
         if: steps.app.outputs.present == 'yes' && hashFiles('app/integration_test/**') != ''
         uses: reactivecircus/android-emulator-runner@v2

@@ -1,0 +1,16 @@
+diff --git a/tests/acceptance/a27_test.go b/tests/acceptance/a27_test.go
+index 5b9ce4e..bdb5fd6 100644
+--- a/tests/acceptance/a27_test.go
++++ b/tests/acceptance/a27_test.go
+@@ -181,7 +181,10 @@ func joinA27(h *H, st *a27) {
+ 	if err := wait(); err != nil {
+ 		h.T.Fatalf("install: %v\n%s", err, strings.Join(seen, "\n"))
+ 	}
+-	h.Addr, h.http = st.link, st.phone
++	b, _ := readRoot(filepath.Join(root, "run", "api.json"))
++	var a struct{ Addr string }
++	json.Unmarshal(b, &a)
++	h.Addr, h.http = a.Addr, &http.Client{Timeout: joinWait} // DEMON n.proof D110: the scenario reaches the box by an ordinary route, its API's localhost address
+ }
+ 
+ func TestA27(t *testing.T) { Run(t, "A27") }
