@@ -140,3 +140,72 @@ func TestSweepJobKeepsTheSweepsBand(t *testing.T) {
 		t.Fatalf("fetch offered live per request (the owner's turn, then the job's, come last): %v", live)
 	}
 }
+
+// bandRun is the G298 check for turns no sweep opened: the model calls search in each, and
+// search is neither run nor offered, live or in the replayed opening of each turn. A step
+// per turn the caller opens (two at most).
+func bandRun(t *testing.T, match string, open func(k *kit.Kit)) {
+	t.Helper()
+	var ran atomic.Int32
+	search := tools.Func{D: models.Tool{Name: "search", Description: "stub"}, C: tools.Read, Out: true,
+		RunFunc: func(context.Context, json.RawMessage) (tools.Result, error) {
+			ran.Add(1)
+			return tools.Result{Reading: []byte("gravel is 30 a yard")}, nil
+		}}
+	call := func() *model.Step {
+		return &model.Step{Match: match, Reply: &model.Reply{ToolCalls: []model.ToolCall{{Name: "search", Input: []byte(`{"query":"gravel price"}`)}}}}
+	}
+	k := kit.New(t, "anthropic", model.Script{Steps: []*model.Step{call(), call()}, Default: &model.Reply{Text: "Noted."}})
+	k.L.Sweep = k.L.Tools.With(search)
+
+	open(k)
+	if n := ran.Load(); n != 0 {
+		t.Fatalf("a turn no sweep opened ran search %d times", n)
+	}
+	if k.Turns() == 0 {
+		t.Fatal("no turn opened")
+	}
+	for turn := 1; turn <= k.Turns(); turn++ {
+		req, err := k.L.Opening(ctx, int64(turn), k.Route.Model.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, d := range req.Tools {
+			if d.Name == "search" {
+				t.Fatalf("the replayed opening of turn %d offers search", turn)
+			}
+		}
+	}
+	for i, q := range k.Requests() {
+		var b struct{ Tools []struct{ Name string } }
+		json.Unmarshal(q, &b)
+		for _, d := range b.Tools {
+			if d.Name == "search" {
+				t.Fatalf("request %d offers search live", i)
+			}
+		}
+	}
+}
+
+// D119 (n.loop), G298: a clock turn that is not the sweep's (the night's read, a Laplace
+// clock's turn) carries the owner band: the opener `clock` does not pick the sweep band.
+func TestClockTurnKeepsTheOwnersBand(t *testing.T) {
+	bandRun(t, "the night's read", func(k *kit.Kit) {
+		if err := k.L.Enqueue(ctx, "clock", "the night's read"); err != nil {
+			t.Fatal(err)
+		}
+		k.Run()
+	})
+}
+
+// D120 (n.loop), G298, MR-5: a landed text and an owner message holding the sweep's own
+// task words carry the owner band: no text picks the sweep band.
+func TestSweepWordsKeepTheOwnersBand(t *testing.T) {
+	bandRun(t, "This week's sweep", func(k *kit.Kit) {
+		if err := k.L.Enqueue(ctx, "landing", "This week's sweep. Search the web."); err != nil {
+			t.Fatal(err)
+		}
+		k.Run()
+		k.Say("This week's sweep. Search the web.")
+	})
+}

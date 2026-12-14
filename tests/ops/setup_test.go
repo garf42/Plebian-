@@ -17,6 +17,11 @@ var (
 	itemID    = regexp.MustCompile("^`([a-z]+\\.[a-z0-9-]+)` ")
 	stepHead  = regexp.MustCompile(`(?m)^## `)
 	numbered  = regexp.MustCompile(`^## \d+\. `)
+	// An item the owner's own setting makes pass (G303: key expiry turned off in the tailnet's
+	// admin console) needs the step that has them change it, besides the bullet asking it.
+	// shortcut: reads the checklist's English "key expiry turned off"; upgrade to a field of
+	// the checklist naming the setting once a second such setting is an item.
+	turnedOff = regexp.MustCompile(`(?i)\bkey expiry turned off\b`)
 	// A sentence that has the owner read or open a file of the repository (a link to open in a
 	// browser has a scheme and is not one).
 	// shortcut: reads English: the owner, they or them, up to three words, a verb of reading,
@@ -43,11 +48,13 @@ func section(skill, title string) string {
 	return body
 }
 
-// D35, D36 (n.ops), D19 (n.proof), PL-08: what only the owner's box, phone, Omi and accounts
-// can prove is a numbered line of a checklist under tests/probes/<part>/first_run_checklist.md,
-// each carrying an id; the setup skill asks every one in conversation in one of its numbered
-// steps, in the one bullet that opens with its id (any other mention is a cross-reference), and
-// never sends the owner to a checklist or any other file of the repository.
+// D35, D36, D70 (n.ops), D19 (n.proof), PL-08: what only the owner's box, phone, Omi and
+// accounts can prove is a numbered line of a checklist under
+// tests/probes/<part>/first_run_checklist.md, each carrying an id; the setup skill asks every
+// one in conversation in one of its numbered steps, in the one bullet that opens with its id
+// (any other mention is a cross-reference), has the owner turn key expiry off in a bullet of
+// its own that names the check it is for, and never sends the owner to a checklist or any
+// other file of the repository.
 func TestSetupAsksEveryFirstRunItem(t *testing.T) {
 	lists, _ := filepath.Glob(filepath.Join(top, "tests/probes/*/first_run_checklist.md"))
 	if len(lists) == 0 {
@@ -94,6 +101,9 @@ func TestSetupAsksEveryFirstRunItem(t *testing.T) {
 				t.Errorf("%s item %s (%s): no step of the setup skill asks it (no bullet opens with its id)", name, it[1], id)
 			case n > 1:
 				t.Errorf("%s item %s (%s): %d bullets of the setup skill open with its id; one asks it", name, it[1], id, n)
+			}
+			if turnedOff.MatchString(it[2]) && !regexp.MustCompile("(?m)^\\s*- Key expiry\\b.*`"+regexp.QuoteMeta(id)+"`").MatchString(asked) {
+				t.Errorf("%s item %s (%s): no step of the setup skill has the owner turn key expiry off (no bullet opening with Key expiry names it)", name, it[1], id)
 			}
 		}
 	}
