@@ -8,8 +8,12 @@
 # never a red the runner shows without it (n.proof D62). The line it read, the kill test's own
 # `--- PASS` or `--- FAIL`, is printed to the job log and the step summary, so a run's reader
 # can quote it (D77). Its verdicts: TestKillVerdicts.
+# A28's kill tests (TestA28, a subtest of it, TestNonVacuity/A28) update over v0.1.3's own
+# release artifact: it is fetched first (tests/acceptance/v013.sh, from this repository's
+# v0.1.3 release) into $RUNNER_TEMP/v013 and named to the test as PLEBIAN_V013_ARTIFACT; a
+# fetch that fails stops the run, since without it A28 cannot run at all.
 # Reads DEMON, KILL_TEST, KILL_DIR and the runner's GITHUB_WORKSPACE, GITHUB_SHA, RUNNER_TEMP,
-# GITHUB_STEP_SUMMARY.
+# GITHUB_STEP_SUMMARY (and for A28 GITHUB_REPOSITORY, GITHUB_SERVER_URL).
 set -u
 want=$1
 cd "$GITHUB_WORKSPACE" || exit 1
@@ -25,6 +29,11 @@ rm -rf dist && mkdir -p dist/plebian/bin dist/plebian/lib || exit 1
   tar -C dist -czf dist/plebian-linux-amd64.tar.gz plebian &&
   (cd dist && sha256sum plebian-linux-amd64.tar.gz > plebian-linux-amd64.tar.gz.sha256)
 } || { echo "the release artifact did not build ($want)"; exit 1; }
+case "$KILL_TEST" in
+TestA28 | TestA28/* | TestNonVacuity/A28)
+  v013=$(tests/acceptance/v013.sh "$RUNNER_TEMP/v013") || { echo "v0.1.3's release artifact did not fetch ($want)"; exit 1; }
+  export PLEBIAN_V013_ARTIFACT="$v013" ;;
+esac
 log="$GITHUB_WORKSPACE/run-$want.log"
 (cd "$KILL_DIR" && PLEBIAN_ARTIFACT="$GITHUB_WORKSPACE/dist/plebian-linux-amd64.tar.gz" PLEBIAN_COMMIT="$GITHUB_SHA" \
   FIXTURE_BIN="$GITHUB_WORKSPACE/dist/fixture" PLEBIAN_SPEECH_FROM="$RUNNER_TEMP/speech" \
