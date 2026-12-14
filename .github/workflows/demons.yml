@@ -7,7 +7,9 @@ name: demons
 # so a red is the demon's and not one the runner shows without it (n.proof D62); it prints
 # the assertions that went red (the line recorded in the node's negative_check, and a
 # first_red for tests/acceptance/first_red.py). build/scripts/check.py holds the job's steps
-# before the control to its DEMON_PREFIX as written, and the red as the last step (D80). The demons whose kill
+# before the control to its DEMON_PREFIX as written, and the red as the last step (D80). A28's
+# kill tests update over v0.1.3's release artifact, which kill.sh fetches itself
+# (tests/acceptance/v013.sh), so the job's steps stay as pinned. The demons whose kill
 # test needs another workflow's tools are installed there: n.proof D26, D27, D33,
 # n.firmware D12 and n.app_device D9 by app.yml's app job (Flutter, the server under test,
 # the Omi simulator),
@@ -66,6 +68,21 @@ jobs:
           - {demon: n.proof-D41, scenario: TestA17}
           - {demon: n.proof-D41, scenario: TestA20}
           - {demon: n.proof-D42, scenario: TestA02}
+          - {demon: n.ops-D65, scenario: TestA28}
+          - {demon: n.ops-D66, scenario: TestA28}
+          - {demon: n.ops-D67, scenario: TestA28}
+          - {demon: n.ops-D68, scenario: TestA28}
+          - {demon: n.ops-D46, scenario: TestA28}
+          - {demon: n.loop-D122, scenario: TestA28}
+          - {demon: n.loop-D123, scenario: TestA28}
+          - {demon: n.store-D18, scenario: TestA28}
+          - {demon: n.store-D19, scenario: TestOlderProgramOpensNewerStore, dir: tests/ops}
+          - {demon: n.underlay-D36, scenario: TestA28}
+          - {demon: n.api-D36, scenario: TestA28}
+          - {demon: n.proof-D102, scenario: TestA28}
+          - {demon: n.proof-D109, scenario: TestNonVacuity/A28}
+          - {demon: n.ops-D10, scenario: TestOwnerPath}
+          - {demon: n.ops-D64, scenario: TestA01}
     runs-on: ubuntu-22.04
     timeout-minutes: 40
     env:
