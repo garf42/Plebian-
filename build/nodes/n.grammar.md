@@ -70,8 +70,8 @@ fixtures: `tests/grammar/` (TP-03A worked examples: A = "copy the prod config", 
   status: killed
 - D10: owner text that came through the door runs the round trip, or is fitted into the phone's typing costs, so Claude's spelling moves the owner's own (G300)
   kill_test: tests/grammar/device_test.go TestDoorTextSkipsTheRoundTrip
-  negative_check: pending
-  status: open
+  negative_check: seen red (2026-12-13, local go test in a copy of the tree at 8a99215, typed := true, so door text runs the round trip) — device_test.go:46 (as merged): the door's words ran the round trip: 1 near-matches of confg
+  status: killed
 
 ## clauses
 - [BINDING] origin: derived — a number written in words and the same number in digits are one symbol for matching; what is rendered stays as written (ledger: L0002) (kill_test: tests/grammar/grammar_test.go TestNumberForms)

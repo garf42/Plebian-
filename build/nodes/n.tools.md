@@ -98,8 +98,8 @@ fixtures: `tests/tools/` (sandbox escapes, secret in stdout and stderr, a run as
   negative_check: seen red (2026-12-04, whole-tree copy, ship as at 0dda19a) — omi_test.go:131: the release's skills were laid under a symlinked library folder's target; omi_test.go:106: with a link to a folder inside the library at library/skills: the lay wrote where it pointed
   status: killed
 - D34: a `run` whose input asks for the network (`network: true`) is given the host's network (bubblewrap's `--share-net`), so a sandboxed call reaches an address
-  kill_test: tests/tools/sandbox_test.go TestOutsideBytesKeepMark (a run through the runner asking for the network and the outside folder: only loopback, and no outside folder)
-  negative_check: seen red (2026-12-13, local go test, `run` sending Network: true to the runner) — sandbox_test.go:138: a run asking for the outside folder read it: <nil> exit 0 outside false: Inter-| Receive …
+  kill_test: tests/tools/sandbox_test.go TestOutsideBytesKeepMark (a run through the runner asking for the network and the outside folder: only loopback, and no outside folder); tests/acceptance A26 run_reaches_no_address (tests/demons/n.tools-D34.patch: the runner giving every run the host's network)
+  negative_check: seen red (2026-12-13, local go test, `run` sending Network: true to the runner) — sandbox_test.go:138: a run asking for the outside folder read it: <nil> exit 0 outside false: Inter-| Receive …; A26's red (run_reaches_no_address) pending: demons.yml's row for the patch (scenario TestA26) awaits its first CI run
   status: killed
 - D35: a library script run by `use` is given the host's network when its input or its first line asks for it, so the band holds a way out of the box
   kill_test: tests/tools/library_test.go TestSkillsAndScriptsInBand (a script asking for the network is a local change that reaches nothing out; library/scripts/interfaces, whose first line, call and input ask for the network, run by `use` inside bubblewrap: it exits 0, outside false, and reads no interface but lo from /proc/net/dev)

@@ -139,32 +139,32 @@ fixtures: `tests/api/`; scenarios A02, A03, A21, A25, A26, A28
   status: killed
 - D25: the door's open or close is taken with a bearer token alone, or a signed body of another action (an approve's) posted to `/v1/admin/door` opens the door, since the signature covers the body and the act is read from the path
   kill_test: tests/api/door_test.go TestDoorActionSigned
-  negative_check: pending
-  status: open
+  negative_check: seen red (2026-12-13, local go test in a copy of the tree at 4889c46, the door's act taken before the signature check) — door_test.go:201 (as merged): open with a bearer token alone: 200; the other (the act defaulting to open from the path, and the door's fields admitting `item`) — door_test.go:221 (as merged): an approve's signed body opened the door; a first demon reading the act from an X-Door header after the signature check survived the test and was not this row's demon (ledger)
+  status: killed
 - D26: the Funnel listener is handed the API's handler (srv.Handler()), so every /v1 route answers on the public internet to a device's token
-  kill_test: tests/api/door_test.go TestDoorListenerServesOnlyTheDoor
-  negative_check: pending
-  status: open
+  kill_test: tests/api/door_test.go TestDoorListenerServesOnlyTheDoor; tests/api/funnel_test.go TestFunnelRefusalWords (the Funnel listener)
+  negative_check: seen red (2026-12-13, local go test in a copy of the tree at 4889c46, the listener's Handler a mux with /mcp to the door and / to the API's handler) — door_test.go:284 (as merged): GET /v1/version answered on the door's listener: "HTTP/1.1 200 OK…"; on the Funnel path (2026-12-14, a copy at ec39025, the Funnel listener handed a mux with the API) — funnel_test.go:251 (:261 as merged): an API route answered on the Funnel listener: "HTTP/1.1 200 OK…"
+  status: killed
 - D27: the Funnel listener opens at every start, whether or not an unrevoked door exists, or stays open after `close`
-  kill_test: tests/api/door_test.go TestDoorListenerOnlyWhileOpen
-  negative_check: pending
-  status: open
+  kill_test: tests/api/door_test.go TestDoorListenerOnlyWhileOpen; tests/api/funnel_test.go TestDoorListenerFollowsTheStore (a close while the Funnel listener is being opened)
+  negative_check: seen red (2026-12-13, local go test in a copy of the tree at 4889c46, close leaving the listener) — door_test.go:310 (as merged): after close: listener urls [http://127.0.0.1:42707/mcp], card map[id:door required:false status:not connected]; the other (StartDoor always opening) — door_test.go:297 (as merged): with no door: listener urls [http://127.0.0.1:33221/mcp], card map[…status:not connected]; the third (2026-12-14, a copy at 07db624, the listener installed without reading the store again: the install check `a.door.hs != nil` alone) — funnel_test.go:346 (as merged): a listener came up with no door open: urls told [https://plebian.example.ts.net/mcp]; the security review first saw the race on the tree before 07db624 (a copy at ec39025, TestSecOpenCloseRace, 300 signed opens beside 300 closes, not committed): with 5 ms put between the store's change and the listener's, 214 of 300 left a listener up with no door and 36 of 300 a door open with no listener; 0 of 300 without the added delay
+  status: killed
 - D28: the door's certificate is left to tsnet's background renewal, which a Funnel-only listener does not get at the pinned version, so the door stops answering when the certificate lapses
   kill_test: tests/api/door_test.go TestDoorCertRenewedOnTick
-  negative_check: pending
-  status: open
+  negative_check: seen red (2026-12-14, local go test in a copy of the tree at ec39025, Renew no longer calling renewCert) — door_test.go:384 (as merged): the tick renewed 0 times (asks [0s 720h0m0s]), leaving 539h59m59.999976293s of 2160h0m0s; the other (the tick asking only at minValidity 0) — the same line: the tick renewed 0 times (asks [0s 0s 0s 0s])
+  status: killed
 - D29: a failed renewal notifies the owner at every tick, or never
-  kill_test: tests/api/door_test.go TestDoorCertFailureToldOnce
-  negative_check: pending
-  status: open
+  kill_test: tests/api/door_test.go TestDoorCertFailureToldOnce; tests/api/tailnet_test.go TestFunnelOnTestControl (the card's word against tsnet's own ACME path pointed at a directory that refuses)
+  negative_check: seen red (2026-12-14, local go test in a copy of the tree at ec39025, raised at every tick: the raised check dropped) — door_test.go:421 (as merged): three failing ticks: card map[… status:certificate failed …], questions [… three]; the other (a renewal failure never told) — the same line, questions []; the third (the raise held in the Server's memory, not the store) — door_test.go:441 (as merged): a restart told the same failure again: ["the door's certificate for plebian.example.ts.net failed to renew: acme: authorization failed"]; the fourth (the failure not on the card) — door_test.go:421: card map[… status:connected …]; and on test control — tailnet_test.go:104 (as merged): not within 1m0s: the door's card reads certificate failed
+  status: killed
 - D30: a finite key expiry, the box's or the phone's, is raised at every pass, never, or closed while the expiry is still there
   kill_test: tests/api/keys_test.go TestKeyExpiryRaisedOnce
-  negative_check: pending
-  status: open
+  negative_check: seen red (2026-12-14, local go test in a copy of the tree at ec39025, raised at every pass) — keys_test.go:49 (as merged): after passes with both expiries there: questions [… 13 questions]; the other (never raised) — keys_test.go:38 (as merged): before any device request: questions []; the third (closed while the expiry is still there) — keys_test.go:49: … 7 questions; the fourth (the phone's node not identified: the device's address not kept) — keys_test.go:49: questions ["the box's tailnet key expires at …"]; the fifth (every peer taken for the phone) — keys_test.go:38: questions [box, phone, phone]; the sixth (the raise kept in memory) — keys_test.go:56 (as merged): a restart raised them again: [box…, phone…]
+  status: killed
 - D31: the door's card carries the token, so any device's token reads the door's
   kill_test: tests/api/door_test.go TestDoorCardNeverCarriesToken
-  negative_check: pending
-  status: open
+  negative_check: seen red (2026-12-13, local go test in a copy of the tree at 4889c46, the card carrying the token kept on open) — door_test.go:335 (as merged): GET /v1/setup carries the door's token: {"cards":[{"id":"door",…,"token":"…"}]}
+  status: killed
 - D32: `GET /v1/setup` lists a search card, or a mail or calendar card from the secrets an older root keeps
   kill_test: tests/api/app_data_test.go TestSetupListsNoPulledCard (v0.1.3's leftovers: its secret names and a `search_url` setting; ModelSetup.Cards and feeds.Setup.Cards joined as main.go joins them, so a card added in main.go's own SetupCards composition alone is not reached)
   negative_check: seen red (2026-12-14, local go test in a copy of the tree, ModelSetup.Cards adding a search card from the kept `search_url` setting) — app_data_test.go:414: GET /v1/setup lists the pulled search card: map[id:search required:false status:https://search.example/?q=]; the other (ModelSetup.Cards adding a mail card, `connected` when the `mail` secret is set) — app_data_test.go:414: GET /v1/setup lists the pulled mail card: map[id:mail required:false status:connected]
@@ -179,11 +179,19 @@ fixtures: `tests/api/`; scenarios A02, A03, A21, A25, A26, A28
   status: killed
 - D35: a door message's `message` event, thread row or day-page row carries no `via`, so the app cannot label it
   kill_test: tests/api/door_test.go TestDoorMessagesCarryVia
-  negative_check: pending
-  status: open
+  negative_check: seen red (2026-12-13, local go test in a copy of the tree, lines as at a30fb67, via removed from the agent's door replies) — door_test.go:55 (:72 as merged): thread: [{owner the pump is back on } {agent Noted. } {owner what did I say about the pump door} {agent Noted. }], want [… {agent Noted. door}]; the other (via removed from the door's owner message, store.OwnerMessage) — the same line: want [… {owner what did I say about the pump door} …]
+  status: killed
 - D36: a token's hash this release reads is not the one v0.1.3's pairing stored (a keyed or prefixed hash), so the phone and the Omi v0.1.3 paired read nothing after the update (A28)
   kill_test: tests/ops/v013_test.go TestV013SettledOnFirstStart (v0.1.3's device token reads the thread on v0.1.3's store); tests/acceptance A28 token_reads, omi_lands_after_update, cue_lights_mail_row (tests/demons/n.api-D36.patch: tokenHash over a prefix and the token)
   negative_check: seen red (2026-12-14, local go test in a copy of the tree, tests/demons/n.api-D36.patch applied) — v013_test.go:297: the device's token reads the thread: 401; A28's red (token_reads, omi_lands_after_update, cue_lights_mail_row: a message sent with v0.1.3's token answers 401) pending: demons.yml's row for the patch awaits its first CI run
+  status: killed
+- D37: the door's listener is opened (FunnelDoor, tsnet's ListenFunnel) under the lock the setup card, a close and a node change take, so a ListenFunnel waiting on the node's Up (tsnet.go:1624, no deadline) holds every setup card and the door's close
+  kill_test: tests/api/funnel_test.go TestDoorListenerFollowsTheStore
+  negative_check: seen red (2026-12-14, local go test in a copy of the tree at 07db624, server/api/door.go and funnel.go as at ec39025, doorUp holding doorMu across ListenFunnel) — funnel_test.go:326 (as merged): the setup card waited on a listener being opened
+  status: killed
+- D38: the door card's refusal word is read from ListenFunnel's error text, or a refused door is never tried again, so the card misnames what the owner must change, or the door stays shut after the owner turns HTTPS or Funnel on
+  kill_test: tests/api/funnel_test.go TestFunnelRefusalWords; tests/api/tailnet_test.go TestFunnelOnTestControl
+  negative_check: seen red (2026-12-14, local go test in a copy of the tree at ec39025, the https node cap not checked) — funnel_test.go:225 (:235 as merged): open on a refusing tailnet answered 200 map[token:… url:https://plebian.example.ts.net/mcp]; the other (a port refusal mapped to funnel refused) — funnel_test.go:228 (:238 as merged): the door's card reads map[… status:funnel refused], want "port refused"; the third (FunnelOnly dropped from ListenFunnel) — funnel_test.go:243 (:253 as merged): after control granted it: card map[… status:funnel refused], urls []; the fourth (no certificate domain mapped to funnel refused) — funnel_test.go:228: the door's card reads map[… status:funnel refused], want "https off"; the fifth (the IPN bus watch stopping at Running, as before ec39025) — tailnet_test.go:153 (as merged): not within 1m0s: the door comes up once control grants Funnel again
   status: killed
 
 ## clauses
@@ -198,6 +206,10 @@ fixtures: `tests/api/`; scenarios A02, A03, A21, A25, A26, A28
 - [BINDING] origin: derived — GET /v1/open is the open questions, the drafts waiting for the owner's word (read off drafts_waiting by name) and the kept orders, or 500 when any of those reads fails: never an empty list in a failure's place (D12) (kill_test: tests/api/app_data_test.go TestOpenFailsLoudly)
 - [BINDING] origin: derived — a page holds what was made from its cut, its first second included: the cut is compared with kept times as text written with all nine of RFC3339Nano's digits (bound()), which sorts before every time of its second and after the second before (D13) kill_test: tests/api/projection_test.go TestPageHoldsItsFirstSecond
 - [BINDING] origin: derived — a day page shows each heard row by its newest reading alone (a row a newer reading covers is not on it, the newer reading is), in the order of their times, not of their ids (D16), for kept times of every width, ties in id order, whatever their sources, ends and landed times: ordered by the kept time without its Z, never by it as text, then by id (D17, D18); and its read grows no faster than the log of the rows, newer readings among them, the store holds (kit.Flat): its rows come off heard's at index as a range, each probing heard_covers once, and only the page's own rows are sorted (D14, D15); search, which reads every row, lists the covered rows once instead (kill_test: tests/api/page_flat_test.go TestPageHeardFlat)
+- [BINDING] origin: derived — the door's listener follows the store: doorSync, run from start, the signed open, NodeChanged and Renew, brings it up while a door is open and down while none is; the node call that opens it (FunnelDoor) runs outside doorMu, one at a time under doorSyncMu, and the listener is installed only after the store is read again under doorMu (one opened for a door closed meanwhile is closed unused); close revokes the door and takes the listener down in one hold of doorMu; the setup card and a close never wait on a listener being opened, a signed open can (G337) (D27, D37) (kill_test: tests/api/funnel_test.go TestDoorListenerFollowsTheStore; tests/api/door_test.go TestDoorListenerOnlyWhileOpen)
+- [BINDING] origin: derived — the door card's refusal word is read from the node's status by the checks tsnet v1.106.1's ListenFunnel runs, never from an error's text: not running `no tailnet`, no `https` node cap `https off`, no `funnel` node cap `no funnel` (a Headscale tailnet, G296), 443 outside the funnel ports `port refused`, no certificate domain `https off`, anything else ListenFunnel refuses `funnel refused`; a refused open still answers 200 with url ""; a door open but refused is tried again on the IPN bus's SelfChange or PeersChanged, on open and at the night's page cut (D38) (kill_test: tests/api/funnel_test.go TestFunnelRefusalWords; tests/api/tailnet_test.go TestFunnelOnTestControl)
+- [BINDING] origin: derived — G302: the door's certificate pair is asked for when the Funnel listener opens and at the night's page cut (4 am, the backup loop's own tick, ops.Backup.Cut calling Server.Renew whether or not backups are set): CertPair with no minimum, then CertPair with a third of the certificate's lifetime as its minimum validity, tsnet's own renewal point by expiry (feature/acme/cert.go:249), so a renewal that is due runs in the call and its failure is seen; a failure puts `certificate failed` on the card with the URL kept and raises one question, kept in the setting door_cert_raised across restarts, cleared by a renewal that passes (D28, D29) (kill_test: tests/api/door_test.go TestDoorCertRenewedOnTick, TestDoorCertFailureToldOnce)
+- [BINDING] origin: derived — G303: the box's own node key expiry and the phone node's are read from the node's status when the node comes up, on the IPN bus's SelfChange or PeersChanged, and at the night's page cut; the phone's node is the tailnet peer whose address a paired device's authenticated requests last came from; each finite expiry is raised once, kept in the setting tailnet_key_raised:<stable node id> across restarts, and cleared only once that node shows no expiry (D30) (kill_test: tests/api/keys_test.go TestKeyExpiryRaisedOnce)
 
 ## open gaps
 - G010 — license choice
@@ -208,6 +220,7 @@ fixtures: `tests/api/`; scenarios A02, A03, A21, A25, A26, A28
 - G296 — Headscale has no Funnel, so no door
 - G302 — a Funnel-only listener gets no background certificate renewal at the pinned version
 - G303 — tailnet key expiry for the box and the phone
+- G337 — a signed open of the door can wait behind a Funnel listener still coming up
 - G311 — public exposure that remains: the TLS handshake and the node's name in certificate transparency logs
 - G312 — tsnet's client diagnostics, as tsnet sends them by default
 - G314 — version skew between app and server

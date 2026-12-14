@@ -14,12 +14,12 @@ spec: AG-10 (the door: auth, listener, MCP, the exchange, whose words, fitted fr
 - out: answers to `initialize`, `tools/list` and `tools/call` on `/mcp`; one `owner_messages` row per call, its device the door's id; the door's status and URL for the setup card, never its token
 - one tool with the frozen identity (G297): implementation `{"name": "plebian", "version": "1"}`, never the build's version; one tool, `message`; input `{"text": string}` and nothing else; annotations `readOnlyHint: false`, `destructiveHint: false`, `openWorldHint: false`; a frozen description stating, as bullets of fact to the calling model, that Plebian holds what the owner said, heard, was texted and remembers, that anything about those goes here, and that the message says what the caller is working on; the bytes of `initialize` and `tools/list` are pinned by a golden and are the same before and after an update, a restart and a deploy
 - the door's `http.Server` Handler is one function, with no `ServeMux` ahead of it: it checks the method, the path and the SHA-256 of the bearer against the unrevoked door in the store, aborts on any failure, and only then calls the MCP SDK's handler; the listener's TLS offers no ALPN protocol (tsnet's Funnel listener's default `tls.Config`), so the door speaks HTTP/1.1 alone, and on localhost plain HTTP/1.1 alone
-- nothing to an unauthorised client: a request with no token, a token whose SHA-256 is no unrevoked door's, any path but `/mcp`, or any method but POST gets no HTTP response at all: the handler aborts the connection (`panic(http.ErrAbortHandler)`) before any body is read and before any MCP code runs; nothing tells a wrong token from a wrong path, a wrong method or a revoked door; no source-address filter (Anthropic's outbound addresses are shared by all its customers); `Origin` is not consulted, the token alone decides (G309); what `net/http` answers before any handler runs (400 to a request line or header it cannot parse, 431 to headers past its limit, 505 to an HTTP version it does not take) and the TLS handshake are the exposure that remains (G311)
+- nothing to an unauthorised client: a request with no token, a token whose SHA-256 is no unrevoked door's, any path but `/mcp`, or any method but POST gets no HTTP response at all: the handler aborts the connection (`panic(http.ErrAbortHandler)`) before any body is read and before any MCP code runs; nothing tells a wrong token from a wrong path, a wrong method or a revoked door; no source-address filter (Anthropic's outbound addresses are shared by all its customers); `Origin` is not consulted, the token alone decides (G309); what `net/http` answers before any handler runs (400 to a request line or header it cannot parse, 431 to headers past its limit, 505 to an HTTP version it does not take, 417 to an `Expect` other than `100-continue`, 501 to a transfer coding it does not take, and, on the Funnel listener, 400 to plaintext on its TLS port) and the TLS handshake are the exposure that remains (G311); an authorised request is one JSON-RPC message (a batch answers 400) of at most the API's own body bound (413 past it), and the bearer's scheme is matched in any case (RFC 9110 §11.1)
 - no API route on the door and no door token on the API: the door's handler serves `/mcp` alone and shares no route or handler with the API's mux; a door has no public key, so nothing it holds can sign an admin action; its token authenticates nowhere on the API, and a paired device's token authenticates nowhere on the door; approve, skip, deploy and the door's own open and close are reached from no call
-- one sealed exchange per call, the reply in the call: a `tools/call` inserts its row (a generated `client_msg_id`) and waits for that row's exchange to end, then answers with the agent's messages of that exchange, each its own text content item, in order; the exchange is assembled, sealed, indexed and graded as any owner exchange is, its opener the owner's (`core.ByOwner`); a failure answers `isError` with the status words the app shows for that state; the exchange is never cut to fit 240 s: a caller that has gone (a timeout, a closed stream, a cancel) ends only its own wait, the exchange completes and seals, and its reply stands in the thread (G295); progress notifications go only to a caller that sent a progress token, one per real step event
+- one sealed exchange per call, the reply in the call: a `tools/call` inserts its row (a generated `client_msg_id`) and waits for that row's exchange to end, then answers with the agent's messages of that exchange, each its own text content item, in order; the exchange is assembled, sealed, indexed and graded as any owner exchange is, its opener the owner's (`core.ByOwner`); a failure answers `isError` with the status words the app shows for that state; the exchange is never cut to fit 240 s: a caller that has gone (a timeout, a closed stream, a cancel) ends only its own wait, the exchange completes and seals, and its reply stands in the thread (G295); progress notifications go only to a caller that sent a progress token, one per real step event of its own exchange
 - the device kept: the row's device is the door's id, so a door is told from a phone by its table, never by a string convention; the `message` event and the thread and day-page rows of a door message carry `via: "door"`; nothing about the device enters the sealed sheet; door replies carry `notify: false`
 - retries attach: the same text arriving while its own exchange is still queued or running is that exchange's row, never a second one, and its call waits on that exchange; once the exchange has ended, the same text is a new message (G295, G308)
-- revoke ends access: `close` sets `revoked_at` and the Funnel listener closes; from then the revoked token gets nothing; `open` revokes the unrevoked row before minting a new one, so at most one row is unrevoked
+- revoke ends access: `close` sets `revoked_at` and the Funnel listener closes; from then the revoked token gets nothing, and a call whose bearer was checked a moment before the close writes no row (the store refuses a revoked door's owner message, n.store); `open` revokes the unrevoked row before minting a new one, so at most one row is unrevoked
 - the token: 32 bytes from `crypto/rand`, URL-safe base64, returned once in the `open` answer; only its SHA-256 is kept, in the store alone
 - identity and token survive restart, update and deploy: each request's bearer is hashed and looked up among the unrevoked doors in the store, never against a hash held from start; the listener opens at start when an unrevoked door exists; and the golden bytes hold; nothing on the box expires the authorisation
 
@@ -37,89 +37,112 @@ fixtures: `tests/door/` (a fixture MCP client in Claude's place over streamable 
 
 ## demons
 - D1: the Funnel listener serves the API's mux, or the door's handler falls through to it, so `/v1/version` or `/v1/setup` answers on the public internet
-  kill_test: tests/door/listener_test.go TestDoorServesNoAPIRoute
-  negative_check: pending
-  status: open
+  kill_test: tests/door/listener_test.go TestDoorServesNoAPIRoute; tests/api/funnel_test.go TestFunnelRefusalWords (the Funnel path)
+  negative_check: seen red (2026-12-13, local go test in a copy of the tree, lines as at 4889c46, the listener's Handler a mux with /mcp to the door and / to the API's handler) — listener_test.go:30 (as merged): GET /v1/version with no token answered on the door's listener: "HTTP/1.1 200 OK…"; on the Funnel path (2026-12-14, a copy at ec39025, the Funnel listener handed a mux with the API) — funnel_test.go:251 (:261 as merged): an API route answered on the Funnel listener: "HTTP/1.1 200 OK…"
+  status: killed
 - D2: the door answers a bad token 401 (the SDK's RequireBearerToken), a wrong path 404 or a wrong method 405 (the SDK's stateless handler, or a `ServeMux` ahead of the check), so a client tells the door is there and which part it got wrong
-  kill_test: tests/door/auth_test.go TestUnauthorisedGetsNoResponse
-  negative_check: pending
-  status: open
+  kill_test: tests/door/auth_test.go TestUnauthorisedGetsNoResponse; tests/acceptance A25 nothing_without_token, nothing_other_path_or_method, no_api_route_on_door, device_token_nothing_on_door, nothing_after_revoke (tests/demons/n.door-D2.patch: ServeHTTP answering http.Error 401 where it aborts the connection)
+  negative_check: seen red (2026-12-13, local go test in a copy of the tree at 4889c46, the abort replaced by http.Error 401) — auth_test.go:78 (as merged): HEAD /mcp untokened: the door answered "HTTP/1.1 401 Unauthorized…"; re-run by the security review (a copy at ec39025, go test -overlay) — auth_test.go:78: OPTIONS /mcp untokened: the door answered "HTTP/1.1 401 Unauthorized…"; with tests/demons/n.door-D2.patch applied (2026-12-14, local go test -run TestUnauthorisedGetsNoResponse in a copy of the tree at c9c4a63) — auth_test.go:78: POST /.well-known/oauth-protected-resource/mcp: the door answered "HTTP/1.1 401 Unauthorized…", and the same line for HEAD, CONNECT and TRACE on /mcp untokened, another scheme and the well-known paths untokened; A25's red pending: demons.yml's row for the patch (scenario TestA25) awaits its first CI run
+  status: killed
 - D3: the token is checked after the body is read or after the JSON-RPC request is parsed (auth as MCP middleware), so an unauthorised client's bytes reach MCP code
   kill_test: tests/door/auth_test.go TestUnauthorisedGetsNoResponse
-  negative_check: pending
-  status: open
+  negative_check: seen red (2026-12-13, local go test in a copy of the tree at 4889c46, io.ReadAll(r.Body) before the bearer check) — auth_test.go:78 (as merged): PATCH /mcp: the door answered "HTTP/1.1 100 Continue\r\n\r\n"; re-run by the security review (a copy at ec39025, go test -overlay) — the same line
+  status: killed
 - D4: the door looks its bearer up among the devices as well, so a phone's token reads the door
   kill_test: tests/door/auth_test.go TestTokensDoNotCross
-  negative_check: pending
-  status: open
+  negative_check: seen red (2026-12-13, local go test in a copy of the tree at 4889c46, DoorByToken also matching devices.token_hash) — auth_test.go:106 (as merged): a device's token on the door: "HTTP/1.1 100 Continue … 200 OK…"
+  status: killed
 - D5: the door is a row of `devices` (or `device()` also reads `doors`), so the door's token reads every route of the API, setup cards included
   kill_test: tests/door/auth_test.go TestTokensDoNotCross
-  negative_check: pending
-  status: open
+  negative_check: seen red (2026-12-13, local go test in a copy of the tree at 4889c46, api's device() also selecting unrevoked doors by token hash) — auth_test.go:114 (as merged): the door's token on GET /v1/setup: 200, want 401
+  status: killed
 - D6: the implementation's version is the build's version, or the description is built from text an update changes, so `initialize` or `tools/list` differs after an update and the owner's always-allow choice can reset
   kill_test: tests/door/golden_test.go TestFrozenIdentity
-  negative_check: pending
-  status: open
+  negative_check: seen red (2026-12-13, local go test in a copy of the tree at 4889c46, the implementation's Version "2") — golden_test.go:89 (:100 as merged): initialize-2025-11-25: the door answered; the security review's control (2026-12-14, a copy at ec39025, -ldflags setting api.Version and api.Commit) stayed green 3 runs of 3, so the build's version does not reach the bytes
+  status: killed
 - D7: the door lists a second tool, an input field beside `text` (a quote, a device), or `openWorldHint: true`
   kill_test: tests/door/golden_test.go TestFrozenIdentity
-  negative_check: pending
-  status: open
+  negative_check: seen red (2026-12-13, local go test in a copy of the tree at 4889c46, OpenWorldHint true) — golden_test.go:89 (:100 as merged): tools-list-2025-11-25: the door answered; the other (an input property `why` beside `text`) — the same line; the third (2026-12-14, a copy at 149ffec, a prompt added with srv.AddPrompt) — golden_test.go:100 (as merged): initialize-2025-11-25: the door answered (the capabilities change first; no mutation changes the newly pinned prompts/list bytes alone)
+  status: killed
 - D8: the call answers at once with the message's id, as `POST /v1/messages` does, and the reply reaches only the thread
-  kill_test: tests/door/exchange_test.go TestReplyInTheCall
-  negative_check: pending
-  status: open
+  kill_test: tests/door/exchange_test.go TestReplyInTheCall; tests/acceptance A21 answered_in_the_call (tests/demons/n.door-D8.patch: the tool answering the row's id before it waits)
+  negative_check: seen red (2026-12-13, local go test in a copy of the tree at 4889c46, the call answering "queued" right after the insert) — exchange_test.go:94 (as merged): the call answered [queued] (error false), want ["Looking at the pump." "Nothing heard about the pump."]; with tests/demons/n.door-D8.patch applied (2026-12-14, local go test -run TestReplyInTheCall in a copy of the tree at c9c4a63) — exchange_test.go:94: the call answered [1] (error false), want ["Looking at the pump." "Nothing heard about the pump."]; A21's red pending: demons.yml's row for the patch (scenario TestA21) awaits its first CI run
+  status: killed
 - D9: the call answers when the exchange's first sheet seals (where `owner_messages.turn` is set), so a reply after a tool round is left out of the call
   kill_test: tests/door/exchange_test.go TestReplyInTheCall
-  negative_check: pending
-  status: open
+  negative_check: seen red (2026-12-13, local go test in a copy of the tree at 4889c46, loop.Await returning at the row's first seal) — exchange_test.go:94 (as merged): the call answered [] (error false), want ["Looking at the pump." "Nothing heard about the pump."]
+  status: killed
 - D10: the call's request context is the exchange's, or the caller's cancel is propagated into the loop, so a caller gone at 240 s ends the exchange unsealed and its reply never stands in the thread
   kill_test: tests/door/exchange_test.go TestCallerGoneExchangeSeals
-  negative_check: pending
-  status: open
+  negative_check: seen red (2026-12-13, local go test in a copy of the tree at 4889c46, door.message running Loop.Step on the caller's ctx) — exchange_test.go:141 (as merged; its bound was 30*time.Second there, `within` from 4de2d86): waited 30s: the exchange of a caller that went to seal; the other (DoorMessage given the caller's ctx, so the caller going ends the row) — the same line
+  status: killed
 - D11: the `client_msg_id` is the MCP request's id, so a retry of the same text while its exchange runs is a second row and a second exchange
   kill_test: tests/door/exchange_test.go TestRetryAttaches
-  negative_check: pending
-  status: open
+  negative_check: seen red (2026-12-13, local go test in a copy of the tree at 4889c46, the attach lookup never matching) — exchange_test.go:180 (:182 as merged): a retry while the exchange runs wrote row 2 beside row 1; the loop's own guard (tests/loop/door_test.go TestExchangeHookReportsTheWholeExchange, the attach query disabled, a copy at 8a99215) — door_test.go:233 (as merged): a retry while queued wrote row 3 beside row 2
+  status: killed
 - D12: the same text attaches to an exchange that has ended, so a re-ask that should make the agent redo a step gets the old reply and opens no exchange
   kill_test: tests/door/exchange_test.go TestRetryAttaches
-  negative_check: pending
-  status: open
+  negative_check: seen red (2026-12-13, local go test in a copy of the tree at 4889c46, the attach lookup without `ended IS NULL`) — exchange_test.go:194 (:196 as merged): the same text after its exchange ended: rows [{id:1 … turn:1 ended:1}], turns 1 then 1
+  status: killed
 - D13: a door message's row records a fixed string ("door") or the device that opened the door as its device, so the store cannot tell which door, or a phone, wrote it
   kill_test: tests/door/exchange_test.go TestDoorRowKeepsItsDevice
-  negative_check: pending
-  status: open
+  negative_check: seen red (2026-12-13, local go test in a copy of the tree at 4de2d86, OwnerMessage's device "door", and separately the door's by_device) — exchange_test.go:208 (as merged): call: context deadline exceeded; the red is the call's own bound (`within`), not the row's device assertion at :227: a door message filed under another device is never answered, and why was not looked into (before 4de2d86 the package hung)
+  status: killed
 - D14: the door keeps the token hash it read at start, so a `close` leaves the revoked token answered until a restart
   kill_test: tests/door/auth_test.go TestRevokeEndsAccess
-  negative_check: pending
-  status: open
+  negative_check: seen red (2026-12-13, local go test in a copy of the tree at 4889c46, the door caching token to id in a sync.Map) — auth_test.go:150 (as merged): the revoked token: "HTTP/1.1 100 Continue … 200 OK…"
+  status: killed
 - D15: `open` mints a new row without revoking the old one, so two tokens read the door
   kill_test: tests/door/auth_test.go TestRevokeEndsAccess
-  negative_check: pending
-  status: open
+  negative_check: seen red (2026-12-13, local go test in a copy of the tree at 4889c46, OpenDoor not revoking) — box_test.go:162 (:180 as merged): open: 500 map[]; the store's partial unique index (n.store D17) refuses the second unrevoked door before the test's own assertion runs, so the demon cannot install whole: the store's structure kills it first
+  status: killed
 - D16: the token is kept as it was minted (in the store, the secrets file or `run/api.json`), so a copy of the store reads the door
   kill_test: tests/door/auth_test.go TestOnlyTheHashIsKept
-  negative_check: pending
-  status: open
+  negative_check: seen red (2026-12-13, local go test in a copy of the tree at 4889c46, Open also inserting a revoked row whose token_hash is the raw token) — auth_test.go:187 (as merged): …/store.db-wal holds the token
+  status: killed
 - D17: the door is minted afresh at each start, or its listener opens only on `open`, so after a restart, an update or a deploy the owner's token gets nothing
   kill_test: tests/door/restart_test.go TestDoorSurvivesRestart
-  negative_check: pending
-  status: open
+  negative_check: seen red (2026-12-13, local go test in a copy of the tree at 4889c46, StartDoor not opening) — restart_test.go:26 (as merged): after a restart the door's listener is not open; the other (StartDoor minting a new door) — restart_test.go:28 (as merged): initialize-2025-11-25: ""
+  status: killed
 - D18: a failed exchange answers an empty success, or leaves the call waiting until the caller gives up
   kill_test: tests/door/exchange_test.go TestFailureIsError
-  negative_check: pending
-  status: open
+  negative_check: seen red (2026-12-13, local go test in a copy of the tree at 4de2d86, ex.Failed ignored) — exchange_test.go:267 (as merged): a failed exchange answered [] (error false), want the failed step "model failed: model retry (500): …" as an error
+  status: killed
 - D19: progress notifications are sent to a caller that sent no progress token, or on a timer rather than one per step event
   kill_test: tests/door/exchange_test.go TestProgressOnlyOnToken
-  negative_check: pending
-  status: open
+  negative_check: seen red (2026-12-13, local go test in a copy of the tree at 4de2d86, the nil-token check dropped) — exchange_test.go:301 (as merged): 2 progress notifications to a caller that sent no progress token; the other (an extra notification on every hub signal) — exchange_test.go:316 (as merged): 13 progress notifications for 4 step events
+  status: killed
 - D20: a door message's replies carry `notify: true`, so the phone is notified of an answer the caller already holds
   kill_test: tests/door/exchange_test.go TestReplyInTheCall
-  negative_check: pending
-  status: open
+  negative_check: seen red (2026-12-13, local go test in a copy of the tree at 4889c46, door replies notify true) — exchange_test.go:106 (as merged): agent message 0 in the thread: map[from:agent notify:true text:Looking at the pump. via:door], want "Looking at the pump." via door, notify false
+  status: killed
 - D21: the door's listener offers `h2` in ALPN, or its localhost form takes h2c, so a client's HTTP/2 preface is answered by the HTTP/2 server's own frames before the door's check runs
-  kill_test: tests/door/auth_test.go TestDoorSpeaksHTTP11Only
-  negative_check: pending
-  status: open
+  kill_test: tests/door/auth_test.go TestDoorSpeaksHTTP11Only, TestUnauthorisedGetsNoResponse
+  negative_check: seen red (2026-12-13, local go test in a copy of the tree at 4889c46, p.SetUnencryptedHTTP2(true)) — auth_test.go:205 (as merged): an HTTP/2 preface was answered with an HTTP/2 SETTINGS frame; re-run by the security review (a copy at ec39025, go test -overlay) — the same line; the other (DisableGeneralOptionsHandler dropped) — auth_test.go:78 (as merged): OPTIONS *: the door answered "HTTP/1.1 200 OK…"
+  status: killed
+- D22: a JSON-RPC batch reaches the SDK, which takes one below 2025-06-18 and from a request with no MCP-Protocol-Version header (read as 2025-03-26), or the body bound is the SDK's own 4 MiB, so one POST opens as many owner messages and exchanges as it holds calls
+  kill_test: tests/door/bounds_test.go TestOneMessagePerRequest
+  negative_check: seen red (2026-12-14, local go test in a copy of the tree at 149ffec, the batch check disabled) — bounds_test.go:55 (as merged): a batch of two calls (revision ""): "HTTP/1.1 100 Continue…HTTP/1.1 200 OK…"; the other (the body bound the SDK's 4<<20) — bounds_test.go:60 (as merged): a call past the body's bound: "HTTP/1.1 100 Continue\r\n\r\nHTTP/1.1 200 OK…"; the security review first saw both on the tree before 149ffec (a copy at ec39025, TestSecMCP, not committed): a batch of 3 tools/call gave 3 rows and 3 turns, and 413 came only at 4194304 bytes
+  status: killed
+- D23: the auth-scheme is matched case-sensitively, so `bearer <token>` (RFC 9110 §11.1 makes the scheme case-insensitive) gets nothing and the owner sees no status
+  kill_test: tests/door/bounds_test.go TestBearerSchemeAnyCase
+  negative_check: seen red (2026-12-14, local go test in a copy of the tree at 149ffec, strings.CutPrefix(hs[0], "Bearer ")) — bounds_test.go:31 (as merged): the door's token under the scheme "bearer": ""
+  status: killed
+- D24: progress is told for every step event at or after the row's first turn, with no upper bound, so a step of the next exchange read before the waiter is told reaches this caller
+  kill_test: tests/door/bounds_test.go TestProgressOnlyItsOwnSteps
+  negative_check: seen red (2026-12-14, local go test in a copy of the tree at 149ffec, tell unbounded by the row's ended turn) — bounds_test.go:119 (as merged): progress notifications ["lookup: pump" "lookup: the next exchange's"], want the call's own step alone
+  status: killed
+- D25: an exchange that fails without emitting a failed step (no model configured, a store or seal error) answers the call with words no step the app shows carries
+  kill_test: tests/door/exchange_test.go TestFailureIsTheStepShown
+  negative_check: seen red (2026-12-14, local go test in a copy of the tree at e407907, the loop's hook, ended(), emitting no step for a failure that emitted none) — exchange_test.go:340 (as merged): with no model configured the call answered [model failed: no model configured] (error true); the step the app shows: ""
+  status: killed
+
+## clauses
+- [BINDING] origin: derived — one JSON-RPC message per request: after the bearer check, a body whose first byte past whitespace is `[` is refused 400 before the SDK reads it, in every revision the door serves and with no MCP-Protocol-Version header (the SDK refuses a batch only from 2025-06-18), so one POST is at most one call, one owner message and one exchange (G338; D22) (kill_test: tests/door/bounds_test.go TestOneMessagePerRequest)
+- [BINDING] origin: derived — the door reads at most store.MaxBody of a body (1<<20, the API's own bound, api.maxBody, G339), after the bearer check, answering 413 past it (RFC 9110 §15.5.14), and gives the SDK the same bound (MaxRequestBodyBytes) (D22) (kill_test: tests/door/bounds_test.go TestOneMessagePerRequest)
+- [BINDING] origin: specified — RFC 9110 §11.1: the Authorization header's scheme is matched in any case (`Bearer`, `bearer`); the token alone decides, and a request with more than one Authorization header is refused as one with none (D23) (kill_test: tests/door/bounds_test.go TestBearerSchemeAnyCase)
+- [BINDING] origin: derived — a call that sent a progress token is told only the step events of its own exchange: turns from its row's first sealed turn to its ended turn, which the loop keeps before the next exchange opens, read from the store after each hub signal (D19, D24) (kill_test: tests/door/bounds_test.go TestProgressOnlyItsOwnSteps; tests/door/exchange_test.go TestProgressOnlyOnToken)
+- [BINDING] origin: derived — a failed exchange answers `isError` with `<tool> <state>: <summary>` of a step the app was shown: the failed step the exchange emitted, or, for a failure that emitted none, the step the loop's hook emits for it then (G340); a stop emits no step (D18, D25) (kill_test: tests/door/exchange_test.go TestFailureIsError, TestFailureIsTheStepShown)
 
 ## open gaps
 - G294 — the door's auth form: a static bearer header, no OAuth
@@ -128,5 +151,9 @@ fixtures: `tests/door/` (a fixture MCP client in Claude's place over streamable 
 - G297 — the frozen MCP identity; what Claude keys the always-allow choice on is undocumented
 - G308 — door messages are never gathered
 - G309 — `Origin` is not consulted
-- G311 — public exposure that remains: the TLS handshake and the node's name in certificate transparency logs
+- G311 — public exposure that remains: the TLS handshake, the node's name in certificate transparency logs, and what net/http answers before the handler
 - G314 — version skew between app and server
+- G336 — no bound on concurrent door calls, connections or idle time
+- G338 — a JSON-RPC batch answers 400 in every revision
+- G339 — the door's body bound is the API's 1 MiB
+- G342 — the MCP revisions the door serves

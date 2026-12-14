@@ -1678,11 +1678,13 @@ Decisions taken by default. Reviewed in batch at phase boundaries, never mid-bui
   Claude gives a connector's tool call 240 seconds on claude.ai and the desktop app (support.claude.com, read 2026-12-12); whether progress notifications lengthen it there is not documented, and Duet's own limit is not stated anywhere. An agent exchange is one or more model calls and has no upper bound.
   Assumed: the exchange is never cut to fit. A caller that has gone leaves it running; it seals, and its reply stands in the thread for the next call. The same text arriving while its exchange is still queued or running attaches to that exchange, so a caller's retry is not a second message. Better form: MCP tasks, once Claude runs them in every chat. Reversible: yes.
   Blocks: A21 on n.door.
+  Amended (2026-12-14): an exchange cut by a restart is ended by the next start at the newest turn (endInterrupted, server/loop/door.go); no door waiter survives the restart to read it, and the same text sent after the restart is a new message, since the exchange it opened has ended.
 
 - G296 — node: n.door — volatility: medium — last_reviewed: phase-6
   An owner on Headscale has no Funnel (Headscale's feature list leaves it unbuilt), so the box has no public HTTPS name and Claude's connectors cannot reach it.
   Assumed: no door on Headscale; the card says so as a status. A reverse proxy or tunnel of the owner's own in front of the door's handler would serve, and is not built. Reversible: yes.
   Blocks: the door for an owner on Headscale, on n.door.
+  Amended (2026-12-14): on Headscale the door's card reads FunnelDoor's refusal for the first capability the node lacks (server/api/funnel.go:38–41: HTTPSOff without the HTTPS capability, NoFunnel without the funnel one); inferred from the code, not run against a Headscale server.
 
 - G297 — node: n.door — volatility: high — last_reviewed: phase-6
   What Claude's "always allow" attaches to, and what resets it, is not documented (research 2026-12-12; one open report says switching a connector off and on in a chat resets it). Whether Duet takes a custom connector from the owner's account and honours that choice is not stated on its page.
@@ -1715,12 +1717,14 @@ Decisions taken by default. Reviewed in batch at phase boundaries, never mid-bui
   tsnet v1.106.1 runs no background certificate refresh for a Funnel-only listener (its refresh loop reads Web and TerminateTLS entries); a certificate is renewed when a handshake finds it due.
   Assumed: the server asks for the certificate itself on a tick it already has, so a quiet door's certificate never lapses, and a failed renewal is a status and one notification. Reversible: yes.
   Blocks: nothing.
+  Amended (2026-12-14): as built (server/api/funnel.go): the tick is the page cut, Backup.Run calling Cut (server/ops/backup.go:245, main.go:652 sets Cut to Renew), which runs NodeChanged then renewCert; renewal follows tsnet's own margin, a third of the lifetime left (feature/acme/cert.go:249, renewalDuration = lifetime*2/3); CertPair has no timeout of its own; a failure is raised once by the setting door_cert_raised, which a close does not clear. n.api D38.
 
 - G303 — node: n.api — volatility: high — last_reviewed: phase-6
   A tailnet device key can carry an expiry the tailnet sets; no node can lift its own, and Tailscale's defaults could not be read from here (tailscale.com is refused by this build's network).
   Assumed: the server reads its own key's expiry and the phone node's from the network map; a finite one is shown as a date in Settings and told to the owner once through the notification, and stays open until it is gone. `/setup` has the owner turn expiry off for both devices at first connection (tailnet.expiry). Reversible: yes.
   Blocks: the first-run check tailnet.expiry on n.ops.
   Amended (2026-12-14): the first-run checks are `tailnet.expiry-off-box` and `tailnet.expiry-off-phone` (tests/probes/tailnet/first_run_checklist.md).
+  Amended (2026-12-14): as built (server/api/funnel.go:163): the phone's node is a peer whose tailnet address the API has seen serve a request (Server.seen, in memory), so after a restart the phone's key expiry is read only after its first request; each key is raised once by the setting tailnet_key_raised:<node id>. NodeChanged runs on SelfChange or PeersChanged (server/api/tailnet.go:97, main.go:650). n.api D38.
 
 - G304 — node: n.feeds — volatility: high — last_reviewed: phase-6
   Google Messages pairs only through a signed-in Google account now (QR pairing is gone upstream): cookies from a Google sign-in in some browser, then an emoji tapped on the phone. No path needs no browser at all; none needs the agent's. On the owner's box the link was never seen paired: it was installed without the browser, so the sign-in circle opened a view the server refused (L0435), and pushed pages drew blank on v0.0.7 (L0432); the pasted-cookies path was never recorded as tried.
@@ -1750,6 +1754,7 @@ Decisions taken by default. Reviewed in batch at phase boundaries, never mid-bui
   The loop gathers the owner's messages that arrive within the usual gap into one exchange. A door call has to be answered in the call.
   Assumed: a door message opens its own exchange at once, never gathered with a phone's messages or another call's; calls queue in arrival order. Reversible: yes.
   Blocks: A21 on n.loop.
+  Amended (2026-12-14): arrival order as built (2e326bc; server/loop/loop.go step): the owner message with the lowest row id waiting opens next, door or phone, and a door message opens at once (next is now) whenever anything else waits; n.loop D128, TestMessagesOpenInArrivalOrder. Tension kept: jobs.go arrivedSince counts every untaken owner message, a door row included, so a door call arriving while a call runs makes that call a job (AG-01) as a phone's message would.
 
 - G309 — node: n.door — volatility: low — last_reviewed: phase-6
   The MCP transport says a server must validate Origin against DNS rebinding.
@@ -1765,6 +1770,7 @@ Decisions taken by default. Reviewed in batch at phase boundaries, never mid-bui
   A Funnel name is public by construction: anyone can complete a TLS handshake with the box, and the name is in certificate transparency logs.
   Assumed: accepted; past the handshake a client without the token gets nothing from the door, and the listener exists only while a door is authorised. Go's HTTP server answers 400, 431 or 505 by itself to a request it cannot parse, before any handler runs; the door speaks HTTP/1.1 only, tsnet's Funnel listener offering no ALPN. Funnel's availability, limits and status on the owner's Tailscale plan, and that a Funnel name resolves to a public IPv4 address Claude accepts, could not be read from here and are the first-run check that the door is reached on 443 from the public internet. Reversible: yes (revoke closes the listener).
   Blocks: nothing.
+  Amended (2026-12-14): what net/http answers before any handler, read in its source and not run: 400, 431 and 505 for what it cannot parse, 417 for an Expect other than 100-continue, 501 for a Transfer-Encoding it does not take, and a plaintext 400 to a plain-HTTP request on the TLS port. What gets no response at all (the security review's TestSecRaw, 26 raw requests, in a scratch copy at ec39025): no token, a wrong, revoked or device token, other paths or methods, Upgrade, h2c, the HTTP/2 preface, chunked with Expect: 100-continue, HTTP/1.0, absolute-form targets, a Host naming the API, and pipelined requests. n.door D21.
 
 - G312 — node: n.api — volatility: low — last_reviewed: phase-6
   tsnet uploads the client's own diagnostic logs to Tailscale by default, on the box since it joined a tailnet.
@@ -1880,4 +1886,44 @@ Decisions taken by default. Reviewed in batch at phase boundaries, never mid-bui
 - G334 — node: n.proof — volatility: low — last_reviewed: phase-6
   Where A28's box clock stands when v0.1.3 starts on the fixture's state. Nothing specifies an instant: v0.1.3 holds a waiting draft for a day until its pool fits a line (TP-07), so a clock a day or more past the turn that showed the drafts lets v0.1.3 release them at its first turn, before any update runs.
   Assumed: an hour after the fixture's last sealed turn (the manifest turns' last `at`), read from the manifest. Any instant after that turn and inside the day v0.1.3 holds a waiting draft would do; the hour is the same step tests/ops/v013_test.go TestV013SettledOnFirstStart takes past the fixture's clock end. Reversible: yes (a28_test.go's clock set).
+  Blocks: nothing.
+
+- G335 — node: n.loop — volatility: medium — last_reviewed: phase-6
+  How many held entry lines settleLines reads when the owner's words may answer one. TP-09 names no bound.
+  Assumed: every line still held, by the shortcut at server/loop/loops.go:362–363: "shortcut: reads every line still held, as the question rule reads every open question; bound it by the lamp's symbol index if held lines run to thousands." The cost grows with the lines held. Reversible: yes (one query).
+  Blocks: nothing.
+
+- G336 — node: n.door — volatility: medium — last_reviewed: phase-6
+  How many door calls, connections and idle connections the door holds at once, and for how long. Neither the MCP transport nor Claude's connector documentation states a figure.
+  Assumed: no bound on concurrent calls or connections and no idle timeout (server/api/door.go's http.Server sets ReadHeaderTimeout 30 s only, as the API's own listeners); a call waits on its exchange for as long as the caller stays (G295). Only a bearer holder can open a call, and a request without the token is dropped before its body is read. Reversible: yes (http.Server fields and a semaphore).
+  Blocks: nothing.
+
+- G337 — node: n.api — volatility: low — last_reviewed: phase-6
+  What a signed open does while a Funnel listener is coming up. tsnet's ListenFunnel waits on the node's Up with no deadline of its own (tsnet v1.106.1 tsnet.go:1625; the code comment cites :1624).
+  Assumed: doorSync holds doorSyncMu across FunnelDoor, outside doorMu, so a signed open, NodeChanged and Renew wait behind a listener being opened, while the setup card and a signed close (doorMu only) do not; the listener is installed only after the store is read again under doorMu (07db624). Reversible: yes (a deadline on the open's context).
+  Blocks: nothing.
+
+- G338 — node: n.door — volatility: low — last_reviewed: phase-6
+  What the door answers to a JSON-RPC batch. MCP 2025-06-18 and later drop batching; earlier revisions allowed it, and the SDK takes a batch below 2025-06-18 or with no version header.
+  Assumed: a body whose first character after whitespace is `[` is answered 400 before the SDK sees it, at every revision, so one request carries one message (n.door D22). Reversible: yes (one check in ServeHTTP).
+  Blocks: nothing.
+
+- G339 — node: n.door — volatility: low — last_reviewed: phase-6
+  How large a door request body may be. MCP states no limit; the SDK's own is 4 MiB.
+  Assumed: store.MaxBody (1 MiB, server/store/blobs.go:105, a number the store already holds for every body the API takes, itself uncited), answered 413 Content Too Large (RFC 9110 §15.5.14) past it, before the SDK reads. Reversible: yes (one constant).
+  Blocks: nothing.
+
+- G340 — node: n.loop — volatility: low — last_reviewed: phase-6
+  What the door's caller is shown when an exchange fails before any tool step names the failure.
+  Assumed: the failure is emitted as one step with tool `model`, state `failed` and the error's text as summary (modelFailed, server/loop/door.go:36), so the call's isError result carries the step shown; a stop emits no step (e407907, n.door D25). Reversible: yes.
+  Blocks: nothing.
+
+- G341 — node: n.loop — volatility: low — last_reviewed: phase-6
+  What a wait reads when it arrives after the ceiling refused its row, the failure having been told only to waiters present at the time.
+  Assumed: exchangeOf reports a row with no turn as failed with the generic ceiling text (errCeiling, "past the ceiling", server/loop/exchange.go:480), not the refusal's own words. Reversible: yes (keep the failure with the row).
+  Blocks: nothing.
+
+- G342 — node: n.door — volatility: high — last_reviewed: phase-6
+  Which MCP revision the door speaks with Claude. Claude's documentation does not state the revision its connectors send.
+  Assumed: the door serves the revisions the pinned go-sdk v1.8.0 negotiates (2026-07-28, 2025-11-25, 2025-06-18, 2025-03-26, 2024-11-05; an unknown one is answered with 2025-11-25), its identity pinned by a golden at each; tools/list is byte-identical at the four before 2026-07-28, which adds resultType and _meta serverInfo (prefab go-sdk). The acceptance door client speaks 2025-11-25 (tests/acceptance/door.go:20, DoorRevision). Which revision Claude sends is the first-run check that Claude connects. Reversible: yes (one constant in the client; the SDK pin).
   Blocks: nothing.
