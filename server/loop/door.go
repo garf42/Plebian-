@@ -40,8 +40,9 @@ func modelFailed(err error) *Failure {
 // DoorMessage receives text through door as an owner message and returns its row. The
 // same text while the exchange it opened is still queued or running is that row, never
 // a second one (G295); once that exchange has ended, the same text is a new message. Its
-// client_msg_id is generated here, never the caller's request id. It does not wake the
-// loop: Await does, once the caller waits.
+// client_msg_id is generated here, never the caller's request id. A door revoked since
+// the caller's bearer was checked writes nothing: the store refuses its row (migration 21).
+// It does not wake the loop: Await does, once the caller waits.
 func (l *Loop) DoorMessage(ctx context.Context, door, text string) (int64, error) {
 	if !l.S.IsDoor(ctx, door) {
 		return 0, errors.New("not a door")

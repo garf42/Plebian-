@@ -185,9 +185,11 @@ func (l *Loop) release(ctx context.Context, asked bool, kept []int64) {
 // next message settles.
 func (l *Loop) ownerBefore(ctx context.Context) int64 {
 	var t int64
-	// Messages are taken in the order received, so the newest taken one comes off the
-	// primary key, past the few still waiting and those refused past the ceiling (turn 0).
-	l.S.DB.QueryRowContext(ctx, `SELECT turn FROM owner_messages WHERE turn > 0 ORDER BY id DESC LIMIT 1`).Scan(&t)
+	// The newest turn any owner message was taken at, off owner_messages(turn): a door
+	// message opens ahead of a phone batch still in its pause (G308), so the order messages
+	// are taken in is not the order they arrived in, and the newest row need not be the
+	// newest taken.
+	l.S.DB.QueryRowContext(ctx, `SELECT COALESCE(MAX(turn), 0) FROM owner_messages`).Scan(&t)
 	return t
 }
 
