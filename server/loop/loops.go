@@ -343,8 +343,9 @@ func (l *Loop) answered(ctx context.Context, n int64, reply []byte) (drafts []in
 		rows.Close()
 	}
 	var closed []asked
+	retraces := l.R.Retracer(ctx, reply)
 	for _, a := range open {
-		if l.R.Retraces(ctx, a.text, reply) >= l.P.FollowedShare {
+		if retraces(a.text) >= l.P.FollowedShare {
 			closed = append(closed, a)
 		}
 	}
@@ -360,9 +361,9 @@ func (l *Loop) answered(ctx context.Context, n int64, reply []byte) (drafts []in
 // FollowedShare of its information, read in labels). A door message carries no quote, so
 // it settles a line by retracing it; a phone's does either. Words retrace only what their
 // sheet can cover (TP-01): the held lines of the entries laid fewer than SleepTurns turns
-// before n and of the newest entry however old, one range of the (turn) index whose lower
-// end is the newer of the span's start and the newest entry's turn (when the newest is
-// older than the span, no line lies between them). A line held past both waits for a
+// before n and of the entries laid at the newest entry's turn however old, one range of
+// the (turn) index whose lower end is the older of the span's start and the newest
+// entry's turn (when the newest is older than the span, no line lies between them). A line held past both waits for a
 // quote, and the read does not grow with the lines so held.
 func (l *Loop) settleLines(ctx context.Context, n int64, rows []int64, reply []byte) {
 	for _, id := range rows {

@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"fmt"
 	"maps"
+	"os"
 	"path/filepath"
 	"testing"
 )
@@ -212,5 +213,34 @@ func TestEntryLinesCarryTheirTurn(t *testing.T) {
 	s.Close()
 	if got := turns(); !maps.Equal(got, want) {
 		t.Fatalf("after an older program's entry the entry lines (id: turn, -1 none) %v, want %v", got, want)
+	}
+}
+
+// n.store: the store's file is the path it was given, whatever the path holds. SQLite reads
+// the name as a URI, where '#' starts a fragment, '?' the query and '%' an escape: a root
+// under such a directory must not open another file or lose its pragmas.
+func TestOpenAtAPathWithURIMarks(t *testing.T) {
+	for _, name := range []string{"a#b", "a?b", "a%41b", "no_tailnet#01"} {
+		dir := filepath.Join(t.TempDir(), name)
+		if err := os.Mkdir(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		path := filepath.Join(dir, "store.db")
+		s, err := Open(path, DirBlobs{Dir: t.TempDir()})
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		var mode string
+		var fk int
+		s.DB.QueryRow(`PRAGMA journal_mode`).Scan(&mode)
+		s.DB.QueryRow(`PRAGMA foreign_keys`).Scan(&fk)
+		s.Close()
+		st, err := os.Stat(path)
+		if err != nil || st.Size() == 0 || mode != "wal" || fk != 1 {
+			t.Errorf("%s: the store at %s holds %v bytes (%v), journal_mode %q, foreign_keys %d; want the schema in that file, wal and 1", name, path, st.Size(), err, mode, fk)
+		}
+		if es, _ := os.ReadDir(filepath.Dir(dir)); len(es) != 1 {
+			t.Errorf("%s: the store's directory has %d neighbours, want itself alone: %v", name, len(es), es)
+		}
 	}
 }

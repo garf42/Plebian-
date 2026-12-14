@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"syscall"
 
@@ -60,7 +61,9 @@ func Open(path string, blobs Blobs) (*Store, error) {
 	// NORMAL in WAL mode survives a killed process (committed frames are in the file);
 	// writes that must survive power loss go through Durable, whose FULL commit fsyncs
 	// the log and with it every commit before it.
-	dsn := "file:" + path + "?_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)&_pragma=busy_timeout(10000)&_pragma=foreign_keys(ON)"
+	// SQLite reads the name as a URI: %HH is decoded, ? starts the query and # ends the
+	// name, so the three are escaped and the file opened is the one at path.
+	dsn := "file:" + strings.NewReplacer("%", "%25", "?", "%3f", "#", "%23").Replace(path) + "?_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)&_pragma=busy_timeout(10000)&_pragma=foreign_keys(ON)"
 	db, err := sql.Open("sqlite", dsn)
 	if err != nil {
 		return nil, err
