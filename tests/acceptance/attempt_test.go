@@ -17,4 +17,10 @@ func TestAttempt(t *testing.T) {
 	if said := Attempt(t, func(t testing.TB) {}); said != "" {
 		t.Fatalf("a step that ran through said %q", said)
 	}
+	// H.Step: a helper's Fatal inside the step (it reads h.T) ends the step alone, and h.T is
+	// the test's again after it (A27's drive takes its steps so).
+	h := &H{T: t}
+	if said := h.Step(func() { h.T.Fatalf("pairing failed: %d", 401) }); said != "pairing failed: 401" || h.T != testing.TB(t) {
+		t.Fatalf("a failed step said %q; h.T after it is the test's: %v", said, h.T == testing.TB(t))
+	}
 }
