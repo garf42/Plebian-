@@ -60,13 +60,12 @@ func (a *Server) node() Node {
 }
 
 // NodeChanged is told when the tailnet node comes up and whenever control changes it or a
-// peer: a door open but refused is tried again (a tailnet that has since turned HTTPS or
-// Funnel on), and the keys' expiry is read again.
+// peer: the door's listener is brought to what the store holds (a door open but refused is
+// tried again, a tailnet that has since turned HTTPS or Funnel on; a listener with no door
+// open is taken down), and the keys' expiry is read again.
 func (a *Server) NodeChanged(ctx context.Context) {
 	if a.Door != nil {
-		if _, ok := a.S.UnrevokedDoor(ctx); ok {
-			a.doorUp(ctx)
-		}
+		a.doorSync(ctx)
 	}
 	a.keys(ctx)
 }

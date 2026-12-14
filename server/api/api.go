@@ -72,9 +72,11 @@ type Server struct {
 	// certificate and the tailnet keys' expiry are read from it.
 	Node   func() Node
 	doorMu sync.Mutex
-	door   doorPort
-	keysMu sync.Mutex
-	seen   sync.Map // device id → the address its last request came from (the phone's node, G303)
+	// doorSyncMu: one doorSync opens a listener at a time (door.go).
+	doorSyncMu sync.Mutex
+	door       doorPort
+	keysMu     sync.Mutex
+	seen       sync.Map // device id → the address its last request came from (the phone's node, G303)
 }
 
 const maxBody = store.MaxBody

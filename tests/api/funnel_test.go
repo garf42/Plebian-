@@ -41,6 +41,9 @@ type node struct {
 	asked     []time.Duration // minValidity of each CertPair
 	issued    int
 	addr      string // where the last Funnel listener listens
+	// hold, when set, keeps ListenFunnel waiting until it is closed, as tsnet's does while
+	// the node's Up waits for Running; entered is told as one starts waiting.
+	hold, entered chan struct{}
 }
 
 const funnelDomain = "plebian.example.ts.net"
@@ -75,6 +78,13 @@ func (n *node) Status(context.Context) (*ipnstate.Status, error) {
 }
 
 func (n *node) ListenFunnel(network, addr string, opts ...tsnet.FunnelOption) (net.Listener, error) {
+	n.mu.Lock()
+	hold, entered := n.hold, n.entered
+	n.mu.Unlock()
+	if hold != nil {
+		entered <- struct{}{}
+		<-hold
+	}
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	if network != "tcp" || addr != ":443" || len(opts) != 1 || opts[0] != tsnet.FunnelOnly() {
@@ -272,4 +282,68 @@ func tokenOf(t *testing.T, ns *nodeServer) string {
 	_, out := ns.act("open", true)
 	tok, _ := out["token"].(string)
 	return tok
+}
+
+// AG-10, n.door "revoke ends access", n.api D27: the door's listener follows the store. A
+// close that lands while the listener is being opened (control has just granted Funnel and
+// tsnet's ListenFunnel is waiting on the node) neither waits for it nor is undone by it: the
+// close answers, the setup card answers, and once ListenFunnel returns the listener it gave
+// is closed and no URL is told.
+func TestDoorListenerFollowsTheStore(t *testing.T) {
+	n := funnelNode()
+	n.st.BackendState = "Starting"
+	ns := newNodeServer(t, kit.New(t, "anthropic", model.Script{}), n)
+	ns.pair()
+	if code, _ := ns.act("open", true); code != 200 {
+		t.Fatalf("open: %d", code)
+	}
+	hold, entered := make(chan struct{}), make(chan struct{}, 1)
+	n.mu.Lock()
+	n.hold, n.entered = hold, entered
+	n.mu.Unlock()
+	n.set(func(st *ipnstate.Status) { st.BackendState = "Running" })
+	synced := make(chan struct{})
+	go func() { ns.a.NodeChanged(context.Background()); close(synced) }()
+	defer func() {
+		select {
+		case <-hold:
+		default:
+			close(hold)
+		}
+		<-synced
+	}()
+	select {
+	case <-entered:
+	case <-time.After(10 * time.Second):
+		t.Fatal("NodeChanged did not ask for the Funnel listener")
+	}
+	answered := func(what string, f func()) {
+		done := make(chan struct{})
+		go func() { f(); close(done) }()
+		select {
+		case <-done:
+		case <-time.After(10 * time.Second):
+			t.Fatalf("%s waited on a listener being opened", what)
+		}
+	}
+	answered("the setup card", func() { ns.card() })
+	var code int
+	answered("the close", func() { code, _ = ns.act("close", true) })
+	if code != 200 {
+		t.Fatalf("close: %d", code)
+	}
+	close(hold)
+	<-synced
+	if card := ns.card(); card["status"] != "not connected" {
+		t.Fatalf("after the close the card reads %v", card)
+	}
+	if c, err := net.DialTimeout("tcp", listenedAt(t, n), 2*time.Second); err == nil {
+		c.Close()
+		t.Fatalf("the listener ListenFunnel gave after the close still accepts (urls told %v)", ns.urls)
+	}
+	for _, u := range ns.urls {
+		if u != "" {
+			t.Fatalf("a listener came up with no door open: urls told %v", ns.urls)
+		}
+	}
 }
