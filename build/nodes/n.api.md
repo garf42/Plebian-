@@ -195,15 +195,15 @@ fixtures: `tests/api/`; scenarios A02, A03, A21, A25, A26, A28
   status: killed
 - D39: the page a moment is on is told by taking four fixed hours off it, so for the hour after the cut on a spring change's morning, and the hour before it on a fall change's, DayOf names a page whose range does not hold the moment: today's page, the heard days and the brief's first day are a page off for that hour
   kill_test: tests/api/day_test.go TestDayOfIsThePageThatHoldsTheMoment (tests/demons/n.api-D39.patch: DayOf as the moment less DayCut)
-  negative_check: seen red (2026-12-14, local go test in a copy of the tree with tests/demons/n.api-D39.patch; DayOf as 302d29d has it is the same line) — day_test.go:37: America/Chicago: 2027-03-14 04:00 CDT is put on page 2027-03-13, which runs 2027-03-13 04:00 CST to 2027-03-14 04:00 CDT
+  negative_check: seen red (2026-12-14, local go test in a copy of the tree with tests/demons/n.api-D39.patch; DayOf as 302d29d has it is the same line) — day_test.go:37: America/Chicago: 2027-03-14 04:00 CDT is put on page 2027-03-13, which runs 2027-03-13 04:00 CST to 2027-03-14 04:00 CDT; in CI red beside its green control in demons run 49253201922 on 3242734 (job 151528209763)
   status: killed
 - D40: a search hit carries no page, or its calendar date with no cut, so the app, which holds no cut of its own, opens the day after for a hit landed before 4 am
   kill_test: tests/api/day_test.go TestSearchHitNamesItsPage (tests/demons/n.api-D40.patch: a hit's day as its calendar date in the owner's zone)
-  negative_check: seen red (2026-12-14, local go test in a copy of the tree with tests/demons/n.api-D40.patch) — day_test.go:78: the hit at 2026-11-15T09:30:00Z is on page 2026-11-15, want 2026-11-14
+  negative_check: seen red (2026-12-14, local go test in a copy of the tree with tests/demons/n.api-D40.patch) — day_test.go:78: the hit at 2026-11-15T09:30:00Z is on page 2026-11-15, want 2026-11-14; in CI red beside its green control in demons run 49253201922 on 3242734 (job 151528209683)
   status: killed
 - D41: DayRange reads a page's date in the owner's zone, where a date whose midnight a clock change skips reads as the day before, so in a zone whose clocks move at midnight the page asked for by that date is the page before it: the day's page and today's show the wrong rows, and a replay hashes one page twice
   kill_test: tests/api/day_test.go TestDayOfIsThePageThatHoldsTheMoment (tests/demons/n.api-D41.patch: DayRange's date parsed in the owner's zone)
-  negative_check: seen red (2026-12-14, local go test in a copy of the tree with tests/demons/n.api-D41.patch; DayRange as v0.1.3 and 7e31c56 have it reads the same) — day_test.go:37: America/Santiago: 2027-09-05 04:00 -03 is put on page 2027-09-05, which runs 2027-09-04 04:00 -04 to 2027-09-05 04:00 -03
+  negative_check: seen red (2026-12-14, local go test in a copy of the tree with tests/demons/n.api-D41.patch; DayRange as v0.1.3 and 7e31c56 have it reads the same) — day_test.go:37: America/Santiago: 2027-09-05 04:00 -03 is put on page 2027-09-05, which runs 2027-09-04 04:00 -04 to 2027-09-05 04:00 -03; in CI red beside its green control in demons run 49253201922 on 3242734 (job 151528209549)
   status: killed
 
 ## clauses

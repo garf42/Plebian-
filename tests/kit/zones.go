@@ -24,6 +24,9 @@ var zones = map[string]string{
 // tzif is a TZif file (RFC 9636) that holds a rule and nothing else: no transition, one
 // local time type that no moment reads, and the rule as its footer, so the rule is the
 // zone's local time in every year.
+// shortcut: Go's time moves such a zone's clocks a day late in the years before 1970 (tzset
+// takes the second of the day by a remainder that is negative there), and glibc reads the
+// file as UTC; give each file a transition at 1970 when a test reads a kit zone before it.
 func tzif(rule string) []byte {
 	head := append([]byte("TZif2"), make([]byte, 39)...) // magic, version, 15 unused, six counts
 	head[39], head[43] = 1, 4                            // one local time type, four bytes of names
@@ -31,9 +34,9 @@ func tzif(rule string) []byte {
 	return append(append(append([]byte{}, block...), block...), "\n"+rule+"\n"...) // the 32-bit block, the 64-bit one, the footer
 }
 
-// Every zone this process loads by name, the server in it and any it starts included, is
-// looked for among the kit's before the host's: ZONEINFO names the kit's directory, and
-// time reads that variable once, at the first zone loaded by name.
+// Every zone this process loads by name, the server in it and any Go process it starts
+// included, is looked for among the kit's before the host's: ZONEINFO names the kit's
+// directory, and Go's time reads that variable once, at the first zone loaded by name.
 func init() {
 	// shortcut: each test process leaves this directory of six small files in the host's
 	// temp directory; lay it once per table when that weighs.
