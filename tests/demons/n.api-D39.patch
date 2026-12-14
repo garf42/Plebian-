@@ -1,0 +1,12 @@
+--- a/server/api/projections.go
++++ b/server/api/projections.go
+@@ -35,8 +35,7 @@ const DayCut = core.PageCut
+ 
+ // DayOf is the page a moment belongs to.
+ func DayOf(t time.Time, loc *time.Location) string {
+-	d, _ := core.PageDay(t, loc)
+-	return d
++	return t.In(loc).Add(-DayCut).Format("2006-01-02") // DEMON n.api D39: four fixed hours back, whatever the zone did that night
+ }
+ 
+ // DayRange is a page's [start, end) in UTC.

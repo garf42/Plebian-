@@ -14,12 +14,14 @@ name: demons
 # n.firmware D12 and n.app_device D9 by app.yml's app job (Flutter, the server under test,
 # the Omi simulator), n.proof D103 and D111 by the same job on its emulator,
 # n.proof D31 by probes.yml's in-use job (MinIO).
-# It runs on a push that changes a patch, this file, or a kill test's own files: the
-# scenarios' Go files and each directory a row names (tests/demons TestKillTestChangeRunsTheDemons).
+# It runs on a push that changes a patch, this file, or anything a kill test is or reads
+# beside the product: all of tests/ (the scenarios, their manifest, scripts and first reds,
+# the kit, the fixtures, each directory a row names) and firmware/, whose build.sh is the
+# firmware job's kill test (tests/demons TestKillTestChangeRunsTheDemons).
 
 on:
   push:
-    paths: ['tests/demons/**', 'tests/acceptance/*.go', 'tests/assemble/**', 'tests/fixtures/s3/**', 'tests/fixtures/speech/**', 'tests/loop/**', 'tests/ops/**', 'tests/store/**', 'tests/underlay/**', '.github/workflows/demons.yml']
+    paths: ['tests/**', 'firmware/**', '.github/workflows/demons.yml']
   workflow_dispatch:
 
 permissions:
@@ -69,6 +71,9 @@ jobs:
           - {demon: n.loop-D134, scenario: TestFailedExchangeAskedAgainOnlyAtAWake, dir: tests/loop}
           - {demon: n.loop-D135, scenario: TestWaiterBehindAFailedMessageIsTold, dir: tests/loop}
           - {demon: n.loop-D136, scenario: TestCutPassingMidTickKeepsTheWindow, dir: tests/loop}
+          - {demon: n.loop-D137, scenario: TestNextLookIsThePagesEndAcrossAZoneChange, dir: tests/loop}
+          - {demon: n.loop-D138, scenario: TestWindowKeepsItsHourAcrossAZoneChange, dir: tests/loop}
+          - {demon: n.api-D39, scenario: TestDayOfIsThePageThatHoldsTheMoment, dir: tests/api}
           - {demon: n.underlay-D20, scenario: TestDecoyLineFromClosedLoops, dir: tests/underlay}
           - {demon: n.ops-D60, scenario: TestA01}
           - {demon: n.proof-D41, scenario: TestA17}

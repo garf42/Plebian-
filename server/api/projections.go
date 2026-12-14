@@ -13,6 +13,7 @@ import (
 
 	"github.com/coder/websocket"
 
+	"plebian/server/core"
 	"plebian/server/store"
 	"plebian/server/underlay"
 )
@@ -30,11 +31,12 @@ func Location(ctx context.Context, s *store.Store) *time.Location {
 }
 
 // DayCut is the hour a page starts (PL-03).
-const DayCut = 4 * time.Hour
+const DayCut = core.PageCut
 
 // DayOf is the page a moment belongs to.
 func DayOf(t time.Time, loc *time.Location) string {
-	return t.In(loc).Add(-DayCut).Format("2006-01-02")
+	d, _ := core.PageDay(t, loc)
+	return d
 }
 
 // DayRange is a page's [start, end) in UTC.
@@ -43,8 +45,8 @@ func DayRange(date string, loc *time.Location) (time.Time, time.Time, error) {
 	if err != nil {
 		return time.Time{}, time.Time{}, err
 	}
-	start := time.Date(d.Year(), d.Month(), d.Day(), 4, 0, 0, 0, loc)
-	end := time.Date(d.Year(), d.Month(), d.Day()+1, 4, 0, 0, 0, loc)
+	start := core.CutOn(d.Year(), d.Month(), d.Day(), loc)
+	end := core.CutOn(d.Year(), d.Month(), d.Day()+1, loc)
 	return start.UTC(), end.UTC(), nil
 }
 

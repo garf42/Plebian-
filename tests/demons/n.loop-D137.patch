@@ -1,0 +1,9 @@
+--- a/server/core/day.go
++++ b/server/core/day.go
+@@ -25,5 +25,5 @@ func PageDay(t time.Time, loc *time.Location) (string, time.Duration) {
+ // moment PageDay named.
+ func PageStart(day string, loc *time.Location) time.Time {
+ 	d, _ := time.ParseInLocation("2006-01-02", day, loc)
+-	return CutOn(d.Year(), d.Month(), d.Day(), loc)
++	return d.Add(PageCut) // DEMON n.loop D137: four fixed hours after the date's midnight, whatever the zone did that night
+ }

@@ -42,21 +42,6 @@ func (l *Loop) loc(ctx context.Context) *time.Location {
 	return time.UTC
 }
 
-// pageDay is the page a time falls on (cut at 4 am) and its offset into that page.
-func pageDay(t time.Time, loc *time.Location) (string, time.Duration) {
-	lt := t.In(loc)
-	cut := time.Date(lt.Year(), lt.Month(), lt.Day(), 4, 0, 0, 0, loc)
-	if lt.Before(cut) {
-		cut = cut.AddDate(0, 0, -1)
-	}
-	return cut.Format("2006-01-02"), lt.Sub(cut)
-}
-
-func dayStart(day string, loc *time.Location) time.Time {
-	d, _ := time.ParseInLocation("2006-01-02", day, loc)
-	return d.Add(4 * time.Hour)
-}
-
 type clockDue struct {
 	step, tool string
 	at         time.Time
@@ -76,7 +61,7 @@ const AnsweredRuns = `(sr.opener='owner'
 // clockNext finds the earliest window the clock will open (or has to open now) for any
 // step the owner asked for twice. Runs of the tools in OwnClock are another clock's.
 func (l *Loop) clockNext(ctx context.Context, now time.Time, loc *time.Location) (clockDue, bool) {
-	today, _ := pageDay(now, loc)
+	today, _ := core.PageDay(now, loc)
 	runs := map[string][]time.Time{}
 	tools := map[string]string{}
 	rows, err := l.S.DB.QueryContext(ctx, `SELECT sr.step, sr.tool, sr.at FROM step_runs sr WHERE `+AnsweredRuns+` ORDER BY sr.at`)
@@ -137,18 +122,18 @@ func windowOfRuns(runs []time.Time, turns []int64, now time.Time, loc *time.Loca
 	if len(runs) == 0 {
 		return clockWindow{}
 	}
-	today, _ := pageDay(now, loc)
+	today, _ := core.PageDay(now, loc)
 	rs := make([]clockRun, len(runs))
 	for i, t := range runs {
-		rs[i].day, rs[i].off = pageDay(t, loc)
+		rs[i].day, rs[i].off = core.PageDay(t, loc)
 		rs[i].t = t
 		if i < len(turns) {
 			rs[i].turn = turns[i]
 		}
 	}
 	kind := byTimeOfDay
-	if dayStart(today, loc).Sub(dayStart(rs[0].day, loc)) >= 14*24*time.Hour {
-		kind = byWeekday // two weekly periods of its own
+	if !core.PageStart(rs[0].day, loc).AddDate(0, 0, 14).After(core.PageStart(today, loc)) {
+		kind = byWeekday // two weekly periods of its own, counted in pages, not hours
 	}
 	w := windows(rs, now, loc, kind, p)
 	if d := windows(rs, now, loc, byDate, p); d.best > w.best {
@@ -183,15 +168,15 @@ type clockWindow struct {
 
 // windows applies the rule of succession to each past run's window of one kind.
 func windows(rs []clockRun, now time.Time, loc *time.Location, kind windowKind, p core.Params) clockWindow {
-	today, _ := pageDay(now, loc)
-	todayStart := dayStart(today, loc)
-	first := dayStart(rs[0].day, loc)
+	today, _ := core.PageDay(now, loc)
+	todayStart := core.PageStart(today, loc)
+	first := core.PageStart(rs[0].day, loc)
 	var out clockWindow
 	for _, c := range rs {
 		if c.day == today {
 			continue
 		}
-		cStart := dayStart(c.day, loc)
+		cStart := core.PageStart(c.day, loc)
 		var periods map[string]bool
 		var n int
 		var w time.Time // this period's window, at the candidate's time
@@ -208,7 +193,7 @@ func windows(rs []clockRun, now time.Time, loc *time.Location, kind windowKind, 
 				}
 			}
 			for _, r := range rs {
-				if kind == byWeekday && dayStart(r.day, loc).Weekday() != cStart.Weekday() {
+				if kind == byWeekday && core.PageStart(r.day, loc).Weekday() != cStart.Weekday() {
 					continue
 				}
 				if diff := r.off - c.off; diff <= width && diff >= -width {
@@ -231,7 +216,7 @@ func windows(rs []clockRun, now time.Time, loc *time.Location, kind windowKind, 
 			// time.Date normalizes it; a 29th–31st habit in a short month opens a day or
 			// three late until the clock knows a month's end.
 			centre := func(y int, m time.Month) time.Time {
-				return time.Date(y, m, cStart.Day(), 4, 0, 0, 0, loc).Add(c.off)
+				return core.CutOn(y, m, cStart.Day(), loc).Add(c.off)
 			}
 			periods = map[string]bool{}
 			for m := time.Date(first.Year(), first.Month(), 1, 0, 0, 0, 0, loc); ; m = m.AddDate(0, 1, 0) {
@@ -258,7 +243,7 @@ func windows(rs []clockRun, now time.Time, loc *time.Location, kind windowKind, 
 					}
 				}
 			}
-			if d, _ := pageDay(cur, loc); d == today {
+			if d, _ := core.PageDay(cur, loc); d == today {
 				w = cur
 			}
 		}
@@ -384,7 +369,7 @@ func (l *Loop) clockTick(ctx context.Context) time.Time {
 // and scheduled from the next (a clock already past the time returned fires at once).
 func (l *Loop) stepTick(ctx context.Context) time.Time {
 	now, loc := l.Clock.Now(), l.loc(ctx)
-	today, _ := pageDay(now, loc)
+	today, _ := core.PageDay(now, loc)
 	d, ok := l.clockNext(ctx, now, loc)
 	if !ok {
 		// Nothing is due on this page day; the next page day can make a window due (a step
@@ -394,7 +379,7 @@ func (l *Loop) stepTick(ctx context.Context) time.Time {
 		if !runs {
 			return time.Time{}
 		}
-		return dayStart(today, loc).AddDate(0, 0, 1)
+		return core.PageStart(today, loc).AddDate(0, 0, 1)
 	}
 	if now.Before(d.at) {
 		return d.at

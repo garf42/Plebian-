@@ -80,6 +80,7 @@ The nav is a slab pill at the top left. Collapsed it shows the wordmark (*plebia
 ## PL-03 · The page
 
 - A page is a day, cut at 4 am, so a late night stays with its day.
+- The cut is 4 am on the owner's clock on the morning the clocks change too: that night's page is 23 or 25 hours long.
 - The day page stacks, top to bottom: its header (the day's name and date over the **ribbon**: the day by the hour, talk as hatched bars and each tap a vivid mark at its minute), the **Entry** (the night's settled lines), the **claims** still waiting on the owner's word, the day's **taps** and its talk **With Plebian** in time order, and a door to the **Heard** day.
 - The heard day sits behind its door and opens as a page of its own. It never mixes into the thread; on the day page heard lines appear only inside its taps.
 

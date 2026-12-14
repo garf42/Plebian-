@@ -271,6 +271,19 @@ func (k *Kit) Requests() [][]byte {
 // called After for a time not yet reached is waiting on the clock.
 func (c *Clock) Waiting() int { c.mu.Lock(); defer c.mu.Unlock(); return len(c.waiters) }
 
+// ZoneChanges is each date of year y on which loc's offset from UTC at noon is not its
+// offset as the day begins: the mornings the zone's clocks were moved.
+func ZoneChanges(loc *time.Location, y int) []time.Time {
+	var out []time.Time
+	for d := time.Date(y, 1, 1, 0, 0, 0, 0, loc); d.Year() == y; d = d.AddDate(0, 0, 1) {
+		_, begins := d.Zone()
+		if _, noon := time.Date(y, d.Month(), d.Day(), 12, 0, 0, 0, loc).Zone(); noon != begins {
+			out = append(out, d)
+		}
+	}
+	return out
+}
+
 // Until waits for ok, polling every 50 ms, and fails the test naming what it waited for
 // once d has passed.
 func Until(t testing.TB, d time.Duration, what string, ok func() bool) {

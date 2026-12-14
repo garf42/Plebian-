@@ -22,6 +22,7 @@ import (
 
 	"plebian/server/clock"
 	"plebian/server/config"
+	"plebian/server/core"
 	"plebian/server/loop"
 	"plebian/server/models"
 	"plebian/server/store"
@@ -852,12 +853,8 @@ func (b *Brief) since(ctx context.Context) string {
 	if z, err := time.LoadLocation(b.S.Setting(ctx, "tz")); err == nil {
 		loc = z
 	}
-	lt := t.In(loc)
-	cut := time.Date(lt.Year(), lt.Month(), lt.Day(), 4, 0, 0, 0, loc)
-	if lt.Before(cut) {
-		cut = cut.AddDate(0, 0, -1)
-	}
-	return cut.Format("2006-01-02")
+	day, _ := core.PageDay(t, loc)
+	return day
 }
 
 // Deploy is the signed deploy: of a ready item (u<n>), or of a candidate named directly.

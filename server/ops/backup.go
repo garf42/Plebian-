@@ -18,6 +18,7 @@ import (
 
 	"plebian/server/clock"
 	"plebian/server/config"
+	"plebian/server/core"
 	"plebian/server/grammar"
 	"plebian/server/store"
 )
@@ -233,7 +234,7 @@ func (b *Backup) Run(ctx context.Context) {
 	for ctx.Err() == nil {
 		loc := b.Loc(ctx)
 		now := b.Clock.Now().In(loc)
-		next := time.Date(now.Year(), now.Month(), now.Day(), 4, 0, 0, 0, loc)
+		next := core.CutOn(now.Year(), now.Month(), now.Day(), loc)
 		if !next.After(now) {
 			next = next.AddDate(0, 0, 1)
 		}
