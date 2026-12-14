@@ -472,6 +472,10 @@ fixtures: the manifest itself; CI history of `first_red`
   kill_test: tests/acceptance A24 gap_unmoved_by_door (with tests/demons/n.loop-D114.patch installed, demons.yml's job for that patch on this scenario must end red)
   negative_check: seen red (2026-12-14, demons run 49222197378 at 12098c2, job 151426176459: control PASS TestA24 7.35s, then with the patch installed the job's own line: the kill test passed with the demon installed) — the scenario as it stood; with a batch of doorSent+1 phone messages and the read waiting for that count, the job's red on the new predicate is the next demons run's to show
   status: open
+- D113: a push that changes a scenario, or another demon's kill test, runs no demon: demons.yml's push paths name the patches and the workflow, not the kill tests the demons run under, so a kill test that stopped biting stays unseen until a patch next changes
+  kill_test: tests/demons/apply_test.go TestKillTestChangeRunsTheDemons
+  negative_check: seen red (2026-12-14, local go test before demons.yml named them) — apply_test.go:146: a push changing a kill test under tests/acceptance/*.go does not run the demons workflow: its push paths are 'tests/demons/**', '.github/workflows/demons.yml'; the same line for tests/assemble, tests/fixtures/s3, tests/fixtures/speech, tests/loop, tests/ops, tests/store and tests/underlay
+  status: killed
 
 ## clauses
 - [BINDING] origin: derived — synthetic speech fixtures are generated with espeak-ng at test time (two distinct voices); the sherpa-onnx 2.0.3 pip wheel's Piper voices failed with no espeak frontend (ledger: L0005) (kill_test: tests/fixtures/speech/speech_test.go TestSpeechFixtureDeterministic)

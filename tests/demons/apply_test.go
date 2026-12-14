@@ -115,3 +115,35 @@ func TestEveryDemonApplies(t *testing.T) {
 		}
 	}
 }
+
+// A push that changes a kill test runs the demons under it: demons.yml's push paths name
+// the scenarios' Go files (tests/acceptance, where a matrix row names no dir; its records,
+// first_red.jsonl among them, run nothing) and every directory a row runs its kill test in,
+// beside the patches and the workflow (n.proof D113). A change to the product alone runs
+// none: its patches must still apply (TestEveryDemonApplies).
+func TestKillTestChangeRunsTheDemons(t *testing.T) {
+	wf, err := os.ReadFile("../../.github/workflows/demons.yml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := regexp.MustCompile(`(?m)^on:\n  push:\n    paths: \[(.*)\]$`).FindSubmatch(wf)
+	if m == nil {
+		t.Fatal("demons.yml's push paths are not one bracketed line under on: push:")
+	}
+	paths := map[string]bool{}
+	for _, p := range strings.Split(string(m[1]), ",") {
+		paths[strings.Trim(strings.TrimSpace(p), "'")] = true
+	}
+	want := map[string]bool{"tests/acceptance/*.go": true}
+	for _, d := range regexp.MustCompile(`\bdir: ([a-z0-9/]+)`).FindAllSubmatch(wf, -1) {
+		want[string(d[1])+"/**"] = true
+	}
+	if len(want) < 2 {
+		t.Fatal("no matrix row names a dir: the pattern reads none")
+	}
+	for p := range want {
+		if !paths[p] {
+			t.Errorf("a push changing a kill test under %s does not run the demons workflow: its push paths are %s", p, m[1])
+		}
+	}
+}

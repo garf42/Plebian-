@@ -1959,3 +1959,7 @@ Decisions taken by default. Reviewed in batch at phase boundaries, never mid-bui
   The clock marks a window opened (clock_opened) and queues its inbound in two writes (stepTick and orderTick, server/loop/clock.go), and the inbound's write is not checked. Found by reading while tracing D136; no failed write shows in any run or journal. Were the second write to fail, the window would stay marked with no turn opened for it that day.
   Assumed: left as built. The store is one connection in one process with a ten-second busy wait (server/store/store.go), so a write failing there is a store failing every other write too. Better form: the mark and the inbound in one transaction. Reversible: yes.
   Blocks: nothing.
+- G349 — node: n.proof — volatility: low — last_reviewed: phase-6
+  The demons workflow runs on a push that changes a patch, the workflow or a kill test's own files (n.proof D113). A push that changes the product alone runs none: its patches must still apply (TestEveryDemonApplies), but a kill test's red under the changed product is not shown again until one of those files changes. The workflow's manual trigger is refused to the build's session (HTTP 403 on its dispatch, 2026-12-14).
+  Assumed: a release cites the newest demons run and says which files differ from its commit. Better form: the demons on every push that changes server/, at about seventy jobs a push. Reversible: yes.
+  Blocks: nothing.
