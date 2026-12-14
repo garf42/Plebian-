@@ -211,7 +211,7 @@ func TestGateKeepsTheAuthorisedPath(t *testing.T) {
 		mu.Lock()
 		progress = append(progress, r.Params.Message)
 		mu.Unlock()
-	}}, &http.Transport{TLSClientConfig: tc})
+	}}, &http.Transport{TLSClientConfig: tc, ResponseHeaderTimeout: within})
 	if res, err := cs.ListTools(context.Background(), nil); err != nil || len(res.Tools) != 1 || res.Tools[0].Name != "message" {
 		t.Fatalf("tools/list over TLS through the gate: %v %v", res, err)
 	}
