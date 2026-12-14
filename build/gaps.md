@@ -1277,6 +1277,7 @@ Decisions taken by default. Reviewed in batch at phase boundaries, never mid-bui
   A rollback lays the kept bin/ and lib/ files back over the root (swapIn(prev, root), server/ops/deploy.go) and leaves any file only the failed candidate carried: A20's broken candidate leaves bin/plebian.real and its run record run/a20-tried, and any release that adds a file leaves it after its own rollback, until uninstall removes the root. A20 reads the root only at the paths it names (the mark and bin/plebian): it never reads lib/, and it sees a new process serving the port from the root's bin/plebian, not that the process is the unit's (a mutant starting the broken candidate a second time before rolling back passed every A20 site; the unit restarts on failure, so a clean run records five starts of the broken candidate). Better approach in one sentence: lay a candidate into a fresh directory and switch one symlink, so a rollback is the old link.
   Assumed: A stray file in bin/ or lib/ is harmless: the unit runs bin/plebian by name and the libraries load by soname. Reversible: yes.
   Blocks: nothing now; a release that ships a library under a new name and then rolls back leaves it on the loader path (LD_LIBRARY_PATH=<root>/lib).
+  Amended (2026-12-14): closed in part: a put-back (server/ops/deploy.go restore) now removes, under each kept path, the files keep did not see (bin/plebian.real, a library only the candidate carried, a half-written .new) and a kept path that was absent at keep (n.ops D74, TestRestoreIsExact). Files outside the kept paths stay: A20's run/a20-tried, and the speech models.
 
 - G228 — node: n.proof — volatility: medium — last_reviewed: phase-5
   A20 reads the box's view of a deploy through ss, readlink, getconf, sha256sum and cat, and its broken candidate's script through cut and /proc/uptime: iproute2, coreutils and libc-bin's getconf on every box A20 runs on, as A01's listeners() already assumes of ss. The pi jobs run A01-A03 only, and A01 there reads processes from /proc itself (n.proof D45).
@@ -1671,6 +1672,7 @@ Decisions taken by default. Reviewed in batch at phase boundaries, never mid-bui
   Assumed: a static header, `Authorization: Bearer <token>`: 32 bytes from crypto/rand, minted by a device-key-signed action, shown once on the phone, stored only as its SHA-256. A request without it gets no HTTP response. Nothing in it expires, so nothing is asked again; revoking ends it. A request with the token but another method than POST is dropped like any other, where the MCP transport would have a server answer 405; better form: let the stateless handler answer a tokened GET. Whether every plan's connector form offers the header field is a first-run check. Reversible: yes (one handler in front of the MCP server).
   Blocks: A25 on n.door; the first-run checks door.reach and door.connect on n.ops.
   Amended (2026-12-13): (a) the app drops the token when the Claude card is closed, Settings is left or a page is pushed over it (n.app D51), but not when the app goes to the background, so the owner can switch to Claude to paste it. (b) Flutter's Clipboard.setData cannot mark a clip sensitive (Android 13+ ClipDescription EXTRA_IS_SENSITIVE), so the system's clipboard preview may show the token after a copy; a copy through a platform channel with that flag would close it. Neither checked on a device.
+  Amended (2026-12-14): the first-run checks are `door.public-443` and `door.connected` (tests/probes/door/first_run_checklist.md).
 
 - G295 — node: n.door — volatility: high — last_reviewed: phase-6
   Claude gives a connector's tool call 240 seconds on claude.ai and the desktop app (support.claude.com, read 2026-12-12); whether progress notifications lengthen it there is not documented, and Duet's own limit is not stated anywhere. An agent exchange is one or more model calls and has no upper bound.
@@ -1686,6 +1688,7 @@ Decisions taken by default. Reviewed in batch at phase boundaries, never mid-bui
   What Claude's "always allow" attaches to, and what resets it, is not documented (research 2026-12-12; one open report says switching a connector off and on in a chat resets it). Whether Duet takes a custom connector from the owner's account and honours that choice is not stated on its page.
   Assumed: the choice is keyed on things the door can hold still: its URL, the server's name and version, the tool's name, schema, description and annotations. All are constants pinned by a golden test (`plebian`, version `1`, one tool `message` taking `text`), never the build's version, so an update, restart or deploy changes none of them. The tool is marked not read-only, not destructive and not open-world, which is what it is. A reset the owner causes in Claude itself (the open report) is outside what a fixed identity can prevent. Reversible: yes.
   Blocks: the first-run checks door.duet and door.update on n.ops.
+  Amended (2026-12-14): the first-run checks are `door.unasked` and `door.allow-survives-update` (tests/probes/door/first_run_checklist.md).
 
 - G298 — node: n.tools — volatility: low — last_reviewed: phase-6
   "The agent has no tool that sends a text or changes anything else outside the box" reaches further than the five parts named: `run` with a network, an MCP client and networked scripts can each change something outside.
@@ -1717,11 +1720,14 @@ Decisions taken by default. Reviewed in batch at phase boundaries, never mid-bui
   A tailnet device key can carry an expiry the tailnet sets; no node can lift its own, and Tailscale's defaults could not be read from here (tailscale.com is refused by this build's network).
   Assumed: the server reads its own key's expiry and the phone node's from the network map; a finite one is shown as a date in Settings and told to the owner once through the notification, and stays open until it is gone. `/setup` has the owner turn expiry off for both devices at first connection (tailnet.expiry). Reversible: yes.
   Blocks: the first-run check tailnet.expiry on n.ops.
+  Amended (2026-12-14): the first-run checks are `tailnet.expiry-off-box` and `tailnet.expiry-off-phone` (tests/probes/tailnet/first_run_checklist.md).
 
 - G304 — node: n.feeds — volatility: high — last_reviewed: phase-6
   Google Messages pairs only through a signed-in Google account now (QR pairing is gone upstream): cookies from a Google sign-in in some browser, then an emoji tapped on the phone. No path needs no browser at all; none needs the agent's. On the owner's box the link was never seen paired: it was installed without the browser, so the sign-in circle opened a view the server refused (L0435), and pushed pages drew blank on v0.0.7 (L0432); the pasted-cookies path was never recorded as tried.
   Assumed: pasted cookies are the connect path; the server re-pairs from saved cookies when the link drops and raises the emoji as a question; dead cookies tell the owner once; every reason the library gives reaches the card as a status. A sign-in inside the app's own web view is not built (whether Google allows it there is unknown). Reversible: yes.
   Blocks: the first-run check texts.land on n.ops.
+  Amended (2026-12-14): as built (server/feeds/texts.go, messages.go, setup.go): the connect path takes pasted cookies as a Cookie header, a JSON object, or a cookie extension's JSON export (an array of name and value), URL-decoded, and names any of the six required cookies missing (400); with no cookies it re-pairs from the saved ones. The link re-pairs from saved cookies once when Google ends the pairing (404 at connect or ping, RevokePairData, GaiaLoggedOut), once at a start that finds it unpaired, and on the owner's request; never on a timer or a stream drop, which keeps both and is tried again (G328). The emoji reaches the card as status `emoji` with the emoji, and the owner once as a question. A re-pair the library refuses is told once and keeps the cookies; cookies Google refuses (bad credentials, a polling 401, no email in the config) are dropped, the pairing kept, the card reads `cookies ended` through restarts, one notification (G329). The card's words follow one rule (G330). A pairing saved takes the link over from the stream it replaces, by a generation under one lock.
+  Amended (2026-12-14): the first-run check is `texts.lands` (tests/probes/texts/first_run_checklist.md).
 
 - G305 — node: n.tools — volatility: low — last_reviewed: phase-6
   With mail gone nothing puts a file out for the agent, and poppler read only mailed PDFs.
@@ -1732,6 +1738,7 @@ Decisions taken by default. Reviewed in batch at phase boundaries, never mid-bui
   What an update does with what a v0.1.3 box holds for the pulled parts.
   Assumed: once at first start, drafts waiting on a tool no band holds are released and never run, and the `mail` and `calendar` secrets are removed; the update removes the browser's directories (they hold a Google session); landed rows, blobs, feeds rows and files already in the outside folder stay; Playwright's system packages stay, as uninstall leaves packages. Stored openers and parts of pulled kinds still parse and render. Reversible: no for the removed secrets and directories (the owner re-enters nothing: no part reads them).
   Blocks: A28 on n.ops.
+  Amended (2026-12-14): as built: the settling runs in the new server (ops.Settle, server/ops/pulled.go) only once `<root>/run/previous` is gone, at the start before the loop runs, else on the watchdog's tick (G332); a start that fails before that finds v0.1.3's drafts waiting, its secrets and its browser as they were. Settling empties the browser directory; `plebian update` removes `<root>/browser` and `<root>/.browser-stage` after the new server answers, and errors there are returned without a put-back. Update keeps bin, lib, config.json, both unit files and firmware under `<root>/run/previous` with kept.json (G331); the speech models are not kept (G227's stray-file reasoning: the unit names them by path; a put-back program reads its own pins at the next update). The commit to put back is the one the running server answers at /v1/version, never one read by running the root's binary as root. A release laid by root is root's. The approved-deploy path (DeployHelper) keeps and puts back bin and lib the same way.
 
 - G307 — node: n.app_device — volatility: high — last_reviewed: phase-6
   What the app's own tailnet node costs the battery, and how much it adds to the APK, is not measured: this build has no phone.
@@ -1838,4 +1845,34 @@ Decisions taken by default. Reviewed in batch at phase boundaries, never mid-bui
 - G327 — node: n.app_device — volatility: low — last_reviewed: phase-6
   The tailnet row's word from the node's state is not specified past conventions' four words. As built (tailnetWord in app/lib/ui/admin.dart): a key expiry not after now reads key expired, first; Running reads joined; Starting or NeedsMachineAuth (waiting on the tailnet admin's approval) reads joining; anything else not joined. The Control field and the join circle show while the word is not joined or key expired.
   Assumed: an expired key is told before the state the node reports, and a node waiting on approval is joining, not to be joined again. Reversible: yes (one function).
+  Blocks: nothing.
+
+- G328 — node: n.feeds — volatility: medium — last_reviewed: phase-6
+  When the texts link re-pairs from saved cookies, and how often. Nothing specifies a count; mautrix-gmessages, the library's own bridge, re-pairs on its own logic.
+  Assumed: one re-pair per drop that Google ends (a 404 at connect or ping, RevokePairData, GaiaLoggedOut), one at a start that finds the link unpaired with cookies saved, and one on each owner request (POST /v1/setup/texts with no cookies); a stream that ends any other way keeps the pairing and is tried again after the backoff. A re-pair the library refuses is told once on the card and by one notification, keeps the cookies, and is not tried again until a start or the owner asks. A re-pair yields to a pairing the owner starts. Reversible: yes (messages.go's again(), texts.go's Run).
+  Blocks: nothing.
+
+- G329 — node: n.feeds — volatility: medium — last_reviewed: phase-6
+  What a re-pair does with cookies Google refuses. mautrix-gmessages keeps them and asks again.
+  Assumed: bad credentials, a polling 401 or a config with no email drop the saved cookies and keep the pairing; the card reads `cookies ended` through restarts and the owner gets one notification, since asking again with the same cookies cannot succeed. Other divergences from mautrix-gmessages kept: a ping each minute rather than twenty, no aggressive reconnect (G175), no HackySetActiveMayFail, no override login, the default transport cloned so the proxy environment holds, GaiaLoggedOut ends the pairing whatever HasOtherGaiaPhone says, a polling 404 stays a temporary listen error. Reversible: yes.
+  Blocks: nothing.
+
+- G330 — node: n.feeds — volatility: low — last_reviewed: phase-6
+  The texts card's words. Conventions give no list for a feed's status.
+  Assumed: fixed words where the link names the state (`emoji`, `cookies ended`); otherwise the library's own words by one rule (why() in messages.go: the innermost error's message, or Google's message in a request error, cut at the first sentence, lowercased, its full stop dropped; an event with no error is its type's name in words); a passing state (the browser or the phone not answering, a listen error) stays until what clears it arrives; a failed ping is shown only from the second in a row (ErrorCount above 1, as mautrix-gmessages does), since one lost ping recovers on its own. Reversible: yes (two functions).
+  Blocks: nothing.
+
+- G331 — node: n.ops — volatility: low — last_reviewed: phase-6
+  Where an update keeps what it may put back, how long it waits, and in what order it restarts.
+  Assumed: `<root>/run/previous`, on the root's filesystem, with kept.json (the paths, the commit) written last, so a record means every file is kept; a later update that finds the record puts it back first and keeps again (an update cut off after its swap); a run/previous with no record (v0.1.3's own deploy rollback leaves one) is discarded. The wait for the new and the put-back server is 60 s, the unit's WatchdogSec. A put-back restarts the runner, then the server. The commit to wait for is what the running server answers at /v1/version; a root with no server answering keeps "" and any answer counts as back. Reversible: yes.
+  Blocks: nothing.
+
+- G332 — node: n.ops — volatility: low — last_reviewed: phase-6
+  When the new server settles what v0.1.3's pulled parts left, given that the keeper removes run/previous only after the start is confirmed.
+  Assumed: at the start, before the loop runs, when run/previous is absent; else on the watchdog's heartbeat tick, a tick the server already has, until it has run once. In the interval an owner's word that repeats a draft of a tool no band holds reaches the loop's own answer for a name outside the band, `no such tool`: the draft settles failed, with its tally and its time-to-answer sample, and nothing runs. Reversible: yes.
+  Blocks: nothing.
+
+- G333 — node: n.ops — volatility: medium — last_reviewed: phase-6
+  First-run ids the node file did not list, and the door's public check.
+  Assumed: `door.texts` (PL-08: a question through the door answered from a real text), `tailnet.battery` (G307) and `box.update-in-place` (the owner's own update over v0.1.3, which A28 stands for in CI) are asked; `omi.away` is retired, not reworded, since ids are never reused; a record whose id no step asks is history. `door.public-443` passes on the door's URL resolving to public IPv4 only and curl's `000`, `Empty reply from server`, exit 52 on both the door's path and the API's without the token. The skill has the agent read Tailscale's pages for HTTPS certificates and Funnel at first run rather than state their steps, and asks the owner what Claude's connector form offers. Whether a tagged box needs its tag in the `funnel` attribute's targets is inferred, stated as what to check. Reversible: yes.
   Blocks: nothing.

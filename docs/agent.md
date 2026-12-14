@@ -116,7 +116,7 @@ Each tool is one line in the tool band (TP-04): a name and what it does. Each st
   - After each backup a restore drill restores it to scratch space, rebuilds every sealed turn from it and replays its newest page against the snapshot sent; System shows the turns, heard rows and page it proved.
   - `plebian backup` runs the same backup and drill now, as the server's account; one backup runs at a time on a root.
 - **The texts link:** Google Messages for web, through libgm in process. Read only: the agent holds no tool that sends a text, and the owner's own sent texts never land.
-  - Connect: the owner pastes the cookies of a Google session signed in to Messages for web in any browser (a JSON object, a Cookie header, or a cURL command copied from that browser's developer tools); the link needs SID, HSID, SSID, APISID, SAPISID on google.com and OSID on messages.google.com, as mautrix-gmessages' Google login takes them (G304).
+  - Connect: the owner pastes the cookies of a Google session signed in to Messages for web in any browser (a JSON object, a cookie extension's JSON export of name and value pairs, a Cookie header, or a cURL command copied from that browser's developer tools; values URL-decoded); the link needs SID, HSID, SSID, APISID, SAPISID on google.com and OSID on messages.google.com, as mautrix-gmessages' Google login takes them (G304).
   - The link signs in with the cookies, finds the phone on the account, and runs the pairing handshake with it; the emoji is derived from that handshake, so only the phone holding the other half offers the same one; the owner taps it on the phone. The link's session (keys, token, cookies, the phone's id) is kept in the secrets file, its refreshed token included.
   - A refreshed token is saved by the libgm goroutine that refreshed it, before libgm goes on, so a refresh under way when the link stops is kept too.
   - A stopped link ends libgm only through its Disconnect, which retires the long poll before closing it, so libgm starts no token refresh on its way down and the token saved last is the one Google holds.
@@ -135,14 +135,14 @@ Each tool is one line in the tool band (TP-04): a name and what it does. Each st
     - Any other dropped stream is tried again after the owner's usual time to answer (the retry window, D19).
   - Reconnect without the owner: when Google ends the pairing and saved cookies exist, the server re-pairs from them once, with libgm's re-pair (the saved cookies and the phone's id, so only that phone is paired; mautrix-gmessages offers it as re-pairing by just tapping the emoji), and raises the emoji as a question code raises, which arrives as the phone's notification.
     - The server's start re-pairs the same way once when the link is unpaired and saved cookies exist.
-    - The owner asks for a re-pair by sending the Texts row with no cookies (`POST /v1/setup/texts` with no `cookies`): it pairs from the saved cookies and phone, with no browser.
+    - The owner asks for a re-pair by sending the Texts row with no cookies (`POST /v1/setup/texts` with no `cookies`, or an empty one): it pairs from the saved cookies and phone, with no browser.
     - A re-pair the library refuses (a wrong tap, the tap's time running out, the phone not answering) puts its reason on the Texts card and is told once, saying the cookies are kept; nothing re-pairs again by itself until the next start or the owner asks.
     - The feed's own re-pair gives way to a pairing the owner started and still waiting.
     - Cookies ended is told once, by notification; the silence watch stays the backstop (G304).
   - A pairing the owner makes takes the link over, as bridgev2's new login disconnects the existing client first: the stream of the pairing it replaces stops before the new pairing is saved, and nothing that stream saves afterwards (its last save, a token it refreshed, a drop it read) is written over the new one.
   - Every failure reason the library gives reaches the Texts card as a status, so a failed link names its cause.
     - Fixed words: connected, last landing and its time, not connected, emoji (with the emoji), cookies ended.
-    - A refused `POST /v1/setup/texts` answers 400 with the card's words for the reason.
+    - A pairing the link refuses before the emoji (pasted cookies refused, saved cookies ended) answers `POST /v1/setup/texts` with 400 and the card's words for the reason; a refusal after the emoji (a wrong tap, the phone's wait ending) reaches the card alone; cookies missing one the link needs, or none saved for a re-pair, answer 400 naming them (`missing cookies: …`).
     - Any other status is the library's own words: a Google error's message when it carries one, else an HTTP error's own text, else the innermost error's text; cut at its first sentence, trailing full stop dropped, lower-case. An event or alert name becomes its words, lower-case (BROWSER_INACTIVE: browser inactive).
     - While the stream is up, a passing state (browser inactive, phone not responding, the long poll failing) shows until its recovery event clears it.
   - Connect takes the active Messages for web session (libgm's SetActiveSession, at every connect and on every BROWSER_ACTIVE); Google keeps one computer active at a time, so a Messages for web tab the owner has open elsewhere goes inactive.
@@ -191,13 +191,18 @@ Each tool is one line in the tool band (TP-04): a name and what it does. Each st
 - Downloads at install:
   - The speech models, by pinned checksums.
   - The release's Omi firmware package, when CI built one (PL-06): Omi's OTA zip, checked by the `.sha256` beside it, and the JSON naming the Omi tag, model and firmware revision it is for and the bootloaders it may go to, under the root's `firmware/`. A release without it leaves none there.
-- **Update from an older store** (G306): done once by code, idempotent, deleting no store row, and only after the new program has started and is serving, so a start that fails leaves the older release's root exactly as it was.
-  - The owner's update is the new release's own `plebian update` run over the installed root. It keeps the program it replaces; when the new server does not come up, it puts that program back and starts it (the deploy's swap and start check, PL-06).
-  - The server does its part as the last step of its start, after its listeners are up. `plebian update` removes directories only after the new server answers with the new version.
+- **Update from an older store** (G306): done once by code, idempotent, deleting no store row, and only after the new program's start is confirmed, so a start that fails leaves the older release's drafts, secrets and browser directory as they were.
+  - The owner's update is the new release's own `plebian update` run over the installed root.
+  - Before laying anything it keeps bin, lib, config.json, both unit files and firmware under `<root>/run/previous`, with a record of the running server's commit (read from its `/v1/version`) written last. The speech models are not kept.
+  - A later update that finds that record (an update cut off after its swap) puts it back first.
+  - When the new server does not answer with the new version within 60 s (the units' watchdog), it lays the kept files back exactly (files they did not hold removed), restarts the tools runner, then the server, and waits for the kept commit to answer (the deploy's swap and start check, PL-06).
+  - Once the new server answers, `plebian update` removes `<root>/run/previous`, then `<root>/browser` and `<root>/.browser-stage`.
+  - The server settles what the pulled parts left once `<root>/run/previous` is gone: at its start, before the loop runs, or else on its watchdog tick.
+  - A release laid by root is root's; nothing in the root is run as root.
   - An older program opens a newer store: migrations are additive, and the store never refuses a schema ahead of its program.
   - Waiting drafts whose tool is in no band are settled `released`, never run.
   - The `mail` and `calendar` secrets are removed from the secrets file.
-  - `plebian update` removes `<root>/browser` and `<root>/.browser-stage` (they hold Google cookies), once the new server answers with the new version.
+  - The browser directory is emptied when the server settles; `plebian update` removes `<root>/browser` and `<root>/.browser-stage` (they hold Google cookies) once the new server answers with the new version.
   - `feeds` rows stay; Feeds health and the silence watch cover only the feeds that land (the Omi, texts).
   - Landed mail and calendar rows, their blobs and their attachment lines stay readable, quotable and lit like any other heard row; originals stay reachable through `/v1/blobs`; the agent opens no attachment.
   - Every stored opener and part kind still parses and renders, so every sealed turn rebuilds byte-exact; lived replay uses the band stored with each turn.

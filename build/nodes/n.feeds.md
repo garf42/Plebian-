@@ -11,18 +11,20 @@ spec: PL-07 (texts, silence watch); AG-06 (the texts link, silence watch, health
 [BINDING] origin: specified
 - out: texts the owner receives, as received (raw bytes kept), each with sender and wall time, handed to the underlay; the texts card's status; questions from the silence watch and the texts link's re-pair
 - the texts link is read only: it holds no send path, no tool the agent holds reaches it, and the owner's own sent texts never land
-- the texts link pairs from the cookies the owner pastes plus an emoji the owner taps on the phone; the app shows the emoji
-- once the link is unpaired and saved cookies exist, it re-pairs from the saved cookies and the phone's id (G304); the emoji reaches the owner once as a question code raises, which arrives as the phone's notification
-- cookies Google refuses, or a re-pair the library refuses, give the texts card one status naming the reason and the owner one notification; the silence watch stays the backstop
-- every failure reason the library gives reaches the texts card as a status
+- the texts link pairs from the cookies the owner pastes (a JSON object, a cookie extension's JSON export, a Cookie header or a cURL command, each value URL-decoded; a paste missing any of SID, HSID, OSID, SSID, APISID, SAPISID is refused naming them) plus an emoji the owner taps on the phone; the texts card carries the emoji while its status is `emoji`
+- a pairing saved takes the link over: the stream of the pairing it replaces stops before the new one is saved, and nothing that stream saves afterwards (its last save, a token it refreshed, a drop it read) is written over it
+- with saved cookies, the link re-pairs from them and the phone's id (G304) once when Google ends the pairing (a 404 at connect or on a ping, RevokePairData, GaiaLoggedOut), once at the server's start when it is unpaired, and when `POST /v1/setup/texts` carries no cookies (none named, or the app's field sent empty); the emoji reaches the owner once as a question code raises, which arrives as the phone's notification; the feed's own re-pair gives way to a pairing the owner started that still waits on its tap; a re-pair refused for any reason but the cookies is told once, says the cookies are kept, and is not tried again by itself
+- cookies Google refuses (bad credentials, the long poll answered 401, a config naming no account; in a stream or in a re-pair) are dropped from the saved session and the pairing is kept: the card reads `cookies ended`, through a restart, the owner gets one notification, and nothing tries those cookies again; the silence watch stays the backstop
+- every failure reason the library gives reaches the texts card as a status: the card's status is one of its fixed words (`not connected`, `emoji`, `connected`, `last landing <time>`, `cookies ended`) or the library's own words by one rule (Google's message, else an HTTP error's text, else the innermost error's; cut at its first sentence, its trailing full stop dropped, lower-case; an event's or alert's name as its words); a state the library reports while the stream is up shows until its recovery event clears it, and a ping that fails once is not shown
+- a pairing the link refuses before the emoji (pasted cookies Google refuses; saved cookies Google has ended, at a re-pair the owner asks for) answers `POST /v1/setup/texts` with 400 and the card's words for the reason; a refusal after the emoji (a wrong tap, the phone's wait ending) reaches the card alone
 - each landing feed's silence watch (the Omi, texts) opens one question when a quiet runs longer than the longest quiet that feed has ever had; no other source is watched, and rows another source landed stay where they are
 - the Feeds cards and health list only the feeds that land
-- a link down for any reason but a sign-out is tried again after the owner's time to answer, the window the models' retry already keeps (AG-02), read from the store's fitted history and the cold start's minute until it holds a fit (G278); no factor of it is taken
+- a stream that ends for any reason but the pairing ended or the cookies refused keeps both and is tried again after the owner's time to answer, the window the models' retry already keeps (AG-02), read from the store's fitted history and the cold start's minute until it holds a fit (G278); no factor of it is taken
 
 ## oracle
 type: relational
 risk: semantic
-fixtures: a fake Google Messages at libgm's own HTTP boundary — config, SignInGaia (with a switch refusing the cookies), RegisterRefresh, AckMessages, a re-pair from saved cookies and the phone's id (with a switch refusing it), an outgoing message injected into the stream, the ReceiveMessages long poll, and the phone's half of the UKEY2 pairing, its answers to ListConversations and ListMessages, and BROWSER_ACTIVE to a session that asks for its updates or on request, with a switch for Google not handing a later long poll what it pushed while none was open, one that holds token refreshes, one that fails the phone's next ListConversations, answering what libgm cannot read or nothing, one that holds the phone's answers to its next ListConversations, each listing the conversations as they stood when asked, and a text the phone keeps but pushes to no session (`tests/fixtures/texts`)
+fixtures: a fake Google Messages at libgm's own HTTP boundary — config, SignInGaia (with a switch refusing the cookies), RegisterRefresh, AckMessages, a re-pair from saved cookies and the phone's id (with a switch refusing it), an outgoing message injected into the stream, the Google session the cookies came from ended (cookies_end; sign_out with web), the phone replaced on the account, the pairing revoked from the phone (RevokePairData) or forgotten by Google (404s), the phone's wait for the tap timing out, GET_UPDATES failed with 400, a user alert, a long poll answered with a status, the ReceiveMessages long poll, and the phone's half of the UKEY2 pairing, its answers to ListConversations and ListMessages, and BROWSER_ACTIVE to a session that asks for its updates or on request, with a switch for Google not handing a later long poll what it pushed while none was open, one that holds token refreshes, one that fails the phone's next ListConversations, answering what libgm cannot read or nothing, one that holds the phone's answers to its next ListConversations, each listing the conversations as they stood when asked, and a text the phone keeps but pushes to no session (`tests/fixtures/texts`)
 
 ## metamorphic relations
 [BINDING] origin: specified
@@ -49,9 +51,9 @@ fixtures: a fake Google Messages at libgm's own HTTP boundary — config, SignIn
   kill_test: tests/feeds/texts_test.go TestTextsStreamBackoff
   negative_check: seen red (2026-12-01, Changed called on every state set) — texts_test.go:280: the feed connected 1359 times in 3s after Google ended the stream
   status: killed
-- D8: Google answering the long poll 401 leaves the link paired, so the card reads connected while no text can land
+- D8: Google answering the long poll 401 is not read as the cookies refused, so the link stays paired-looking and the card reads connected while no text can land
   kill_test: tests/feeds/texts_test.go TestTextsSignedOut
-  negative_check: seen red (2026-12-01, a polling 401 not read as a sign-out) — texts_test.go:243: waited 30s: /control/poll: the link to unpair
+  negative_check: seen red (2026-12-01, a polling 401 not read as a sign-out) — texts_test.go:243: waited 30s: /control/poll: the link to unpair; with the test restored as a polling-401 case reading cookies ended (2026-12-13, local go test, cookiesRefused without its polling-401 clause) — texts_test.go:644: waited 30s: /control/poll: the card to read cookies ended
   status: killed
 - D9: the pairing is saved before the emoji clears, so the card reads the emoji after the link is paired (CI server run 46644560079, arm64)
   kill_test: tests/feeds/texts_test.go TestTextsPairOnShownEmoji
@@ -93,30 +95,30 @@ fixtures: a fake Google Messages at libgm's own HTTP boundary — config, SignIn
   kill_test: tests/feeds/feeds_test.go TestSilenceFromHistory
   negative_check: seen red (2026-12-03, wf/r8k-sleeps, Watch.Run firing at last.Add(longest) without its millisecond) — feeds_test.go:202: history of 5m0s quiets: asked 1 times at a quiet as long as the longest; (firing at last.Add(longest/2)) — the same line; (a second Ask 80 ms after the first) — feeds_test.go:210: history of 5m0s quiets: asked 2 times
   status: killed
-- D33: the link keeps a send path (libgm SendMessage reachable from a route, a tool or a draft), so a text goes out from the box
+- D33: the link keeps a send path (libgm SendMessage reachable from a route, a tool or a draft), so a text goes out from the box; or the check of it reads no file that holds the link, and passes on nothing
   kill_test: tests/feeds/texts_test.go TestTextsReadOnly
-  negative_check: pending
-  status: open
-- D34: an unpaired link with saved cookies waits for the owner to paste cookies again, so texts stop until the owner opens a browser
-  kill_test: tests/feeds/texts_test.go TestTextsRepairFromSavedCookies
-  negative_check: pending
-  status: open
+  negative_check: seen red (2026-12-13, local go test, `_, _ = cli.SendMessage(ctx, nil)` added before ListConversations in server/feeds/messages.go) — texts_test.go:692: ../../server/feeds/messages.go:704:9: the link uses libgm's SendMessage; (the check's scan root set to ../../server/api) — texts_test.go:891: the check read []: not the link
+  status: killed
+- D34: an unpaired link with saved cookies waits for the owner to paste cookies again (no re-pair when Google ends the pairing, none at the server's start, none when the owner asks with no cookies), so texts stop until the owner opens a browser
+  kill_test: tests/feeds/texts_test.go TestTextsRepairFromSavedCookies, TestTextsRepairAgain
+  negative_check: seen red (2026-12-13, local go test, Run's errUnpaired case not calling repair) — texts_test.go:528: waited 30s: the re-pair's emoji on the card and the phone; (Run not re-pairing at start) — texts_test.go:729: waited 30s: the re-pair's emoji on the card and the phone; (Pair with no cookies returning errNoCookies) — texts_test.go:720: the owner's re-pair: 400 "missing cookies: SID, HSID, OSID, SSID, APISID, SAPISID"; (2026-12-14, local go test, the handler reading the app's empty field `{"cookies":""}` as cookies given) — texts_test.go:736: the owner's re-pair: 400 "missing cookies: SID, HSID, OSID, SSID, APISID, SAPISID"
+  status: killed
 - D35: the re-pair pairs a new phone id or drops the saved one (relogin instead of libgm's CopyForRepair), so a re-pair fails once the old pairing is gone or lands under another phone
   kill_test: tests/feeds/texts_test.go TestTextsRepairKeepsPhone
-  negative_check: pending
-  status: open
+  negative_check: seen red (2026-12-13, local go test, Repair passing NewAuthData with the saved cookies only, no DestPhoneID, instead of CopyForRepair) — texts_test.go:556: waited 30s: the re-pair's refusal
+  status: killed
 - D36: the re-pair's emoji is raised on every retry, or never reaches the owner, so the owner gets a notification per attempt or none
   kill_test: tests/feeds/texts_test.go TestTextsRepairAsksOnce
-  negative_check: pending
-  status: open
+  negative_check: seen red (2026-12-13, local go test, Run's unpaired branch calling repair and also waiting on the retry timer) — texts_test.go:580: waited 30s: the refusal on the card
+  status: killed
 - D37: cookies Google refuses are retried at every retry with a notification each time, or leave the card reading connected
   kill_test: tests/feeds/texts_test.go TestTextsDeadCookiesToldOnce
-  negative_check: pending
-  status: open
+  negative_check: seen red (2026-12-13, local go test, endCookies' ad.SetCookies(nil) removed; seen again by the independent review in a copy of the tree, the feed hot-looping) — texts_test.go:606: waited 30s: /control/cookies_end: the owner told
+  status: killed
 - D38: a failure the library names reaches the card as a generic status, so a failed link does not name its cause
   kill_test: tests/feeds/texts_test.go TestTextsFailureReasonOnCard
-  negative_check: pending
-  status: open
+  negative_check: seen red (2026-12-13, local go test, why() returning "failed" for any error; seen again by the independent review in a copy of the tree) — texts_test.go:632: refused cookies: status "failed"
+  status: killed
 - D39: the Feeds cards list a source that lands nothing (mail, calendar), so a card reads a last landing that never moves
   kill_test: tests/feeds/setup_test.go TestCardsTextsOnly
   negative_check: pending
@@ -125,13 +127,46 @@ fixtures: a fake Google Messages at libgm's own HTTP boundary — config, SignIn
   kill_test: tests/feeds/feeds_test.go TestSilenceWatchesLandingFeedsOnly
   negative_check: pending
   status: open
+- D41: a pairing the owner makes while a stream runs is overwritten by that stream's stale session (its last save, unpair, cookies ended, a token it refreshed), so the owner's new pairing is lost and the card asks for cookies the owner just pasted
+  kill_test: tests/feeds/texts_test.go TestTextsPairWhileStreaming
+  negative_check: seen red (2026-12-13, local go test, the stopStream calls removed from the pairing's finish and the generation checks removed from save and amend: the code before the repair) — texts_test.go:776: waited 30s: text b to land
+  status: killed
+- D42: the feed's own re-pair cancels a pairing the owner started that still waits on its tap
+  kill_test: tests/feeds/texts_test.go TestTextsRepairYieldsToOwner
+  negative_check: seen red (2026-12-13, local go test, both of start's checks that give the feed's re-pair way removed) — texts_test.go:754: waited 30s: the phone to derive 🏈
+  status: killed
+- D43: Google's revoke pair event or a 404 at connect leaves the link paired-looking and never re-pairs
+  kill_test: tests/feeds/texts_test.go TestTextsUnpairedByGoogle
+  negative_check: seen red (2026-12-13, local go test) — the revoke subtest, RevokePairData dropped from the unpair case: texts_test.go:804: waited 30s: the re-pair's emoji on the card and the phone; the gone subtest, ended's 404 case removed: texts_test.go:804: waited 30s: the re-pair's emoji on the card and the phone
+  status: killed
+- D44: a single failed ping (the PingFailed libgm raises when SetActiveSession fails at connect, which it never clears) holds the card on an error while texts land
+  kill_test: tests/feeds/texts_test.go TestTextsOneFailedPingNotShown
+  negative_check: seen red (2026-12-13, local go test, the ErrorCount > 1 condition replaced by true) — texts_test.go:836: after one failed ping the card reads "unexpected http 400"
+  status: killed
+- D45: the card shows `pairing` while the handshake runs, a word that is not among its status words, so the app meets a status it was never given
+  kill_test: tests/feeds/texts_test.go TestTextsPairOnShownEmoji
+  negative_check: seen red (2026-12-13, local go test, m.set("pairing", "") restored at the top of start) — texts_test.go:195: the card moved through ["pairing" "emoji" "connected"]
+  status: killed
+- D46: unpair or cookies ended writes the running client's AuthData while libgm's long-poll goroutine reads it (a data race; a token refreshed after the clear is written back into the cleared session)
+  kill_test: go test -race of tests/feeds/texts_test.go TestTextsDeadCookiesToldOnce
+  negative_check: seen red (2026-12-13, local go test -race, unpair calling cli.AuthData.ClearPairing() on the running client: the code before the repair; the review saw it in 2 of 4 runs) — WARNING: DATA RACE ... refreshAuthToken client.go:528 vs ClearPairing client.go:78 via unpair; testing.go:1867: race detected during execution of test; the repaired code ran clean under -race over two runs of every TestTexts test; no CI job runs -race, so nothing holds it there
+  status: open
+- D47: `POST /v1/setup/texts` takes a paste missing a cookie the sign-in requires on to Google, which refuses it with no word of which, or answers a refused pairing with the library's raw error (a sentence and a URL) instead of the card's words
+  kill_test: tests/feeds/texts_test.go TestTextsSetupNamesMissingCookies
+  negative_check: seen red (2026-12-13, local go test, the missing-cookies check disabled) — texts_test.go:715: cookies without OSID: 400 "failed to prepare gaia pairing: HTTP 401: 16: Request had invalid authentication credentials...; (the 400 answering err.Error() instead of why(err)) — texts_test.go:918: refused cookies: 400 "failed to prepare gaia pairing: HTTP 401: 16: Request had invalid authentication credentials..."; the card reads "request had invalid authentication credentials"; (2026-12-14, local go test, errCookiesEnded worded "the cookies ended") — texts_test.go:940: a re-pair over ended cookies: 400 "the cookies ended"; the card reads "cookies ended"
+  status: killed
+- D48: the pasted cookies are read in one form only, so a cookie extension's JSON export (an array of name and value) gives no cookies, or a URL-encoded value is sent as pasted
+  kill_test: tests/feeds/texts_test.go TestCookieMap
+  negative_check: seen red (2026-12-13, local go test, url.PathUnescape's result ignored) — texts_test.go:768: "SID=a; HSID=%62; NID=x" → map[HSID:%62 SID:a]; (cookieJSON's array branch disabled) — texts_test.go:973: [{"name":"SID","value":"a","domain":".google.com"},...] → map[]
+  status: killed
 
 ## clauses
 - [ADVISORY] origin: derived — libgm's long-poll reader (longpoll.go readLongPoll) parses each read, or reads it accumulates, as one JSON value; two payloads in one read never parse and the stream stalls until it times out. The link re-frames the stream one payload per read (server/feeds/messages.go payloads). Kill test: TestTextsBurst
 - [ADVISORY] origin: derived — Google Messages stamps a message in microseconds (gmproto.Message.Timestamp; the bridge reads it with time.UnixMicro); a text lands at that stamp. Kill test: TestTextsLand
 - [ADVISORY] origin: derived — only texts the owner receives land (status 100–199, as the bridge splits incoming from outgoing); the owner's own sends and tombstones do not. Kill test: TestTextsLand
 - [ADVISORY] origin: derived — the link's session (libgm AuthData: request keys, refresh key, Tachyon token, devices, cookies) lives in the secrets file under `texts` and is rewritten on every token refresh. Kill test: TestTextsRefreshKept
-- [ADVISORY] origin: derived — the link reads a sign-out as the bridge does (handlegmessages.go invalidateSessionIfCredentialError): the pairing gone (404), bad credentials, or the long poll answered 401; any other fatal long-poll error keeps the pairing and the feed tries again after the owner's time to answer. Kill tests: TestTextsSignedOut, TestTextsStreamBackoff
+- [ADVISORY] origin: derived — the link reads Google's answers as the bridge does (handlegmessages.go invalidateSessionIfCredentialError): the pairing gone (a 404 at connect or on a ping, RevokePairData, GaiaLoggedOut) drops the pairing, keeps the cookies and re-pairs; bad credentials, a polling 401 or a config with no email drop the cookies and keep the pairing (the card reads cookies ended); any other fatal long-poll error keeps both and is retried after the owner's time to answer. Kill tests: TestTextsSignedOut, TestTextsUnpairedByGoogle, TestTextsDeadCookiesToldOnce, TestTextsStreamBackoff
+- [ADVISORY] origin: derived — a pairing that finishes takes the link over, as bridgev2's NewLogin disconnects the existing client before the new login replaces it (userlogin.go): it stops the running stream and waits for it before its session is saved; a generation of the saved session, moved on under the save lock by every pairing saved and every drop of the pairing or the cookies, lets a stream save only while the generation it started from holds; unpair and cookies ended change the saved session, never the running client's AuthData, which libgm's goroutines still read. Kill tests: TestTextsPairWhileStreaming, TestTextsRepairYieldsToOwner; go test -race TestTextsDeadCookiesToldOnce (D46, no CI job)
 - [ADVISORY] origin: derived — the link calls Changed only when its state changes; the feed is woken by a pairing's end or a sign-out, never by its own reconnect. Kill test: TestTextsStreamBackoff
 - [ADVISORY] origin: derived — probe: libgm v0.2611.0 itself pairs and receives against the fake at its HTTP boundary (tests/fixtures/texts TestLibgmPairReceiveSend); Google and the phone are checked at first run (tests/probes/texts/first_run_checklist.md)
 - [ADVISORY] origin: derived — the link connects libgm on a context the stream's end does not cancel, so the stream ends libgm only through Disconnect, which retires the long poll's listen id before closing it: libgm's loop (longpoll.go doLongPoll) never goes round once more to refresh the token after the link's last save. A refreshed token is saved in libgm's event handler, by the goroutine that refreshed it (refreshAuthToken, client.go), so one in flight or queued at the stop is kept while the process lives. Kill tests: TestTextsRefreshKept, TestTextsRefreshInFlight
@@ -143,4 +178,7 @@ fixtures: a fake Google Messages at libgm's own HTTP boundary — config, SignIn
 ## open gaps
 - G006 — unofficial texts protocol
 - G304 — texts connect by pasted cookies and reconnect by re-pairing from the saved cookies
+- G328 — one re-pair per drop and one at start, a refused re-pair told once and not retried
+- G329 — a re-pair's dead cookies dropped (a divergence from mautrix-gmessages)
+- G330 — the texts card's wording rule, and a failed ping shown only from the second
 - G278 — the owner's time to answer is not fitted: the stop window, leads, the retry window and the feeds' pacing use the cold start's minute

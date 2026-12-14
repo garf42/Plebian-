@@ -9,6 +9,7 @@ spec: PL-01 … PL-08, PL-10 (what each screen reads and writes); AG-05 (owner c
 - in: n.app — owner messages, audio frames and offline files, taps and notes, signed admin actions (approve, skip, deploy, the door's open and close)
 - in: n.audio — speech seconds per minute as audio arrives; each offline file's sha256 once it is durable in the blob store
 - in: n.door — the door's handler for its listener; the door's status and URL for its card; the token minted on `open`, answered once
+- in: n.feeds — the texts card (its status, its emoji while the status is `emoji`) and the answer to `POST /v1/setup/texts` (an emoji, or the reason it refused)
 
 ## guarantee
 [BINDING] origin: specified
@@ -18,6 +19,7 @@ spec: PL-01 … PL-08, PL-10 (what each screen reads and writes); AG-05 (owner c
 - an unpaired client receives nothing and changes nothing, but for two acts: reading the version endpoint (the commit and version the server was built from, nothing of the store) and redeeming a one-time pairing code that is still good, which registers its device key and returns its token (A02); a code is good once
 - admin actions (approve, skip, deploy, the door's open and close) require a signature from a paired device's key over the body; a bearer token alone is refused; the door's act is named in its body, `POST /v1/admin/door` `{"door": "open" | "close", "nonce", "at"}`; `open` answers `{url, token}` once; a door's token authenticates on no route of the API
 - `GET /v1/setup` lists the cards the server has: the door's card carries its status and URL, never its token; no card for mail, calendar, search or the browser; a route the server lacks (a setup card's or a page's an older app calls) answers as any unknown route does; new event fields are additive (G314)
+- `POST /v1/setup/texts` takes the owner's pasted cookies (a Cookie header, a cURL command, a JSON object or a cookie extension's export) and answers the emoji to tap; with no cookies (none named, or an empty string, as the app's field sends) it re-pairs from the saved ones; cookies missing a required one, or none saved for a re-pair, answer 400 naming them; a pairing the link refuses before the emoji answers 400 with the card's words for the reason; the texts card in `GET /v1/setup` carries n.feeds's status, and the emoji only while that status is `emoji`; each change is a `setup` event carrying what the card carries
 - the `message` event and the thread and day-page rows of a door message carry `via: "door"`
 - the door's certificate: the server asks tsnet for the Funnel name's certificate pair itself (`LocalClient.CertPair`) on a tick it already keeps, since a Funnel-only listener gets no background renewal at the pinned version; a renewal that fails is a status on the door's card and one notification (G302)
 - tailnet keys: the server reads its own node's key expiry and the paired phone node's from the netmap; a finite expiry is shown as a date in Settings and raised once through the notification, and stays open until the expiry is gone (G303)
