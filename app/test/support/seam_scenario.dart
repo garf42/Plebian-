@@ -96,9 +96,12 @@ class A27Seen {
   /// The box's tailnet ip:port, as the pairing link names it.
   String? box;
 
-  /// A plain socket from the emulator's OS to [box]: true connected, false refused or timed
-  /// out ([osSaid] says how); null when never tried.
-  bool? osConnected;
+  /// A plain GET of the version at [box] from the emulator's OS, over a socket of its own (no
+  /// choke point): tried, the commit it answered (null when nothing answered as a box), and
+  /// what it said. A connect alone proves nothing: on a host whose outbound connections a
+  /// proxy takes over, a dial to any address connects.
+  bool osTried = false;
+  Object? osCommit;
   String? osSaid;
 
   /// What the login URL answered when the join opened it, as a browser would.
@@ -117,9 +120,9 @@ class A27Seen {
 }
 
 /// A27's app half: each step of the story is a check of its own, every one through the
-/// node at the address the pairing link names, and the prohibition, no OS route to the box,
-/// holds only with the box reached through the node (n.proof D103). [commit] is the commit
-/// under test.
+/// node at the address the pairing link names, and the prohibition, nothing at that address
+/// answering as the box from the emulator's OS, holds only with the box reached through the
+/// node (n.proof D103). [commit] is the commit under test.
 void a27OwnNode(A27Seen s, String commit, SeamChecks check) {
   check('A27', 'app_joined_by_itself', s.browsed == HttpStatus.ok && s.running && s.joinedDrawn,
       'the login URL answered ${s.browsed}; the node running ${s.running}; the Pair page shows it joined ${s.joinedDrawn}');
@@ -132,8 +135,8 @@ void a27OwnNode(A27Seen s, String commit, SeamChecks check) {
   check('A27', 'app_reply_drawn', s.paired && through && s.replied && s.drawn,
       'through the node ($through, paired ${s.paired}) the agent replied ${s.replied}, drawn ${s.drawn}');
   check('A27', 'app_heard_row_landed', s.paired && through && s.heard > 0, 'through the node ($through, paired ${s.paired}) ${s.heard} heard rows landed');
-  check('A27', 'app_no_os_route', s.paired && through && s.osConnected == false,
-      "with the box reached through the node ($through, paired ${s.paired}), a plain socket from the emulator's OS to ${s.box}: ${s.osSaid ?? 'never tried'}");
+  check('A27', 'app_no_os_route', s.paired && through && s.commit != null && s.osTried && s.osCommit != s.commit,
+      "with the box reached through the node ($through, paired ${s.paired}) answering commit ${s.commit}, a plain GET at ${s.box} from the emulator's OS (tried ${s.osTried}) answered commit ${s.osCommit}: ${s.osSaid}");
 }
 
 /// The Omi's button characteristic (omi_protocol.dart).

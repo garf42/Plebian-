@@ -17,7 +17,7 @@ const seamStamps = <String, String>{
   'A27 app_heard_row_landed': '532c47fe191b',
   'A27 app_joined_by_itself': 'c464bbcd6fe7',
   'A27 app_network_reaches_node': '0627c97a3a9f',
-  'A27 app_no_os_route': '85ebd3769dfd',
+  'A27 app_no_os_route': '020e31aeded9',
   'A27 app_paired_through_node': '6cd8bd84422b',
   'A27 app_reply_drawn': '1c5fbd2f372c',
   'A27 app_server_is_commit': '0524318fcd75',

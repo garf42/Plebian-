@@ -2,8 +2,8 @@
 // tailnet node, with no Tailscale app and no OS route to the box. tests/seams/tailnet.sh sets
 // up the test tailnet (app/tailnet/cmd/testnet, logins required, a GET of the login URL signs
 // a node in), the server under test joined to it through its own tsnet, a pairing link with
-// the box's tailnet address, and the Omi simulator. The test tries a plain socket from the
-// emulator's OS to the box, joins through the Pair page's join circle (the login URL opened
+// the box's tailnet address, and the Omi simulator. The test tries a plain GET from the
+// emulator's OS at the box's address, joins through the Pair page's join circle (the login URL opened
 // as a browser would), pairs, and runs the skeleton's story: a message and its reply, and the
 // Omi's audio landing as a heard row. What it saw is checked by a27OwnNode
 // (test/support/seam_scenario.dart): each step a stamped RESULT line under A27, so
@@ -12,6 +12,8 @@
 //   --dart-define=TAILNET_BOX=<the box's tailnet ip:port> --dart-define=TAILNET_PAIR_CODE=CODE
 //   --dart-define=TAILNET_OMI_SIM=http://10.0.2.2:PORT --dart-define=TAILNET_MODEL=URL
 //   --dart-define=TAILNET_MODEL_KEY=KEY --dart-define=PLEBIAN_COMMIT=SHA
+import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -67,13 +69,26 @@ void main() {
     final p = await PhoneNode.install(vault, view: browse);
     final node = p.node; // null where the APK carries no tailnet library for this ABI
 
-    // A plain socket from the emulator's OS to the box's tailnet address.
+    // A plain GET of the version at the box's tailnet address from the emulator's OS, on a
+    // socket of its own: the choke point (HttpOverrides) holds HttpClient alone.
     final b = Uri.parse('http://$box');
+    s.osTried = true;
     try {
-      (await Socket.connect(b.host, b.port, timeout: joinWait)).destroy();
-      s.osConnected = true;
+      final so = await Socket.connect(b.host, b.port, timeout: joinWait);
+      so.write('GET /v1/version HTTP/1.0\r\nHost: $box\r\n\r\n');
+      final answer = await utf8.decoder.bind(so).join().timeout(joinWait);
+      so.destroy();
+      final at = answer.indexOf('\r\n\r\n');
+      s.osSaid = answer.split('\r\n').first;
+      try {
+        final j = at < 0 ? null : jsonDecode(answer.substring(at + 4));
+        if (j is Map) s.osCommit = j['commit'];
+      } on FormatException {
+        // not a box's answer
+      }
     } on SocketException catch (e) {
-      s.osConnected = false;
+      s.osSaid = '$e';
+    } on TimeoutException catch (e) {
       s.osSaid = '$e';
     }
 
