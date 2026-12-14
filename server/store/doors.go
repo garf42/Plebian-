@@ -39,13 +39,38 @@ func (s *Store) OpenDoor(ctx context.Context, tokenHash []byte, byDevice, at str
 	if _, err := tx.ExecContext(ctx, `INSERT INTO doors(id, token_hash, made_at, by_device) VALUES(?,?,?,?)`, id, tokenHash, at, byDevice); err != nil {
 		return "", err
 	}
-	return id, tx.Commit()
+	if err := tx.Commit(); err != nil {
+		return "", err
+	}
+	s.revoke()
+	return id, nil
 }
 
 // CloseDoor revokes the unrevoked door; with none open it changes nothing.
 func (s *Store) CloseDoor(ctx context.Context, at string) error {
-	_, err := s.DB.ExecContext(ctx, `UPDATE doors SET revoked_at=? WHERE revoked_at IS NULL`, at)
-	return err
+	if _, err := s.DB.ExecContext(ctx, `UPDATE doors SET revoked_at=? WHERE revoked_at IS NULL`, at); err != nil {
+		return err
+	}
+	s.revoke()
+	return nil
+}
+
+// OnRevoke has f called after every write that revokes a door, whoever makes it (OpenDoor,
+// CloseDoor), once that write is committed and before the write's call returns: what a
+// revoked door was let do ends at its revoke (n.door's connections, Door.Serve).
+func (s *Store) OnRevoke(f func()) {
+	s.revokeMu.Lock()
+	defer s.revokeMu.Unlock()
+	s.revoked = append(s.revoked, f)
+}
+
+func (s *Store) revoke() {
+	s.revokeMu.Lock()
+	fs := s.revoked
+	s.revokeMu.Unlock()
+	for _, f := range fs {
+		f()
+	}
 }
 
 // DoorByToken is the unrevoked door whose token's SHA-256 is tokenHash. It reads the

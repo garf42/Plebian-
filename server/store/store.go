@@ -39,6 +39,9 @@ type Store struct {
 	turnCache sync.Map
 	// Cache, set by the store itself, drops rebuilt turns after a respelling.
 	Cache func()
+	// revokeMu guards revoked, the calls every door revoke makes after its write (OnRevoke).
+	revokeMu sync.Mutex
+	revoked  []func()
 }
 
 // Open opens or creates the store file with mode 0600 and applies migrations.

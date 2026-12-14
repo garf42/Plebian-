@@ -33,7 +33,15 @@ func (d *Door) Serve(ln net.Listener, head time.Duration) io.Closer {
 // gate is the door's listener as net/http sees it: a connection reaches net/http only once
 // its first request is one the door serves (admits), so nothing net/http would answer by
 // itself (400, 417, 431, 501, 505, the 400 to plaintext on TLS) reaches a client the owner
-// has not authorised. A connection refused is closed with nothing written.
+// has not authorised. A connection refused is closed with no HTTP byte written. Over TLS,
+// crypto/tls writes before any request is read: its handshake (the certificate) to whoever
+// connects, and an alert on most failed handshakes; plaintext on a TLS listener gets
+// nothing.
+//
+// Every connection accepted is held by the door from its accept to its close, the gate's
+// check included (Door.hold), so a revoke closes every connection a door no longer open
+// admitted, and one still being checked, whatever the order of the check and the revoke
+// (Door.revoked).
 type gate struct {
 	net.Listener
 	d      *Door
@@ -58,7 +66,7 @@ func (g *gate) run() {
 				return
 			}
 		}
-		go g.check(c)
+		go g.check(g.d.hold(c))
 	}
 }
 
@@ -75,41 +83,106 @@ func (g *gate) Accept() (net.Conn, error) {
 
 func (g *gate) Close() error { g.cancel(); return g.Listener.Close() }
 
-// check reads c's first request head under the head bound, its bytes bounded by net/http's
+// check reads h's first request head under the head bound, its bytes bounded by net/http's
 // own default (http.DefaultMaxHeaderBytes), with net/http's own reader, which writes
 // nothing; the first read of a TLS connection is its handshake, so a failed handshake is a
-// head that did not come. c is handed on, replaying every byte read, only when the door
-// serves that request; otherwise it is closed. A connection still being checked when the
-// gate closes is closed then.
-func (g *gate) check(c net.Conn) {
-	stop := context.AfterFunc(g.ctx, func() { c.Close() })
+// head that did not come. h is handed on, replaying every byte read, only when the door
+// serves that request and the door it was admitted under still holds it (a revoke since has
+// closed it); otherwise it is closed. A connection still being checked when the gate closes
+// is closed then.
+func (g *gate) check(h *held) {
+	stop := context.AfterFunc(g.ctx, func() { h.Close() })
 	var read bytes.Buffer
-	c.SetReadDeadline(time.Now().Add(g.head))
-	r, err := http.ReadRequest(bufio.NewReader(io.TeeReader(io.LimitReader(c, http.DefaultMaxHeaderBytes), &read)))
-	if err != nil || !g.d.admits(r) || c.SetReadDeadline(time.Time{}) != nil || !stop() {
-		c.Close()
+	h.Conn.SetReadDeadline(time.Now().Add(g.head))
+	r, err := http.ReadRequest(bufio.NewReader(io.TeeReader(io.LimitReader(h.Conn, http.DefaultMaxHeaderBytes), &read)))
+	if err != nil {
+		h.Close()
 		return
 	}
+	door, ok := g.d.admits(r)
+	if !ok || h.Conn.SetReadDeadline(time.Time{}) != nil || !stop() || !g.d.admit(h, door) {
+		h.Close()
+		return
+	}
+	h.r = io.MultiReader(&read, h.Conn)
 	select {
-	case g.conns <- &replay{Conn: c, r: io.MultiReader(&read, c)}:
+	case g.conns <- h:
 	case <-g.ctx.Done():
-		c.Close()
+		h.Close()
 	}
 }
 
-// replay is a connection whose reads give the bytes the gate read, then the connection's own.
-type replay struct {
+// hold puts c among the door's connections, admitted under no door yet.
+func (d *Door) hold(c net.Conn) *held {
+	h := &held{Conn: c, d: d}
+	d.mu.Lock()
+	d.held[h] = ""
+	d.mu.Unlock()
+	return h
+}
+
+// admit marks h admitted under door, and reports whether h is still held: a revoke between
+// the gate's read of the store and this has closed it.
+func (d *Door) admit(h *held, door string) bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if _, ok := d.held[h]; !ok {
+		return false
+	}
+	d.held[h] = door
+	return true
+}
+
+// revoked runs after every write that revokes a door (store.OnRevoke), before that write's
+// call returns: every held connection not admitted under the door open now is closed, its
+// transport shut under it with nothing written (no TLS close_notify either), so a later
+// request on it, malformed or not, reaches no HTTP server. A connection still being checked
+// is closed too: the door open after a revoke is one whose token its open has not handed out
+// yet, so none being checked carries it. An exchange in flight on a connection so closed is
+// cut as for a client that hangs up: its turn seals and its reply is in the thread.
+func (d *Door) revoked() {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	open, _ := d.S.UnrevokedDoor(context.Background())
+	for h, door := range d.held {
+		if door == "" || door != open {
+			delete(d.held, h)
+			h.shut()
+		}
+	}
+}
+
+// held is a connection the door holds: its reads give the bytes the gate read (r, set before
+// the gate hands it on), then the connection's own; its Close lets the door go of it.
+type held struct {
 	net.Conn
+	d *Door
 	r io.Reader
 }
 
-func (c *replay) Read(p []byte) (int, error) { return c.r.Read(p) }
+func (h *held) Read(p []byte) (int, error) { return h.r.Read(p) }
+
+func (h *held) Close() error {
+	h.d.mu.Lock()
+	delete(h.d.held, h)
+	h.d.mu.Unlock()
+	return h.Conn.Close()
+}
+
+// shut closes the transport under h: a TLS connection's own, so nothing more is written.
+func (h *held) shut() {
+	c := h.Conn
+	if t, ok := c.(interface{ NetConn() net.Conn }); ok {
+		c = t.NetConn()
+	}
+	c.Close()
+}
 
 // CloseWrite is the connection's own, as net/http uses it before closing after an answer
 // (a TCP FIN, or TLS's close_notify), so a connection through the gate closes as it would
 // without it.
-func (c *replay) CloseWrite() error {
-	if cw, ok := c.Conn.(interface{ CloseWrite() error }); ok {
+func (h *held) CloseWrite() error {
+	if cw, ok := h.Conn.(interface{ CloseWrite() error }); ok {
 		return cw.CloseWrite()
 	}
 	return nil
