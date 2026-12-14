@@ -154,3 +154,63 @@ func TestEntryLinesHeldWhoeverWrote(t *testing.T) {
 		}
 	}
 }
+
+// TP-09, TP-01, n.store: every held line carries its entry's turn, which bounds the owner
+// messages that can retrace it, whoever wrote it: migration 20's backfill of the entries
+// before it (an entry stamped at no turn takes 0, before every turn), and the lines given
+// at open to an entry an older program wrote after a rollback.
+func TestEntryLinesCarryTheirTurn(t *testing.T) {
+	ctx := context.Background()
+	path, blobs := filepath.Join(t.TempDir(), "store.db"), DirBlobs{Dir: t.TempDir()}
+	s, err := Open(path, blobs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	at := "2026-12-13T10:00:00Z"
+	want := map[string]int64{}
+	for _, e := range []struct {
+		turn int64
+		text string
+	}{{3, "the culvert held"}, {7, "pump two restarted"}, {0, "the hens are in"}} {
+		id, _ := s.Emit(ctx, at, "entry", []map[string]string{{"text": e.text}}, e.turn)
+		want[fmt.Sprintf("%d.0", id)] = e.turn
+	}
+	// The store as migration 19 left it, the entries in its events: migration 20 backfills.
+	for _, q := range []string{`DROP TRIGGER owner_messages_door_open`, `DROP INDEX owner_messages_turn`, `DROP TABLE entry_lines`, `DELETE FROM schema_version WHERE v >= 20`} {
+		if _, err := s.DB.Exec(q); err != nil {
+			t.Fatalf("%s: %v", q, err)
+		}
+	}
+	s.Close()
+	turns := func() map[string]int64 {
+		s, err := Open(path, blobs)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer s.Close()
+		out := map[string]int64{}
+		rs, _ := s.DB.Query(`SELECT id, COALESCE(turn, -1) FROM entry_lines`)
+		defer rs.Close()
+		for rs.Next() {
+			var id string
+			var turn int64
+			rs.Scan(&id, &turn)
+			out[id] = turn
+		}
+		return out
+	}
+	if got := turns(); !maps.Equal(got, want) {
+		t.Fatalf("after migration 20 the entry lines (id: turn, -1 none) %v, want %v", got, want)
+	}
+	// What an older program writes after a rollback: the entry event alone.
+	s, err = Open(path, blobs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id, _ := s.Emit(ctx, at, "entry", []map[string]string{{"text": "the gate was left open"}, {"text": "the north field is cut"}}, 9)
+	want[fmt.Sprintf("%d.0", id)], want[fmt.Sprintf("%d.1", id)] = 9, 9
+	s.Close()
+	if got := turns(); !maps.Equal(got, want) {
+		t.Fatalf("after an older program's entry the entry lines (id: turn, -1 none) %v, want %v", got, want)
+	}
+}

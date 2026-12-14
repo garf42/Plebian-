@@ -16,15 +16,19 @@ import (
 // Retraces is the share of old's information that later retraces in labels it holds, as
 // covering measures it (TP-01 L): a lone shared word is not a retrace.
 func (r *R) Retraces(ctx context.Context, old, later []byte) float64 {
-	ids, err := r.G.Segment(ctx, later)
-	if err != nil {
-		return 0
-	}
+	return r.Retracer(ctx, later)(old)
+}
+
+// Retracer is Retraces of later's words with later segmented once, for one message read
+// against several earlier texts.
+func (r *R) Retracer(ctx context.Context, later []byte) func(old []byte) float64 {
 	labels := map[int64]float64{}
-	for _, id := range ids {
-		r.G.Tree(id, func(s int64, _ bool) { labels[s] = 1 })
+	if ids, err := r.G.Segment(ctx, later); err == nil {
+		for _, id := range ids {
+			r.G.Tree(id, func(s int64, _ bool) { labels[s] = 1 })
+		}
 	}
-	return r.retraced(ctx, old, labels)
+	return func(old []byte) float64 { return r.retraced(ctx, old, labels) }
 }
 
 // Follow is a step that came next in past exchanges where the owner said what the cue

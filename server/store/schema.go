@@ -294,11 +294,14 @@ CREATE INDEX owner_messages_taking ON owner_messages(turn) WHERE ended IS NULL;`
 	// 20: the night's entry lines (TP-09, Plebian bindings): each line held until an owner
 	// message, from the phone or through the door, quotes it or retraces it as a reply
 	// retraces a question (TP-07); settled_turn is the turn whose owner words settled it.
-	// The lines still held come off their own index, so an owner message reads those alone.
-	// id is the line's id on the page: "<entry event id>.<index>".
-	`CREATE TABLE entry_lines(id TEXT PRIMARY KEY, text TEXT NOT NULL, settled_turn INTEGER);
-CREATE INDEX entry_lines_held ON entry_lines(id) WHERE settled_turn IS NULL;
-INSERT INTO entry_lines(id, text) SELECT e.id || '.' || j.key, json_extract(j.value, '$.text') FROM events e, json_each(e.body) j
+	// id is the line's id on the page: "<entry event id>.<index>"; turn is its entry
+	// event's (0 for one stamped at no turn), so the lines a message can retrace, those of
+	// the entries laid within a sleep pass's span of turns before it and of the newest
+	// entry however old (TP-01's reach), come off the (turn) index, as does the newest
+	// entry's turn: an owner message reads those alone, however many lines are held.
+	`CREATE TABLE entry_lines(id TEXT PRIMARY KEY, text TEXT NOT NULL, settled_turn INTEGER, turn INTEGER NOT NULL);
+CREATE INDEX entry_lines_turn ON entry_lines(turn);
+INSERT INTO entry_lines(id, text, turn) SELECT e.id || '.' || j.key, json_extract(j.value, '$.text'), COALESCE(e.turn, 0) FROM events e, json_each(e.body) j
   WHERE e.type='entry' AND json_valid(e.body) AND json_type(e.body)='array' AND json_extract(j.value, '$.text') IS NOT NULL;
 UPDATE entry_lines SET settled_turn=(SELECT COALESCE(MIN(o.turn), 0) FROM owner_messages o WHERE o.quote != '' AND json_extract(o.quote, '$.kind')='line' AND json_extract(o.quote, '$.id')=entry_lines.id)
   WHERE EXISTS (SELECT 1 FROM owner_messages o WHERE o.quote != '' AND json_extract(o.quote, '$.kind')='line' AND json_extract(o.quote, '$.id')=entry_lines.id);`,
@@ -318,13 +321,14 @@ CREATE INDEX owner_messages_turn ON owner_messages(turn);`,
 // the owner settles it (TP-09) whichever program wrote its entry: an entry an earlier program
 // wrote on this store (one that writes no entry_lines, run after a rollback) or one whose
 // lines a stop cut off gets its lines here, at open, as migration 20 gave the entries before
-// it, quotes that settled them included. Idempotent: lines already held are kept as they are.
+// it, each with its entry's turn and quotes that settled them included. Idempotent: lines
+// already held are kept as they are.
 func (s *Store) entryLines() error {
 	var from int64 // the newest entry event whose lines are held; earlier ones are all held
 	if err := s.DB.QueryRow(`SELECT COALESCE(MAX(CAST(substr(id, 1, instr(id, '.')-1) AS INTEGER)), 0) FROM entry_lines`).Scan(&from); err != nil {
 		return err
 	}
-	r, err := s.DB.Exec(`INSERT OR IGNORE INTO entry_lines(id, text) SELECT e.id || '.' || j.key, json_extract(j.value, '$.text') FROM events e, json_each(e.body) j
+	r, err := s.DB.Exec(`INSERT OR IGNORE INTO entry_lines(id, text, turn) SELECT e.id || '.' || j.key, json_extract(j.value, '$.text'), COALESCE(e.turn, 0) FROM events e, json_each(e.body) j
   WHERE e.id >= ? AND e.type='entry' AND json_valid(e.body) AND json_type(e.body)='array' AND json_extract(j.value, '$.text') IS NOT NULL`, from)
 	if err != nil {
 		return err
