@@ -189,17 +189,12 @@ func init() {
 			c.Check("device_token_nothing_on_door", answers && len(st.deviceOnDoor) == 0, "the token answered %v; the device's token on POST /mcp got %q", answers, head(st.deviceOnDoor))
 			c.Check("open_close_need_signature", st.opened == 200 && st.unsignedOpen == 403 && st.unsignedShut == 403 && st.wrongKeyOpen == 403 && st.wrongKeyShut == 403 && st.answersAfterUnsigned && st.closed == 200,
 				"signed open %d, signed close %d; unsigned open %d, close %d; signed by another key open %d, close %d; the door still answered after them %v", st.opened, st.closed, st.unsignedOpen, st.unsignedShut, st.wrongKeyOpen, st.wrongKeyShut, st.answersAfterUnsigned)
-			same := func(k string) (bool, string) {
-				a := st.again[k]
-				return answers && bytes.Equal(a[0], st.init) && bytes.Equal(a[1], st.list),
-					fmt.Sprintf("after the %s (%s): initialize %s (before %s), tools/list identical %v", k, st.againErr[k], a[0], st.init, bytes.Equal(a[1], st.list))
-			}
-			ok, why := same("restart")
-			c.Check("same_after_restart", ok, "%s", why)
-			ok, why = same("update")
-			c.Check("same_after_update", ok, "%s", why)
-			ok, why = same("deploy")
-			c.Check("same_after_deploy", ok, "%s", why)
+			re := st.again["restart"]
+			c.Check("same_after_restart", answers && bytes.Equal(re[0], st.init) && bytes.Equal(re[1], st.list), "after the restart (%s): initialize %s (before %s), tools/list identical %v", st.againErr["restart"], re[0], st.init, bytes.Equal(re[1], st.list))
+			up := st.again["update"]
+			c.Check("same_after_update", answers && bytes.Equal(up[0], st.init) && bytes.Equal(up[1], st.list), "after the update (%s): initialize %s (before %s), tools/list identical %v", st.againErr["update"], up[0], st.init, bytes.Equal(up[1], st.list))
+			de := st.again["deploy"]
+			c.Check("same_after_deploy", answers && bytes.Equal(de[0], st.init) && bytes.Equal(de[1], st.list), "after the deploy (%s): initialize %s (before %s), tools/list identical %v", st.againErr["deploy"], de[0], st.init, bytes.Equal(de[1], st.list))
 			c.Check("nothing_after_revoke", answers && st.closed == 200 && len(st.afterRevoke) == 0 && st.afterRevokeURL == "" && st.card == "not connected", "the token answered %v; close %d; the door then sent %q, the server wrote its URL %q, the card reads %q", answers, st.closed, head(st.afterRevoke), st.afterRevokeURL, st.card)
 		},
 	})
