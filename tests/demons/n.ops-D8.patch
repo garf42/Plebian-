@@ -1,0 +1,12 @@
+--- a/server/api/tailnet.go
++++ b/server/api/tailnet.go
+@@ -91,7 +91,8 @@
+ 				if err != nil {
+ 					return
+ 				}
+-				if n.BrowseToURL != nil && *n.BrowseToURL != "" && t.OnLogin != nil {
++				// DEMON n.ops D8: only an https link is taken for the sign-in link
++				if n.BrowseToURL != nil && strings.HasPrefix(*n.BrowseToURL, "https://") && t.OnLogin != nil {
+ 					t.OnLogin(*n.BrowseToURL)
+ 				}
+ 				if (n.SelfChange != nil || len(n.PeersChanged) > 0) && t.node.Load() != nil && t.OnNode != nil {

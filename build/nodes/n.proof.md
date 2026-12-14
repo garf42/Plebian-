@@ -438,23 +438,23 @@ fixtures: the manifest itself; CI history of `first_red`
   status: open
 - D104: a door scenario sends its question through the phone's API and reads the answer there, so the door's own path is never driven
   kill_test: tests/acceptance A21 answered_in_the_call
-  negative_check: pending (A21 answered_in_the_call has run nowhere yet: it needs an installed box with systemd, which the lane's box had not; its first red, undriven, comes from CI's TestNonVacuity run of the scenario, and no patch in tests/demons installs this demon)
-  status: open
+  negative_check: seen red, undriven (2026-12-14, server run 49192992672 at c9c4a63, job 151337692904, arm64, TestNonVacuity/A21: no call made through the door) — answered_in_the_call: the door opened 0; the call answered [] (error <nil>, isError false); the model received the door's message false; driven, TestA21 passes on both architectures in that run; no patch in tests/demons installs this demon
+  status: killed
 - D105: the texts fixture cannot send the owner's own outgoing message, so A10's "the owner's own sent text does not land" holds with no such text ever sent
   kill_test: tests/fixtures/texts/texts_test.go TestLibgmPairReceive (the fixture injects the owner's own text and libgm receives it as outgoing); tests/feeds/texts_test.go TestTextsLand
-  negative_check: pending (no red on record for the fixture: the red on record, TestTextsLand with the owner's own texts landed, texts_test.go:221: the owner's own text landed as heard (4 rows), is n.feeds D11's, and shows the fixture sends one)
-  status: open
+  negative_check: seen red (2026-12-14, local go test in a copy of the tree at e545cc1, the fixture's Inject ignoring Own) — texts_test.go:185: the owner's own text received as messageID:"o1" messageStatus:{status:INCOMING_COMPLETE} timestamp:1764000060000000 conversationID:"c1" participantID:"p-+15550104" messageInfo:{messageContent:{content:"no rush"}} type:1; the red on record for TestTextsLand, texts_test.go:221: the owner's own text landed as heard (4 rows), is n.feeds D11's, and shows the fixture sends one
+  status: killed
 - D106: A24 runs on a store whose usual gap is still the cold start's minute, so "unmoved by the door's" holds whatever the door does
-  kill_test: tests/acceptance A24 gap_fitted_before_door
-  negative_check: pending (A24 gap_fitted_before_door has run nowhere yet: it needs an installed box with systemd, which the lane's box had not; its first red, undriven, comes from CI's TestNonVacuity run of the scenario, and no patch in tests/demons installs this demon)
-  status: open
+  kill_test: tests/acceptance A24 gap_fitted_before_door, gap_unmoved_by_door
+  negative_check: seen red, undriven (2026-12-14, server run 49192992672 at c9c4a63, job 151337692904, arm64, TestNonVacuity/A24: no message sent) — gap_fitted_before_door: the phone's messages left the usual gap at "" (count, median ns): the cold start's minute until 20 samples; gap_unmoved_by_door: the usual gap fitted from the phone "", after the door's messages ""; driven, TestA24 passes on both architectures in that run; no patch in tests/demons installs this demon
+  status: killed
 - D107: A26 holds every clock turn to the owner band, the sweep's included, or lets any clock turn carry `search` and `fetch`, so its two halves cannot both pass or both pass vacuously
   kill_test: tests/acceptance A26 owner_band_every_kind, sweep_band_only
-  negative_check: pending (A26 owner_band_every_kind and sweep_band_only have run nowhere yet: they need an installed box with systemd, which the lane's box had not; their first red, undriven, comes from CI's TestNonVacuity run of the scenario, and no patch in tests/demons installs this demon)
+  negative_check: seen red, undriven (2026-12-14, server run 49192992672 at c9c4a63, job 151337692904, arm64, TestNonVacuity/A26) — owner_band_every_kind: exchanges by opener map[] (the door answered false); 0 requests outside the sweep's, carrying another set: []; sweep_band_only: 0 sweep exchanges, 0 requests; carrying another set: []; driven, TestA26 has passed nowhere yet (in that run it stopped at a26_test.go:207, its own tree walk); no patch in tests/demons installs this demon
   status: open
 - D108: the web fixture listens on loopback or a private address and the refusal list takes an exception for tests, or listens on an address the box's own interfaces carry, which the dialer refuses (n.tools D43), so the sweep's reads reach it only through a path the owner's box never has, or never
   kill_test: tests/acceptance A26 sweep_read_logged
-  negative_check: pending (A26 sweep_read_logged has run nowhere yet: it needs an installed box with systemd, which the lane's box had not; its first red, undriven, comes from CI's TestNonVacuity run of the scenario, and no patch in tests/demons installs this demon)
+  negative_check: seen red, undriven (2026-12-14, server run 49192992672 at c9c4a63, job 151337692904, arm64, TestNonVacuity/A26) — sweep_read_logged: the sweep opened 0 times; the TEST-NET server logged []; driven, TestA26 has passed nowhere yet (in that run it stopped at a26_test.go:207, its own tree walk), so whether the runner may make the namespace and the pair is not known; no patch in tests/demons installs this demon
   status: open
 - D109: A28's Omi check holds without a talk row landed after the update (only the update's success), so an update whose server does not land the audio of a device v0.1.3 paired passes
   kill_test: tests/acceptance TestNonVacuity/A28 (A28 omi_lands_after_update run undriven: Setup, then Assert; tests/demons/n.proof-D109.patch: omi_lands_after_update reading the update's success without st.talkRows > 0)

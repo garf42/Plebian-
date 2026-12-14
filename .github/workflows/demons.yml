@@ -89,6 +89,7 @@ jobs:
           - {demon: n.loop-D119, scenario: TestA26}
           - {demon: n.tools-D34, scenario: TestA26}
           - {demon: n.proof-D110, scenario: TestA27}
+          - {demon: n.ops-D8, scenario: TestA27}
     runs-on: ubuntu-22.04
     timeout-minutes: 40
     env:

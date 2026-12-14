@@ -1829,8 +1829,8 @@ Decisions taken by default. Reviewed in batch at phase boundaries, never mid-bui
   Blocks: nothing.
 
 - G323 — node: n.proof — volatility: low — last_reviewed: phase-6
-  A27's waits: the proof of no OS route (a plain GET of the version at the box's tailnet ip:port, on a socket of its own on the emulator and with no proxy on the box's host, its connect and its answer each bounded by 60 s; G343), the wait for the node to run after the join (60 s) and serve.sh's wait for the box's tailnet address when TAILNET_CONTROL is set (60 s, counted from the server's start and covering the sign-in; on timeout it prints serve.log and fails) are each tests/acceptance/tailnet_test.go's joinWait, the 60 s the harness allows the server for any reaction. The story's own waits are the skeleton's.
-  Assumed: an emulator on a CI runner joins and fails a dead route within the harness's reaction bound; a red that is only slowness shows as a timeout. Reversible: yes (one constant each).
+  A27's waits: the proof of no OS route (a plain GET of the version at the box's tailnet ip:port, on a socket of its own on the emulator, its connect and its answer each bounded by 60 s, and with no proxy on the box's host, bounded by 60 s in all; G343), the wait for the node to run after the join (60 s) and serve.sh's wait for the box's tailnet address when TAILNET_CONTROL is set (60 s, counted from the server's start and covering the sign-in; on timeout it prints serve.log and fails) are each tests/acceptance/tailnet_test.go's joinWait, the 60 s the harness allows the server for any reaction. The story's own waits are the skeleton's.
+  Assumed: an emulator on a CI runner joins within the harness's reaction bound, and a GET at the box's tailnet address that nothing answers as the box ends within it; a red that is only slowness shows as a timeout. Reversible: yes (one constant each).
   Blocks: nothing.
 
 - G324 — node: n.proof — volatility: low — last_reviewed: phase-6
@@ -1935,5 +1935,5 @@ Decisions taken by default. Reviewed in batch at phase boundaries, never mid-bui
 
 - G344 — node: n.proof — volatility: medium — last_reviewed: phase-6
   Which routes A25 probes on the door's listener and with the door's token on the API. Nothing in server/api exports its route list.
-  Assumed: tests/acceptance/a25_test.go apiRoutes is kept by hand: A02's guarded list (a02_a03_test.go) and nine requests more, 26 in all, one at least for each of the 24 patterns server/api's Handler registers (server/api/api.go, the only mux in server/); a pattern added to Handler and not to apiRoutes is probed by neither no_api_route_on_door nor door_token_reads_no_api, as five were until 83f04a3. Making it structural needs server/api to export its patterns for the test to iterate. Reversible: yes.
+  Assumed: tests/acceptance/a25_test.go apiRoutes is kept by hand: A02's guarded list (a02_a03_test.go) and nine requests more, 26 in all, one at least for each of the 24 patterns server/api's Handler registers (server/api/api.go, the only mux in server/); a pattern added to Handler and not to apiRoutes is probed by neither no_api_route_on_door nor door_token_reads_no_api. Making it structural needs server/api to export its patterns for the test to iterate. Reversible: yes.
   Blocks: nothing.

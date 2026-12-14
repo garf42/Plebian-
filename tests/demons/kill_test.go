@@ -112,6 +112,11 @@ func TestKillVerdicts(t *testing.T) {
 			}
 		}
 	}
+	// A scenario that stops at a helper's fatal prints no RESULT line and no _test.go line:
+	// kill.sh prints every line a Go file printed, so the run's reader sees where it stopped.
+	if out, err := run("fail", "TestA15", "    harness.go:169: the box did not come back\n--- FAIL: TestA15 (4.18s)\nFAIL", "1"); err != nil || !strings.Contains(out, "harness.go:169: the box did not come back") {
+		t.Errorf("a helper's fatal: kill.sh fail exited %v and printed no harness.go line: %s", err, out)
+	}
 	// A28's kill tests run over v0.1.3's release artifact, fetched first and named to the
 	// test; a fetch that fails stops the run before any test; no other kill test is given one.
 	v013 := filepath.Join(ws, "v013", "plebian-linux-amd64.tar.gz")

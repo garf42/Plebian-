@@ -185,8 +185,8 @@ jobs:
   # with only what --no-install-recommends brings (no user D-Bus), takes the build job's
   # artifact through .claude/skills/setup's steps
   # (TestOwnerPath: install with the owner's zone, start, pair, the model, a message whose
-  # turn runs a sandboxed step, update, uninstall; TestTailnetPath: the sign-in link, the
-  # auth key, pairing over the tailnet), then A01–A03, each once. Not part of the gate.
+  # turn runs a sandboxed step, update, uninstall; TestTailnetPath: the auth key, pairing
+  # over the tailnet), then A01–A03, each once. Not part of the gate.
   pi:
     needs: build
     strategy:
