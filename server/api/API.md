@@ -63,7 +63,7 @@ The app's only surface on the server. JSON over HTTP; one WebSocket for events, 
 - `HeardRow`: `{"id", "source": "talk|mail|text|calendar", "at", "end", "lines": [{"speaker", "text", "at"}], "settled": bool, "blob": "<sha256>"}`.
 - `Tap`: `{"id", "at", "how": "omi|app", "title": "...", "note": "...", "stretch_id": "..."|null}`.
 - `Item`: `{"id", "kind": "question|draft|order", "text", "at", "shown"?}`.
-- `Hit`: `{"id", "kind", "text", "at", "who"}`.
+- `Hit`: `{"id", "kind", "text", "at", "who", "day"}`; `day` is the page the hit is on (PL-03, the owner's zone).
 - `Quote`: `{"kind": "heard|draft|question|tap|line", "id", "who"?, "when"?, "text"?, "tone"?: "clear|orange|blue|green|yellow|red"}` — the item answered, and as the owner saw it: who said it, when, its words, its colour.
 
 ## Omi audio

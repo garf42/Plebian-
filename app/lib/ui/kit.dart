@@ -256,7 +256,6 @@ String hmDow(Object? at) {
 DateTime? dateOf(Object? ymd) => ymd is String ? DateTime.tryParse(ymd) : null;
 String weekday(Object? ymd) => dateOf(ymd) == null ? '' : S.weekdays[dateOf(ymd)!.weekday - 1];
 String monthDay(Object? ymd) => dateOf(ymd) == null ? '' : '${S.months[dateOf(ymd)!.month - 1]} ${dateOf(ymd)!.day}';
-String ymd(DateTime t) => '${t.year}-${pad2(t.month)}-${pad2(t.day)}';
 
 // --- Controls ---------------------------------------------------------------------
 

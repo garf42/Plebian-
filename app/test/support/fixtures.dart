@@ -113,15 +113,15 @@ Map<String, Object?> fixtures({bool empty = false}) => {
           : {
               'thread': {
                 'count': 1, 'first': '2026-11-15T20:15:00-05:00', 'last': '2026-11-15T20:15:00-05:00',
-                'hits': [{'id': '8', 'kind': 'message', 'text': 'what did dale quote for the culvert pipe', 'at': '2026-11-15T20:15:00-05:00', 'who': 'owner'}],
+                'hits': [{'id': '8', 'kind': 'message', 'text': 'what did dale quote for the culvert pipe', 'at': '2026-11-15T20:15:00-05:00', 'who': 'owner', 'day': '2026-11-15'}],
               },
               'heard': {
                 'count': 1, 'first': '2026-11-15T14:09:00-05:00', 'last': '2026-11-15T14:09:00-05:00',
-                'hits': [{'id': 'h1', 'kind': 'heard', 'text': 'culvert pipe three forty', 'at': '2026-11-15T14:09:00-05:00', 'who': 'dale'}],
+                'hits': [{'id': 'h1', 'kind': 'heard', 'text': 'culvert pipe three forty', 'at': '2026-11-15T14:09:00-05:00', 'who': 'dale', 'day': '2026-11-15'}],
               },
               'taps': {
                 'count': 1, 'first': '2026-11-15T14:09:00-05:00', 'last': '2026-11-15T14:09:00-05:00',
-                'hits': [{'id': 't1', 'kind': 'tap', 'text': 'Dale quoted the culvert pipe', 'at': '2026-11-15T14:09:00-05:00', 'who': 'omi'}],
+                'hits': [{'id': 't1', 'kind': 'tap', 'text': 'Dale quoted the culvert pipe', 'at': '2026-11-15T14:09:00-05:00', 'who': 'omi', 'day': '2026-11-15'}],
               },
             },
       'GET /v1/week': {

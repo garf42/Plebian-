@@ -99,9 +99,9 @@ class _Results extends StatelessWidget {
   Widget build(BuildContext context) {
     final m = AppModel.of(context);
     final said = r['thread'] as Json? ?? const {}, heard = r['heard'] as Json? ?? const {}, taps = r['taps'] as Json? ?? const {};
-    void day(Object? at) {
-      final t = when(at);
-      if (t != null) push(context, DayPage(ymd(t.subtract(const Duration(hours: 4)))));
+    void day(Json h) {
+      final d = h['day'];
+      if (d is String) push(context, DayPage(d));
     }
 
     Widget row(Json h, {required Kind kind, required String label, required VoidCallback open, bool tap = false}) {
@@ -129,10 +129,10 @@ class _Results extends StatelessWidget {
       PageHead(title: S.search, trailing: counts.isEmpty ? null : Lab(counts)),
       for (final h in (said['hits'] as List? ?? const []).cast<Json>())
         h['who'] == 'owner'
-            ? row(h, kind: Kind.orange, label: S.you, open: () => day(h['at']))
-            : row(h, kind: Kind.clear, label: S.plebian, open: () => day(h['at'])),
+            ? row(h, kind: Kind.orange, label: S.you, open: () => day(h))
+            : row(h, kind: Kind.clear, label: S.plebian, open: () => day(h)),
       for (final h in (heard['hits'] as List? ?? const []).cast<Json>())
-        row(h, kind: Kind.blue, label: [S.heard, if (h['who'] != null) '${h['who']}'].join(S.dot), open: () => day(h['at'])),
+        row(h, kind: Kind.blue, label: [S.heard, if (h['who'] != null) '${h['who']}'].join(S.dot), open: () => day(h)),
       for (final h in (taps['hits'] as List? ?? const []).cast<Json>())
         row(h, kind: Kind.clear, label: '', tap: true, open: () {
           onTap();

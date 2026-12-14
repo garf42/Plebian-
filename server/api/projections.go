@@ -582,9 +582,14 @@ func (a *Server) search(w http.ResponseWriter, r *http.Request, _ string) {
 		Hits  []map[string]any `json:"hits"`
 	}
 	th, he, tp := body{Hits: []map[string]any{}}, body{Hits: []map[string]any{}}, body{Hits: []map[string]any{}}
+	loc := Location(ctx, a.S)
 	note := func(b *body, hit map[string]any) {
 		b.Count++
 		at := hit["at"].(string)
+		// A hit names its page: the app opens the day as told and holds no cut of its own.
+		if t, err := time.Parse(time.RFC3339Nano, at); err == nil {
+			hit["day"] = DayOf(t, loc)
+		}
 		if b.First == "" || at < b.First {
 			b.First = at
 		}

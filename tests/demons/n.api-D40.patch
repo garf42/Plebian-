@@ -1,0 +1,13 @@
+diff --git a/server/api/projections.go b/server/api/projections.go
+index b82be29..fbba264 100644
+--- a/server/api/projections.go
++++ b/server/api/projections.go
+@@ -588,7 +588,7 @@ func (a *Server) search(w http.ResponseWriter, r *http.Request, _ string) {
+ 		at := hit["at"].(string)
+ 		// A hit names its page: the app opens the day as told and holds no cut of its own.
+ 		if t, err := time.Parse(time.RFC3339Nano, at); err == nil {
+-			hit["day"] = DayOf(t, loc)
++			hit["day"] = t.In(loc).Format("2006-01-02") // DEMON n.api D40: a hit's page is its calendar date, with no cut
+ 		}
+ 		if b.First == "" || at < b.First {
+ 			b.First = at
