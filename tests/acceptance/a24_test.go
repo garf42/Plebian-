@@ -29,9 +29,13 @@ func nextCut(t time.Time) time.Time {
 	return d.Add(4*time.Hour).AddDate(0, 0, 1)
 }
 
-// phonePair is the phone messages A24 sends after the door's: each one a turn took is one
-// sample of the refit (loop.refitGap).
-const phonePair = 2
+// phoneBatch is the phone messages A24 sends after the door's: each one a turn took is one
+// sample of the refit (loop.refitGap). One more than the door's messages (doorSent: the two
+// asks and the retrace), so no count of the door's messages can stand for the phone's.
+const (
+	doorSent   = 3
+	phoneBatch = doorSent + 1
+)
 
 // fitted reads a usual_gap row: its count and median.
 func fitted(row string) (int, time.Duration, bool) {
@@ -157,23 +161,29 @@ func init() {
 				})
 				st.heldAfter = !released()
 			}
-			// A phone pair after the door's messages, sent back to back: one turn gathers both
-			// (the second comes inside the fitted gap's pause after the first), so the next
-			// refit reads exactly these two samples more, one per phone message a turn took, and
+			// A phone batch after the door's messages, sent back to back: one turn gathers it
+			// (each comes inside the fitted gap's pause after the one before), so the next
+			// refit reads exactly these samples more, one per phone message a turn took, and
 			// none for the door's (G300: a door's message is no sample).
 			n := agent()
-			for _, w := range []string{"first", "second"} {
+			for i := 1; i <= phoneBatch; i++ {
 				id := fmt.Sprint(time.Now().UnixNano())
-				h.Do("POST", "/v1/messages", map[string]string{"client_msg_id": id, "text": "yard note after the door, " + w + " half", "sent_at": time.Now().UTC().Format(time.RFC3339Nano)}, nil, true)
+				h.Do("POST", "/v1/messages", map[string]string{"client_msg_id": id, "text": fmt.Sprintf("yard note after the door, part %d", i), "sent_at": time.Now().UTC().Format(time.RFC3339Nano)}, nil, true)
 			}
 			h.Advance(2 * time.Minute) // past the cold start's minute
 			Until(90*time.Second, func() bool { return agent() > n })
-			// Every door message and the phone pair are past at least one sleep pass: the loop,
-			// idle past SleepIdle, wakes at each page's cut (its clock looks again there) and
-			// runs one; the retrace's and the pair's is the next cut's.
+			// Every door message and the phone batch are past at least one sleep pass: the
+			// loop, idle past SleepIdle, wakes at each page's cut (its clock looks again there)
+			// and runs one; the retrace's and the batch's is the next cut's.
 			h.Advance(nextCut(h.Now()).Sub(h.Now()))
-			// That pass moves the fit's row (the pair's two samples at least): read once it has.
-			Until(90*time.Second, func() bool { return gapFit(h) != st.fit })
+			// That pass counts the batch: read once the fit holds that many samples more. A
+			// fit that moved by fewer has not read the batch, whoever's messages moved it (a
+			// refit reading the door's moves it before this pass, by doorSent at most).
+			before, _, _ := fitted(st.fit)
+			Until(90*time.Second, func() bool {
+				m, _, ok := fitted(gapFit(h))
+				return ok && m >= before+phoneBatch
+			})
 			st.after = gapFit(h)
 		},
 		Assert: func(h *H, c *C) {
@@ -188,10 +198,10 @@ func init() {
 			held := len(st.entries) == 1 && st.entries[0]["held"] == true
 			retraced := st.errs[2] == nil && strings.Join(st.retraced.Texts, "|") == "Settled."
 			c.Check("line_settled_by_retrace", held && retraced && !st.heldAfter, "held when written %v; the door's retrace answered %q (error %v); held after it %v", held, st.retraced.Texts, st.errs[2], st.heldAfter)
-			// The refit after the door's messages and the phone pair counts the phone pair's two
-			// samples and none of the door's: a refit ran after them, and the door added nothing.
+			// The refit after the door's messages and the phone batch counts the batch's samples
+			// and none of the door's: a refit ran after them, and the door added nothing.
 			nAfter, _, okAfter := fitted(st.after)
-			c.Check("gap_unmoved_by_door", ok && n >= coldStart && d != usualGap && asked && okAfter && nAfter == n+phonePair, "the usual gap fitted from the phone %q; after the door's messages and %d phone messages more, %q: %d samples more, of %d (one per phone message, none per door message)", st.fit, phonePair, st.after, nAfter-n, phonePair)
+			c.Check("gap_unmoved_by_door", ok && n >= coldStart && d != usualGap && asked && okAfter && nAfter == n+phoneBatch, "the usual gap fitted from the phone %q; after the door's messages and %d phone messages more, %q: %d samples more, of %d (one per phone message, none per door message)", st.fit, phoneBatch, st.after, nAfter-n, phoneBatch)
 		},
 	})
 }
