@@ -75,9 +75,7 @@ const AnsweredRuns = `(sr.opener='owner'
 
 // clockNext finds the earliest window the clock will open (or has to open now) for any
 // step the owner asked for twice. Runs of the tools in OwnClock are another clock's.
-func (l *Loop) clockNext(ctx context.Context) (clockDue, bool) {
-	loc := l.loc(ctx)
-	now := l.Clock.Now()
+func (l *Loop) clockNext(ctx context.Context, now time.Time, loc *time.Location) (clockDue, bool) {
 	today, _ := pageDay(now, loc)
 	runs := map[string][]time.Time{}
 	tools := map[string]string{}
@@ -380,9 +378,14 @@ func (l *Loop) clockTick(ctx context.Context) time.Time {
 	return next
 }
 
-// stepTick opens the clock's turn for a step when its window has come.
+// stepTick opens the clock's turn for a step when its window has come. One reading of the
+// clock serves the whole tick: what is due, the page day it is due on and when to look
+// again are all told from it, so a cut that passes mid-tick cannot be answered for one day
+// and scheduled from the next (a clock already past the time returned fires at once).
 func (l *Loop) stepTick(ctx context.Context) time.Time {
-	d, ok := l.clockNext(ctx)
+	now, loc := l.Clock.Now(), l.loc(ctx)
+	today, _ := pageDay(now, loc)
+	d, ok := l.clockNext(ctx, now, loc)
 	if !ok {
 		// Nothing is due on this page day; the next page day can make a window due (a step
 		// that ran today is due tomorrow), so the loop looks again at the next cut.
@@ -391,21 +394,18 @@ func (l *Loop) stepTick(ctx context.Context) time.Time {
 		if !runs {
 			return time.Time{}
 		}
-		loc := l.loc(ctx)
-		today, _ := pageDay(l.Clock.Now(), loc)
 		return dayStart(today, loc).AddDate(0, 0, 1)
 	}
-	if l.Clock.Now().Before(d.at) {
+	if now.Before(d.at) {
 		return d.at
 	}
-	today, _ := pageDay(l.Clock.Now(), l.loc(ctx))
 	res, err := l.S.DB.ExecContext(ctx, `INSERT OR IGNORE INTO clock_opened(step, day, at) VALUES(?,?,?)`, d.step, today, l.now())
 	if err != nil {
 		return time.Time{}
 	}
 	if n, _ := res.RowsAffected(); n == 1 {
 		l.Enqueue(ctx, "clock", fmt.Sprintf(clockAsked+" in this window (around %s) on %d of the %d %s since it began; it has not run today",
-			d.step, d.at.In(l.loc(ctx)).Format("15:04"), d.k, d.n, d.per))
+			d.step, d.at.In(loc).Format("15:04"), d.k, d.n, d.per))
 	}
 	return time.Time{}
 }

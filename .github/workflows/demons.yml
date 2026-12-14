@@ -66,6 +66,7 @@ jobs:
           - {demon: n.loop-D133, scenario: TestQueuedInboundWaitsNoWake, dir: tests/loop}
           - {demon: n.loop-D134, scenario: TestFailedExchangeAskedAgainOnlyAtAWake, dir: tests/loop}
           - {demon: n.loop-D135, scenario: TestWaiterBehindAFailedMessageIsTold, dir: tests/loop}
+          - {demon: n.loop-D136, scenario: TestCutPassingMidTickKeepsTheWindow, dir: tests/loop}
           - {demon: n.underlay-D20, scenario: TestDecoyLineFromClosedLoops, dir: tests/underlay}
           - {demon: n.ops-D60, scenario: TestA01}
           - {demon: n.proof-D41, scenario: TestA17}
@@ -73,6 +74,7 @@ jobs:
           - {demon: n.proof-D42, scenario: TestA02}
           - {demon: n.ops-D65, scenario: TestA28}
           - {demon: n.ops-D66, scenario: TestA28}
+          - {demon: n.ops-D69, scenario: TestA26}
           - {demon: n.ops-D67, scenario: TestA28}
           - {demon: n.ops-D68, scenario: TestA28}
           - {demon: n.ops-D46, scenario: TestA28}
