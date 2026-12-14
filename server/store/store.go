@@ -46,7 +46,8 @@ type Store struct {
 }
 
 // Open opens or creates the store file with mode 0600 and applies migrations.
-// synchronous=FULL in WAL mode makes each commit durable before Seal returns.
+// The store runs in WAL mode at synchronous=NORMAL; Durable (Seal, a heard row, a call
+// marked running) commits at synchronous=FULL, so that commit is on disk before it returns.
 func Open(path string, blobs Blobs) (*Store, error) {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return nil, err
