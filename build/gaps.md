@@ -1888,9 +1888,9 @@ Decisions taken by default. Reviewed in batch at phase boundaries, never mid-bui
   Assumed: an hour after the fixture's last sealed turn (the manifest turns' last `at`), read from the manifest. Any instant after that turn and inside the day v0.1.3 holds a waiting draft would do; the hour is the same step tests/ops/v013_test.go TestV013SettledOnFirstStart takes past the fixture's clock end. Reversible: yes (a28_test.go's clock set).
   Blocks: nothing.
 
-- G335 — node: n.loop — volatility: medium — last_reviewed: phase-6
-  How many held entry lines settleLines reads when the owner's words may answer one. TP-09 names no bound.
-  Assumed: every line still held, by the shortcut at server/loop/loops.go:362–363: "shortcut: reads every line still held, as the question rule reads every open question; bound it by the lamp's symbol index if held lines run to thousands." The cost grows with the lines held. Reversible: yes (one query).
+- G335 — node: n.loop — volatility: low — last_reviewed: phase-6
+  Which held entry lines an owner message can settle by retracing. TP-09's Plebian binding says a line is settled by a message that retraces it; nothing says how old a line a message may retrace.
+  Assumed: TP-01's own reach, the one covering applies to every other line: a message retraces the held lines of the entries laid fewer than SleepTurns turns before its turn and those of the entries laid at the newest entry's turn however old. A line held past both is settled only by a quote, which settles it by id whatever its age. No new parameter; the read is one range of entry_lines(turn), so it does not grow with the lines held outside that reach (n.loop D129 to D132, n.store D22). Migration 20 carries the turn: no released store is at schema 20 or later (v0.1.3's is 17, as tests/fixtures/v013 holds it), and a store an unreleased build between c737f63 and c9c4a63 left at schema 20 or 21 has no turn column and fails at open with this program. Reversible: yes (one query and one column).
   Blocks: nothing.
 
 - G336 — node: n.door — volatility: medium — last_reviewed: phase-6

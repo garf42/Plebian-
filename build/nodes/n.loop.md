@@ -30,7 +30,7 @@ spec: TP-02; TP-07 (tool results, drafts, standing, open loops, kept orders, hel
 - a door message opens its exchange at once and alone (G308): no usual-gap wait, never gathered with the phone's messages or with another door message; door messages queue in arrival order behind whatever the loop is doing
 - a door message is the owner's message everywhere meaning is read: its opener is the owner's (`core.ByOwner`); it grounds, settles what the agent sent, retraces held lines, answers open questions (naming a voice included), keeps and releases orders, leads to a redo (TP-07), counts in the clock's runs and answered runs, runs or releases drafts, gets stand-ins, and is read by what followed and recall; nothing about its device enters the sealed sheet
 - fitted from the phone only (G300): the usual gap's samples, the owner's time to answer (a question's or a draft's settling added to the question pool) and the re-tells that move B (TP-06) read the phone's messages only; closing a loop reads every device
-- a held entry line is settled when an owner message quotes it or retraces it in words by the question rule (`Retraces >= FollowedShare`, TP-07), so a door message settles one by retracing it
+- a held entry line is settled when an owner message quotes it, whatever its age, or retraces it in words by the question rule (`Retraces >= FollowedShare`, TP-07), so a door message settles one by retracing it; words retrace only the held lines their sheet can cover (TP-01): those of the entries laid fewer than SleepTurns turns before the message and those of the entries laid at the newest entry's turn however old (G335)
 - on the first start of a program over an older store (G306), once the server serves: each waiting draft whose tool is in neither band is settled `released`, never run, idempotently; every stored opener and part kind (`wheel` among them) still parses and renders, so every sealed turn rebuilds byte-exact
 - clock turns follow Laplace's rule in TP's schedule; a kept order with a time opens a turn early by the owner's usual time to answer
 - once the owner has asked for the day's entry on two nights, the clock opens the night's read; it hands the day's underlay, open loops and kept orders to a sub-agent and the entry lines keep the heard rule
@@ -548,6 +548,22 @@ fixtures: scripted fixture provider (`tests/fixtures/model`) and the acceptance 
   kill_test: tests/loop/door_test.go TestMessagesOpenInArrivalOrder
   negative_check: seen red (2026-12-14, local go test in a copy of the tree at 2e326bc, the phone batch not cut at the waiting door message) — door_test.go:417 (as merged): 2 turns, want 3
   status: killed
+- D129: settling held lines reads every line still held, so each owner exchange grows with the nights whose lines the owner never answered (TP-08: no read before a reply scans the history)
+  kill_test: tests/loop/entry_test.go TestHeldLinesSettleFlat (a thousand held lines on one store, a million on the other, one to an entry, laid more than a span before the newest entry; the message retracing the newest entry's line settles it)
+  negative_check: seen red (2026-12-14, local go test in a copy of the tree at 5b1762d, settleLines reading `SELECT id, text FROM entry_lines WHERE settled_turn IS NULL`) — entry_test.go:148: an owner exchange settling held lines read 17564.0 pages at 1000000, past 3224.0 (1612.0 at 1000, times ln 1000000 / ln 1000)
+  status: killed
+- D130: a message retraces only the held lines laid within the span, so the newest entry's line, laid more than a span before the owner next writes, can be settled only by a quote
+  kill_test: tests/loop/entry_test.go TestHeldLineReach
+  negative_check: seen red (2026-12-14, local go test in a copy of the tree at 5b1762d, settleLines reading `turn >= n-SleepTurns+1` alone) — entry_test.go:92: a message retracing the newest entry's line, laid more than 500 turns before it: held, want it settled
+  status: killed
+- D131: a message retraces only the newest entry's held lines, so a line of the entry before it, inside the span, can no longer be settled by retracing
+  kill_test: tests/loop/entry_test.go TestHeldLineReach
+  negative_check: seen red (2026-12-14, local go test in a copy of the tree at 5b1762d, settleLines reading from the newest entry's turn alone) — entry_test.go:114: a message retracing a line of the entry before the newest, inside the span: held true (the newest's line held true), want it settled and the newest's held
+  status: killed
+- D132: the entry tool writes a line without its entry's turn, so no message's reach holds it and it is never settled by retracing
+  kill_test: tests/loop/entry_test.go TestHeldLineReach (each line's turn is checked against its entry event's)
+  negative_check: seen red (2026-12-14, local go test in a copy of the tree at 5b1762d, the turn column nullable and the tool inserting (id, text)) — entry_test.go:80: the line "Dale quoted twelve inch culvert pipe for the north ditch" was written at turn -1 (-1 none), its entry at turn 1
+  status: killed
 
 ## clauses
 - [BINDING] origin: derived — every job goroutine the loop starts is counted, and Loop.Wait returns only once each has ended (a call's job when its result is recorded; a standing step's when it runs or its context ends); the test kit ends its context and waits on its live loop (one a Restart abandoned stands for a killed process) before the test's directory is removed (kill_test: tests/loop/jobs_test.go TestWaitEndsWithJobs)
@@ -588,6 +604,7 @@ fixtures: scripted fixture provider (`tests/fixtures/model`) and the acceptance 
 - [ADVISORY] origin: derived — TP-T17 as run on c9ebf84 (2026-12-02, local amd64, shared cores; flat idle passes, the sleep pass's usual gap, the release reading the owner's reply first): passed; tracer paper 2 re-tells and 0 repeats of a struck step in 185 calls (20,171 turns), the plain window 68 and 70 in 255 (20,307 turns), 55.4 min for both lives: the counts n.recall records for the cover's reach (c5644a1, again on 57127e8), merged at 8579505 before this node's base 32a2d0f, so unchanged by these changes; the 9 and 11 in 196 of the runs on 0df2f58 and 944d073 and of CI at 3d7b51e predate that merge; again on a744ff1 (2026-12-02, local amd64, shared cores; redlines released at round 0 whoever opened the exchange, a short approval answering its own draft): passed, the same counts to the turn (tracer paper 20,171 turns, 2 and 0 in 185 calls; the plain window 20,307 turns, 68 and 70 in 255), 52.6 min for both lives
 - [BINDING] origin: derived — G308, arrival order: among the owner messages ready, they open in the order they arrived (by row): a door message is ready at once and opens alone, ahead of a phone batch still in its pause; a phone batch whose pause has passed opens with only its messages older than the oldest waiting door message, those after it opening after it; once an exchange opens, whatever still waits is looked at again at once, so a door message queued behind another waits no pause of the phone's (D113, D128) (kill_test: tests/loop/door_test.go TestDoorMessageOpensAlone, TestQueuedDoorMessageWaitsNoPause, TestMessagesOpenInArrivalOrder)
 - [BINDING] origin: derived — TP-07, read with G308's order: the owner's last exchange, since which a message settles what was sent, is the newest turn any owner message was taken at (MAX(turn) of owner_messages), never the newest row, since rows are not taken in the order they were written (D127) (kill_test: tests/loop/door_test.go TestRedoSinceTheOwnersLastExchange)
+- [BINDING] origin: derived — TP-09 held lines, read with TP-01's reach and TP-08 (G335): the held lines an owner message can retrace are read as one range of entry_lines(turn), from the older of the span's start (the message's turn less SleepTurns, plus one) and the newest entry's turn, so the read does not grow with the lines held outside that reach; a quote settles its line by id whatever its age; the entry tool writes each line with its entry event's turn (kill_test: tests/loop/entry_test.go TestHeldLinesSettleFlat, TestHeldLineReach)
 
 ## open gaps
 - G012 — sub-agent model default
@@ -610,6 +627,6 @@ fixtures: scripted fixture provider (`tests/fixtures/model`) and the acceptance 
 - G300 — what is fitted to the owner's writing reads the phone only
 - G306 — the store an older release left
 - G308 — door messages are never gathered; arrival order
-- G335 — every held entry line is read at each owner exchange
+- G335 — which held entry lines an owner message settles by retracing
 - G340 — the tool name on the step emitted for a failure that emitted none
 - G341 — a late wait on a row the ceiling refused gets generic text
