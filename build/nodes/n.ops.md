@@ -283,8 +283,8 @@ fixtures: scenarios A01, A17, A18, A20; probe `tests/probes/backup`; TestOwnerPa
   status: killed
 - D73: laying a release or a deploy candidate keeps the unpacker's owner, so a release `plebian update` lays as root is owned by the account that unpacked it, which can then replace the program root starts
   kill_test: server/ops/swap_test.go TestReleaseLaidAsRootIsRoots
-  negative_check: seen red (2026-12-13, local go test as root, swapIn giving every file its source's owner whatever its flag) — swap_test.go:117: bin/plebian laid as root is owned by 1000:1000, the unpacker's; want 0:0
-  status: open
+  negative_check: seen red (2026-12-13, local go test as root, swapIn giving every file its source's owner whatever its flag) — swap_test.go:117: bin/plebian laid as root is owned by 1000:1000, the unpacker's; want 0:0; the test skips unless root, so the server workflow's unit step builds server/ops's test binary and runs this test as root, failing unless its PASS line is printed
+  status: killed
 - D74: a put-back lays the kept files over the root and leaves what the failed update added beside them (a binary, a library, a half-written file, a kept path that was absent at keep), so the program put back is not the one that ran
   kill_test: server/ops/swap_test.go TestRestoreIsExact
   negative_check: seen red (2026-12-13, local go test, restore's removal of files keep did not see disabled) — swap_test.go:71: after the put-back the root holds bin/bwrap=bw bin/plebian.real=new … lib/b.so=b lib/c.so.new=half … not as before; and (restore leaving kept paths absent at keep) — swap_test.go:71: after the put-back the root holds … firmware/omi.zip=fw … not as before

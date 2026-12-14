@@ -1945,3 +1945,8 @@ Decisions taken by default. Reviewed in batch at phase boundaries, never mid-bui
   Assumed: the reference stays byte for byte as the owner made it, a record of the look's values and not of what the app shows; the app builds none of those surfaces (app/test/app/test_no_dead_surface_test.dart). Better form: a reference without them, which is the owner's to draw. Reversible: yes.
   Blocks: nothing.
 
+- G346 — node: n.feeds — volatility: medium — last_reviewed: phase-6
+  libgm v0.2611.0 races with itself when a client is disconnected: Disconnect's closeLongPolling writes Client.listenID and Client.disconnecting (longpoll.go:740-741) with no lock while the long-poll goroutine reads listenID (longpoll.go:485, :578) and writes disconnecting (longpoll.go:616). The link ends a stream through Disconnect alone, as the bridge does. Seen by the race detector in two of three local runs of the texts tests (2026-12-14, n.feeds D46).
+  Assumed: left as the library has it. listenID only ends the long-poll loop, whose connection Disconnect closes in the same call, and disconnecting only picks the level of one log line (longpoll.go:674); neither reaches the session the link saves. The texts tests therefore do not run under the race detector in CI, and the link's own race (D46) is held by its local red alone. Better form: both fields atomic upstream; read again when the pin moves (the sweep's item for a libgm release). Reversible: yes.
+  Blocks: nothing.
+

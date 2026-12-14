@@ -84,13 +84,11 @@ jobs:
         run: |
           go vet ./...
           PLEBIAN_RESTIC=$RUNNER_TEMP/restic go test -count=1 ./... 2>&1 | tee unit.log; unit=${PIPESTATUS[0]}
-          # The texts link under the race detector (n.feeds D46).
-          go test -race -count=1 -run '^TestTexts' ./tests/feeds 2>&1 | tee -a unit.log; race=${PIPESTATUS[0]}
           # What only root can show, as root, from a test binary this user built (n.ops D73).
           go test -c -o "$RUNNER_TEMP/ops.test" ./server/ops 2>&1 | tee -a unit.log; built=${PIPESTATUS[0]}
           (cd server/ops && sudo "$RUNNER_TEMP/ops.test" -test.count=1 -test.v -test.run '^TestReleaseLaidAsRootIsRoots$') 2>&1 | tee root.log; root=${PIPESTATUS[0]}
           cat root.log >> unit.log; grep -q -- '^--- PASS: TestReleaseLaidAsRootIsRoots' root.log; ran=$?
-          exit $((unit | race | built | root | ran))
+          exit $((unit | built | root | ran))
       - name: Fixtures
         run: |
           mkdir -p dist
