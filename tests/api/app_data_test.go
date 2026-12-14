@@ -11,12 +11,17 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
 	"plebian/server/api"
+	"plebian/server/config"
+	"plebian/server/feeds"
 	"plebian/server/store"
 	"plebian/server/underlay"
 	"plebian/tests/fixtures/model"
@@ -27,6 +32,7 @@ import (
 type paired struct {
 	t     *testing.T
 	k     *kit.Kit
+	a     *api.Server
 	url   string
 	token string
 	key   *ecdsa.PrivateKey
@@ -51,7 +57,7 @@ func pairedServer(t *testing.T, hooks api.Hooks) *paired {
 	var p struct{ Token string }
 	json.NewDecoder(resp.Body).Decode(&p)
 	resp.Body.Close()
-	return &paired{t: t, k: k, url: srv.URL, token: p.Token, key: key}
+	return &paired{t: t, k: k, a: a, url: srv.URL, token: p.Token, key: key}
 }
 
 // do sends body to path, signed by the device's key when sign is set; it returns the
@@ -355,4 +361,113 @@ func TestOpenFailsLoudly(t *testing.T) {
 	if code, out := p.do("GET", "/v1/open", "", false); code != 500 {
 		t.Fatalf("with the drafts' index gone the open items answered %d %v, want 500", code, out)
 	}
+}
+
+// olderRoot gives the server what v0.1.3 left beside its store (tests/fixtures/v013's
+// secret_names and feeds rows): the mail and calendar secrets, the search results page
+// setting, and the feeds rows mail and calendar last landed in.
+func olderRoot(t *testing.T, p *paired) *config.Secrets {
+	ctx := context.Background()
+	sec := &config.Secrets{Path: filepath.Join(t.TempDir(), "secrets.json")}
+	for _, name := range []string{"mail", "calendar"} {
+		if err := sec.Set(name, "kept by v0.1.3"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	p.k.S.SetSetting(ctx, "search_url", "https://search.example/?q=")
+	if _, err := p.k.S.DB.ExecContext(ctx, `INSERT INTO feeds(feed, last_landing, longest_quiet_ms, asked_quiet) VALUES
+		('calendar', '2026-12-01T15:00:00Z', 0, 0), ('mail', '2026-12-01T15:02:00Z', 60000, 1),
+		('texts', '2026-12-01T15:02:00Z', 0, 0), ('omi', '2026-12-01T15:03:00Z', 0, 0)`); err != nil {
+		t.Fatal(err)
+	}
+	return sec
+}
+
+// setupHooks are the setup hooks as the server's main joins them: the model card's
+// cards with the Texts card's, a card neither handles answered 501.
+func setupHooks(p *paired, sec *config.Secrets) {
+	ms := &api.ModelSetup{A: p.a, Secrets: sec}
+	fs := &feeds.Setup{Texts: &feeds.Texts{}}
+	p.a.Hooks.SetupCards = func(ctx context.Context) (any, error) {
+		return map[string]any{"cards": append(ms.Cards(ctx), fs.Cards(ctx)...)}, nil
+	}
+	p.a.Hooks.Setup = func(w http.ResponseWriter, r *http.Request, card string) {
+		if !ms.Handle(w, r) && !fs.Handle(w, r) {
+			http.Error(w, "", http.StatusNotImplemented)
+		}
+	}
+}
+
+// n.api D32: GET /v1/setup lists no card for mail, calendar, search or the browser, though
+// the root keeps v0.1.3's mail and calendar secrets and its search setting.
+func TestSetupListsNoPulledCard(t *testing.T) {
+	p := pairedServer(t, api.Hooks{})
+	setupHooks(p, olderRoot(t, p))
+	code, out := p.do("GET", "/v1/setup", "", false)
+	cards, _ := out["cards"].([]any)
+	if code != 200 || len(cards) == 0 {
+		t.Fatalf("GET /v1/setup answered %d: %v", code, out)
+	}
+	for _, c := range cards {
+		id := fmt.Sprint(c.(map[string]any)["id"])
+		if slices.Contains([]string{"mail", "calendar", "search", "browser"}, id) {
+			t.Errorf("GET /v1/setup lists the pulled %s card: %v", id, c)
+		}
+	}
+}
+
+// n.api D33: the week's health lists each feed that lands (the Omi, texts) with its last
+// landing, and no feeds row v0.1.3 left for mail or calendar.
+func TestHealthListsLandingFeedsOnly(t *testing.T) {
+	p := pairedServer(t, api.Hooks{})
+	olderRoot(t, p)
+	code, out := p.do("GET", "/v1/week", "", false)
+	h, _ := out["health"].(map[string]any)
+	if code != 200 || h == nil {
+		t.Fatalf("GET /v1/week answered %d: %v", code, out)
+	}
+	var got []string
+	for _, f := range h["feeds"].([]any) {
+		f := f.(map[string]any)
+		got = append(got, fmt.Sprint(f["feed"], " ", f["last_landing"]))
+	}
+	want := []string{"omi 2026-12-01T15:03:00Z", "texts 2026-12-01T15:02:00Z"}
+	if !slices.Equal(got, want) {
+		t.Fatalf("the week's health lists feeds %q, want the landing feeds %q", got, want)
+	}
+}
+
+// n.api D34: a route an older app still calls (v0.1.3's mail, calendar and search cards,
+// the browser's live view) answers as a route the server never had: the same status and
+// body, whatever setup hook the server runs.
+func TestPulledRoutesAnswerAsUnknown(t *testing.T) {
+	p := pairedServer(t, api.Hooks{})
+	raw := func(method, path, body string) string {
+		req, _ := http.NewRequest(method, p.url+path, strings.NewReader(body))
+		req.Header.Set("Authorization", "Bearer "+p.token)
+		r, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer r.Body.Close()
+		b, _ := io.ReadAll(r.Body)
+		return fmt.Sprintf("%d %q", r.StatusCode, b)
+	}
+	routes := []struct{ method, path, body string }{
+		{"POST", "/v1/setup/mail", `{"imap":"imap.example:993","smtp":"smtp.example:465","user":"owner@example.com","password":"p"}`},
+		{"POST", "/v1/setup/calendar", `{"url":"https://calendar.example/owner.ics"}`},
+		{"POST", "/v1/setup/search", `{"url":"https://search.example/?q="}`},
+		{"GET", "/v1/browser/live", ""},
+	}
+	check := func(when string) {
+		for _, c := range routes {
+			unknown := raw(c.method, "/v1/never-a-route", c.body)
+			if got := raw(c.method, c.path, c.body); got != unknown {
+				t.Errorf("%s: %s %s answered %s, an unknown route %s", when, c.method, c.path, got, unknown)
+			}
+		}
+	}
+	check("no setup hook")
+	setupHooks(p, olderRoot(t, p))
+	check("the server's setup hooks")
 }
