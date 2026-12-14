@@ -1,0 +1,13 @@
+--- a/server/door/gate.go
++++ b/server/door/gate.go
+@@ -25,8 +25,8 @@
+ 		ReadHeaderTimeout: head, ErrorLog: log.New(io.Discard, "", 0)}
+ 	ctx, cancel := context.WithCancel(context.Background())
+ 	g := &gate{Listener: ln, d: d, head: head, ctx: ctx, cancel: cancel, conns: make(chan net.Conn), errs: make(chan error)}
+-	go g.run()
+-	go hs.Serve(g)
++	_ = g
++	go hs.Serve(ln) // DEMON n.door D36: the door's server takes the listener itself, no gate ahead of it
+ 	return hs
+ }
+ 

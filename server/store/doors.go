@@ -57,7 +57,10 @@ func (s *Store) CloseDoor(ctx context.Context, at string) error {
 
 // OnRevoke has f called after every write that revokes a door, whoever makes it (OpenDoor,
 // CloseDoor), once that write is committed and before the write's call returns: what a
-// revoked door was let do ends at its revoke (n.door's connections, Door.Serve).
+// revoked door was let do ends before the revoking call returns (n.door's connections,
+// Door.Serve).
+// shortcut: a call is never taken back (one Door to a store in a server process), have
+// OnRevoke return its removal when a store outlives the doors built on it.
 func (s *Store) OnRevoke(f func()) {
 	s.revokeMu.Lock()
 	defer s.revokeMu.Unlock()

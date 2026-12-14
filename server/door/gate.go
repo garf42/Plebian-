@@ -40,8 +40,8 @@ func (d *Door) Serve(ln net.Listener, head time.Duration) io.Closer {
 //
 // Every connection accepted is held by the door from its accept to its close, the gate's
 // check included (Door.hold), so a revoke closes every connection a door no longer open
-// admitted, and one still being checked, whatever the order of the check and the revoke
-// (Door.revoked).
+// admitted, and one still being checked, whatever the order of the check and the revoke,
+// before the revoking call returns (Door.revoked).
 type gate struct {
 	net.Listener
 	d      *Door
@@ -87,8 +87,9 @@ func (g *gate) Close() error { g.cancel(); return g.Listener.Close() }
 // own default (http.DefaultMaxHeaderBytes), with net/http's own reader, which writes
 // nothing; the first read of a TLS connection is its handshake, so a failed handshake is a
 // head that did not come. h is handed on, replaying every byte read, only when the door
-// serves that request and the door it was admitted under still holds it (a revoke since has
-// closed it); otherwise it is closed. A connection still being checked when the gate closes
+// serves that request and the door still held it when it was marked (a revoke before the
+// mark has closed it; one after the mark shuts its transport, so whatever net/http then
+// makes of it reaches no one); otherwise it is closed. A connection still being checked when the gate closes
 // is closed then.
 func (g *gate) check(h *held) {
 	stop := context.AfterFunc(g.ctx, func() { h.Close() })

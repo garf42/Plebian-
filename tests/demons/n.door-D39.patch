@@ -1,0 +1,12 @@
+--- a/server/door/gate.go
++++ b/server/door/gate.go
+@@ -147,8 +147,7 @@
+ 	open, _ := d.S.UnrevokedDoor(context.Background())
+ 	for h, door := range d.held {
+ 		if door == "" || door != open {
+-			delete(d.held, h)
+-			h.shut()
++			delete(d.held, h) // DEMON n.door D39: a revoked door's connections are let go of, not closed
+ 		}
+ 	}
+ }

@@ -16,6 +16,7 @@ spec: TP-03 (tables), TP-08, TP-T2, TP-T14, TP-T16 (what the reads before a repl
 - migrations are forward-only and versioned; sealed content is byte-identical across a migration
 - migrations only add: no row is ever deleted by one, migration 0's SQL is never edited, and the store never refuses a schema ahead of its program (G306, G314)
 - the doors table (an appended migration): doors(id, token_hash UNIQUE, made_at, by_device, revoked_at), at most one door unrevoked (a partial unique index), an id held in devices or doors but never both; each owner message keeps the device or door it came through (AG-10)
+- every write that revokes a door (`OpenDoor`, `CloseDoor`, the only writers of `revoked_at`) calls what `OnRevoke` registered, once the write is committed and before its call returns (n.door closes the revoked door's connections there)
 - entry_lines (an appended migration) holds each night's entry line with its entry event's turn (0 for an entry stamped at no turn), whoever wrote the entry: the migration's backfill, the repair at open and the entry tool
 - the store opened is the file at the path given, whatever characters the path holds
 - rows of sources no feed lands any more (mail, calendar), their blobs, the standing table and the drafts of tools no longer in the band stay in the store (G299, G306)

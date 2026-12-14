@@ -4,8 +4,8 @@
 // it opened. A request that is not a POST to /mcp carrying the bearer token of the door
 // that is open gets no HTTP response at all: a connection whose first request is not one
 // reaches no HTTP server (Serve's gate), a later one is aborted by the handler, and every
-// connection a door admitted is closed at that door's revoke, so nothing on it reaches an
-// HTTP server after.
+// connection a door admitted is closed by that door's revoke, its transport shut before the
+// revoking call returns, so nothing on it is answered after.
 package door
 
 import (
