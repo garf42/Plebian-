@@ -309,6 +309,10 @@ fixtures: scenarios A01, A17, A18, A20; probe `tests/probes/backup`; TestOwnerPa
   kill_test: tests/ops/setup_test.go TestSetupNamesNoPulledPart
   negative_check: seen red (2026-12-13, local go test, the setup skill as before the streamline in a copy of the tree: 22 lines flagged) — setup_test.go:206: .claude/skills/setup/SKILL.md:3 names a pulled part ("mail"); (a "## 12. Mail" step appended) — setup_test.go:206: .claude/skills/setup/SKILL.md:241 names a pulled part ("Mail"): "## 12. Mail"; (an omi.away item with "replies to a text" appended) — setup_test.go:206: tests/probes/omi/first_run_checklist.md:22 names a pulled part ("replies to a text")
   status: killed
+- D80: the backup loop calls its night's tick (Backup.Cut) only when backups are set, so on a box with no backup the door's certificate is never asked for and a quiet door's certificate lapses (G302)
+  kill_test: tests/ops/cut_test.go TestCutRunsAtPageCut
+  negative_check: seen red (2026-12-14, local go test in a copy of the tree at ec39025, Cut called only after the backup config check) — cut_test.go:39 (as merged, the wait(1) call; its helper's Fatalf is at :30): 0 cuts, want 1
+  status: killed
 
 ## clauses
 - [ADVISORY] origin: derived — install and update reach each account's user manager through `systemctl start user@<uid>.service` (systemd returns once it is ready) and the manager's own socket; measured: on a box without dbus-user-session, the wait for a user bus that never came made install 140 s longer and `systemctl --user -M <account>@` fails there ("Transport endpoint is not connected")
@@ -338,6 +342,7 @@ fixtures: scenarios A01, A17, A18, A20; probe `tests/probes/backup`; TestOwnerPa
 
 - [BINDING] origin: derived — update in place, at unit level: keep() saves the kept paths under `<root>/run/previous` with their owners and writes kept.json (the paths, the commit) last; a keep that finds kept.json puts it back first and returns its commit; restore() lays the kept files back exactly, removing files keep did not see and kept paths absent at keep; a release or candidate laid is owned by whoever lays it; Settle runs Pulled only once `<root>/run/previous` is gone, at the start before the loop runs, else on the watchdog's tick; v0.1.3's store opens, rebuilds every turn it sealed and lands its 54 heard rows; a program opens a store whose schema is ahead of its own (D72, D73, D74, D75, D76, D77, D78) (kill_test: server/ops/swap_test.go TestRestoreIsExact, TestKeepAfterCutOffUpdate, TestReleaseLaidAsRootIsRoots; tests/ops/pulled_test.go TestSettleWaitsForConfirmedStart; tests/ops/v013_test.go TestV013StoreRebuildsAsSealed, TestOlderProgramOpensNewerStore, TestV013SettledOnFirstStart)
 - [BINDING] origin: derived — neither the setup skill nor a first-run checklist names a pulled part (D79) (kill_test: tests/ops/setup_test.go TestSetupNamesNoPulledPart)
+- [BINDING] origin: derived — ops.Backup.Run calls its Cut at each page cut (4 am in the owner's time zone), before it reads whether backups are set, and at no other time; main.go hands it the API's Renew, the night's tick for the door's certificate and the tailnet keys (G302, G303) (D80) (kill_test: tests/ops/cut_test.go TestCutRunsAtPageCut)
 
 ## open gaps
 - G007 — unprivileged sandbox on Raspberry Pi OS

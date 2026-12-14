@@ -485,32 +485,32 @@ fixtures: scripted fixture provider (`tests/fixtures/model`) and the acceptance 
   negative_check: seen red (2026-12-04, a whole copy of the tree on wf/i3-wait, refitGap taking the gap to any next message) — flat_test.go:183: after 20 single messages (fit "20 420000000000", want "20 0") the next message opened 0 turns at once, want 1
   status: killed
 - D113: a door message waits the usual gap after the newest untaken message, or is gathered into one exchange with a phone message or another door message, so its call spends its 240 s on the owner's pause and answers another message's exchange
-  kill_test: tests/loop/door_test.go TestDoorMessageOpensAlone
-  negative_check: pending
-  status: open
+  kill_test: tests/loop/door_test.go TestDoorMessageOpensAlone, TestQueuedDoorMessageWaitsNoPause
+  negative_check: seen red (2026-12-13, local go test in a copy of the tree at 8a99215, a door message gathered with the phone's: m.door ignored in step) — door_test.go:46 (as merged): turn 1: sql: no rows in result set; the other (a door message waiting the usual gap before it opens) — the same line; the third (2026-12-14, a copy at 2e326bc, after a door message opens, next is the phone batch's ready time, the rule before 2e326bc) — door_test.go:388 (as merged): with the phone's pause not passed, the running loop sealed 1 turns (the first holding [what did Dale say about the culvert pipe]); want both door messages answered
+  status: killed
 - D114: the usual gap's refit reads every device's messages, so a burst of door messages pulls the phone's fitted pause toward 0
   kill_test: tests/loop/door_test.go TestFitsReadThePhoneOnly
-  negative_check: pending
-  status: open
+  negative_check: seen red (2026-12-13, local go test in a copy of the tree at 8a99215, refitGap reading door rows: its doors filter removed) — door_test.go:97 (as merged): a burst of door messages a second apart moved the usual gap's fit from "22 40000000000" to "82 1000000000"
+  status: killed
 - D115: a door message's answer to a question or a draft adds a sample to the question pool, or its re-tells grow B, so Claude's wording and rhythm move what is fitted to the owner's
   kill_test: tests/loop/door_test.go TestFitsReadThePhoneOnly
-  negative_check: pending
-  status: open
+  negative_check: seen red (2026-12-13, local go test in a copy of the tree at 8a99215, the door guard on the question pool's sample in resolve removed) — door_test.go:118 (as merged): a door message retracing the question: questions open [false], question pool 1 samples; want it closed and no sample; the other (the door guard on the re-tell read removed) — door_test.go:138 (as merged): a door message telling again a line in view was read as 1 re-tells
+  status: killed
 - D116: the device filter reaches closing too, so a door message's answer leaves the question open, a redo through the door charges nothing, or a door's naming of a voice names nothing
-  kill_test: tests/loop/door_test.go TestDoorMessageIsTheOwners
-  negative_check: pending
+  kill_test: tests/loop/door_test.go TestFitsReadThePhoneOnly (the closing half), TestDoorMessageIsTheOwners (the redo half); tests/acceptance A22 redo_charged_first_call (tests/demons/n.loop-D116.patch: the first round's redo skipped in a door exchange)
+  negative_check: seen red (2026-12-13, local go test in a copy of the tree at 8a99215, closing skipped in door exchanges) — door_test.go:118 (as merged): a door message retracing the question: questions open [true], question pool 0 samples; want it closed and no sample; the redo half, with tests/demons/n.loop-D116.patch applied (2026-12-14, local go test -run TestDoorMessageIsTheOwners in a copy of the tree at c9c4a63; green without it) — door_test.go:163 (as merged): a door message led the agent to run the step again with other arguments: 0 redo outcomes [], want 1 on toolu_fixture_3; the naming half has no red on record; A22's red pending: demons.yml's row for the patch (scenario TestA22) awaits its first CI run
   status: open
 - D117: the door's id is written into the owner part's Meta or a device attribute of the sheet, so a door message's sealed sheet differs from the same message from the phone
   kill_test: tests/loop/door_test.go TestDoorSheetCarriesNoDevice
-  negative_check: pending
-  status: open
+  negative_check: seen red (2026-12-13, local go test in a copy of the tree at 8a99215, the door written into the owner part's Meta) — door_test.go:190 (as merged): the owner part's Meta "XH7Z2JAGUBK4VRTG.door", its message's client id "XH7Z2JAGUBK4VRTG"
+  status: killed
 - D118: the exchange hook fires at round 0's seal, or for the batch's first message alone, so the door answers with part of its exchange or another message's
   kill_test: tests/loop/door_test.go TestExchangeHookReportsTheWholeExchange
-  negative_check: pending
+  negative_check: seen red (2026-12-13, local go test in a copy of the tree, the hook fired at round 0's seal: l.ended called after the first turn's update) — door_test.go:257 as the lane reported it (the message is at :261 at 8a99215 and as merged): the hook reported {From:1 To:1 Messages:[] Failed:<nil>} (<nil>); want turns 1 to 2 with both rounds' messages in order; the other half (the hook fired for the batch's first message alone) has no red on record
   status: open
 - D119: the band is picked by the opener (`clock`), so every clock turn, the night's read and the Laplace clock's among them, carries `search` and `fetch`
-  kill_test: tests/loop/sweep_band_test.go TestClockTurnKeepsTheOwnersBand (a plain clock turn, the night's read, whose model calls search: search is neither run nor offered, live or in the replayed opening, Loop.Opening; helper bandRun)
-  negative_check: seen red (2026-12-14, local go test in a copy of the tree at 6e27feb, Loop's inbound read writing the clock part with Meta core.SweepMeta, so every clock turn is a sweep turn) — sweep_band_test.go:193 (the bandRun call; :223 as merged): a turn no sweep opened ran search 1 times; the other (loop.swept true for any clock part, the opener picking the band) — the same line; TestWebReadsOnlyInTheSweep stays green under the second; under the first it was not run
+  kill_test: tests/loop/sweep_band_test.go TestClockTurnKeepsTheOwnersBand (a plain clock turn, the night's read, whose model calls search: search is neither run nor offered, live or in the replayed opening, Loop.Opening; helper bandRun); tests/acceptance A26 owner_band_every_kind (tests/demons/n.loop-D119.patch: core.Swept true for any clock part)
+  negative_check: seen red (2026-12-14, local go test in a copy of the tree at 6e27feb, Loop's inbound read writing the clock part with Meta core.SweepMeta, so every clock turn is a sweep turn) — sweep_band_test.go:193 (the bandRun call; :223 as merged): a turn no sweep opened ran search 1 times; the other (loop.swept true for any clock part, the opener picking the band) — the same line; TestWebReadsOnlyInTheSweep stays green under the second; under the first it was not run; A26's red (owner_band_every_kind) pending: demons.yml's row for the patch (scenario TestA26) awaits its first CI run
   status: killed
 - D120: the band is picked by the inbound's text (the sweep's task words), so a landed text holding those words, or a model's wording, carries the sweep band into its turn
   kill_test: tests/loop/sweep_band_test.go TestSweepWordsKeepTheOwnersBand (a landing and an owner message holding ops.Brief.SweepTask whole, and an owner message whose model reply writes the task's first line beside its search call; each scripted turn calls search, which is neither run nor offered, live or in the replayed opening; helpers bandRun, searchStep)
@@ -534,11 +534,19 @@ fixtures: scripted fixture provider (`tests/fixtures/model`) and the acceptance 
   status: killed
 - D125: a held entry line is settled only by a message quoting it, so a door message, which carries no quote, can never settle one
   kill_test: tests/loop/door_test.go TestHeldLineSettledByRetrace
-  negative_check: pending
-  status: open
+  negative_check: seen red (2026-12-13, local go test in a copy of the tree, entry lines settled by quote only: the retrace pass returning early) — door_test.go:332 as the lane reported it (the message is at :336 at 8a99215 and as merged): a door message retracing the first line: held [true true], want it settled
+  status: killed
 - D126: a job's turn carries the owner band whatever started it, so a sweep's `fetch` that outlasts an inbound finishes in a turn without `search` and `fetch`, and model replay of that turn shows a difference no program change made
   kill_test: tests/loop/sweep_band_test.go TestSweepJobKeepsTheSweepsBand (a sweep's read becomes job 1 as an owner message arrives; the turn its result opens is offered the web reads live and in its replayed opening, the owner's turn between is not)
   negative_check: seen red (2026-12-14, local go test in a copy of the tree, bandOf reading core.Swept on the turn's own parts alone) — sweep_band_test.go:127: the replayed openings offer fetch: the owner's turn false, the sweep's job's turn false
+  status: killed
+- D127: the owner's last exchange is read as the newest owner message's row (ORDER BY id), so once a door message opens ahead of an older phone message, a later message's redo charges calls an owner message in between had already settled (TP-07)
+  kill_test: tests/loop/door_test.go TestRedoSinceTheOwnersLastExchange
+  negative_check: seen red (2026-12-14, local go test in a copy of the tree at 2e326bc, ownerBefore reading `SELECT turn FROM owner_messages WHERE turn > 0 ORDER BY id DESC LIMIT 1`) — door_test.go:360 (as merged): a later phone message charged the door exchange's call, which the owner's message in between had settled: 1 redos [toolu_fixture_3]
+  status: killed
+- D128: a phone batch whose pause has passed opens whole, its messages that arrived after a waiting door message included, so that door call waits a whole exchange that arrived behind it
+  kill_test: tests/loop/door_test.go TestMessagesOpenInArrivalOrder
+  negative_check: seen red (2026-12-14, local go test in a copy of the tree at 2e326bc, the phone batch not cut at the waiting door message) — door_test.go:417 (as merged): 2 turns, want 3
   status: killed
 
 ## clauses
@@ -578,6 +586,8 @@ fixtures: scripted fixture provider (`tests/fixtures/model`) and the acceptance 
 - [ADVISORY] origin: derived — acceptance as run with a short approval answering its own draft, redlines released as the owner writes and a standing step's stop window off an index (2026-12-02, local amd64, fresh plebian-sysd:22.04 boxes, the release artifact built in plebian-setup-build:22.04 from a744ff1; shared cores, a full go test and TP-T17 running beside): A03 (10.3 s), A14 (5.0 s), A04 (2.2 s), A15 (6.3 s) green, 31 assertions true, none false; A02, A07, A08, A13, A16 green; A10's draft assertions green (draft_is_whole_message, declined_sends_nothing, approved_sends_shown_bytes_once, also version_is_commit, mail_landed, calendar_landed, pdf_answered, pdf_as_outside_words), text_landed and google_password_nowhere red for want of the browser bundle in the box, as on c9ebf84
 - [ADVISORY] origin: derived — TP-T17 as run on 0df2f58 (2026-12-02, local amd64, shared cores): the synthetic year (19,825 owner messages, 116 probes, 84 tellings; both lives at B = 32K): tracer paper 9 re-tells and 11 repeats of a struck step in 196 calls (20,189 turns), the plain window 68 and 70 in 255 (20,307 turns), 47.5 min for both lives; the same counts to the turn as CI at 3d7b51e (memory run 46782758889, jobs 143124891332 amd64 and 143124891701 arm64): the year's agent calls only run, never ask, so no reply closes a question, and the re-rank at each day break moved neither count; again on 944d073 (2026-12-02, local amd64, shared cores, a copy of the head; each turn's replay record and the release of drafts in): the same counts to the turn, 53.8 min for both lives
 - [ADVISORY] origin: derived — TP-T17 as run on c9ebf84 (2026-12-02, local amd64, shared cores; flat idle passes, the sleep pass's usual gap, the release reading the owner's reply first): passed; tracer paper 2 re-tells and 0 repeats of a struck step in 185 calls (20,171 turns), the plain window 68 and 70 in 255 (20,307 turns), 55.4 min for both lives: the counts n.recall records for the cover's reach (c5644a1, again on 57127e8), merged at 8579505 before this node's base 32a2d0f, so unchanged by these changes; the 9 and 11 in 196 of the runs on 0df2f58 and 944d073 and of CI at 3d7b51e predate that merge; again on a744ff1 (2026-12-02, local amd64, shared cores; redlines released at round 0 whoever opened the exchange, a short approval answering its own draft): passed, the same counts to the turn (tracer paper 20,171 turns, 2 and 0 in 185 calls; the plain window 20,307 turns, 68 and 70 in 255), 52.6 min for both lives
+- [BINDING] origin: derived — G308, arrival order: among the owner messages ready, they open in the order they arrived (by row): a door message is ready at once and opens alone, ahead of a phone batch still in its pause; a phone batch whose pause has passed opens with only its messages older than the oldest waiting door message, those after it opening after it; once an exchange opens, whatever still waits is looked at again at once, so a door message queued behind another waits no pause of the phone's (D113, D128) (kill_test: tests/loop/door_test.go TestDoorMessageOpensAlone, TestQueuedDoorMessageWaitsNoPause, TestMessagesOpenInArrivalOrder)
+- [BINDING] origin: derived — TP-07, read with G308's order: the owner's last exchange, since which a message settles what was sent, is the newest turn any owner message was taken at (MAX(turn) off owner_messages(turn), n.store's migration 21), never the newest row, since rows are not taken in the order they were written (D127) (kill_test: tests/loop/door_test.go TestRedoSinceTheOwnersLastExchange)
 
 ## open gaps
 - G012 — sub-agent model default
@@ -599,4 +609,7 @@ fixtures: scripted fixture provider (`tests/fixtures/model`) and the acceptance 
 - G299 — standing keeps its rule and has no surface
 - G300 — what is fitted to the owner's writing reads the phone only
 - G306 — the store an older release left
-- G308 — door messages are never gathered
+- G308 — door messages are never gathered; arrival order
+- G335 — every held entry line is read at each owner exchange
+- G340 — the tool name on the step emitted for a failure that emitted none
+- G341 — a late wait on a row the ceiling refused gets generic text

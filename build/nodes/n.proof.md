@@ -422,12 +422,12 @@ fixtures: the manifest itself; CI history of `first_red`
 
 - D100: the manifest lists a retired id (A11, A12, A14) or misses one of A21–A28, so the predicate is read as holding with a scenario never run
   kill_test: tests/acceptance/manifest_test.go TestManifest
-  negative_check: seen red (2026-12-13, local go test, an A11 row added back to manifest.json, on the test as the browser's removal left it) — manifest_test.go:29: manifest lists 19 scenarios, 18 are registered ([A01 … A10 A13 … A20]); the half that misses one of A21–A28 is seen when those scenarios are registered
-  status: open
+  negative_check: seen red (2026-12-13, local go test, an A11 row added back to manifest.json, on the test as the browser's removal left it) — manifest_test.go:29: manifest lists 19 scenarios, 18 are registered ([A01 … A10 A13 … A20]); the other half (2026-12-14, local go test in a copy of the tree at 6e949bf, A26 left out of manifest.json) — manifest_test.go:33 (as merged): manifest lists 22 scenarios, 23 are registered ([A01 … A26])
+  status: killed
 - D101: the door scenarios drive the door with a client that is not Claude's (a session id the door never issued, a `tools/call` with no `initialize` before it, a GET stream, or no `Accept: application/json, text/event-stream`), so a door Claude's connector cannot use passes A21–A25
   kill_test: tests/acceptance/door_client_test.go TestDoorClientSpeaksAsConnector
-  negative_check: pending
-  status: open
+  negative_check: seen red (2026-12-14, local go test in a copy of the tree at 845a2ec, the client setting MCP-Protocol-Version on every request, initialize included) — door_client_test.go:74 (as merged): request 0 (initialize) carries MCP-Protocol-Version "2025-11-25": after initialize every request names the revision, initialize none; the other (begin() skipping notifications/initialized) — door_client_test.go:78 (as merged): the client sent [initialize tools/list initialize tools/call], want initialize notifications/initialized tools/list initialize notifications/initialized tools/call; the third (Accept "application/json" without text/event-stream) — door_client_test.go:71 (as merged): request 0 (initialize): POST /mcp, Authorization "Bearer tok", Accept "application/json", Mcp-Session-Id ""; the client against the real door ran only in a scratch copy (tests/door's box, not committed): two Connects byte-identical, the scripted reply returned, a missing or wrong token, GET, an app route and /v1/version given no bytes
+  status: killed
 - D102: A28's v0.1.3 root is made by this commit's code (its migration, its fixtures), so an update that breaks a store v0.1.3 really made passes
   kill_test: tests/acceptance A28 root_made_by_v013 (tests/demons/n.proof-D102.patch: Setup installing the root with this commit's own artifact, Artifact(t), in place of v0.1.3's, and without `--browser-from none`, a flag this commit's install does not take, so the red is the assertion's and not a Setup fatal)
   negative_check: pending (expected red: root_made_by_v013, the root's version reading the patch's build and not v0.1.3; rolled_back_to_v013, pulled_drafts_released_not_run, secrets_removed_after_listen and browser_removed_after_answer likely with it, since this commit's first start settles v0.1.3's state; demons.yml's row for the patch awaits its first CI run)
@@ -438,7 +438,7 @@ fixtures: the manifest itself; CI history of `first_red`
   status: open
 - D104: a door scenario sends its question through the phone's API and reads the answer there, so the door's own path is never driven
   kill_test: tests/acceptance A21 answered_in_the_call
-  negative_check: pending
+  negative_check: pending (A21 answered_in_the_call has run nowhere yet: it needs an installed box with systemd, which the lane's box had not; its first red, undriven, comes from CI's TestNonVacuity run of the scenario, and no patch in tests/demons installs this demon)
   status: open
 - D105: the texts fixture cannot send the owner's own outgoing message, so A10's "the owner's own sent text does not land" holds with no such text ever sent
   kill_test: tests/fixtures/texts/texts_test.go TestLibgmPairReceive (the fixture injects the owner's own text and libgm receives it as outgoing); tests/feeds/texts_test.go TestTextsLand
@@ -446,15 +446,15 @@ fixtures: the manifest itself; CI history of `first_red`
   status: open
 - D106: A24 runs on a store whose usual gap is still the cold start's minute, so "unmoved by the door's" holds whatever the door does
   kill_test: tests/acceptance A24 gap_fitted_before_door
-  negative_check: pending
+  negative_check: pending (A24 gap_fitted_before_door has run nowhere yet: it needs an installed box with systemd, which the lane's box had not; its first red, undriven, comes from CI's TestNonVacuity run of the scenario, and no patch in tests/demons installs this demon)
   status: open
 - D107: A26 holds every clock turn to the owner band, the sweep's included, or lets any clock turn carry `search` and `fetch`, so its two halves cannot both pass or both pass vacuously
   kill_test: tests/acceptance A26 owner_band_every_kind, sweep_band_only
-  negative_check: pending
+  negative_check: pending (A26 owner_band_every_kind and sweep_band_only has run nowhere yet: it needs an installed box with systemd, which the lane's box had not; its first red, undriven, comes from CI's TestNonVacuity run of the scenario, and no patch in tests/demons installs this demon)
   status: open
 - D108: the web fixture listens on loopback or a private address and the refusal list takes an exception for tests, so the sweep's reads reach it only through a path the owner's box never has
   kill_test: tests/acceptance A26 sweep_read_logged
-  negative_check: pending
+  negative_check: pending (A26 sweep_read_logged has run nowhere yet: it needs an installed box with systemd, which the lane's box had not; its first red, undriven, comes from CI's TestNonVacuity run of the scenario, and no patch in tests/demons installs this demon)
   status: open
 - D109: A28's Omi check holds without a talk row landed after the update (only the update's success), so an update whose server does not land the audio of a device v0.1.3 paired passes
   kill_test: tests/acceptance TestNonVacuity/A28 (A28 omi_lands_after_update run undriven: Setup, then Assert; tests/demons/n.proof-D109.patch: omi_lands_after_update reading the update's success without st.talkRows > 0)
