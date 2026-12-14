@@ -314,6 +314,17 @@ func TestRetellInStrataIsMissed(t *testing.T) {
 // hold no strata place), and the fold that dropped it would not have been needed one step
 // up.
 func TestRetellOneStepUpGrows(t *testing.T) {
+	k, fact := upKit(t)
+	k.Say(fact)
+	k.Say("thanks")
+	if b := bFor(k.S, k.Route.Model.ID); b != 16000+core.Defaults.BudgetStep {
+		t.Fatalf("a re-tell one step up left B at %d; the next exchange opened under it", b)
+	}
+}
+
+// upKit is a store at B = 16K whose first fold dropped a tool's line one step up would
+// have kept, and that line.
+func upKit(t *testing.T) (*kit.Kit, string) {
 	fact := "North gate code: 4417." // no word the padding or the agent writes, so no beam lights it
 	gate := tools.Func{
 		D: models.Tool{Name: "gate", Description: "Read the gate's card.", Schema: tools.Schema(nil, map[string][2]string{})},
@@ -343,10 +354,46 @@ func TestRetellOneStepUpGrows(t *testing.T) {
 	if !inMargin {
 		t.Fatalf("the gate card's line %d is not one step up after the first fold: %+v", told, st.Margin)
 	}
+	return k, fact
+}
+
+// G300, n.assemble D45: only a line of an owner's message from the phone is read as a
+// re-tell. The door telling again a line in view, or one one step up would have shown,
+// moves nothing: no miss reaches the start rate and B does not grow at the next opening;
+// the phone telling the same lines again moves both.
+func TestDoorRetellMovesNoBudget(t *testing.T) {
+	k0 := func(k *kit.Kit) int {
+		var st string
+		k.S.DB.QueryRow(`SELECT state FROM budget WHERE model=?`, k.Route.Model.ID).Scan(&st)
+		var v struct{ K0 int }
+		json.Unmarshal([]byte(st), &v)
+		return v.K0
+	}
+	k := kit.New(t, "anthropic", model.Script{Default: &model.Reply{Text: "noted"}})
+	door := k.OpenDoor()
+	k.Say("the code for the north gate is 4417")
+	k.DoorSay(door, "the code for the north gate is 4417")
+	k.Say("thanks")
+	if n := k0(k); n != 0 {
+		t.Fatalf("the door telling again a line in view reached the start rate as %d misses, want 0", n)
+	}
+	k.Say("the code for the north gate is 4417")
+	k.Say("thanks")
+	if n := k0(k); n != 1 {
+		t.Fatalf("the phone telling again a line in view reached the start rate as %d misses, want 1", n)
+	}
+
+	k, fact := upKit(t)
+	k.DoorSay(k.OpenDoor(), fact)
+	k.Say("thanks")
+	if b := bFor(k.S, k.Route.Model.ID); b != 16000 {
+		t.Fatalf("the door telling again a line one step up moved B to %d, want 16000", b)
+	}
+	k, fact = upKit(t)
 	k.Say(fact)
 	k.Say("thanks")
 	if b := bFor(k.S, k.Route.Model.ID); b != 16000+core.Defaults.BudgetStep {
-		t.Fatalf("a re-tell one step up left B at %d; the next exchange opened under it", b)
+		t.Fatalf("the phone telling again a line one step up left B at %d, want %d", b, 16000+core.Defaults.BudgetStep)
 	}
 }
 
