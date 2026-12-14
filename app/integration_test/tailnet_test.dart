@@ -36,6 +36,10 @@ const required = bool.fromEnvironment('SEAMS');
 /// joinWait).
 const joinWait = Duration(seconds: 60);
 
+/// What the login URL answered. The node calls [browse] while the test's body pumps, where
+/// expect() may not be called, so the body checks this once the node is joined.
+int? browsed;
+
 /// The browser's part of a sign-in: the login URL opened. Its request takes the ordinary
 /// route (the control server is not a tailnet address).
 Future<void> browse(String url) async {
@@ -43,7 +47,7 @@ Future<void> browse(String url) async {
   try {
     final r = await (await c.getUrl(Uri.parse(url))).close();
     await r.drain<void>();
-    expect(r.statusCode, HttpStatus.ok, reason: url);
+    browsed = r.statusCode;
   } finally {
     c.close();
   }
@@ -70,6 +74,7 @@ void main() {
       await t.tap(find.bySemanticsLabel('${S.join}: ${S.tailnet.toLowerCase()}'));
       await until(t, () => node!.status().running, seconds: joinWait.inSeconds);
       final s = node!.status();
+      expect(browsed, HttpStatus.ok, reason: 'the login URL opened');
       expect(s.running, isTrue, reason: 'joined: ${s.error}');
       // The phone's network reached the node (TailnetNetwork's report, handed in and
       // poked): Android gives the node no interfaces of its own.
