@@ -6,11 +6,20 @@ import (
 	"time"
 )
 
+// a10Reply is the agent's answer, through the door, to a question the landed text answers.
+const a10Reply = "Dale is running late; he said he'd be there by 10."
+
 func init() {
 	type a10 struct {
 		sources map[string]int
 		paired  bool
 		own     int // heard rows holding the owner's own sent text
+		// the text's line (who, at); the door's answer to a question about it; the line the
+		// model's requests quoted it with
+		speaker, lineAt string
+		answer          DoorCall
+		answerErr       error
+		quoted          string
 	}
 	var st *a10
 	register(Scenario{
@@ -21,7 +30,11 @@ func init() {
 			tf := StartFixture(t, "texts", "-user", "owner@example.com")
 			h := install(t, "none", "--texts-source", tf.URL(""))
 			h.Fixtures["texts"] = tf
-			h.Model("anthropic", nil)
+			// A question through the door, answered from the landed text (A10's door clause).
+			h.Model("anthropic", []map[string]any{
+				{"match": "when is Dale", "reply": map[string]any{"tool_calls": []map[string]any{{"name": "lookup", "input": map[string]any{"words": "running late"}}}}},
+				text(a10Reply),
+			})
 			return h
 		},
 		Drive: func(h *H) {
@@ -53,11 +66,23 @@ func init() {
 				if strings.Contains(r.Text(), own) {
 					st.own++
 				}
+				for _, l := range r.Lines {
+					if r.Source == "text" && strings.Contains(strings.ToLower(l.Text), "running late") {
+						st.speaker, st.lineAt = l.Speaker, l.At
+					}
+				}
+			}
+			if d, _ := h.OpenDoor(); d != nil && st.speaker != "" {
+				st.answer, st.answerErr = d.Message("when is Dale getting here?")
+				st.quoted = quotedLine(h, "running late")
 			}
 		},
 		Assert: func(h *H, c *C) {
 			c.Check("text_landed", st.sources["text"] >= 1 && st.paired, "text rows %d (paired %v)", st.sources["text"], st.paired)
 			// Counted only once a text has landed, so a feed that lands nothing passes nothing.
+			answered := st.answerErr == nil && !st.answer.IsError && strings.Join(st.answer.Texts, "|") == a10Reply
+			c.Check("door_question_from_text", answered && st.speaker != "" && st.lineAt != "" && strings.Contains(st.quoted, st.speaker+" · "+st.lineAt),
+				"the door's call answered %q (error %v); the text's line is %s at %s; the request quoted %q", st.answer.Texts, st.answerErr, st.speaker, st.lineAt, st.quoted)
 			c.Check("own_text_stays_out", st.sources["text"] >= 1 && st.own == 0, "text rows %d, %d holding the owner's own sent text", st.sources["text"], st.own)
 		},
 	})
