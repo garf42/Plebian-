@@ -40,9 +40,28 @@ Boot emulatorBoot(String sim, {Vault? vault, PhoneNode? node}) => Boot(
       node: node,
     );
 
+/// What the story saw, for its caller to check: the skeleton with expect(), scenario A27's
+/// app half with its stamped checks (seam_scenario.dart), so a step that did not happen is
+/// a red of its own and the story runs on to the end.
+class Told {
+  AppModel? m;
+
+  /// The Shell showed once pairing returned.
+  bool paired = false;
+
+  /// The commit the server reports.
+  Object? commit;
+
+  /// The agent replied in chat, and its message is drawn.
+  bool replied = false, drawn = false;
+
+  /// Heard rows on today's page.
+  int heard = 0;
+}
+
 /// The story: [onPairPage] runs once the first-run Pair page shows, then the phone pairs
-/// with the box at [addr] (host:port) with [code], and the rest follows.
-Future<AppModel> story(
+/// with the box at [addr] (host:port) with [code], and the rest follows as far as it gets.
+Future<Told> story(
   WidgetTester t,
   Boot boot, {
   required String addr,
@@ -50,24 +69,25 @@ Future<AppModel> story(
   required String sim,
   required String modelUrl,
   required String modelKey,
-  required String commit,
   Future<void> Function()? onPairPage,
 }) async {
-  AppModel? m;
-  await t.pumpWidget(PlebianApp(boot: boot, onOpen: (x) async => m = x));
+  final told = Told();
+  await t.pumpWidget(PlebianApp(boot: boot, onOpen: (x) async => told.m = x));
   await until(t, () => find.bySemanticsLabel(S.code).evaluate().isNotEmpty);
   if (onPairPage != null) await onPairPage();
   await t.enterText(fieldText(S.code), 'plebian://pair?addr=$addr&code=$code');
   await t.tap(find.bySemanticsLabel(RegExp('^${S.pair} ')).first);
-  await until(t, () => m != null);
-  expect(find.byType(Shell), findsOneWidget);
-  expect((await m!.api.get('/v1/version'))['commit'], commit, reason: 'the server is the one built from the commit under test');
+  await until(t, () => told.m != null);
+  final m = told.m;
+  told.paired = m != null && find.byType(Shell).evaluate().length == 1;
+  if (m == null) return told;
+  told.commit = (await m.api.get('/v1/version'))['commit'];
   // The model, connected and chosen as the Model card posts it.
-  final listed = await m!.api.send('POST', '/v1/setup/model', json: {'base_url': modelUrl, 'api_key': modelKey});
+  final listed = await m.api.send('POST', '/v1/setup/model', json: {'base_url': modelUrl, 'api_key': modelKey});
   final first = ((listed['models'] as List).first as Map)['id'];
-  await m!.api.send('POST', '/v1/setup/model/select', json: {'provider_id': listed['provider_id'], 'model': first, 'role': 'main'});
+  await m.api.send('POST', '/v1/setup/model/select', json: {'provider_id': listed['provider_id'], 'model': first, 'role': 'main'});
 
-  await until(t, () => m!.link.omiConnected, seconds: 30);
+  await until(t, () => m.link.omiConnected, seconds: 30);
   final omi = OmiControl(Uri.parse(sim));
   final talk = await omi.talk([
     {'speaker': 'a', 'text': 'the gravel comes on wednesday', 'pause_ms': 400},
@@ -77,24 +97,22 @@ Future<AppModel> story(
   // The simulator sends frames only while it talks: the stretch ends when the link
   // drops and the next one opens a new stream.
   await omi.range(false);
-  await until(t, () => !m!.link.omiConnected, seconds: 30);
+  await until(t, () => !m.link.omiConnected, seconds: 30);
   await omi.range(true);
-  await until(t, () => m!.link.omiConnected, seconds: 30);
+  await until(t, () => m.link.omiConnected, seconds: 30);
 
   await t.enterText(find.byType(TextField).last, 'what did dale say about the gravel');
   await t.tap(find.bySemanticsLabel(S.send));
   // The loop takes a message once the owner's usual pause has passed (a minute at first).
-  await until(t, () => m!.thread.any((e) => e['type'] == 'message' && e['from'] == 'agent'), seconds: 150);
-  expect(m!.thread.where((e) => e['from'] == 'agent'), isNotEmpty, reason: 'the agent replied in chat');
+  await until(t, () => m.thread.any((e) => e['type'] == 'message' && e['from'] == 'agent'), seconds: 150);
+  told.replied = m.thread.any((e) => e['type'] == 'message' && e['from'] == 'agent');
   await t.pump();
-  expect(find.byWidgetPredicate((w) => w is Message && !w.mine), findsWidgets, reason: "Plebian's message drawn in chat");
+  told.drawn = find.byWidgetPredicate((w) => w is Message && !w.mine).evaluate().isNotEmpty;
 
-  final page = '/v1/days/${(await m!.api.get('/v1/today'))['date']}';
-  var heard = 0;
-  for (var i = 0; i < 90 && heard == 0; i++) {
-    heard = ((await m!.api.get(page))['heard'] as List).length;
-    if (heard == 0) await t.pump(const Duration(seconds: 1));
+  final page = '/v1/days/${(await m.api.get('/v1/today'))['date']}';
+  for (var i = 0; i < 90 && told.heard == 0; i++) {
+    told.heard = ((await m.api.get(page))['heard'] as List).length;
+    if (told.heard == 0) await t.pump(const Duration(seconds: 1));
   }
-  expect(heard, greaterThan(0), reason: 'a heard row landed');
-  return m!;
+  return told;
 }

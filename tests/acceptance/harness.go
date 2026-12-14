@@ -405,6 +405,15 @@ func Attempt(t testing.TB, f func(testing.TB)) string {
 	return <-said
 }
 
+// Step runs f under Attempt with h.T the step's own TB, so a helper's Fatal inside f (h.Do,
+// h.Say, h.Live) ends f alone and comes back as what it said, for an assertion to show as its
+// red; h.T is the test's again once f ends.
+func (h *H) Step(f func()) string {
+	t := h.T
+	defer func() { h.T = t }()
+	return Attempt(t, func(s testing.TB) { h.T = s; f() })
+}
+
 type attempt struct {
 	testing.TB
 	said chan string

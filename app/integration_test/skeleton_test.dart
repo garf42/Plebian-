@@ -25,7 +25,11 @@ void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
 
   testWidgets('pair, Omi, a message and its reply, a heard row', (t) async {
-    await story(t, emulatorBoot(sim),
-        addr: Uri.parse(server).authority, code: code, sim: sim, modelUrl: modelUrl, modelKey: modelKey, commit: commit);
+    final told = await story(t, emulatorBoot(sim), addr: Uri.parse(server).authority, code: code, sim: sim, modelUrl: modelUrl, modelKey: modelKey);
+    expect(told.paired, isTrue, reason: 'paired: the Shell shows');
+    expect(told.commit, commit, reason: 'the server is the one built from the commit under test');
+    expect(told.replied, isTrue, reason: 'the agent replied in chat');
+    expect(told.drawn, isTrue, reason: "Plebian's message drawn in chat");
+    expect(told.heard, greaterThan(0), reason: 'a heard row landed');
   }, skip: !required && (server.isEmpty || code.isEmpty || sim.isEmpty || modelUrl.isEmpty));
 }

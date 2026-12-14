@@ -61,8 +61,9 @@ func (h *H) Now() time.Time {
 func (h *H) Live(frames [][]byte, first uint16, at time.Time) []string {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
+	// h.http: the client the scenario reaches the box with (A27's, the phone's tailnet node).
 	c, _, err := websocket.Dial(ctx, "ws://"+h.Addr+"/v1/audio/live?codec=21&offset_ms=0",
-		&websocket.DialOptions{HTTPHeader: http.Header{"Authorization": {"Bearer " + h.Token}}})
+		&websocket.DialOptions{HTTPClient: h.http, HTTPHeader: http.Header{"Authorization": {"Bearer " + h.Token}}})
 	if err != nil {
 		h.T.Fatalf("audio live: %v", err)
 	}

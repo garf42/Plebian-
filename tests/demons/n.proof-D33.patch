@@ -1,11 +1,11 @@
 diff --git a/app/test/support/seam_scenario.dart b/app/test/support/seam_scenario.dart
-index 89a6d91..0f40821 100644
+index d242856..07d2a11 100644
 --- a/app/test/support/seam_scenario.dart
 +++ b/app/test/support/seam_scenario.dart
-@@ -64,7 +64,7 @@ class SeamChecks {
-   bool call(String scenario, String id, bool ok, String why) {
+@@ -74,7 +74,7 @@ class SeamChecks {
      final stamp = seamStamps['$scenario $id'];
-     final line = <String, Object>{'scenario': scenario, 'assertion': id, 'pass': ok, 'stamp': stamp ?? ''};
+     seen.add('$scenario $id');
+     final line = <String, Object>{'scenario': run == null ? scenario : '$scenario/$run', 'assertion': id, 'pass': ok, 'stamp': stamp ?? ''};
 -    if (stamp == null) {
 +    if (stamp == null && false) { // DEMON n.proof D33: a check with no stamp passes
        failed.add('$scenario $id: no stamp in seam_stamps.dart (python3 -I tests/acceptance/first_red.py dart writes it)');
