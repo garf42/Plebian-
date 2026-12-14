@@ -133,7 +133,8 @@ func (c *conn) answer() (*http.Response, []byte) {
 	return r, b
 }
 
-// silent fails the test unless the server closes c within within with nothing written.
+// silent fails the test unless the server closes c within within with no HTTP byte written
+// (over TLS, no application data: the handshake is crypto/tls's, before any request).
 func silent(t *testing.T, c *conn, name string) {
 	t.Helper()
 	if b, closed := c.rest(within); len(b) != 0 || !closed {
@@ -141,11 +142,13 @@ func silent(t *testing.T, c *conn, name string) {
 	}
 }
 
-// n.door D36: nothing to a client the owner has not authorised, including what net/http
+// n.door D36: no HTTP byte to a client the owner has not authorised, including what net/http
 // answers by itself before any handler runs (417 to another Expect, 501 to a transfer coding
 // it does not take, 400 to a head it cannot parse, 431 to one past its bound, 505 to another
 // version, and the 400 to plaintext on a TLS listener): a connection whose first request the
-// door does not serve never reaches the HTTP server.
+// door does not serve never reaches the HTTP server. Over TLS crypto/tls's handshake is
+// written before any request (the certificate to whoever connects); plaintext to the TLS
+// listener gets no byte at all.
 func TestGateAnswersNothingUnauthorised(t *testing.T) {
 	b := newBox(t, model.Script{Default: &model.Reply{Text: "Noted."}}, nil)
 	u, revoked := b.open()
@@ -188,9 +191,9 @@ func TestGateAnswersNothingUnauthorised(t *testing.T) {
 	// A head that never completes is closed at the head's bound with nothing written.
 	short := 300 * time.Millisecond // the test's own bound
 	su := serve(t, door.New(b.k.S, spy{b: b}), short)
+	start := time.Now() // before the dial: the bound runs from the accept, which the dial precedes
 	c = dial(t, su, nil)
 	c.send("POST /mcp HTTP/1.1\r\nHost: " + h + "\r\nAuthorization: Bearer " + tok + "\r\n")
-	start := time.Now()
 	silent(t, c, "a head that never completes")
 	if d := time.Since(start); d < short {
 		t.Errorf("a head that never completes was closed after %v, before the bound %v", d, short)
@@ -232,8 +235,10 @@ func TestGateKeepsTheAuthorisedPath(t *testing.T) {
 	}
 
 	// A body larger than one read, written with its head in one write: the gate's read takes
-	// the head and the body's start, and the server gets every byte once.
-	text := strings.Repeat("the culvert by the north gate ", 4000)
+	// the head and the body's start, and the server gets every byte once. Its size is just
+	// past one TLS record's plaintext (16 KiB, RFC 8446 §5.1) and the gate's bufio buffer
+	// (4 KiB, bufio's default) together, so it spans records and reads.
+	text := strings.Repeat("the culvert by the north gate ", (16<<10+4<<10)/30+1)
 	call, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": map[string]any{"name": "message", "arguments": map[string]string{"text": text}}})
 	th, _ := url.Parse(tu)
 	c := dial(t, tu, tc)
@@ -319,21 +324,48 @@ func TestGateAndHandlerAreOnePredicate(t *testing.T) {
 }
 
 // n.door D39: revoke ends access on a connection already let through: after the door is
-// revoked by the next open, a kept-alive connection the old token opened gets nothing more,
-// and a new connection with the old token gets nothing; after close, a kept-alive connection
-// is closed with nothing more written.
+// revoked by the next open (the listener stays up), every kept-alive connection the old token
+// opened is closed at the revoke, so neither a well-formed request on it nor one net/http
+// would answer by itself (417, 501, 505, 400, 431) gets a byte, a head arriving across the
+// revoke gets nothing, and a new connection with the old token gets nothing; after close, a kept-alive connection is closed with nothing more
+// written.
 func TestRevokeEndsAKeptAliveConnection(t *testing.T) {
 	b := newBox(t, model.Script{Default: &model.Reply{Text: "Noted."}}, nil)
 	u, first := b.open()
 	pu, _ := url.Parse(u)
 	h := pu.Host
 	base := "http://" + h
-	c := dial(t, base, nil)
-	c.send(wire(h, "POST", "/mcp", []string{"Authorization: Bearer " + first}, initialize))
-	if r, _ := c.answer(); r.StatusCode != 200 {
-		t.Fatalf("the first token: %d", r.StatusCode)
+	opened := func() *conn {
+		c := dial(t, base, nil)
+		c.send(wire(h, "POST", "/mcp", []string{"Authorization: Bearer " + first}, initialize))
+		if r, _ := c.answer(); r.StatusCode != 200 {
+			t.Fatalf("the first token: %d", r.StatusCode)
+		}
+		return c
 	}
+	malformed := map[string]string{
+		"another Expect":             wire(h, "POST", "/mcp", []string{"Authorization: Bearer " + first, "Expect: something"}, initialize),
+		"Transfer-Encoding gzip":     "POST /mcp HTTP/1.1\r\nHost: " + h + "\r\nAuthorization: Bearer " + first + "\r\nTransfer-Encoding: gzip, chunked\r\n\r\n0\r\n\r\n",
+		"HTTP/3.0":                   "POST /mcp HTTP/3.0\r\nHost: " + h + "\r\nAuthorization: Bearer " + first + "\r\n\r\n",
+		"a header name with a space": "POST /mcp HTTP/1.1\r\nHost: " + h + "\r\nBad Name: x\r\n\r\n",
+		"a head past the bound":      "POST /mcp HTTP/1.1\r\nHost: " + h + "\r\nX: " + strings.Repeat("a", 2*http.DefaultMaxHeaderBytes) + "\r\n\r\n",
+	}
+	kept := map[string]*conn{}
+	for name := range malformed {
+		kept[name] = opened()
+	}
+	c := opened()
+	// A head still arriving at the revoke: the gate is checking its connection then.
+	arriving := dial(t, base, nil)
+	partial := wire(h, "POST", "/mcp", []string{"Authorization: Bearer " + first}, initialize)
+	io.WriteString(arriving.c, partial[:len(partial)/2])
 	_, second := b.open() // revokes the first
+	arriving.send(partial[len(partial)/2:])
+	silent(t, arriving, "the revoked token's head arriving across the revoke")
+	for name, req := range malformed {
+		kept[name].send(req)
+		silent(t, kept[name], name+" on a kept-alive connection of the revoked token")
+	}
 	c.send(wire(h, "POST", "/mcp", []string{"Authorization: Bearer " + first}, `{"jsonrpc":"2.0","id":2,"method":"tools/list"}`))
 	silent(t, c, "the revoked token on its kept-alive connection")
 	c = dial(t, base, nil)

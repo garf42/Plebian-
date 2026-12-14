@@ -1,9 +1,9 @@
---- a/server/door/door.go	2026-12-14 02:37:43.711523066 +0000
-+++ b/server/door/door.go	2026-12-14 02:37:43.733189784 +0000
-@@ -78,7 +78,8 @@
+--- a/server/door/door.go	2026-12-14 03:00:07.194871329 +0000
++++ b/server/door/door.go	2026-12-14 03:00:07.207856843 +0000
+@@ -87,7 +87,8 @@
  // panics with ErrAbortHandler before writing).
  func (d *Door) serveHTTP(w http.ResponseWriter, r *http.Request) {
- 	if !d.admits(r) {
+ 	if _, ok := d.admits(r); !ok {
 -		panic(http.ErrAbortHandler)
 +		http.Error(w, "", http.StatusUnauthorized) // DEMON n.door D2: a refusal the client can tell
 +		return

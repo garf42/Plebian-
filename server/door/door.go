@@ -3,7 +3,9 @@
 // device is the door, answered in the same call with the agent's messages of the exchange
 // it opened. A request that is not a POST to /mcp carrying the bearer token of the door
 // that is open gets no HTTP response at all: a connection whose first request is not one
-// reaches no HTTP server (Serve's gate), and a later one is aborted by the handler.
+// reaches no HTTP server (Serve's gate), a later one is aborted by the handler, and every
+// connection a door admitted is closed at that door's revoke, so nothing on it reaches an
+// HTTP server after.
 package door
 
 import (
@@ -17,6 +19,7 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"sync"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
@@ -40,11 +43,17 @@ type Door struct {
 	S    *store.Store
 	Loop Loop
 	mcp  http.Handler
+	// mu guards held: every connection Serve has accepted and not yet closed, each with the
+	// door its first request was admitted under ("" while the gate is still checking it).
+	mu   sync.Mutex
+	held map[*held]string
 }
 
-// New builds the door on the store and the loop.
+// New builds the door on the store and the loop. Every revoke of a door, whoever writes it,
+// ends what that door admitted (Door.revoked).
 func New(s *store.Store, l Loop) *Door {
-	d := &Door{S: s, Loop: l}
+	d := &Door{S: s, Loop: l, held: map[*held]string{}}
+	s.OnRevoke(d.revoked)
 	srv := mcp.NewServer(&identity, &mcp.ServerOptions{Capabilities: &capabilities, SupportedProtocolVersions: versions})
 	srv.AddTool(&tool, d.message)
 	d.mcp = mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return srv }, &mcp.StreamableHTTPOptions{
@@ -60,16 +69,16 @@ func New(s *store.Store, l Loop) *Door {
 	return d
 }
 
-// admits reports whether r is a request the door serves: a POST to Path whose one
-// Authorization header's bearer names an unrevoked door. It is the gate's check of a
-// connection's first request and the handler's of every request: a later request on a
-// kept-alive connection reaches the handler without passing the gate again, and a door
+// admits reports whether r is a request the door serves, and the door it names: a POST to
+// Path whose one Authorization header's bearer names an unrevoked door. It is the gate's
+// check of a connection's first request and the handler's of every request: a later request
+// on a kept-alive connection reaches the handler without passing the gate again, and a door
 // revoked a moment ago is no door now. The bearer is looked up first, whatever the path
 // and method, so a wrong token, a wrong path, a wrong method and a revoked door are one
 // observable.
-func (d *Door) admits(r *http.Request) bool {
-	_, ok := d.door(r)
-	return ok && r.Method == http.MethodPost && r.URL.Path == Path
+func (d *Door) admits(r *http.Request) (string, bool) {
+	door, ok := d.door(r)
+	return door, ok && r.Method == http.MethodPost && r.URL.Path == Path
 }
 
 // serveHTTP is the door's whole http.Server Handler, served by Serve alone: no ServeMux
@@ -77,7 +86,7 @@ func (d *Door) admits(r *http.Request) bool {
 // any body is read and before any MCP code runs (net/http writes nothing for a handler that
 // panics with ErrAbortHandler before writing).
 func (d *Door) serveHTTP(w http.ResponseWriter, r *http.Request) {
-	if !d.admits(r) {
+	if _, ok := d.admits(r); !ok {
 		panic(http.ErrAbortHandler)
 	}
 	// One JSON-RPC message per request: a batch (a JSON array) is refused here, in every

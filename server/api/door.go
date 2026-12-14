@@ -92,7 +92,8 @@ func (a *Server) doorSync(ctx context.Context) {
 
 // doorUp opens the door's listener and serves the door on it through the door's own Serve,
 // its gate and its handler alone, never a mux, so a client the owner has not authorised gets
-// nothing at all, not even what net/http answers by itself. Called under doorSyncMu.
+// no HTTP byte, not even what net/http answers by itself (over TLS, crypto/tls's handshake is
+// still written to whoever connects). Called under doorSyncMu.
 func (a *Server) doorUp(ctx context.Context) {
 	var ln net.Listener
 	var url, domain string

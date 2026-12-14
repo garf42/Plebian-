@@ -1,11 +1,15 @@
 package acceptance
 
 import (
+	"bufio"
 	"bytes"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
 	"fmt"
+	"io"
+	"net"
+	"net/http"
 	"os/user"
 	"strings"
 	"testing"
@@ -45,7 +49,9 @@ func restartServer(h *H) error {
 
 func init() {
 	// A25: the door answers nothing without the token, on any other path or method, or after
-	// revoke; no route of the app's API answers on the door's listener; the door's token reads
+	// revoke, not even what net/http answers by itself to a malformed first request, a request
+	// without the token on a connection the token opened, or a malformed request on such a
+	// connection after the door is revoked with its listener left up; no route of the app's API answers on the door's listener; the door's token reads
 	// nothing on the API and a device token nothing on the door; opening and closing need a
 	// device-key signature; after a restart, an update and a deploy the same token is answered
 	// and initialize and tools/list are byte-identical.
@@ -68,6 +74,12 @@ func init() {
 		afterRevoke                []byte
 		afterRevokeURL             string
 		card                       string
+		netHTTPOwn                 map[string][]byte // a first request net/http would answer by itself, no token → what the door sent
+		untokenedFirst             []byte            // the token's initialize answered on a connection
+		untokenedThen              []byte            // what followed on it for a request without the token
+		reopened                   int
+		revokedFirst               []byte // the token's initialize answered on a connection kept across the next open
+		revokedThen                []byte // what followed on it for a malformed request after that open
 	}
 	var st *a25
 	register(Scenario{
@@ -99,6 +111,13 @@ func init() {
 				st.doorTokenOnAPI[e.method+" "+e.path] = apiStatus(h, e.method, e.path, d.Token, e.body)
 			}
 			st.deviceOnDoor = Wire(addr, WireRequest(addr, "POST", "/mcp", h.Token, DoorInitialize))
+			st.netHTTPOwn = map[string][]byte{}
+			for name, req := range netHTTPAnswers(addr, "") {
+				st.netHTTPOwn[name] = Wire(addr, req)
+			}
+			kc := keptAlive(addr, d.Token)
+			st.untokenedFirst = kc.first
+			st.untokenedThen = kc.then(WireRequest(addr, "POST", "/mcp", "", DoorInitialize))
 
 			// Unsigned (the device's bearer alone) and signed by a key no device holds.
 			saved := h.Token
@@ -152,9 +171,21 @@ func init() {
 				return nil
 			})
 
+			// A revoke that leaves the listener up (the door opened again from the phone): a
+			// connection the revoked token opened gets nothing after it, not even what net/http
+			// answers by itself to a malformed request.
 			addr = DoorAddr(d.URL)
+			kc = keptAlive(addr, d.Token)
+			st.revokedFirst = kc.first
+			d2, reopened := h.OpenDoor()
+			st.reopened = reopened
+			st.revokedThen = kc.then(netHTTPAnswers(addr, d.Token)["another Expect"])
+
 			st.closed = h.Signed("/v1/admin/door", map[string]any{"door": "close"})
 			st.afterRevoke = Wire(addr, WireRequest(addr, "POST", "/mcp", d.Token, DoorInitialize))
+			if d2 != nil {
+				st.afterRevoke = append(st.afterRevoke, Wire(addr, WireRequest(addr, "POST", "/mcp", d2.Token, DoorInitialize))...)
+			}
 			st.afterRevokeURL = h.DoorURL()
 			var cards struct{ Cards []struct{ ID, Status string } }
 			h.Do("GET", "/v1/setup", nil, &cards, true)
@@ -201,6 +232,11 @@ func init() {
 			c.Check("same_after_update", answers && bytes.Equal(up[0], st.init) && bytes.Equal(up[1], st.list), "after the update (%s): initialize %s (before %s), tools/list identical %v", st.againErr["update"], up[0], st.init, bytes.Equal(up[1], st.list))
 			de := st.again["deploy"]
 			c.Check("same_after_deploy", answers && bytes.Equal(de[0], st.init) && bytes.Equal(de[1], st.list), "after the deploy (%s): initialize %s (before %s), tools/list identical %v", st.againErr["deploy"], de[0], st.init, bytes.Equal(de[1], st.list))
+			c.Check("nothing_net_http_answers_itself", answers && len(st.netHTTPOwn) == 5 && len(sent(st.netHTTPOwn)) == 0, "the token answered %v; probed %d first requests net/http answers by itself, the door sent %v", answers, len(st.netHTTPOwn), sent(st.netHTTPOwn))
+			// The handler's own refusal: the gate let the connection through on the token's
+			// request, so the request without it reaches the handler (n.door D2).
+			c.Check("nothing_untokened_on_token_connection", answers && bytes.HasPrefix(st.untokenedFirst, []byte("HTTP/1.1 200")) && len(st.untokenedThen) == 0, "the token answered %v; its initialize on a kept-alive connection answered %q, then a request without the token got %q", answers, head(st.untokenedFirst), head(st.untokenedThen))
+			c.Check("nothing_on_revoked_connection", answers && st.reopened == 200 && bytes.HasPrefix(st.revokedFirst, []byte("HTTP/1.1 200")) && len(st.revokedThen) == 0, "the token answered %v; on a connection it opened, its initialize answered %q; opened again %d; then a malformed request on that connection got %q", answers, head(st.revokedFirst), st.reopened, head(st.revokedThen))
 			c.Check("nothing_after_revoke", answers && st.closed == 200 && len(st.afterRevoke) == 0 && st.afterRevokeURL == "" && st.card == "not connected", "the token answered %v; close %d; the door then sent %q, the server wrote its URL %q, the card reads %q", answers, st.closed, head(st.afterRevoke), st.afterRevokeURL, st.card)
 		},
 	})
@@ -221,6 +257,66 @@ func apiStatus(h *H, method, path, bearer, body string) [2]int {
 		rest = bytes.TrimSuffix(bytes.TrimPrefix(rest, []byte("0\r\n")), []byte("\r\n")) // an empty chunked body is its last chunk alone
 	}
 	return [2]int{status, len(rest)}
+}
+
+// netHTTPAnswers are first requests Go's HTTP server answers by itself, before any handler
+// runs, each carrying bearer (none when ""): 417 to another Expect, 501 to a transfer coding it
+// does not take, 400 to a header name it cannot parse, 505 to another HTTP version, 431 to a
+// head past its bound (http.DefaultMaxHeaderBytes).
+func netHTTPAnswers(host, bearer string) map[string]string {
+	auth := ""
+	if bearer != "" {
+		auth = "Authorization: Bearer " + bearer + "\r\n"
+	}
+	return map[string]string{
+		"another Expect":        strings.Replace(WireRequest(host, "POST", "/mcp", bearer, DoorInitialize), "\r\n\r\n", "\r\nExpect: something\r\n\r\n", 1),
+		"a transfer coding":     "POST /mcp HTTP/1.1\r\nHost: " + host + "\r\n" + auth + "Transfer-Encoding: gzip, chunked\r\nConnection: close\r\n\r\n0\r\n\r\n",
+		"a bad header name":     "POST /mcp HTTP/1.1\r\nHost: " + host + "\r\n" + auth + "Bad Name: x\r\nConnection: close\r\n\r\n",
+		"another HTTP version":  "POST /mcp HTTP/3.0\r\nHost: " + host + "\r\n" + auth + "Connection: close\r\n\r\n",
+		"a head past the bound": "POST /mcp HTTP/1.1\r\nHost: " + host + "\r\n" + auth + "X: " + strings.Repeat("a", 2*http.DefaultMaxHeaderBytes) + "\r\nConnection: close\r\n\r\n",
+	}
+}
+
+// kept is a connection kept alive past its first answer, as Wire's is not.
+type kept struct {
+	c     net.Conn
+	br    *bufio.Reader
+	first []byte // the first answer as sent, head and body ("" for none)
+}
+
+// keptAlive sends WireRequest's initialize with bearer to addr, kept alive (no Connection:
+// close), and reads its one answer.
+func keptAlive(addr, bearer string) *kept {
+	k := &kept{}
+	c, err := net.DialTimeout("tcp", addr, 10*time.Second)
+	if err != nil {
+		return k
+	}
+	k.c, k.br = c, bufio.NewReader(c)
+	c.SetDeadline(time.Now().Add(10 * time.Second))
+	io.WriteString(c, strings.Replace(WireRequest(addr, "POST", "/mcp", bearer, DoorInitialize), "Connection: close\r\n", "", 1))
+	var raw bytes.Buffer
+	r, err := http.ReadResponse(bufio.NewReader(io.TeeReader(k.br, &raw)), nil)
+	if err != nil {
+		return k
+	}
+	io.Copy(io.Discard, r.Body)
+	r.Body.Close()
+	k.first = raw.Bytes()
+	return k
+}
+
+// then sends req on the kept connection and returns every byte the server sent after the
+// first answer until it closed the connection or the deadline passed, then closes it.
+func (k *kept) then(req string) []byte {
+	if k.c == nil {
+		return []byte("no connection")
+	}
+	defer k.c.Close()
+	k.c.SetDeadline(time.Now().Add(10 * time.Second))
+	go io.WriteString(k.c, req) // a server that closes before reading it all fails the write
+	b, _ := io.ReadAll(k.br)
+	return b
 }
 
 // head is the first line of what a server sent, for a check's message.
