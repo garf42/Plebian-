@@ -321,3 +321,22 @@ func TestProgressOnlyOnToken(t *testing.T) {
 		}
 	}
 }
+
+// n.door D18, AG-10: a failure that no step of the exchange emitted (here, no model
+// configured) answers isError with the words of the step the app shows for it, never words
+// the app has no step for.
+func TestFailureIsTheStepShown(t *testing.T) {
+	b := newBox(t, model.Script{Default: &model.Reply{Text: "Noted."}}, nil)
+	u, tok := b.open()
+	if err := b.k.S.SetSetting(context.Background(), "routes", ""); err != nil {
+		t.Fatal(err)
+	}
+	res := say(t, claude(t, u, tok, nil), "how is the pump")
+	var body string
+	b.k.S.DB.QueryRow(`SELECT body FROM events WHERE type='step' AND json_extract(body,'$.state')='failed' ORDER BY id DESC LIMIT 1`).Scan(&body)
+	var step struct{ Tool, State, Summary string }
+	json.Unmarshal([]byte(body), &step)
+	if body == "" || !res.IsError || !slices.Equal(texts(res), []string{step.Tool + " " + step.State + ": " + step.Summary}) {
+		t.Fatalf("with no model configured the call answered %v (error %v); the step the app shows: %q", texts(res), res.IsError, body)
+	}
+}

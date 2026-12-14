@@ -151,14 +151,21 @@ func (l *Loop) exchangeOf(ctx context.Context, row int64) (Exchange, bool, error
 // it took end at its last sealed turn (exchanges run one at a time and only an exchange
 // seals, so that is the newest), 0 for rows refused past the ceiling; rows a failure left
 // untaken stay queued. Then each waiter on those rows is told, with the failure if the
-// exchange did not end done.
+// exchange did not end done: the failed step the exchange emitted, or, for a failure that
+// emitted none (no model configured, a store error), that failure emitted here as the
+// model's failed step, so what a waiter is told is always a step the app shows. A stop
+// (ctx done) emits nothing: the exchange is cut, not failed.
 func (l *Loop) ended(ctx context.Context, rows []int64, err error, failed *Failure) {
 	if len(rows) == 0 {
 		return
 	}
+	stopped := ctx.Err() != nil
 	ctx = context.WithoutCancel(ctx)
 	if err != nil && failed == nil {
 		failed = modelFailed(err)
+		if !stopped {
+			l.emit(ctx, "step", failed, 0)
+		}
 	}
 	for _, id := range rows {
 		if _, e := l.S.DB.ExecContext(ctx, `UPDATE owner_messages SET ended=CASE WHEN turn=0 THEN 0 ELSE (SELECT MAX(id) FROM turns) END
