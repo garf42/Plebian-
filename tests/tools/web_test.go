@@ -6,6 +6,8 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"os/exec"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -18,8 +20,21 @@ import (
 // it, and every private, link-local, shared (the tailnet's IPv4) and tailnet IPv6 address
 // are refused before a connection is made (a redirect's connection is dialed the same way),
 // and the API and the door on the box are never reached. On a host with no IPv6 an IPv6
-// address fails at its socket, before the check, and reaches nothing either.
+// address fails at its socket, before the check, and reaches nothing either. The same
+// holds with a proxy named in the environment (G266): the client takes none, so every
+// connection is still its own dialer's.
 func TestWebReadsReachNothingOnTheBox(t *testing.T) {
+	// net/http reads the proxy variables once per process, so the reads run again in a
+	// process of their own whose environment names a proxy (proxy.invalid, RFC 6761's name
+	// that never resolves) and excepts no address from it.
+	if os.Getenv("PLEBIAN_WEB_PROXIED") == "" {
+		p := "http://proxy.invalid"
+		cmd := exec.Command(os.Args[0], "-test.run=^TestWebReadsReachNothingOnTheBox$", "-test.count=1")
+		cmd.Env = append(os.Environ(), "PLEBIAN_WEB_PROXIED=1", "HTTP_PROXY="+p, "http_proxy="+p, "HTTPS_PROXY="+p, "https_proxy="+p, "NO_PROXY=", "no_proxy=")
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Errorf("with a proxy in the environment: %v\n%s", err, out)
+		}
+	}
 	var hits atomic.Int32
 	box := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		hits.Add(1)
