@@ -3,11 +3,14 @@ package loop_test
 import (
 	"context"
 	"encoding/json"
+	"regexp"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"plebian/server/models"
+	"plebian/server/ops"
 	"plebian/server/tools"
 	"plebian/tests/fixtures/model"
 	"plebian/tests/kit"
@@ -142,9 +145,9 @@ func TestSweepJobKeepsTheSweepsBand(t *testing.T) {
 }
 
 // bandRun is the G298 check for turns no sweep opened: the model calls search in each, and
-// search is neither run nor offered, live or in the replayed opening of each turn. A step
-// per turn the caller opens (two at most).
-func bandRun(t *testing.T, match string, open func(k *kit.Kit)) {
+// search is neither run nor offered, live or in the replayed opening of each turn. steps
+// scripts the model on the kit's store (a searchStep per turn the caller opens).
+func bandRun(t *testing.T, steps func(k *kit.Kit) []*model.Step, open func(k *kit.Kit)) {
 	t.Helper()
 	var ran atomic.Int32
 	search := tools.Func{D: models.Tool{Name: "search", Description: "stub"}, C: tools.Read, Out: true,
@@ -152,11 +155,13 @@ func bandRun(t *testing.T, match string, open func(k *kit.Kit)) {
 			ran.Add(1)
 			return tools.Result{Reading: []byte("gravel is 30 a yard")}, nil
 		}}
-	call := func() *model.Step {
-		return &model.Step{Match: match, Reply: &model.Reply{ToolCalls: []model.ToolCall{{Name: "search", Input: []byte(`{"query":"gravel price"}`)}}}}
+	noted := &model.Reply{Text: "Noted."}
+	k := kit.New(t, "anthropic", model.Script{Default: noted})
+	if err := k.Model.SetScript(model.Script{Steps: steps(k), Default: noted}); err != nil {
+		t.Fatal(err)
 	}
-	k := kit.New(t, "anthropic", model.Script{Steps: []*model.Step{call(), call()}, Default: &model.Reply{Text: "Noted."}})
 	k.L.Sweep = k.L.Tools.With(search)
+	want := len(steps(k))
 
 	open(k)
 	if n := ran.Load(); n != 0 {
@@ -176,21 +181,46 @@ func bandRun(t *testing.T, match string, open func(k *kit.Kit)) {
 			}
 		}
 	}
+	calls := map[string]bool{}
 	for i, q := range k.Requests() {
-		var b struct{ Tools []struct{ Name string } }
+		var b struct {
+			Tools    []struct{ Name string }
+			Messages []struct {
+				Content json.RawMessage
+			}
+		}
 		json.Unmarshal(q, &b)
 		for _, d := range b.Tools {
 			if d.Name == "search" {
 				t.Fatalf("request %d offers search live", i)
 			}
 		}
+		for _, m := range b.Messages {
+			var cs []struct{ Type, ID, Name string }
+			json.Unmarshal(m.Content, &cs)
+			for _, c := range cs {
+				if c.Type == "tool_use" && c.Name == "search" {
+					calls[c.ID] = true
+				}
+			}
+		}
 	}
+	if len(calls) != want {
+		t.Fatalf("the model called search %d times, want once per scripted turn (%d)", len(calls), want)
+	}
+}
+
+// searchStep answers a request whose last user content matches match with said and a call
+// of search.
+func searchStep(match, said string) *model.Step {
+	return &model.Step{Match: match, Reply: &model.Reply{Text: said,
+		ToolCalls: []model.ToolCall{{Name: "search", Input: []byte(`{"query":"gravel price"}`)}}}}
 }
 
 // D119 (n.loop), G298: a clock turn that is not the sweep's (the night's read, a Laplace
 // clock's turn) carries the owner band: the opener `clock` does not pick the sweep band.
 func TestClockTurnKeepsTheOwnersBand(t *testing.T) {
-	bandRun(t, "the night's read", func(k *kit.Kit) {
+	bandRun(t, func(*kit.Kit) []*model.Step { return []*model.Step{searchStep("the night's read", "")} }, func(k *kit.Kit) {
 		if err := k.L.Enqueue(ctx, "clock", "the night's read"); err != nil {
 			t.Fatal(err)
 		}
@@ -198,14 +228,22 @@ func TestClockTurnKeepsTheOwnersBand(t *testing.T) {
 	})
 }
 
-// D120 (n.loop), G298, MR-5: a landed text and an owner message holding the sweep's own
-// task words carry the owner band: no text picks the sweep band.
+// D120 (n.loop), G298, MR-5: a landed text and an owner message holding the sweep's whole
+// task (ops.Brief.SweepTask), and a turn whose model writes the task's words, carry the
+// owner band: no text, the inbound's or the model's, picks the sweep band.
 func TestSweepWordsKeepTheOwnersBand(t *testing.T) {
-	bandRun(t, "This week's sweep", func(k *kit.Kit) {
-		if err := k.L.Enqueue(ctx, "landing", "This week's sweep. Search the web."); err != nil {
+	var task string
+	bandRun(t, func(k *kit.Kit) []*model.Step {
+		task = (&ops.Brief{S: k.S}).SweepTask(ctx)
+		first, _, _ := strings.Cut(task, "\n")
+		q := regexp.QuoteMeta(first)
+		return []*model.Step{searchStep(q, ""), searchStep(q, ""), searchStep("what did the week bring", first)}
+	}, func(k *kit.Kit) {
+		if err := k.L.Enqueue(ctx, "landing", task); err != nil {
 			t.Fatal(err)
 		}
 		k.Run()
-		k.Say("This week's sweep. Search the web.")
+		k.Say(task)
+		k.Say("what did the week bring?")
 	})
 }

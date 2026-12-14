@@ -22,6 +22,9 @@ var (
 	// shortcut: reads the checklist's English "key expiry turned off"; upgrade to a field of
 	// the checklist naming the setting once a second such setting is an item.
 	turnedOff = regexp.MustCompile(`(?i)\bkey expiry turned off\b`)
+	// turnsOff is that step's instruction: the owner turns key expiry off (the checklist's
+	// "turned off", as the skill tells it), in the bullet itself, not only its name.
+	turnsOff = regexp.MustCompile(`(?i)\bturns key expiry off\b`)
 	// A sentence that has the owner read or open a file of the repository (a link to open in a
 	// browser has a scheme and is not one).
 	// shortcut: reads English: the owner, they or them, up to three words, a verb of reading,
@@ -102,8 +105,14 @@ func TestSetupAsksEveryFirstRunItem(t *testing.T) {
 			case n > 1:
 				t.Errorf("%s item %s (%s): %d bullets of the setup skill open with its id; one asks it", name, it[1], id, n)
 			}
-			if turnedOff.MatchString(it[2]) && !regexp.MustCompile("(?m)^\\s*- Key expiry\\b.*`"+regexp.QuoteMeta(id)+"`").MatchString(asked) {
-				t.Errorf("%s item %s (%s): no step of the setup skill has the owner turn key expiry off (no bullet opening with Key expiry names it)", name, it[1], id)
+			if turnedOff.MatchString(it[2]) {
+				told := false
+				for _, b := range regexp.MustCompile("(?m)^\\s*- Key expiry\\b.*`"+regexp.QuoteMeta(id)+"`.*$").FindAllString(asked, -1) {
+					told = told || turnsOff.MatchString(b)
+				}
+				if !told {
+					t.Errorf("%s item %s (%s): no step of the setup skill has the owner turn key expiry off (no bullet opening with Key expiry names it and says the owner turns key expiry off)", name, it[1], id)
+				}
 			}
 		}
 	}
