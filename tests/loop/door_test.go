@@ -164,6 +164,26 @@ func TestDoorMessageIsTheOwners(t *testing.T) {
 	}
 }
 
+// AG-10, n.loop D116: a keep points at a door message's words as at any of the owner's:
+// an order given through the door is kept in those words and released by them, and a
+// voice is named by them through the same check (ownersWords).
+func TestDoorWordsAreTheOwners(t *testing.T) {
+	k := kit.New(t, "anthropic", model.Script{Steps: []*model.Step{
+		{Match: `gutters`, Reply: &model.Reply{ToolCalls: []model.ToolCall{{Name: "keep", Input: []byte(`{"words":"clean the gutters every Sunday"}`)}}}},
+		{Match: `^kept$`, Reply: &model.Reply{Text: "Kept."}},
+		{Match: `no more`, Reply: &model.Reply{ToolCalls: []model.ToolCall{{Name: "keep", Input: []byte(`{"words":"clean the gutters every Sunday","release":true}`)}}}},
+	}, Default: &model.Reply{Text: "Noted."}})
+	door := k.OpenDoor()
+	k.DoorSay(door, "clean the gutters every Sunday")
+	if got := orders(t, k); len(got) != 1 || got[0] != "clean the gutters every Sunday open=true" {
+		t.Fatalf("an order given through the door left the orders %v, want it kept in the door message's words", got)
+	}
+	k.DoorSay(door, "no more of that Sunday job")
+	if got := orders(t, k); len(got) != 1 || got[0] != "clean the gutters every Sunday open=false" {
+		t.Fatalf("a release through the door left the orders %v, want the one order released", got)
+	}
+}
+
 // AG-10, n.loop D117, n.door MR-4: the same text through the door and from the phone, each
 // on its own store, seal the same sheet but for the owner part's sent time and
 // client_msg_id, and send the model the same request: nothing about the device enters
