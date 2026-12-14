@@ -1,0 +1,14 @@
+diff --git a/server/store/schema.go b/server/store/schema.go
+index a23fc6b..64bf859 100644
+--- a/server/store/schema.go
++++ b/server/store/schema.go
+@@ -312,6 +312,9 @@ func (s *Store) migrate() error {
+ 	if err := s.DB.QueryRow(`SELECT COALESCE(MAX(v),0) FROM schema_version`).Scan(&v); err != nil {
+ 		return err
+ 	}
++	if v > len(migrations) { // DEMON n.store D19: refuses a store whose schema is ahead of this program
++		return fmt.Errorf("the store's schema %d is ahead of this program's %d", v, len(migrations))
++	}
+ 	for i := v; i < len(migrations); i++ {
+ 		tx, err := s.DB.Begin()
+ 		if err != nil {

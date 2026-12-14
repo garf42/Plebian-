@@ -1,0 +1,13 @@
+diff --git a/server/ops/pulled.go b/server/ops/pulled.go
+index 93bd83c..9a9aa57 100644
+--- a/server/ops/pulled.go
++++ b/server/ops/pulled.go
+@@ -23,7 +23,7 @@ var PulledSecrets = []string{"mail", "calendar"}
+ // install or update removes it. Run at every start, it finds nothing to do after the first.
+ // The server runs it through Settle.
+ func Pulled(ctx context.Context, r Root, l *loop.Loop, s *config.Secrets) error {
+-	err := l.ReleasePulled(ctx)
++	var err error // DEMON n.loop D122: the waiting drafts of pulled tools stay waiting after the update
+ 	for _, k := range PulledSecrets {
+ 		if s.Get(k) != "" {
+ 			err = errors.Join(err, s.Set(k, ""))

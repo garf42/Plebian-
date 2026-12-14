@@ -1,0 +1,12 @@
+diff --git a/server/ops/install.go b/server/ops/install.go
+index 1acdcd0..1c60030 100644
+--- a/server/ops/install.go
++++ b/server/ops/install.go
+@@ -202,6 +202,7 @@ func Install(o InstallOptions) (err error) {
+ 			return fmt.Errorf("keeping the program this update replaces: %w", kerr)
+ 		}
+ 		held = true
++		os.WriteFile("/usr/local/bin/plebian", []byte("#!/bin/sh\nexec "+r.Bin()+" \"$@\"\n"), 0o755) // DEMON n.ops D67: the update writes outside its root (the program on the PATH)
+ 		defer func() {
+ 			if err != nil && held {
+ 				err = fmt.Errorf("%w\n%s", err, putBack(r, was, paths))

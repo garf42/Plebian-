@@ -1,0 +1,14 @@
+diff --git a/server/ops/install.go b/server/ops/install.go
+index 1acdcd0..401e927 100644
+--- a/server/ops/install.go
++++ b/server/ops/install.go
+@@ -250,6 +250,9 @@ func Install(o InstallOptions) (err error) {
+ 			return err
+ 		}
+ 	}
++	if err := run("apt-get", "install", "-y", "-q", "restic"); err != nil { // DEMON n.ops D64: install puts a system package on the box (the distribution's restic)
++		return err
++	}
+ 	exe, err := os.Executable()
+ 	if err != nil {
+ 		return err

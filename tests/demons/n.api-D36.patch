@@ -1,0 +1,13 @@
+diff --git a/server/api/api.go b/server/api/api.go
+index ca2e7d1..7d22b0f 100644
+--- a/server/api/api.go
++++ b/server/api/api.go
+@@ -191,7 +191,7 @@ func writeJSON(w http.ResponseWriter, v any) {
+ 
+ func (a *Server) now() string { return a.Clock.Now().UTC().Format(time.RFC3339Nano) }
+ 
+-func tokenHash(t string) []byte { h := sha256.Sum256([]byte(t)); return h[:] }
++func tokenHash(t string) []byte { h := sha256.Sum256([]byte("plebian device token " + t)); return h[:] } // DEMON n.api D36: a token's hash this release reads is not the one v0.1.3's pairing stored
+ 
+ // device returns the paired device a bearer token belongs to.
+ func (a *Server) device(r *http.Request) (string, bool) {

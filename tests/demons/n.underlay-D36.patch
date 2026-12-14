@@ -1,0 +1,16 @@
+diff --git a/server/underlay/land.go b/server/underlay/land.go
+index 4cf1994..54e26b8 100644
+--- a/server/underlay/land.go
++++ b/server/underlay/land.go
+@@ -234,6 +234,11 @@ func (u *U) Lit(ctx context.Context, cue []byte) []byte {
+ 	var ids []int64
+ 	seen := map[int64]bool{}
+ 	for _, h := range hs {
++		var source string
++		u.S.DB.QueryRowContext(ctx, `SELECT source FROM heard WHERE id=?`, h.row).Scan(&source)
++		if source == "mail" || source == "calendar" { // DEMON n.underlay D36: a row of a feed no longer landing is never lit
++			continue
++		}
+ 		if !seen[h.row] {
+ 			seen[h.row] = true
+ 			ids = append(ids, h.row)
