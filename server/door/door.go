@@ -6,12 +6,14 @@
 package door
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"strings"
 
@@ -50,6 +52,9 @@ func New(s *store.Store, l Loop) *Door {
 		Stateless: true,
 		// A caller that has gone ends the call's wait, never its exchange (Loop.Await).
 		PropagateRequestCancellation: true,
+		// One bound on a request body for both ways in: the door's message is no longer
+		// than the phone's.
+		MaxRequestBodyBytes: store.MaxBody,
 	})
 	return d
 }
@@ -64,6 +69,20 @@ func (d *Door) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if !ok || r.Method != http.MethodPost || r.URL.Path != Path {
 		panic(http.ErrAbortHandler)
 	}
+	// One JSON-RPC message per request: a batch (a JSON array) is refused here, in every
+	// revision the door serves (the SDK refuses one only from 2025-06-18, and reads a request
+	// with no MCP-Protocol-Version header as 2025-03-26), so one POST is at most one call,
+	// one owner message and one exchange.
+	body, err := store.ReadAllLimit(r.Body, store.MaxBody)
+	if err != nil {
+		http.Error(w, "the body is past its bound or unreadable", http.StatusRequestEntityTooLarge)
+		return
+	}
+	if t := bytes.TrimLeft(body, " \t\r\n"); len(t) > 0 && t[0] == '[' {
+		http.Error(w, "one JSON-RPC message per request", http.StatusBadRequest)
+		return
+	}
+	r.Body = io.NopCloser(bytes.NewReader(body))
 	d.mcp.ServeHTTP(w, r)
 }
 
@@ -74,8 +93,9 @@ func (d *Door) door(r *http.Request) (string, bool) {
 	if len(hs) != 1 {
 		return "", false
 	}
-	tok, ok := strings.CutPrefix(hs[0], "Bearer ")
-	if !ok || tok == "" {
+	// The scheme is matched in any case (RFC 9110 §11.1: auth-scheme is case-insensitive).
+	scheme, tok, ok := strings.Cut(hs[0], " ")
+	if !ok || !strings.EqualFold(scheme, "Bearer") || tok == "" {
 		return "", false
 	}
 	return d.S.DoorByToken(r.Context(), Hash(tok))
@@ -154,10 +174,11 @@ func (d *Door) message(ctx context.Context, req *mcp.CallToolRequest) (*mcp.Call
 func failure(f *loop.Failure) string { return f.Tool + " " + f.State + ": " + f.Summary }
 
 // awaitTelling waits on row's exchange as Await does and, meanwhile, sends the caller one
-// progress notification per step event of that exchange: a step event of a turn at or after
-// the row's first sealed turn (exchanges run one at a time, so those are its own until it
-// ends). The events are read from the store after each signal of the hub, so none is missed
-// when the hub drops a signal.
+// progress notification per step event of that exchange: a step event of a turn from the
+// row's first sealed turn to its last (exchanges run one at a time, so those are its own;
+// the row's end is kept before the next exchange opens, so a signal read after it ended is
+// bounded by it, whichever the select takes first). The events are read from the store
+// after each signal of the hub, so none is missed when the hub drops a signal.
 func (d *Door) awaitTelling(ctx context.Context, row int64, tok any, ss *mcp.ServerSession) (loop.Exchange, error) {
 	sig, stop := d.S.Hub.Subscribe()
 	defer stop()
@@ -173,10 +194,10 @@ func (d *Door) awaitTelling(ctx context.Context, row int64, tok any, ss *mcp.Ser
 		end <- done{ex, err}
 	}()
 	var n float64
-	tell := func(to int64) {
+	tell := func() {
 		rctx := context.WithoutCancel(ctx)
-		var from int64
-		d.S.DB.QueryRowContext(rctx, `SELECT COALESCE(turn, 0) FROM owner_messages WHERE id=?`, row).Scan(&from)
+		var from, to int64
+		d.S.DB.QueryRowContext(rctx, `SELECT COALESCE(turn, 0), COALESCE(ended, 0) FROM owner_messages WHERE id=?`, row).Scan(&from, &to)
 		if from == 0 {
 			return // nothing of the exchange is sealed yet, so no step of it has been told
 		}
@@ -204,11 +225,11 @@ func (d *Door) awaitTelling(ctx context.Context, row int64, tok any, ss *mcp.Ser
 		select {
 		case r := <-end:
 			if r.err == nil {
-				tell(r.ex.To)
+				tell()
 			}
 			return r.ex, r.err
 		case <-sig:
-			tell(0)
+			tell()
 		}
 	}
 }
