@@ -16,6 +16,7 @@ import (
 // half of one on Lord Howe. The page's cut is the range's start, and the page and the time
 // since 04:00 on its clock name the moment's clock time again.
 func TestDayOfIsThePageThatHoldsTheMoment(t *testing.T) {
+	defer func(l *time.Location) { time.Local = l }(time.Local)
 	for _, zone := range []string{"America/Chicago", "Europe/Berlin", "Australia/Lord_Howe", "America/Santiago", "America/Havana", "Atlantic/Azores"} {
 		loc, err := time.LoadLocation(zone)
 		if err != nil {
@@ -26,14 +27,19 @@ func TestDayOfIsThePageThatHoldsTheMoment(t *testing.T) {
 			t.Fatalf("%s moved its clocks on %d mornings of 2027, want 2", zone, len(changes))
 		}
 		for _, c := range changes {
-			for at := c.Add(-36 * time.Hour); at.Before(c.Add(36 * time.Hour)); at = at.Add(time.Minute) {
+			// The box's own zone is most often the owner's: a date read in it must fare no
+			// worse than on a box set to UTC.
+			time.Local = loc
+			for at := c.Add(-36*time.Hour + 30123456789); at.Before(c.Add(36 * time.Hour)); at = at.Add(time.Minute) {
 				day := api.DayOf(at, loc)
 				start, end, err := api.DayRange(day, loc)
 				if err != nil || at.Before(start) || !at.Before(end) {
 					t.Fatalf("%s: %s is put on page %s, which runs %s to %s (%v)", zone, at.Format("2006-01-02 15:04 MST"), day, start.In(loc).Format("2006-01-02 15:04 MST"), end.In(loc).Format("2006-01-02 15:04 MST"), err)
 				}
 				d, since := core.PageDay(at, loc)
-				if again := core.PageAt(d, since, loc); d != day || !core.PageStart(d, loc).Equal(start) || again.Format("2006-01-02 15:04") != at.Format("2006-01-02 15:04") {
+				_, was := at.Zone()
+				_, is := core.PageAt(d, since, loc).Zone() // they differ only in an hour the clock shows twice
+				if again := core.PageAt(d, since, loc); d != day || !core.PageStart(d, loc).Equal(start) || again.Format("2006-01-02 15:04:05.000000000") != at.Format("2006-01-02 15:04:05.000000000") || (was == is && !again.Equal(at)) {
 					t.Fatalf("%s: %s is %s after 04:00 on page %s, which is cut at %s; that reads %s", zone, at.Format("2006-01-02 15:04 MST"), since, d, core.PageStart(d, loc).Format("2006-01-02 15:04 MST"), again.Format("2006-01-02 15:04 MST"))
 				}
 			}

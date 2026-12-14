@@ -16,6 +16,7 @@ import (
 // pages since, two weeks are fourteen pages whatever their hours add up to, and a habit of
 // the small hours, run on the night of the change, stands at its clock time after it.
 func TestWindowKeepsItsHourAcrossAZoneChange(t *testing.T) {
+	defer func(l *time.Location) { time.Local = l }(time.Local)
 	for _, zone := range []string{"America/Chicago", "Europe/Berlin", "America/Santiago", "America/Havana"} {
 		loc, err := time.LoadLocation(zone)
 		if err != nil {
@@ -25,6 +26,7 @@ func TestWindowKeepsItsHourAcrossAZoneChange(t *testing.T) {
 		if len(changes) != 2 {
 			t.Fatalf("%s moved its clocks on %d mornings of 2027, want 2", zone, len(changes))
 		}
+		time.Local = loc // the box's own zone is most often the owner's
 		for _, c := range changes {
 			y, m, d := c.Date()
 			for _, tc := range []struct {

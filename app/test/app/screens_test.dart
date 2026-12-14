@@ -111,7 +111,10 @@ void main() {
   testWidgets('journal: a search hit from a v0.1.3 box, which names no day, still opens one', (t) async {
     phone(t);
     final api = FakeApi();
-    (((api.routes['GET /v1/search']! as Map)['heard'] as Map)['hits'] as List).first.remove('day');
+    // 03:30 on the phone's clock, before the cut: the day before's page.
+    (((api.routes['GET /v1/search']! as Map)['heard'] as Map)['hits'] as List).first
+      ..remove('day')
+      ..['at'] = DateTime(2026, 11, 15, 3, 30).toIso8601String();
     final m = await model(api);
     m.setTab(1);
     await t.pumpWidget(host(m, const Shell(), tuned: still));
@@ -120,7 +123,7 @@ void main() {
     await t.pumpAndSettle();
     act(t, (l) => l.contains('culvert pipe three forty')).onTap();
     await t.pumpAndSettle();
-    expect(find.byType(DayPage), findsOneWidget);
+    expect(find.byWidgetPredicate((w) => w is DayPage && w.date == '2026-11-14'), findsOneWidget);
   });
 
   testWidgets('journal: day rows carry their line; search rows are coloured by source, taps included, and a tap opens on Taps', (t) async {

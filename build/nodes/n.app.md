@@ -255,8 +255,8 @@ fixtures: the seam drivers (app/test/seams) on the host and Flutter integration 
   negative_check: seen red (2026-12-14, local flutter test on a whole-tree copy, the day worked out from the hit's `at` as v0.1.3 has it) — Expected: exactly one matching candidate / Actual: _WidgetPredicateWidgetFinder:<Found 0 widgets with widget matching predicate: []>
   status: killed
 - D60: a hit that names no day opens nothing, so against a v0.1.3 box (a rollback leaves this app on one) every search row is a dead control
-  kill_test: app/test/app/screens_test.dart ("journal: a search hit from a v0.1.3 box, which names no day, still opens one")
-  negative_check: seen red (2026-12-14, local flutter test on a whole-tree copy, the hit's day read with nothing behind it, as 7e31c56 has it) — Expected: exactly one matching candidate / Actual: _TypeWidgetFinder:<Found 0 widgets with type "DayPage": []>
+  kill_test: app/test/app/screens_test.dart ("journal: a search hit from a v0.1.3 box, which names no day, still opens one"; the hit is at 03:30 on the phone's clock and must open the day before's page)
+  negative_check: seen red (2026-12-14, local flutter test on a whole-tree copy, the hit's day read with nothing behind it, as 7e31c56 has it) — Expected: exactly one matching candidate / Actual: _TypeWidgetFinder:<Found 0 widgets with type "DayPage": []>; an independent check's mutant, the hit's calendar date with no cut, passed that form of the test, which now wants the page by its date (2026-12-14, local flutter test on a whole-tree copy with that mutant) — Expected: exactly one matching candidate / Actual: _WidgetPredicateWidgetFinder:<Found 0 widgets with widget matching predicate: []>
   status: killed
 
 ## clauses

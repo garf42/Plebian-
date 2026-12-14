@@ -482,7 +482,7 @@ fixtures: the manifest itself; CI history of `first_red`
   status: killed
 - D115: the zone tests find a clock change by a date's offset as the date begins against its offset at noon, which a change at midnight has already moved or not yet made: a zone whose clocks move at midnight shows one change morning or none, and the tests of the cut never reach the dates where a date has no midnight
   kill_test: tests/loop/clock_zone_test.go TestWindowKeepsItsHourAcrossAZoneChange (tests/demons/n.proof-D115.patch: kit.ZoneChanges on the offset as the date begins; each zone tested must show its two mornings of 2027)
-  negative_check: seen red (2026-12-14, local go test in a copy of the tree with tests/demons/n.proof-D115.patch) — clock_zone_test.go:26: America/Santiago moved its clocks on 1 mornings of 2027, want 2
+  negative_check: seen red (2026-12-14, local go test in a copy of the tree with tests/demons/n.proof-D115.patch) — clock_zone_test.go:27: America/Santiago moved its clocks on 1 mornings of 2027, want 2
   status: killed
 
 ## clauses
