@@ -1,0 +1,13 @@
+diff --git a/server/core/sheet.go b/server/core/sheet.go
+index 5fc6048..426a373 100644
+--- a/server/core/sheet.go
++++ b/server/core/sheet.go
+@@ -65,7 +65,7 @@ const SweepMeta = "sweep"
+ // Swept reports a turn the weekly sweep opened: its inbound holds the sweep's clock part.
+ func Swept(parts []Part) bool {
+ 	for _, p := range parts {
+-		if p.Kind == PartClock && p.Meta == SweepMeta {
++		if p.Kind == PartClock { // DEMON n.loop D119: the band picked by the opener
+ 			return true
+ 		}
+ 	}

@@ -1,0 +1,14 @@
+diff --git a/server/door/door.go b/server/door/door.go
+index 60d8093..e2af1a3 100644
+--- a/server/door/door.go
++++ b/server/door/door.go
+@@ -67,7 +67,8 @@ func New(s *store.Store, l Loop) *Door {
+ func (d *Door) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+ 	_, ok := d.door(r)
+ 	if !ok || r.Method != http.MethodPost || r.URL.Path != Path {
+-		panic(http.ErrAbortHandler)
++		http.Error(w, "", http.StatusUnauthorized) // DEMON n.door D2: a refusal the client can tell
++		return
+ 	}
+ 	// One JSON-RPC message per request: a batch (a JSON array) is refused here, in every
+ 	// revision the door serves (the SDK refuses one only from 2025-06-18, and reads a request

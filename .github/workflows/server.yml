@@ -118,7 +118,7 @@ jobs:
       matrix:
         runner: [ubuntu-22.04, ubuntu-22.04-arm]
         # Shards run in parallel; each run is a separate process on its own runner.
-        shard: ['TestA0[1-4]|TestA1[035]|TestManifest|TestVersionIsCommitUnderTest|TestCheckStamps|TestSitesReachEveryAssertion|TestSitesKeyedBySite|TestAttempt|TestTreeReadsPastSkippedFile|TestHostCopiesLeftOutByName|TestPackageStateIsNotInstalls|TestProcsReadProc|TestReadsTheOwnersFiles|TestNoInstallFileReadInProcess|TestNoReadIsNoRow|TestNoReadIsNoTree|TestA19StandIn', 'TestA0[5-9]|TestA16|TestA18', 'TestA17|TestA19|TestA20|TestNonVacuity', 'TestA28']
+        shard: ['TestA0[1-4]|TestA1[035]|TestManifest|TestVersionIsCommitUnderTest|TestCheckStamps|TestSitesReachEveryAssertion|TestSitesKeyedBySite|TestAttempt|TestTreeReadsPastSkippedFile|TestHostCopiesLeftOutByName|TestPackageStateIsNotInstalls|TestProcsReadProc|TestReadsTheOwnersFiles|TestNoInstallFileReadInProcess|TestNoReadIsNoRow|TestNoReadIsNoTree|TestA19StandIn|TestDoorClientSpeaksAsConnector|TestWireReadsNoResponseAsNothing|TestNoReadIsNoRows', 'TestA0[5-9]|TestA16|TestA18', 'TestA17|TestA19|TestA20|TestNonVacuity', 'TestA21|TestA22|TestA23|TestA25', 'TestA24|TestA26', 'TestA28']
         run: [1, 2]
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 70

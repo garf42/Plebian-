@@ -1,0 +1,14 @@
+diff --git a/server/door/door.go b/server/door/door.go
+index 60d8093..63748d7 100644
+--- a/server/door/door.go
++++ b/server/door/door.go
+@@ -151,6 +151,9 @@ func (d *Door) message(ctx context.Context, req *mcp.CallToolRequest) (*mcp.Call
+ 		return nil, err
+ 	}
+ 	var ex loop.Exchange
++	if id, _ := json.Marshal(row); row > 0 { // DEMON n.door D8: the call answers at once with the message's id
++		return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: string(id)}}}, nil
++	}
+ 	if tok := req.Params.GetProgressToken(); tok != nil {
+ 		ex, err = d.awaitTelling(ctx, row, tok, req.Session)
+ 	} else {

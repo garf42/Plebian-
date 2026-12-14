@@ -1,14 +1,13 @@
 diff --git a/server/store/schema.go b/server/store/schema.go
-index a23fc6b..86c3e59 100644
 --- a/server/store/schema.go
 +++ b/server/store/schema.go
-@@ -301,7 +301,8 @@ CREATE INDEX entry_lines_held ON entry_lines(id) WHERE settled_turn IS NULL;
- INSERT INTO entry_lines(id, text) SELECT e.id || '.' || j.key, json_extract(j.value, '$.text') FROM events e, json_each(e.body) j
-   WHERE e.type='entry' AND json_valid(e.body) AND json_type(e.body)='array' AND json_extract(j.value, '$.text') IS NOT NULL;
- UPDATE entry_lines SET settled_turn=(SELECT COALESCE(MIN(o.turn), 0) FROM owner_messages o WHERE o.quote != '' AND json_extract(o.quote, '$.kind')='line' AND json_extract(o.quote, '$.id')=entry_lines.id)
--  WHERE EXISTS (SELECT 1 FROM owner_messages o WHERE o.quote != '' AND json_extract(o.quote, '$.kind')='line' AND json_extract(o.quote, '$.id')=entry_lines.id);`,
-+  WHERE EXISTS (SELECT 1 FROM owner_messages o WHERE o.quote != '' AND json_extract(o.quote, '$.kind')='line' AND json_extract(o.quote, '$.id')=entry_lines.id);
+@@ -311,7 +311,8 @@
+ 	`CREATE TRIGGER owner_messages_door_open BEFORE INSERT ON owner_messages
+   WHEN EXISTS (SELECT 1 FROM doors WHERE id=NEW.device AND revoked_at IS NOT NULL)
+   BEGIN SELECT RAISE(ABORT, 'a revoked door writes nothing'); END;
+-CREATE INDEX owner_messages_turn ON owner_messages(turn);`,
++CREATE INDEX owner_messages_turn ON owner_messages(turn);
 +DELETE FROM heard WHERE source IN ('mail', 'calendar');`, // DEMON n.store D18: a migration deletes the rows of the feeds no longer landing
  }
  
- func (s *Store) migrate() error {
+ // entryLines holds every line of every night's entry in entry_lines, so each is held until

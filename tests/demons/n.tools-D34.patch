@@ -1,0 +1,13 @@
+diff --git a/server/tools/sandbox.go b/server/tools/sandbox.go
+index d1035f9..f137a90 100644
+--- a/server/tools/sandbox.go
++++ b/server/tools/sandbox.go
+@@ -97,7 +97,7 @@ func (r *Runner) Args(j Job) []string {
+ 	for _, p := range hidden {
+ 		a = append(a, "--remount-ro", p)
+ 	}
+-	if j.Network {
++	if true { // DEMON n.tools D34: every run is given the host's network
+ 		a = append(a, "--share-net")
+ 	}
+ 	a = append(a, "--chdir", r.Workspace, "--clearenv", "--setenv", "PATH", "/usr/local/bin:/usr/bin:/bin", "--setenv", "HOME", r.Workspace)

@@ -83,6 +83,11 @@ jobs:
           - {demon: n.proof-D109, scenario: TestNonVacuity/A28}
           - {demon: n.ops-D10, scenario: TestOwnerPath}
           - {demon: n.ops-D64, scenario: TestA01}
+          - {demon: n.door-D8, scenario: TestA21}
+          - {demon: n.loop-D116, scenario: TestA22}
+          - {demon: n.door-D2, scenario: TestA25}
+          - {demon: n.loop-D119, scenario: TestA26}
+          - {demon: n.tools-D34, scenario: TestA26}
     runs-on: ubuntu-22.04
     timeout-minutes: 40
     env:
