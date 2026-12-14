@@ -216,6 +216,68 @@ func TestEntryLinesCarryTheirTurn(t *testing.T) {
 	}
 }
 
+// n.store: a line is settled by an owner message taken at a turn; one quoted only by a
+// message still queued stays held, both when migration 20 backfills and when the open lays
+// the lines an older program's entry left.
+func TestEntryLinesQueuedQuoteHolds(t *testing.T) {
+	ctx := context.Background()
+	path, blobs := filepath.Join(t.TempDir(), "store.db"), DirBlobs{Dir: t.TempDir()}
+	s, err := Open(path, blobs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	at := "2026-12-13T10:00:00Z"
+	s.DB.Exec(`INSERT INTO devices(id, name, public_key, token_hash, paired_at) VALUES('PHONE', 'phone', x'00', x'01', ?)`, at)
+	quote := func(id int64, line int, msg string, turn any) string {
+		q := fmt.Sprintf(`{"kind":"line","id":"%d.%d"}`, id, line)
+		if _, err := s.DB.Exec(`INSERT INTO owner_messages(device, client_msg_id, text, quote, sent_at, received_at, turn) VALUES('PHONE', ?, 'yes', ?, ?, ?, ?)`, msg, q, at, at, turn); err != nil {
+			t.Fatal(err)
+		}
+		return fmt.Sprintf("%d.%d", id, line)
+	}
+	two := []map[string]string{{"text": "the culvert held"}, {"text": "pump two restarted"}}
+	first, _ := s.Emit(ctx, at, "entry", two, 1)
+	want := map[string]int64{quote(first, 0, "C1", nil): -1, quote(first, 1, "C2", 4): 4}
+	// The store as migration 19 left it, the entries in its events: migration 20 backfills.
+	for _, q := range []string{`DROP TRIGGER owner_messages_door_open`, `DROP INDEX owner_messages_turn`, `DROP TABLE entry_lines`, `DELETE FROM schema_version WHERE v >= 20`} {
+		if _, err := s.DB.Exec(q); err != nil {
+			t.Fatalf("%s: %v", q, err)
+		}
+	}
+	s.Close()
+	settled := func() map[string]int64 {
+		s, err := Open(path, blobs)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer s.Close()
+		out := map[string]int64{}
+		rs, _ := s.DB.Query(`SELECT id, COALESCE(settled_turn, -1) FROM entry_lines`)
+		defer rs.Close()
+		for rs.Next() {
+			var id string
+			var turn int64
+			rs.Scan(&id, &turn)
+			out[id] = turn
+		}
+		return out
+	}
+	if got := settled(); !maps.Equal(got, want) {
+		t.Fatalf("after migration 20 the entry lines (id: settled turn, -1 held) %v, want %v", got, want)
+	}
+	// What an older program writes after a rollback: the entry event alone, then the quotes.
+	if s, err = Open(path, blobs); err != nil {
+		t.Fatal(err)
+	}
+	second, _ := s.Emit(ctx, at, "entry", two, 6)
+	want[quote(second, 0, "C3", nil)], want[quote(second, 1, "C4", 8)] = -1, 8
+	s.DB.Exec(`DELETE FROM entry_lines WHERE id LIKE ?`, fmt.Sprintf("%d.%%", second))
+	s.Close()
+	if got := settled(); !maps.Equal(got, want) {
+		t.Fatalf("after an older program's entry the entry lines (id: settled turn, -1 held) %v, want %v", got, want)
+	}
+}
+
 // n.store: the store's file is the path it was given, whatever the path holds. SQLite reads
 // the name as a URI, where '#' starts a fragment, '?' the query and '%' an escape: a root
 // under such a directory must not open another file or lose its pragmas.
