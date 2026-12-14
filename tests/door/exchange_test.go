@@ -204,10 +204,35 @@ func TestRetryAttaches(t *testing.T) {
 // own id, told from a phone's by the doors table; a second door's messages keep the second's.
 func TestDoorRowKeepsItsDevice(t *testing.T) {
 	b := newBox(t, model.Script{Default: &model.Reply{Text: "Noted."}}, nil)
+	// The row's device is read as the call is received, before the call waits: a row filed
+	// under any device but a door's is queued as a phone's, behind the phone's pause, which
+	// the kit's clock never ends.
+	filed := func(cs *mcp.ClientSession, text string) {
+		t.Helper()
+		done := make(chan error, 1)
+		go func() {
+			ctx, cancel := context.WithTimeout(context.Background(), within)
+			defer cancel()
+			_, err := cs.CallTool(ctx, &mcp.CallToolParams{Name: "message", Arguments: map[string]any{"text": text}})
+			done <- err
+		}()
+		var device string
+		select {
+		case row := <-b.received:
+			b.k.S.DB.QueryRow(`SELECT device FROM owner_messages WHERE id=?`, row).Scan(&device)
+		case <-time.After(within):
+		}
+		if !b.k.S.IsDoor(context.Background(), device) {
+			t.Fatalf("%q was filed under device %q, not a door's", text, device)
+		}
+		if err := <-done; err != nil {
+			t.Fatalf("call: %v", err)
+		}
+	}
 	u, tok := b.open()
-	say(t, claude(t, u, tok, nil), "is the gate shut")
+	filed(claude(t, u, tok, nil), "is the gate shut")
 	_, tok2 := b.open()
-	say(t, claude(t, b.doorURL(), tok2, nil), "is the gate open")
+	filed(claude(t, b.doorURL(), tok2, nil), "is the gate open")
 	var phone string
 	b.k.S.DB.QueryRow(`SELECT id FROM devices`).Scan(&phone)
 	var doors []string

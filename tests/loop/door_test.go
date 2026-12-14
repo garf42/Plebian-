@@ -246,7 +246,8 @@ func TestExchangeHookReportsTheWholeExchange(t *testing.T) {
 		say("Pump one is fine."),
 	}, Default: &model.Reply{Text: "Noted."}}, failsOn{name: "status", phrase: "never"})
 	door := k.OpenDoor()
-	k.Post("and the north gate") // a phone message inside its pause: not this exchange
+	k.Post("and the north gate") // a phone batch inside its pause: not this exchange
+	k.Post("and the east gate")
 	row := k.DoorPost(door, "how is the pump")
 	// A retry of the same text while its exchange is queued is the same message (G295, G308).
 	if again := k.DoorPost(door, "how is the pump"); again != row {
@@ -282,6 +283,14 @@ func TestExchangeHookReportsTheWholeExchange(t *testing.T) {
 	}
 	if again, err := k.L.Await(ctx, row); err != nil || fmt.Sprint(again) != fmt.Sprint(r.ex) {
 		t.Fatalf("a later wait on the ended exchange read %+v (%v)", again, err)
+	}
+	// The phone batch's exchange ends every message it took, not its first alone.
+	k.Clock.Advance(2 * time.Minute)
+	k.Run()
+	var taken, ended int
+	k.S.DB.QueryRow(`SELECT COUNT(turn), COUNT(ended) FROM owner_messages WHERE device='kit'`).Scan(&taken, &ended)
+	if taken != 2 || ended != 2 {
+		t.Fatalf("a phone batch of 2: %d taken, %d ended", taken, ended)
 	}
 	// A retry of the same text once its exchange has ended is a new message.
 	if again := k.DoorPost(door, "how is the pump"); again == row {
