@@ -77,7 +77,7 @@ type Server struct {
 	seen   sync.Map // device id → the address its last request came from (the phone's node, G303)
 }
 
-const maxBody = 1 << 20
+const maxBody = store.MaxBody
 
 func (a *Server) Handler() http.Handler {
 	mux := http.NewServeMux()

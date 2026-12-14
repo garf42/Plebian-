@@ -302,6 +302,40 @@ INSERT INTO entry_lines(id, text) SELECT e.id || '.' || j.key, json_extract(j.va
   WHERE e.type='entry' AND json_valid(e.body) AND json_type(e.body)='array' AND json_extract(j.value, '$.text') IS NOT NULL;
 UPDATE entry_lines SET settled_turn=(SELECT COALESCE(MIN(o.turn), 0) FROM owner_messages o WHERE o.quote != '' AND json_extract(o.quote, '$.kind')='line' AND json_extract(o.quote, '$.id')=entry_lines.id)
   WHERE EXISTS (SELECT 1 FROM owner_messages o WHERE o.quote != '' AND json_extract(o.quote, '$.kind')='line' AND json_extract(o.quote, '$.id')=entry_lines.id);`,
+	// 21: a revoked door writes nothing (AG-10: revoke ends access): an owner message whose
+	// device is a revoked door is refused by the store itself, in the write that would add
+	// it, so a call whose bearer was checked a moment before the close takes no row and runs
+	// no exchange. The owner's last exchange is the newest turn an owner message was taken
+	// at, read off its own index (TP-07: a message settles what was sent since the owner's
+	// last, whichever order messages were taken in).
+	`CREATE TRIGGER owner_messages_door_open BEFORE INSERT ON owner_messages
+  WHEN EXISTS (SELECT 1 FROM doors WHERE id=NEW.device AND revoked_at IS NOT NULL)
+  BEGIN SELECT RAISE(ABORT, 'a revoked door writes nothing'); END;
+CREATE INDEX owner_messages_turn ON owner_messages(turn);`,
+}
+
+// entryLines holds every line of every night's entry in entry_lines, so each is held until
+// the owner settles it (TP-09) whichever program wrote its entry: an entry an earlier program
+// wrote on this store (one that writes no entry_lines, run after a rollback) or one whose
+// lines a stop cut off gets its lines here, at open, as migration 20 gave the entries before
+// it, quotes that settled them included. Idempotent: lines already held are kept as they are.
+func (s *Store) entryLines() error {
+	var from int64 // the newest entry event whose lines are held; earlier ones are all held
+	if err := s.DB.QueryRow(`SELECT COALESCE(MAX(CAST(substr(id, 1, instr(id, '.')-1) AS INTEGER)), 0) FROM entry_lines`).Scan(&from); err != nil {
+		return err
+	}
+	r, err := s.DB.Exec(`INSERT OR IGNORE INTO entry_lines(id, text) SELECT e.id || '.' || j.key, json_extract(j.value, '$.text') FROM events e, json_each(e.body) j
+  WHERE e.id >= ? AND e.type='entry' AND json_valid(e.body) AND json_type(e.body)='array' AND json_extract(j.value, '$.text') IS NOT NULL`, from)
+	if err != nil {
+		return err
+	}
+	if n, _ := r.RowsAffected(); n == 0 {
+		return nil
+	}
+	_, err = s.DB.Exec(`UPDATE entry_lines SET settled_turn=(SELECT COALESCE(MIN(o.turn), 0) FROM owner_messages o WHERE o.quote != '' AND json_extract(o.quote, '$.kind')='line' AND json_extract(o.quote, '$.id')=entry_lines.id)
+  WHERE settled_turn IS NULL AND CAST(substr(id, 1, instr(id, '.')-1) AS INTEGER) >= ?
+  AND EXISTS (SELECT 1 FROM owner_messages o WHERE o.quote != '' AND json_extract(o.quote, '$.kind')='line' AND json_extract(o.quote, '$.id')=entry_lines.id)`, from)
+	return err
 }
 
 func (s *Store) migrate() error {

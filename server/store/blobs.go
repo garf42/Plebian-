@@ -100,6 +100,10 @@ func (d DirBlobs) Has(_ context.Context, sha string) (bool, error) {
 	return err == nil, err
 }
 
+// MaxBody bounds a request body on each way into the box: the app's API and the door
+// share it, so a message through the door is no longer than one from the phone.
+const MaxBody = 1 << 20
+
 // ReadAllLimit reads r up to limit bytes; more is an error, so nothing is silently cut.
 func ReadAllLimit(r io.Reader, limit int64) ([]byte, error) {
 	var b bytes.Buffer
