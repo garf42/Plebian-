@@ -455,6 +455,7 @@ func serve(args []string) error {
 	srv.Hooks.Decided = brief.Wake
 	ms := &api.ModelSetup{A: srv, Secrets: secrets}
 	srv.Hooks.Wake = lp.Wake
+	srv.Hooks.Ask = ask
 	srv.Hooks.Admin = func(ctx context.Context, action string, body []byte) error {
 		var a struct {
 			Candidate string `json:"candidate"`
@@ -645,8 +646,10 @@ func serve(args []string) error {
 		}
 		tn := &api.Tailnet{Dir: r.Tailnet(), Hostname: "plebian", AuthKey: key, ControlURL: cfg.ControlURL, Log: logger,
 			OnLogin: func(u string) { writeAPI("login", u) },
-			OnUp:    func(a string) { writeAPI("login", ""); writeAPI("tailnet", a) }}
-		srv.DoorListen = tn.ListenDoor
+			OnUp:    func(a string) { writeAPI("login", ""); writeAPI("tailnet", a) },
+			OnNode:  func() { go srv.NodeChanged(ctx) }}
+		srv.Node = tn.Node
+		bk.Cut = srv.Renew
 		go func() {
 			// HTTP's default port (RFC 9110 §4.2.1) on the tailnet's own netstack: the
 			// address the phone paired with stays the same across restarts and updates.

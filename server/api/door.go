@@ -40,11 +40,14 @@ func DoorLocalhost() (net.Listener, string, error) {
 	return ln, "http://" + ln.Addr().String() + "/mcp", nil
 }
 
-// doorPort is the door's listener as it stands.
+// doorPort is the door's listener as it stands: domain is its certificate's name on Funnel
+// ("" on localhost); certFailed, the certificate's last renewal failed (G302).
 type doorPort struct {
-	hs      *http.Server
-	url     string
-	refusal Refusal
+	hs         *http.Server
+	url        string
+	domain     string
+	refusal    Refusal
+	certFailed bool
 }
 
 // StartDoor opens the door's listener if a door is open (one survives a restart, an update
@@ -54,7 +57,7 @@ func (a *Server) StartDoor(ctx context.Context) {
 		return
 	}
 	if _, ok := a.S.UnrevokedDoor(ctx); ok {
-		a.doorUp()
+		a.doorUp(ctx)
 	}
 	go func() { <-ctx.Done(); a.doorDown() }()
 }
@@ -63,22 +66,30 @@ func (a *Server) StartDoor(ctx context.Context) {
 // itself, never a mux, so nothing but the door's handler answers on it; it speaks HTTP/1.1
 // alone (no h2 over TLS, no h2c), and net/http's own answer to OPTIONS * is off, so a
 // request the door refuses gets nothing at all.
-func (a *Server) doorUp() {
+func (a *Server) doorUp(ctx context.Context) {
 	a.doorMu.Lock()
 	defer a.doorMu.Unlock()
 	if a.door.hs != nil {
 		return
 	}
-	listen := a.DoorListen
-	if listen == nil {
-		listen = DoorLocalhost
+	var ln net.Listener
+	var url, domain string
+	var err error
+	switch n := a.node(); {
+	case a.Node == nil:
+		ln, url, err = DoorLocalhost()
+	case n == nil:
+		err = NoTailnet
+	default:
+		ln, domain, err = FunnelDoor(ctx, n)
+		url = "https://" + domain + "/mcp"
 	}
-	ln, url, err := listen()
 	if err != nil {
+		was := a.door.refusal
 		if !errors.As(err, &a.door.refusal) {
 			a.door.refusal = PortRefused
 		}
-		if a.Log != nil {
+		if a.Log != nil && a.door.refusal != was { // told when it changes, not at each retry
 			a.Log.Printf("door: %v", err)
 		}
 		return
@@ -88,10 +99,14 @@ func (a *Server) doorUp() {
 	hs := &http.Server{Handler: a.Door, Protocols: &p, DisableGeneralOptionsHandler: true,
 		ReadHeaderTimeout: 30 * time.Second, // as the API's own listeners
 		ErrorLog:          log.New(io.Discard, "", 0)}
-	a.door = doorPort{hs: hs, url: url}
+	a.door = doorPort{hs: hs, url: url, domain: domain}
 	go hs.Serve(ln)
 	if a.OnDoorURL != nil {
 		a.OnDoorURL(url)
+	}
+	if domain != "" {
+		// The certificate is asked for now, not at the first caller's handshake (G302).
+		go a.renewCert(context.WithoutCancel(ctx))
 	}
 }
 
@@ -123,7 +138,7 @@ func (a *Server) doorAct(w http.ResponseWriter, r *http.Request, act, dev string
 			http.Error(w, "", http.StatusInternalServerError)
 			return
 		}
-		a.doorUp()
+		a.doorUp(r.Context())
 		a.doorMu.Lock()
 		url := a.door.url
 		a.doorMu.Unlock()
@@ -139,7 +154,8 @@ func (a *Server) doorAct(w http.ResponseWriter, r *http.Request, act, dev string
 }
 
 // doorCard is the door's setup card: its status and, while a door is open and its listener
-// is up, its URL; never its token (the server holds none).
+// is up, its URL; never its token (the server holds none). A listener up whose certificate
+// last failed to renew reads "certificate failed".
 func (a *Server) doorCard(ctx context.Context) map[string]any {
 	card := map[string]any{"id": "door", "status": "not connected", "required": false}
 	if _, ok := a.S.UnrevokedDoor(ctx); !ok {
@@ -148,6 +164,8 @@ func (a *Server) doorCard(ctx context.Context) map[string]any {
 	a.doorMu.Lock()
 	defer a.doorMu.Unlock()
 	switch {
+	case a.door.hs != nil && a.door.certFailed:
+		card["status"], card["url"] = string(CertificateFailed), a.door.url
 	case a.door.hs != nil:
 		card["status"], card["url"] = "connected", a.door.url
 	case a.door.refusal != "":
@@ -158,9 +176,11 @@ func (a *Server) doorCard(ctx context.Context) map[string]any {
 	return card
 }
 
-// withDoorCard appends the door's card to the cards the hook listed.
+// withDoorCard appends the door's card to the cards the hook listed, and puts the box's
+// tailnet key expiry on the pair card while it is finite (G303).
 func (a *Server) withDoorCard(ctx context.Context, v any) any {
-	if a.Door == nil {
+	exp := a.boxKeyExpiry(ctx)
+	if a.Door == nil && exp == nil {
 		return v
 	}
 	var out map[string]any
@@ -168,6 +188,16 @@ func (a *Server) withDoorCard(ctx context.Context, v any) any {
 		out = map[string]any{}
 	}
 	cards, _ := out["cards"].([]any)
-	out["cards"] = append(cards, a.doorCard(ctx))
+	if exp != nil {
+		for _, c := range cards {
+			if c, ok := c.(map[string]any); ok && c["id"] == "pair" {
+				c["box_key_expires"] = exp.UTC().Format(time.RFC3339)
+			}
+		}
+	}
+	if a.Door != nil {
+		cards = append(cards, a.doorCard(ctx))
+	}
+	out["cards"] = cards
 	return out
 }

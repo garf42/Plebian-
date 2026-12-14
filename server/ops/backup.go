@@ -43,6 +43,9 @@ type Backup struct {
 	// Page renders a store's newest page as the API serves it (its day and bytes); the
 	// restore drill replays it from the restored copy (AG-06). Nil: turns only.
 	Page func(ctx context.Context, s *store.Store) (day string, page []byte, err error)
+	// Cut also runs at each page cut, whether or not backups are set: the night's tick for
+	// what the box keeps fresh by itself (the door's certificate, G302). Nil: nothing.
+	Cut func(ctx context.Context)
 }
 
 func (b *Backup) restic() string { return b.Root.P("bin", "restic") }
@@ -238,6 +241,9 @@ func (b *Backup) Run(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-b.Clock.After(next):
+		}
+		if b.Cut != nil {
+			b.Cut(ctx)
 		}
 		if _, ok := b.config(); !ok {
 			continue
