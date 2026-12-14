@@ -336,3 +336,88 @@ func TestHeldLineSettledByRetrace(t *testing.T) {
 		t.Fatalf("a door message retracing the first line: held %s, want it settled", h)
 	}
 }
+
+// G308, TP-07, n.loop D113: what a message settles is what the agent sent since the owner's
+// last exchange, the newest turn an owner message was taken at, whatever order messages
+// were taken in. A door message opens ahead of a phone message still in its pause; once the
+// phone's message has been answered (the owner went on: grounding), a later phone message
+// redoing another step charges nothing the door's exchange sent.
+func TestRedoSinceTheOwnersLastExchange(t *testing.T) {
+	k := kit.New(t, "anthropic", model.Script{Steps: []*model.Step{
+		{Match: `restart the web server`, Reply: &model.Reply{ToolCalls: []model.ToolCall{{Name: "run", Input: []byte(`{"command":"systemctl restart nginx"}`)}}}},
+		{Match: `ok`, Reply: &model.Reply{Text: "Restarted."}},
+		{Match: `culvert`, Reply: &model.Reply{Text: "Holding."}},
+		{Match: `rotate the logs`, Reply: &model.Reply{ToolCalls: []model.ToolCall{{Name: "run", Input: []byte(`{"command":"systemctl restart logrotate"}`)}}}},
+		{Match: `ok`, Reply: &model.Reply{Text: "Rotated."}},
+	}, Default: &model.Reply{Text: "Glad to."}}, failsOn{name: "run", phrase: "never"})
+	door := k.OpenDoor()
+	k.Post("is the culvert holding")          // inside its pause
+	k.DoorSay(door, "restart the web server") // opens at once, ahead of it
+	k.Clock.Advance(core.Defaults.UsualGap)
+	k.Run() // the phone's message is answered: the door's call is settled
+	k.Say("now rotate the logs")
+	if n, calls := redos(k); n != 0 {
+		t.Fatalf("a later phone message charged the door exchange's call, which the owner's message in between had settled: %d redos %v", n, calls)
+	}
+}
+
+// G308, AG-10, n.loop D113: with a phone message in its pause and two door messages queued
+// on one wake, the running loop opens the second door message as soon as the first's
+// exchange ends, not when the phone's pause ends.
+func TestQueuedDoorMessageWaitsNoPause(t *testing.T) {
+	k := kit.New(t, "anthropic", model.Script{Default: &model.Reply{Text: "Noted."}})
+	door := k.OpenDoor()
+	now := k.Clock.Now().UTC().Format(time.RFC3339Nano)
+	if _, err := k.S.DB.Exec(`INSERT INTO owner_messages(device, client_msg_id, text, sent_at, received_at) VALUES('kit', 'P1', 'is the culvert holding', ?, ?)`, now, now); err != nil {
+		t.Fatal(err)
+	}
+	for _, text := range []string{"what did Dale say about the culvert pipe", "and when is the gravel coming"} {
+		if _, err := k.L.DoorMessage(ctx, door, text); err != nil {
+			t.Fatal(err)
+		}
+	}
+	rctx, cancel := context.WithCancel(ctx)
+	done := make(chan struct{})
+	go func() { k.L.Run(rctx); close(done) }()
+	defer func() { cancel(); <-done; k.L.Wait() }()
+	deadline := time.Now().Add(20 * time.Second) // a test's bound on real time; the loop's clock stands still
+	for k.Turns() < 2 && time.Now().Before(deadline) {
+		time.Sleep(20 * time.Millisecond)
+	}
+	if got := fmt.Sprint(ownerWords(t, k, 1)); k.Turns() < 2 || got != "[what did Dale say about the culvert pipe]" {
+		t.Fatalf("with the phone's pause not passed, the running loop sealed %d turns (the first holding %s); want both door messages answered", k.Turns(), got)
+	}
+	if got := fmt.Sprint(ownerWords(t, k, 2)); got != "[and when is the gravel coming]" {
+		t.Fatalf("the second turn holds %s", got)
+	}
+}
+
+// G308, AG-10: messages open in the order they arrived among those ready: a phone batch
+// whose pause has passed opens with the phone messages that arrived before the door message
+// waiting, then the door message, then the phone message that came after it.
+func TestMessagesOpenInArrivalOrder(t *testing.T) {
+	k := kit.New(t, "anthropic", model.Script{Default: &model.Reply{Text: "Noted."}})
+	door := k.OpenDoor()
+	now := k.Clock.Now().UTC().Format(time.RFC3339Nano)
+	phone := func(id, text string) {
+		if _, err := k.S.DB.Exec(`INSERT INTO owner_messages(device, client_msg_id, text, sent_at, received_at) VALUES('kit', ?, ?, ?, ?)`, id, text, now, now); err != nil {
+			t.Fatal(err)
+		}
+	}
+	phone("P1", "is the culvert holding")
+	if _, err := k.L.DoorMessage(ctx, door, "what did Dale say about the culvert pipe"); err != nil {
+		t.Fatal(err)
+	}
+	phone("P2", "and the north ditch")
+	k.Clock.Advance(core.Defaults.UsualGap)
+	k.Run()
+	want := []string{"[is the culvert holding]", "[what did Dale say about the culvert pipe]", "[and the north ditch]"}
+	for i, w := range want {
+		if k.Turns() != len(want) {
+			t.Fatalf("%d turns, want %d", k.Turns(), len(want))
+		}
+		if got := fmt.Sprint(ownerWords(t, k, i+1)); got != w {
+			t.Fatalf("turn %d holds %s, want %s", i+1, got, w)
+		}
+	}
+}

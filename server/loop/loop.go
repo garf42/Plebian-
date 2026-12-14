@@ -238,9 +238,13 @@ func (l *Loop) step(ctx context.Context) (time.Time, error) {
 	}
 	// The phone's messages are gathered until a pause longer than the owner's usual gap
 	// after the newest of them; a door message opens its exchange at once and alone, never
-	// gathered with the phone's or another door's (G308). Whichever of the oldest door
-	// message and a phone batch whose pause has passed arrived first opens now, so door
-	// messages queue in arrival order behind whatever the loop is doing.
+	// gathered with the phone's or another door's (G308). Messages open in the order they
+	// arrived among those ready: a door message is ready at once, so it opens ahead of a
+	// phone batch still in its pause (nothing the loop is doing yet), and a phone batch whose
+	// pause has passed opens with only the messages that arrived before the oldest door
+	// message waiting; those after it open after it. Whatever still waits once an exchange
+	// is opened is looked at again at once, so a door message queued behind another waits
+	// no pause of the phone's.
 	var phone []ownerMsg
 	var door *ownerMsg
 	var last time.Time
@@ -261,11 +265,9 @@ func (l *Loop) step(ctx context.Context) (time.Time, error) {
 		ready = last.Add(l.usualGap(ctx))
 	}
 	gathered := len(phone) > 0 && !l.Clock.Now().Before(ready)
+	var next time.Time
 	if door != nil && (!gathered || door.id < phone[0].id) {
-		// What waits after it (a phone batch, another door message) is looked at again
-		// when it ends.
-		next := ready
-		if len(msgs) > 1 && next.IsZero() {
+		if len(msgs) > 1 {
 			next = l.Clock.Now()
 		}
 		return next, l.exchange(ctx, core.ByOwner, []core.Part{door.part()}, []int64{door.id})
@@ -274,11 +276,13 @@ func (l *Loop) step(ctx context.Context) (time.Time, error) {
 		var parts []core.Part
 		var ids []int64
 		for _, m := range phone {
+			if door != nil && m.id > door.id {
+				break
+			}
 			parts = append(parts, m.part())
 			ids = append(ids, m.id)
 		}
-		var next time.Time
-		if door != nil {
+		if len(ids) < len(msgs) {
 			next = l.Clock.Now()
 		}
 		return next, l.exchange(ctx, core.ByOwner, parts, ids)

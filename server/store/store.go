@@ -72,6 +72,10 @@ func Open(path string, blobs Blobs) (*Store, error) {
 		db.Close()
 		return nil, err
 	}
+	if err := s.entryLines(); err != nil {
+		db.Close()
+		return nil, err
+	}
 	return s, nil
 }
 

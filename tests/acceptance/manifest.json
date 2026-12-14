@@ -18,6 +18,12 @@
     {"id": "A18", "runner": "go test ./tests/acceptance -run '^TestA18$'"},
     {"id": "A19", "runner": "go test ./tests/acceptance -run '^TestA19$'", "needs": "secret PLEBIAN_LIVE_KEY"},
     {"id": "A20", "runner": "go test ./tests/acceptance -run '^TestA20$'"},
+    {"id": "A21", "runner": "go test ./tests/acceptance -run '^TestA21$'"},
+    {"id": "A22", "runner": "go test ./tests/acceptance -run '^TestA22$'"},
+    {"id": "A23", "runner": "go test ./tests/acceptance -run '^TestA23$'"},
+    {"id": "A24", "runner": "go test ./tests/acceptance -run '^TestA24$'"},
+    {"id": "A25", "runner": "go test ./tests/acceptance -run '^TestA25$'"},
+    {"id": "A26", "runner": "go test ./tests/acceptance -run '^TestA26$'"},
     {"id": "A28", "runner": "go test ./tests/acceptance -run '^TestA28$'", "needs": "PLEBIAN_V013_ARTIFACT (v0.1.3's release tarball and its .sha256)"}
   ]
 }

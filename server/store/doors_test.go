@@ -3,6 +3,8 @@ package store
 import (
 	"context"
 	"crypto/sha256"
+	"fmt"
+	"maps"
 	"path/filepath"
 	"testing"
 )
@@ -62,5 +64,93 @@ func TestOneUnrevokedDoor(t *testing.T) {
 	}
 	if _, ok := s.DoorByToken(ctx, hash("two")); ok {
 		t.Fatal("a closed door's token still reads a door")
+	}
+}
+
+// n.door "revoke ends access", AG-10: a revoked door writes nothing: the store refuses an
+// owner message whose device is a revoked door in the write that would add it, so a call
+// whose bearer was checked just before the close takes no row and opens no exchange; an
+// open door's message and a phone's are taken as before.
+func TestRevokedDoorWritesNothing(t *testing.T) {
+	ctx := context.Background()
+	s, err := Open(filepath.Join(t.TempDir(), "store.db"), DirBlobs{Dir: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	at := "2026-12-13T10:00:00Z"
+	if _, err := s.DB.Exec(`INSERT INTO devices(id, name, public_key, token_hash, paired_at) VALUES('PHONE', 'phone', x'00', x'01', ?)`, at); err != nil {
+		t.Fatal(err)
+	}
+	d, err := s.OpenDoor(ctx, []byte("hash"), "PHONE", at)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := s.OwnerMessage(ctx, d, "C1", "while open", "", nil, at, at); err != nil {
+		t.Fatalf("an open door's message: %v", err)
+	}
+	if err := s.CloseDoor(ctx, at); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := s.OwnerMessage(ctx, d, "C2", "after the close", "", nil, at, at); err == nil {
+		t.Fatal("the store took a revoked door's message")
+	}
+	if _, _, err := s.OwnerMessage(ctx, "PHONE", "C3", "from the phone", "", nil, at, at); err != nil {
+		t.Fatalf("a phone's message: %v", err)
+	}
+	var n int
+	s.DB.QueryRow(`SELECT COUNT(*) FROM owner_messages`).Scan(&n)
+	if n != 2 {
+		t.Fatalf("%d owner messages, want the open door's and the phone's", n)
+	}
+}
+
+// TP-09, n.store: every line of every night's entry is held whichever program wrote the
+// entry: an entry written with no entry_lines (by v0.1.3 run on this store after a rollback,
+// or cut off by a stop) has its lines held at the next open, a line a quote already settled
+// is settled at that quote's turn, and opening again changes nothing.
+func TestEntryLinesHeldWhoeverWrote(t *testing.T) {
+	ctx := context.Background()
+	path, blobs := filepath.Join(t.TempDir(), "store.db"), DirBlobs{Dir: t.TempDir()}
+	s, err := Open(path, blobs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	at := "2026-12-13T10:00:00Z"
+	lines := []map[string]string{{"text": "the culvert held"}, {"text": "pump two restarted"}}
+	first, _ := s.Emit(ctx, at, "entry", lines, 1)
+	for i := range lines {
+		s.DB.Exec(`INSERT INTO entry_lines(id, text) VALUES(?, ?)`, fmt.Sprintf("%d.%d", first, i), lines[i]["text"])
+	}
+	// What an older program writes: the entry event alone, and an owner message quoting a line.
+	second, _ := s.Emit(ctx, at, "entry", []map[string]string{{"text": "the gate was left open"}, {"text": "the hens are in"}}, 2)
+	s.DB.Exec(`INSERT INTO devices(id, name, public_key, token_hash, paired_at) VALUES('PHONE', 'phone', x'00', x'01', ?)`, at)
+	quote := fmt.Sprintf(`{"kind":"line","id":"%d.1"}`, second)
+	if _, err := s.DB.Exec(`INSERT INTO owner_messages(device, client_msg_id, text, quote, sent_at, received_at, turn) VALUES('PHONE', 'C1', 'yes', ?, ?, ?, 3)`, quote, at, at); err != nil {
+		t.Fatal(err)
+	}
+	s.Close()
+	held := func() map[string]int64 {
+		s, err := Open(path, blobs)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer s.Close()
+		out := map[string]int64{}
+		rs, _ := s.DB.Query(`SELECT id, COALESCE(settled_turn, -1) FROM entry_lines`)
+		defer rs.Close()
+		for rs.Next() {
+			var id string
+			var st int64
+			rs.Scan(&id, &st)
+			out[id] = st
+		}
+		return out
+	}
+	want := map[string]int64{fmt.Sprintf("%d.0", first): -1, fmt.Sprintf("%d.1", first): -1, fmt.Sprintf("%d.0", second): -1, fmt.Sprintf("%d.1", second): 3}
+	for range 2 {
+		if got := held(); !maps.Equal(got, want) {
+			t.Fatalf("entry lines (id: settled turn, -1 held) %v, want %v", got, want)
+		}
 	}
 }

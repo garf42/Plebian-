@@ -344,3 +344,100 @@ func TestDoorCardNeverCarriesToken(t *testing.T) {
 		t.Fatalf("the door's card: %v", c)
 	}
 }
+
+// waitAsks waits for the node to have been asked for the certificate pair at least k times
+// (the door's opening asks for it beside the listener).
+func waitAsks(t *testing.T, n *node, k int) {
+	t.Helper()
+	deadline := time.Now().Add(10 * time.Second)
+	for len(n.certAsks()) < k {
+		if time.Now().After(deadline) {
+			t.Fatalf("the node was asked for the certificate %d times, want %d", len(n.certAsks()), k)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+// n.api D28: the door's certificate is asked for by the server itself on its tick (Renew, at
+// the night's page cut) and renewed in that call once a third of its lifetime is all that is
+// left, since a Funnel-only listener gets no background renewal at the pinned tsnet.
+func TestDoorCertRenewedOnTick(t *testing.T) {
+	n := funnelNode()
+	ns := newNodeServer(t, kit.New(t, "anthropic", model.Script{}), n)
+	ns.pair()
+	ns.act("open", true)
+	waitAsks(t, n, 2)
+	if c := ns.waitCard("connected"); c["status"] != "connected" {
+		t.Fatalf("the door's card after open: %v", c)
+	}
+	n.mu.Lock()
+	n.notBefore = time.Now().Add(-n.life * 3 / 4) // the night it is due: a quarter of its life left
+	issued := n.issued
+	n.mu.Unlock()
+	ns.a.Renew(context.Background())
+	n.mu.Lock()
+	renewed := n.issued - issued
+	left := time.Until(n.notBefore.Add(n.life))
+	n.mu.Unlock()
+	asks := n.certAsks()
+	if renewed != 1 || left < n.life*2/3 || !slices.Contains(asks, n.life/3) {
+		t.Fatalf("the tick renewed %d times (asks %v), leaving %v of %v", renewed, asks, left, n.life)
+	}
+	ns.a.Renew(context.Background())
+	n.mu.Lock()
+	again := n.issued - issued
+	n.mu.Unlock()
+	if again != 1 {
+		t.Fatalf("a fresh certificate was renewed again on the next tick: %d renewals", again)
+	}
+	if c := ns.card(); c["status"] != "connected" {
+		t.Fatalf("the door's card after a renewal: %v", c)
+	}
+}
+
+// n.api D29: a renewal that fails is the door card's status and one question to the owner,
+// however many ticks it keeps failing and across a restart; it clears when a renewal passes,
+// and a later failure is told again.
+func TestDoorCertFailureToldOnce(t *testing.T) {
+	k := kit.New(t, "anthropic", model.Script{})
+	n := funnelNode()
+	ns := newNodeServer(t, k, n)
+	ns.pair()
+	ns.act("open", true)
+	waitAsks(t, n, 2)
+	ns.waitCard("connected")
+	fail := func(on bool) {
+		n.mu.Lock()
+		n.failRenew = on
+		n.notBefore = time.Now().Add(-n.life * 3 / 4)
+		n.mu.Unlock()
+	}
+	fail(true)
+	for range 3 {
+		ns.a.Renew(context.Background())
+	}
+	c := ns.card()
+	if q := ns.questions(); c["status"] != "certificate failed" || c["url"] != "https://"+funnelDomain+"/mcp" || len(q) != 1 || !strings.Contains(q[0], "certificate") {
+		t.Fatalf("three failing ticks: card %v, questions %q", c, q)
+	}
+	fail(false)
+	ns.a.Renew(context.Background())
+	if c := ns.card(); c["status"] != "connected" || len(ns.questions()) != 1 {
+		t.Fatalf("a renewal that passed: card %v, questions %q", c, ns.questions())
+	}
+	fail(true)
+	ns.a.Renew(context.Background())
+	ns.a.Renew(context.Background())
+	if q := ns.questions(); len(q) != 2 || ns.card()["status"] != "certificate failed" {
+		t.Fatalf("failing again after it passed: questions %q, card %v", q, ns.card())
+	}
+	again := newNodeServer(t, k, n) // a restart while it still fails
+	again.token = ns.token
+	if c := again.waitCard("certificate failed"); c["status"] != "certificate failed" {
+		t.Fatalf("after a restart, still failing: card %v", c)
+	}
+	again.a.Renew(context.Background())
+	if q := again.questions(); len(q) != 0 {
+		t.Fatalf("a restart told the same failure again: %q", q)
+	}
+}

@@ -40,8 +40,9 @@ func modelFailed(err error) *Failure {
 // DoorMessage receives text through door as an owner message and returns its row. The
 // same text while the exchange it opened is still queued or running is that row, never
 // a second one (G295); once that exchange has ended, the same text is a new message. Its
-// client_msg_id is generated here, never the caller's request id. It does not wake the
-// loop: Await does, once the caller waits.
+// client_msg_id is generated here, never the caller's request id. A door revoked since
+// the caller's bearer was checked writes nothing: the store refuses its row (migration 21).
+// It does not wake the loop: Await does, once the caller waits.
 func (l *Loop) DoorMessage(ctx context.Context, door, text string) (int64, error) {
 	if !l.S.IsDoor(ctx, door) {
 		return 0, errors.New("not a door")
@@ -150,14 +151,21 @@ func (l *Loop) exchangeOf(ctx context.Context, row int64) (Exchange, bool, error
 // it took end at its last sealed turn (exchanges run one at a time and only an exchange
 // seals, so that is the newest), 0 for rows refused past the ceiling; rows a failure left
 // untaken stay queued. Then each waiter on those rows is told, with the failure if the
-// exchange did not end done.
+// exchange did not end done: the failed step the exchange emitted, or, for a failure that
+// emitted none (no model configured, a store error), that failure emitted here as the
+// model's failed step, so what a waiter is told is always a step the app shows. A stop
+// (ctx done) emits nothing: the exchange is cut, not failed.
 func (l *Loop) ended(ctx context.Context, rows []int64, err error, failed *Failure) {
 	if len(rows) == 0 {
 		return
 	}
+	stopped := ctx.Err() != nil
 	ctx = context.WithoutCancel(ctx)
 	if err != nil && failed == nil {
 		failed = modelFailed(err)
+		if !stopped {
+			l.emit(ctx, "step", failed, 0)
+		}
 	}
 	for _, id := range rows {
 		if _, e := l.S.DB.ExecContext(ctx, `UPDATE owner_messages SET ended=CASE WHEN turn=0 THEN 0 ELSE (SELECT MAX(id) FROM turns) END

@@ -35,6 +35,13 @@ var rootOps = map[string]func(in []byte) (any, error){
 		}
 		return readBudgetRow(a[0], a[1])
 	},
+	"rows": func(in []byte) (any, error) {
+		var a rowsArgs
+		if err := json.Unmarshal(in, &a); err != nil {
+			return nil, err
+		}
+		return readRows(a.Store, a.Query, a.Args)
+	},
 	"tree": func(in []byte) (any, error) {
 		var a treeArgs
 		if err := json.Unmarshal(in, &a); err != nil {

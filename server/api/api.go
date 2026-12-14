@@ -16,8 +16,8 @@ import (
 	"fmt"
 	"io"
 	"log"
-	"net"
 	"net/http"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"slices"
@@ -50,7 +50,8 @@ type Hooks struct {
 	Admin      func(ctx context.Context, action string, body []byte) error // signed actions
 	Setup      func(w http.ResponseWriter, r *http.Request, card string)   // /v1/setup/{card}
 	Week       func(ctx context.Context) (any, error)
-	Decided    func() // a signed decision on a brief item was recorded (This week acts on it)
+	Ask        func(ctx context.Context, text string) error // a question code raises (the phone's notification)
+	Decided    func()                                       // a signed decision on a brief item was recorded (This week acts on it)
 	SetupCards func(ctx context.Context) (any, error)
 }
 
@@ -62,17 +63,23 @@ type Server struct {
 	Clock       clock.Clock
 	Hooks       Hooks
 	Log         *log.Logger
-	// Door is the door's handler and its open and close (n.door); nil, no door. DoorListen is
-	// where its listener comes from (nil: DoorLocalhost); OnDoorURL is told its URL as its
-	// listener opens, and "" as it closes.
-	Door       *door.Door
-	DoorListen func() (net.Listener, string, error)
-	OnDoorURL  func(url string)
-	doorMu     sync.Mutex
+	// Door is the door's handler and its open and close (n.door); nil, no door. OnDoorURL is
+	// told its URL as its listener opens, and "" as it closes.
+	Door      *door.Door
+	OnDoorURL func(url string)
+	// Node is the box's tailnet node (nil: the tailnet is off, and the door listens on
+	// localhost); it answers nil until the node is up. The door's Funnel listener, its
+	// certificate and the tailnet keys' expiry are read from it.
+	Node   func() Node
+	doorMu sync.Mutex
+	// doorSyncMu: one doorSync opens a listener at a time (door.go).
+	doorSyncMu sync.Mutex
 	door       doorPort
+	keysMu     sync.Mutex
+	seen       sync.Map // device id → the address its last request came from (the phone's node, G303)
 }
 
-const maxBody = 1 << 20
+const maxBody = store.MaxBody
 
 func (a *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
@@ -86,6 +93,9 @@ func (a *Server) Handler() http.Handler {
 			if !ok {
 				w.WriteHeader(http.StatusUnauthorized)
 				return
+			}
+			if ap, err := netip.ParseAddrPort(r.RemoteAddr); err == nil {
+				a.seen.Store(dev, ap.Addr().Unmap())
 			}
 			h(w, r, dev)
 		}

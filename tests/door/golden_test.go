@@ -19,7 +19,8 @@ var update = flag.Bool("update", false, "write the golden answers of the door's 
 
 // identityRequests are what a client asks of the door's identity, in every protocol revision
 // the door serves: initialize in the revisions that have it, server/discover in the one that
-// replaces it, and tools/list in both eras.
+// replaces it, and tools/list in every revision and with no revision header (which the SDK
+// reads as 2025-03-26).
 var identityRequests = []struct{ name, version, body string }{
 	{"initialize-2025-11-25", "", `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"claude","version":"1"}}}`},
 	{"initialize-2025-06-18", "", `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"claude","version":"1"}}}`},
@@ -27,6 +28,16 @@ var identityRequests = []struct{ name, version, body string }{
 	{"initialize-2024-11-05", "", `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"claude","version":"1"}}}`},
 	{"tools-list-2025-11-25", "2025-11-25", `{"jsonrpc":"2.0","id":2,"method":"tools/list"}`},
 	{"tools-list-2025-06-18", "2025-06-18", `{"jsonrpc":"2.0","id":2,"method":"tools/list"}`},
+	{"tools-list-2025-03-26", "2025-03-26", `{"jsonrpc":"2.0","id":2,"method":"tools/list"}`},
+	{"tools-list-2024-11-05", "2024-11-05", `{"jsonrpc":"2.0","id":2,"method":"tools/list"}`},
+	{"tools-list-unversioned", "", `{"jsonrpc":"2.0","id":2,"method":"tools/list"}`},
+	// What the SDK answers beside the door's one capability, pinned so no SDK update changes
+	// it unseen.
+	{"ping-2025-11-25", "2025-11-25", `{"jsonrpc":"2.0","id":3,"method":"ping"}`},
+	{"prompts-list-2025-11-25", "2025-11-25", `{"jsonrpc":"2.0","id":3,"method":"prompts/list"}`},
+	{"resources-list-2025-11-25", "2025-11-25", `{"jsonrpc":"2.0","id":3,"method":"resources/list"}`},
+	{"resources-templates-list-2025-11-25", "2025-11-25", `{"jsonrpc":"2.0","id":3,"method":"resources/templates/list"}`},
+	{"logging-setlevel-2025-11-25", "2025-11-25", `{"jsonrpc":"2.0","id":3,"method":"logging/setLevel","params":{"level":"info"}}`},
 	{"discover-2026-07-28", "2026-07-28", `{"jsonrpc":"2.0","id":1,"method":"server/discover","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientInfo":{"name":"claude","version":"1"},"io.modelcontextprotocol/clientCapabilities":{}}}}`},
 	{"tools-list-2026-07-28", "2026-07-28", `{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientInfo":{"name":"claude","version":"1"},"io.modelcontextprotocol/clientCapabilities":{}}}}`},
 }
