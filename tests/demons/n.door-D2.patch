@@ -1,11 +1,9 @@
-diff --git a/server/door/door.go b/server/door/door.go
-index 60d8093..e2af1a3 100644
---- a/server/door/door.go
-+++ b/server/door/door.go
-@@ -67,7 +67,8 @@ func New(s *store.Store, l Loop) *Door {
- func (d *Door) ServeHTTP(w http.ResponseWriter, r *http.Request) {
- 	_, ok := d.door(r)
- 	if !ok || r.Method != http.MethodPost || r.URL.Path != Path {
+--- a/server/door/door.go	2026-12-14 02:37:43.711523066 +0000
++++ b/server/door/door.go	2026-12-14 02:37:43.733189784 +0000
+@@ -78,7 +78,8 @@
+ // panics with ErrAbortHandler before writing).
+ func (d *Door) serveHTTP(w http.ResponseWriter, r *http.Request) {
+ 	if !d.admits(r) {
 -		panic(http.ErrAbortHandler)
 +		http.Error(w, "", http.StatusUnauthorized) // DEMON n.door D2: a refusal the client can tell
 +		return
