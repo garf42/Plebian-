@@ -235,9 +235,10 @@ func TestEntryLinesQueuedQuoteHolds(t *testing.T) {
 		}
 		return fmt.Sprintf("%d.%d", id, line)
 	}
-	two := []map[string]string{{"text": "the culvert held"}, {"text": "pump two restarted"}}
-	first, _ := s.Emit(ctx, at, "entry", two, 1)
-	want := map[string]int64{quote(first, 0, "C1", nil): -1, quote(first, 1, "C2", 4): 4}
+	lines := []map[string]string{{"text": "the culvert held"}, {"text": "pump two restarted"}, {"text": "the north gate was shut"}}
+	first, _ := s.Emit(ctx, at, "entry", lines, 1)
+	// A message kept at turn 0 (refused past the ceiling) was taken by no turn: it settles nothing.
+	want := map[string]int64{quote(first, 0, "C1", nil): -1, quote(first, 1, "C2", 4): 4, quote(first, 2, "C5", 0): -1}
 	// The store as migration 19 left it, the entries in its events: migration 20 backfills.
 	for _, q := range []string{`DROP TRIGGER owner_messages_door_open`, `DROP INDEX owner_messages_turn`, `DROP TABLE entry_lines`, `DELETE FROM schema_version WHERE v >= 20`} {
 		if _, err := s.DB.Exec(q); err != nil {
@@ -269,8 +270,8 @@ func TestEntryLinesQueuedQuoteHolds(t *testing.T) {
 	if s, err = Open(path, blobs); err != nil {
 		t.Fatal(err)
 	}
-	second, _ := s.Emit(ctx, at, "entry", two, 6)
-	want[quote(second, 0, "C3", nil)], want[quote(second, 1, "C4", 8)] = -1, 8
+	second, _ := s.Emit(ctx, at, "entry", lines, 6)
+	want[quote(second, 0, "C3", nil)], want[quote(second, 1, "C4", 8)], want[quote(second, 2, "C6", 0)] = -1, 8, -1
 	s.DB.Exec(`DELETE FROM entry_lines WHERE id LIKE ?`, fmt.Sprintf("%d.%%", second))
 	s.Close()
 	if got := settled(); !maps.Equal(got, want) {

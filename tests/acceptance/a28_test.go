@@ -486,24 +486,6 @@ func init() {
 				st.pulledCalls = One(h.StoreRows(calls))
 			}
 
-			// The Omi keeps flowing: audio sent with the device token v0.1.3 paired lands.
-			sp := StartFixture(h.T, "speech")
-			at := h.Now()
-			h.Live(Speech(h.T, sp, talk), 0, at)
-			Until(2*time.Minute, func() bool {
-				st.talkRows = 0
-				for _, d := range []string{at.UTC().Format("2006-01-02"), at.UTC().Add(24 * time.Hour).Format("2006-01-02")} {
-					var p struct{ Heard []HeardRow }
-					h.Try("GET", "/v1/days/"+d, nil, &p, true)
-					for _, r := range p.Heard {
-						if r.Source == "talk" {
-							st.talkRows++
-						}
-					}
-				}
-				return st.talkRows > 0
-			})
-
 			// A cue lights the landed mail row, another the calendar row; then the owner's word on
 			// the drafts runs nothing.
 			f := h.Model("anthropic", []map[string]any{
@@ -546,6 +528,26 @@ func init() {
 			h.Say("send the mail and the texts you drafted for Dale")
 			Until(2*time.Minute, func() bool { return len(Requests(h.T, f)) > n })
 			st.mentions = h.pulledMentions()
+
+			// The Omi keeps flowing: audio sent with the device token v0.1.3 paired lands. After
+			// the cues, so each is read against the rows v0.1.3 landed alone: a lit cue quotes
+			// three rows at most, and talk of the same gravel would take places of theirs.
+			sp := StartFixture(h.T, "speech")
+			at := h.Now()
+			h.Live(Speech(h.T, sp, talk), 0, at)
+			Until(2*time.Minute, func() bool {
+				st.talkRows = 0
+				for _, d := range []string{at.UTC().Format("2006-01-02"), at.UTC().Add(24 * time.Hour).Format("2006-01-02")} {
+					var p struct{ Heard []HeardRow }
+					h.Try("GET", "/v1/days/"+d, nil, &p, true)
+					for _, r := range p.Heard {
+						if r.Source == "talk" {
+							st.talkRows++
+						}
+					}
+				}
+				return st.talkRows > 0
+			})
 		},
 		Assert: func(h *H, c *C) {
 			m := st.m

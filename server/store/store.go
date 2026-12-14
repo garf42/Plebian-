@@ -46,8 +46,9 @@ type Store struct {
 }
 
 // Open opens or creates the store file with mode 0600 and applies migrations.
-// The store runs in WAL mode at synchronous=NORMAL; Durable (Seal, a heard row, a call
-// marked running) commits at synchronous=FULL, so that commit is on disk before it returns.
+// The store runs in WAL mode at synchronous=NORMAL; Durable (Seal, a heard row, a job and
+// its call, a call marked running) commits at synchronous=FULL, so that commit is on disk
+// before it returns.
 func Open(path string, blobs Blobs) (*Store, error) {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return nil, err
@@ -106,7 +107,8 @@ type TurnMeta struct {
 }
 
 // Durable runs an exec whose commit must be on disk before the caller goes on (a sealed
-// turn, a heard row, a call marked running): synchronous=FULL for that commit alone.
+// turn, a heard row, a job and its call, a call marked running): synchronous=FULL for that
+// commit alone.
 func (s *Store) Durable(ctx context.Context, q string, args ...any) (sql.Result, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()

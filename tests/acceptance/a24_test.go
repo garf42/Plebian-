@@ -172,7 +172,8 @@ func init() {
 			// idle past SleepIdle, wakes at each page's cut (its clock looks again there) and
 			// runs one; the retrace's and the pair's is the next cut's.
 			h.Advance(nextCut(h.Now()).Sub(h.Now()))
-			time.Sleep(5 * time.Second)
+			// That pass moves the fit's row (the pair's two samples at least): read once it has.
+			Until(90*time.Second, func() bool { return gapFit(h) != st.fit })
 			st.after = gapFit(h)
 		},
 		Assert: func(h *H, c *C) {

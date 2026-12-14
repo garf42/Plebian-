@@ -294,8 +294,9 @@ CREATE INDEX owner_messages_taking ON owner_messages(turn) WHERE ended IS NULL;`
 	// 20: the night's entry lines (TP-09, Plebian bindings): each line held until an owner
 	// message, from the phone or through the door, quotes it or retraces it as a reply
 	// retraces a question (TP-07); settled_turn is the turn that took the owner words that
-// settled it, NULL while it is held: a message still queued (no turn) settles nothing, and
-// a line quoted by messages already taken is settled at the earliest of their turns.
+	// settled it, NULL while it is held: a message no turn took (still queued, or kept at
+	// turn 0 past the ceiling) settles nothing, and a line quoted by messages already taken
+	// is settled at the earliest of their turns.
 	// id is the line's id on the page: "<entry event id>.<index>"; turn is its entry
 	// event's (0 for one stamped at no turn), so the lines a message can retrace, those of
 	// the entries laid within a sleep pass's span of turns before it and of the newest
@@ -305,7 +306,7 @@ CREATE INDEX owner_messages_taking ON owner_messages(turn) WHERE ended IS NULL;`
 CREATE INDEX entry_lines_turn ON entry_lines(turn);
 INSERT INTO entry_lines(id, text, turn) SELECT e.id || '.' || j.key, json_extract(j.value, '$.text'), COALESCE(e.turn, 0) FROM events e, json_each(e.body) j
   WHERE e.type='entry' AND json_valid(e.body) AND json_type(e.body)='array' AND json_extract(j.value, '$.text') IS NOT NULL;
-UPDATE entry_lines SET settled_turn=(SELECT MIN(o.turn) FROM owner_messages o WHERE o.turn IS NOT NULL AND o.quote != '' AND json_extract(o.quote, '$.kind')='line' AND json_extract(o.quote, '$.id')=entry_lines.id);`,
+UPDATE entry_lines SET settled_turn=(SELECT MIN(o.turn) FROM owner_messages o WHERE o.turn > 0 AND o.quote != '' AND json_extract(o.quote, '$.kind')='line' AND json_extract(o.quote, '$.id')=entry_lines.id);`,
 	// 21: a revoked door writes nothing (AG-10: revoke ends access): an owner message whose
 	// device is a revoked door is refused by the store itself, in the write that would add
 	// it, so a call whose bearer was checked a moment before the close takes no row and runs
@@ -323,8 +324,8 @@ CREATE INDEX owner_messages_turn ON owner_messages(turn);`,
 // wrote on this store (one that writes no entry_lines, run after a rollback) or one whose
 // lines a stop cut off gets its lines here, at open, as migration 20 gave the entries before
 // it, each with its entry's turn and settled at the earliest turn that took an owner message
-// quoting it (held while every such message is queued). Idempotent: lines already held are
-// kept as they are.
+// quoting it (held while no turn has taken such a message). Idempotent: lines already held
+// are kept as they are.
 func (s *Store) entryLines() error {
 	var from int64 // the newest entry event whose lines are held; earlier ones are all held
 	if err := s.DB.QueryRow(`SELECT COALESCE(MAX(CAST(substr(id, 1, instr(id, '.')-1) AS INTEGER)), 0) FROM entry_lines`).Scan(&from); err != nil {
@@ -338,7 +339,7 @@ func (s *Store) entryLines() error {
 	if n, _ := r.RowsAffected(); n == 0 {
 		return nil
 	}
-	_, err = s.DB.Exec(`UPDATE entry_lines SET settled_turn=(SELECT MIN(o.turn) FROM owner_messages o WHERE o.turn IS NOT NULL AND o.quote != '' AND json_extract(o.quote, '$.kind')='line' AND json_extract(o.quote, '$.id')=entry_lines.id)
+	_, err = s.DB.Exec(`UPDATE entry_lines SET settled_turn=(SELECT MIN(o.turn) FROM owner_messages o WHERE o.turn > 0 AND o.quote != '' AND json_extract(o.quote, '$.kind')='line' AND json_extract(o.quote, '$.id')=entry_lines.id)
   WHERE settled_turn IS NULL AND CAST(substr(id, 1, instr(id, '.')-1) AS INTEGER) >= ?`, from)
 	return err
 }

@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/coder/websocket"
 )
@@ -78,6 +79,7 @@ func init() {
 			}
 			// No phone holds a connection: the harness drops its own idle ones to the API.
 			h.http.CloseIdleConnections()
+			Until(90*time.Second, func() bool { return established(h) == 0 }) // the server's end of the closed socket
 			st.before = established(h)
 			st.call, st.callErr = d.Message(ask)
 			st.after = established(h)
