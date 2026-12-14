@@ -90,6 +90,7 @@ func flat(t *testing.T, what string, onSmall, onLarge, walked float64) {
 type pairedLink struct{ feeds.Link }
 
 func (pairedLink) Paired(context.Context) (bool, error) { return true, nil }
+func (pairedLink) State() (string, string)              { return "", "" }
 
 // D22: the texts card's status (its last landing) takes the same few pages however much
 // has landed: the newest tick off heard(source, tick), never a walk or a sort of the
