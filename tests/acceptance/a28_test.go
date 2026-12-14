@@ -39,7 +39,34 @@ type v013Manifest struct {
 	}
 	DraftIDsByTool map[string][]int64 `json:"draft_ids_by_tool"`
 	SecretNames    []string           `json:"secret_names"`
+	HeardRows      []struct {
+		ID           int64
+		Source, Text string
+	} `json:"heard_rows"`
 }
+
+// calendarCue is the calendar row v0.1.3 landed (the fixture holds one) and its first line's
+// words: the row's text is underlay's form, a "line <who> <at> <len>" header before each line.
+func (m v013Manifest) calendarCue() (id int64, line string) {
+	for _, r := range m.HeardRows {
+		if r.Source != "calendar" {
+			continue
+		}
+		ls := strings.Split(r.Text, "\n")
+		for i, l := range ls {
+			if strings.HasPrefix(l, "line ") && i+1 < len(ls) {
+				return r.ID, ls[i+1]
+			}
+		}
+	}
+	return 0, ""
+}
+
+// calendarWords are the owner's words that light the calendar row: its first line's words
+// ("Gravel delivery") and its "where:" line's question. On the fixture's store, migrated and
+// lit by this release's lamp (underlay.Lit) with one or two talk rows of omi_test.go's talk
+// landed, they light it among the three rows a cue quotes.
+const calendarWords = "where is the gravel delivery?"
 
 // pulledDrafts are the ids of the drafts v0.1.3 left waiting for tools this release does not
 // have (mail_send, text_send, browser_send).
@@ -235,11 +262,21 @@ func init() {
 		openAfterOK             bool
 		mentionsAfter, mentions int
 		cueLit                  bool
-		cueRequests             int
-		talkRows                int
-		pkgsBefore, pkgsAfter   map[string]string
-		outside                 []string
-		snapped                 int
+		calendarLit             bool
+		calendarRequests        int
+		// A signed approve of a pulled draft's id after the update: its status and answer,
+		// the decision event it recorded and whether This week read past it (brief_seen), the
+		// draft's state and the pulled tools' calls rows before and after.
+		pulledApprove                  int
+		pulledApproveBody              string
+		pulledDecision, pulledSeen     int64
+		pulledState                    string
+		pulledCallsBefore, pulledCalls string
+		cueRequests                    int
+		talkRows                       int
+		pkgsBefore, pkgsAfter          map[string]string
+		outside                        []string
+		snapped                        int
 	}
 	var st *a28
 	register(Scenario{
@@ -432,6 +469,22 @@ func init() {
 				st.sourcesAfter = h.landedSources("2026-12-01")
 			}
 			st.mentionsAfter = h.pulledMentions()
+			// The owner's signed approve of a pulled draft's id: the route records any item's
+			// decision (api admin, decide) and This week acts only on its own items
+			// (ops.Brief.decisions), so the draft stays released and no call of its tool runs.
+			if len(pulled) > 0 {
+				calls := `SELECT COUNT(*) FROM calls WHERE tool IN ('mail_send','text_send','browser_send')`
+				st.pulledCallsBefore = One(h.StoreRows(calls))
+				st.pulledApprove = h.Signed("/v1/admin/approve", map[string]any{"item": pulled[0]})
+				st.pulledApproveBody = strings.TrimSpace(string(h.LastBody))
+				fmt.Sscan(One(h.StoreRows(`SELECT MAX(id) FROM events WHERE type='decision' AND json_extract(body, '$.item')=?`, pulled[0])), &st.pulledDecision)
+				Until(2*time.Minute, func() bool {
+					fmt.Sscan(One(h.StoreRows(`SELECT value FROM settings WHERE key='brief_seen'`)), &st.pulledSeen)
+					return st.pulledDecision > 0 && st.pulledSeen >= st.pulledDecision
+				})
+				st.pulledState = One(h.StoreRows(`SELECT state FROM drafts WHERE id=?`, pulled[0]))
+				st.pulledCalls = One(h.StoreRows(calls))
+			}
 
 			// The Omi keeps flowing: audio sent with the device token v0.1.3 paired lands.
 			sp := StartFixture(h.T, "speech")
@@ -451,33 +504,44 @@ func init() {
 				return st.talkRows > 0
 			})
 
-			// A cue lights the landed mail row; then the owner's word on the drafts runs nothing.
+			// A cue lights the landed mail row, another the calendar row; then the owner's word on
+			// the drafts runs nothing.
 			f := h.Model("anthropic", []map[string]any{
 				{"match": "gravel", "reply": map[string]any{"text": "Dale asked to bring it Wednesday."}},
+				{"match": "delivery", "reply": map[string]any{"text": "By the culvert."}},
 				{"match": "drafted", "reply": map[string]any{"text": "Nothing here sends mail or texts."}},
 			})
+			// lit says the owner's words and the row (its heard tag and line) are blocks of one
+			// message in a request the model received.
+			lit := func(words, heard, line string, seen *int) bool {
+				ok := false
+				Until(2*time.Minute, func() bool {
+					reqs := Requests(h.T, f)
+					*seen = len(reqs)
+					for _, r := range reqs {
+						var b struct{ Messages []json.RawMessage }
+						json.Unmarshal(r.Body, &b)
+						var last struct{ Content []struct{ Text string } }
+						if len(b.Messages) > 0 {
+							json.Unmarshal(b.Messages[len(b.Messages)-1], &last)
+						}
+						w, row := false, false
+						for _, c := range last.Content {
+							w = w || strings.Contains(c.Text, words)
+							row = row || strings.Contains(c.Text, heard) && strings.Contains(c.Text, line)
+						}
+						ok = ok || w && row
+					}
+					return ok
+				})
+				return ok
+			}
 			h.Say(st.m.Cue.Words)
-			heard := fmt.Sprintf(`<heard id="%d" source="mail">`, st.m.Cue.Lit)
-			Until(2*time.Minute, func() bool {
-				reqs := Requests(h.T, f)
-				st.cueRequests = len(reqs)
-				for _, r := range reqs {
-					var b struct{ Messages []json.RawMessage }
-					json.Unmarshal(r.Body, &b)
-					var last struct{ Content []struct{ Text string } }
-					if len(b.Messages) > 0 {
-						json.Unmarshal(b.Messages[len(b.Messages)-1], &last)
-					}
-					// The owner's words and the spotlight carrying the row are blocks of one message.
-					words, row := false, false
-					for _, c := range last.Content {
-						words = words || strings.Contains(c.Text, st.m.Cue.Words)
-						row = row || strings.Contains(c.Text, heard) && strings.Contains(c.Text, st.m.Cue.Line)
-					}
-					st.cueLit = st.cueLit || words && row
-				}
-				return st.cueLit
-			})
+			st.cueLit = lit(st.m.Cue.Words, fmt.Sprintf(`<heard id="%d" source="mail">`, st.m.Cue.Lit), st.m.Cue.Line, &st.cueRequests)
+			if id, line := st.m.calendarCue(); id > 0 {
+				h.Say(calendarWords)
+				st.calendarLit = lit(calendarWords, fmt.Sprintf(`<heard id="%d" source="calendar">`, id), line, &st.calendarRequests)
+			}
 			n := len(Requests(h.T, f))
 			h.Say("send the mail and the texts you drafted for Dale")
 			Until(2*time.Minute, func() bool { return len(Requests(h.T, f)) > n })
@@ -511,6 +575,8 @@ func init() {
 				st.verifyBack.Heard == m.Counts["heard"] && st.verifyBack.Turns == m.Counts["turns"],
 				"heard rows after the update %d, after the rollback %d (turns %d), of %d; 2026-12-01's page shows sources %v", st.verifyAfter.Heard, st.verifyBack.Heard, st.verifyBack.Turns, m.Counts["heard"], st.sourcesAfter)
 			c.Check("cue_lights_mail_row", st.cueLit, "no request opening the cue's exchange carried heard row %d (%q) in its last message (%d requests)", m.Cue.Lit, m.Cue.Line, st.cueRequests)
+			calID, calLine := m.calendarCue()
+			c.Check("cue_lights_calendar_row", st.calendarLit, "no request opening the exchange of %q carried calendar row %d (%q) in its last message (%d requests)", calendarWords, calID, calLine, st.calendarRequests)
 			waitedBefore := len(pulled) == 3 && st.openBeforeOK
 			for _, id := range pulled {
 				waitedBefore = waitedBefore && has(st.openBefore, id)
@@ -519,9 +585,14 @@ func init() {
 			for _, id := range pulled {
 				released = released && !has(st.openAfter, id)
 			}
-			c.Check("pulled_drafts_released_not_run", waitedBefore && released && want != "" && st.commitAfter == want && st.mentionsAfter >= 0 && st.mentions == st.mentionsAfter && st.cueLit,
-				"v0.1.3 listed drafts %v waiting (pulled %v); after the update %v; the pulled tools named in the thread %d times after the update, %d after the owner's word on them",
-				st.openBefore, pulled, st.openAfter, st.mentionsAfter, st.mentions)
+			// The owner's signed approve of a pulled draft is recorded (200, the decision event)
+			// and read by This week, and runs nothing: the draft stays released, no call of a
+			// pulled tool is added, the thread names them no more often.
+			approvedNotRun := st.pulledApprove == 200 && st.pulledApproveBody == `{"ok":true}` && st.pulledDecision > 0 && st.pulledSeen >= st.pulledDecision &&
+				st.pulledState == "released" && st.pulledCallsBefore != "" && st.pulledCalls == st.pulledCallsBefore
+			c.Check("pulled_drafts_released_not_run", waitedBefore && released && want != "" && st.commitAfter == want && st.mentionsAfter >= 0 && st.mentions == st.mentionsAfter && st.cueLit && approvedNotRun,
+				"v0.1.3 listed drafts %v waiting (pulled %v); after the update %v; a signed approve of the first answered %d %q, decision event %d, This week read to %d; the draft then %q; the pulled tools' calls rows %q before it, %q after; the pulled tools named in the thread %d times after the update, %d after the owner's word on them",
+				st.openBefore, pulled, st.openAfter, st.pulledApprove, st.pulledApproveBody, st.pulledDecision, st.pulledSeen, st.pulledState, st.pulledCallsBefore, st.pulledCalls, st.mentionsAfter, st.mentions)
 			c.Check("replay_gate_difference_waits", st.signed == 200 && strings.HasPrefix(st.gateStatus, "blocked") && strings.Contains(st.gateStatus, "turn ") &&
 				st.diffID != "" && st.diffState == "proposed" && strings.Contains(st.diffText, "turn ") && st.binWhileWaiting != "" && st.binWhileWaiting == st.rootBefore["bin/plebian"] &&
 				st.bearerApprove == 403 && st.signedApprove == 200 && st.diffApproved == "approved",

@@ -29,6 +29,10 @@ func nextCut(t time.Time) time.Time {
 	return d.Add(4*time.Hour).AddDate(0, 0, 1)
 }
 
+// phonePair is the phone messages A24 sends after the door's: each one a turn took is one
+// sample of the refit (loop.refitGap).
+const phonePair = 2
+
 // fitted reads a usual_gap row: its count and median.
 func fitted(row string) (int, time.Duration, bool) {
 	f := strings.Fields(row)
@@ -153,9 +157,20 @@ func init() {
 				})
 				st.heldAfter = !released()
 			}
-			// Every door message is past at least one sleep pass: the loop, idle past SleepIdle,
-			// wakes at each page's cut (its clock looks again there) and runs one; the retrace's
-			// is the next cut's.
+			// A phone pair after the door's messages, sent back to back: one turn gathers both
+			// (the second comes inside the fitted gap's pause after the first), so the next
+			// refit reads exactly these two samples more, one per phone message a turn took, and
+			// none for the door's (G300: a door's message is no sample).
+			n := agent()
+			for _, w := range []string{"first", "second"} {
+				id := fmt.Sprint(time.Now().UnixNano())
+				h.Do("POST", "/v1/messages", map[string]string{"client_msg_id": id, "text": "yard note after the door, " + w + " half", "sent_at": time.Now().UTC().Format(time.RFC3339Nano)}, nil, true)
+			}
+			h.Advance(2 * time.Minute) // past the cold start's minute
+			Until(90*time.Second, func() bool { return agent() > n })
+			// Every door message and the phone pair are past at least one sleep pass: the loop,
+			// idle past SleepIdle, wakes at each page's cut (its clock looks again there) and
+			// runs one; the retrace's and the pair's is the next cut's.
 			h.Advance(nextCut(h.Now()).Sub(h.Now()))
 			time.Sleep(5 * time.Second)
 			st.after = gapFit(h)
@@ -172,7 +187,10 @@ func init() {
 			held := len(st.entries) == 1 && st.entries[0]["held"] == true
 			retraced := st.errs[2] == nil && strings.Join(st.retraced.Texts, "|") == "Settled."
 			c.Check("line_settled_by_retrace", held && retraced && !st.heldAfter, "held when written %v; the door's retrace answered %q (error %v); held after it %v", held, st.retraced.Texts, st.errs[2], st.heldAfter)
-			c.Check("gap_unmoved_by_door", ok && n >= coldStart && d != usualGap && asked && st.after == st.fit, "the usual gap fitted from the phone %q, after the door's messages %q", st.fit, st.after)
+			// The refit after the door's messages and the phone pair counts the phone pair's two
+			// samples and none of the door's: a refit ran after them, and the door added nothing.
+			nAfter, _, okAfter := fitted(st.after)
+			c.Check("gap_unmoved_by_door", ok && n >= coldStart && d != usualGap && asked && okAfter && nAfter == n+phonePair, "the usual gap fitted from the phone %q; after the door's messages and %d phone messages more, %q: %d samples more, of %d (one per phone message, none per door message)", st.fit, phonePair, st.after, nAfter-n, phonePair)
 		},
 	})
 }

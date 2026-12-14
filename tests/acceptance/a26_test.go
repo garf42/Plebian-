@@ -179,6 +179,8 @@ func init() {
 		pkgsBefore       map[string]string
 		installed, setup bool
 		out              bool // install's output was read
+		speechSkipped    bool // install said its speech fetch was skipped (--speech-from none)
+		firmware         bool // the root holds firmware/: install fetched the release's firmware package
 	}
 	var st *a26
 	browser := regexp.MustCompile(`(?i)chrom|browser|playwright|firefox|geckodriver`)
@@ -306,6 +308,11 @@ func init() {
 					st.named = append(st.named, rel)
 				}
 			}
+			// install's fetches are its two download sites (ops.Install): the speech models,
+			// skipped here and said so, and the release's firmware package, fetched only by a
+			// build that names its release (firmwareURL), into firmware/.
+			st.speechSkipped = strings.Contains(h.Out, "speech models skipped (--speech-from none)")
+			st.firmware = walked[filepath.Join(h.Root, "firmware")] != ""
 			st.out = strings.Contains(h.Out, "Pairing code:")
 			for _, l := range strings.Split(h.Out, "\n") {
 				if browser.MatchString(l) {
@@ -367,7 +374,12 @@ func init() {
 			}
 			c.Check("setup_lists_no_pulled_card", st.setup && len(st.cards) > 0 && len(pulled) == 0, "setup listed %v; a mail, calendar, search or browser card among them: %v", st.cards, pulled)
 			c.Check("install_holds_no_browser", st.installed && len(st.named) == 0 && len(st.pkgs) == 0, "the root walked %v; paths naming a browser %v; packages install put on naming one %v", st.installed, st.named, st.pkgs)
-			c.Check("install_fetched_no_browser", st.out && len(st.outLines) == 0, "install's lines naming a browser: %v", st.outLines)
+			// What install fetched is read from its own account of its download sites, not a log
+			// of its requests (none is kept): the speech site said it skipped, the firmware site
+			// left no firmware/ (a build naming no release fetches none), and no line names a
+			// browser (v0.1.3's browser site printed one whichever way it went).
+			c.Check("install_fetched_no_browser", st.out && st.speechSkipped && st.installed && !st.firmware && len(st.outLines) == 0,
+				"install said its speech fetch was skipped %v; the root walked %v holds firmware/ %v; install's lines naming a browser: %v", st.speechSkipped, st.installed, st.firmware, st.outLines)
 		},
 	})
 }

@@ -1,10 +1,14 @@
 package acceptance
 
 import (
+	"context"
 	"net"
+	"net/http"
 	"os/exec"
 	"strings"
 	"testing"
+
+	"github.com/coder/websocket"
 )
 
 // established counts the established TCP connections to the API's port, as the box shows
@@ -35,6 +39,7 @@ func init() {
 		call             DoorCall
 		callErr          error
 		opened           int
+		held             int // the API port's established connections while a phone's events socket is open
 		before, after    int // the API port's established connections, either side of the call
 		modelSaw         bool
 		replay           map[string]any
@@ -62,6 +67,15 @@ func init() {
 			if d == nil {
 				return
 			}
+			// What a paired phone holds: its events socket (GET /v1/events, the device's bearer
+			// token). established counts it while it is open, and none once it is closed.
+			h.http.CloseIdleConnections()
+			ws, _, err := websocket.Dial(context.Background(), "ws://"+h.Addr+"/v1/events",
+				&websocket.DialOptions{HTTPClient: h.http, HTTPHeader: http.Header{"Authorization": {"Bearer " + h.Token}}})
+			if err == nil {
+				st.held = established(h)
+				ws.CloseNow()
+			}
 			// No phone holds a connection: the harness drops its own idle ones to the API.
 			h.http.CloseIdleConnections()
 			st.before = established(h)
@@ -88,7 +102,7 @@ func init() {
 			c.Check("in_the_thread", st.thread == [2]bool{true, true}, "the thread holds the door's message via the door %v, the reply via the door %v", st.thread[0], st.thread[1])
 			c.Check("on_the_day_page", st.day == [2]bool{true, true}, "the day page holds the door's message via the door %v, the reply via the door %v", st.day[0], st.day[1])
 			c.Check("row_keeps_the_door", st.device != "" && st.isDoor == "1" && st.isDevice == "0", "the message's row has device %q: a door %s, a paired device %s", st.device, st.isDoor, st.isDevice)
-			c.Check("answered_with_no_phone", answered && st.before == 0 && st.after == 0, "the call answered %v with %d connections to the API before it and %d after", answered, st.before, st.after)
+			c.Check("answered_with_no_phone", answered && st.held >= 1 && st.before == 0 && st.after == 0, "the call answered %v; a phone's events socket held open counted %d connections to the API; with it closed, %d before the call and %d after", answered, st.held, st.before, st.after)
 		},
 	})
 }
