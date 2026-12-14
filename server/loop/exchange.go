@@ -45,10 +45,10 @@ func (l *Loop) exchange(ctx context.Context, opener core.Opener, parts []core.Pa
 	if len(routes) == 0 {
 		return errors.New("no model configured")
 	}
-	// The band is the sweep's for the sweep's turn, else the owner's (G298). Lines read from
+	// The band is the sweep's for a turn of the sweep's (swept), else the owner's (G298). Lines read from
 	// the machine (the library) are reread as an exchange opens, so the band never changes
 	// inside one.
-	l.ex = l.bandOf(parts)
+	l.ex = l.bandOf(ctx, parts)
 	l.ex.Refresh(ctx)
 	l.emit(ctx, "presence", map[string]any{"working": true}, 0)
 	defer func() {
@@ -337,16 +337,38 @@ func (l *Loop) exchange(ctx context.Context, opener core.Opener, parts []core.Pa
 	}
 }
 
-// bandOf is the band a turn with these inbound parts carries: the sweep's for the sweep's
-// turn (core.Swept), the owner's for every other.
-// shortcut: a sweep's call that outlasts its inbound becomes a job whose result opens a turn
-// with the owner band (no further web read); carry SweepMeta on the job's part if the
-// sweep's reads start outlasting their turn.
-func (l *Loop) bandOf(parts []core.Part) *tools.Registry {
-	if l.Sweep != nil && core.Swept(parts) {
+// bandOf is the band a turn with these inbound parts carries: the sweep's for a turn of
+// the sweep's (swept), the owner's for every other.
+func (l *Loop) bandOf(ctx context.Context, parts []core.Part) *tools.Registry {
+	if l.Sweep != nil && l.swept(ctx, parts) {
 		return l.Sweep
 	}
 	return l.Tools
+}
+
+// swept reports a turn of the sweep's: the one its clock part opened (core.Swept), or one
+// a job's result opens when the job's call was sealed in a sweep's exchange. The store
+// says which: the job's call turn, back to the turn that opened its exchange, read the
+// same way, so the live exchange and a replayed opening pick the same band.
+func (l *Loop) swept(ctx context.Context, parts []core.Part) bool {
+	if core.Swept(parts) {
+		return true
+	}
+	for _, p := range parts {
+		if p.Kind != core.PartJob {
+			continue
+		}
+		job, _, _ := strings.Cut(p.Meta, " ")
+		var opened int64
+		if l.S.DB.QueryRowContext(ctx, `SELECT t.id FROM jobs j JOIN turns t ON t.id <= j.turn AND t.opener != 'tool'
+			WHERE j.id=? ORDER BY t.id DESC LIMIT 1`, job).Scan(&opened) != nil {
+			continue
+		}
+		if sh, err := l.S.Turn(ctx, opened); err == nil && l.swept(ctx, sh.Parts) {
+			return true
+		}
+	}
+	return false
 }
 
 // inBand is the current exchange's band; before any exchange, the owner's.

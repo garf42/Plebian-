@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"plebian/server/models"
 	"plebian/server/tools"
@@ -68,5 +69,74 @@ func TestWebReadsOnlyInTheSweep(t *testing.T) {
 	}
 	if len(live) < 2 || live[0] || !live[len(live)-1] {
 		t.Fatalf("search offered live per request: %v", live)
+	}
+}
+
+// D126 (n.loop), G298: a sweep's read that outlasts an inbound becomes a job, and the turn
+// its result opens is the sweep's still: live and replayed it is offered the web reads,
+// and the owner's turn taken meanwhile is not.
+func TestSweepJobKeepsTheSweepsBand(t *testing.T) {
+	f := newSlow("fetch", tools.Read, true, "gravel is 30 a yard")
+	k := kit.New(t, "anthropic", model.Script{Steps: []*model.Step{
+		{Match: "This week's sweep", Reply: &model.Reply{ToolCalls: []model.ToolCall{{Name: "fetch", Input: []byte(`{"x":"gravel"}`)}}}},
+		{Match: `job 1: still running`, Reply: &model.Reply{Text: "Reading as job 1."}},
+		{Match: `the weather`, Reply: &model.Reply{Text: "Sunny."}},
+		{Match: `job="1"`, Reply: &model.Reply{Text: "Gravel is 30 a yard."}},
+	}})
+	defer close(f.release)
+	k.L.Sweep = k.L.Tools.With(f)
+
+	if err := k.L.Enqueue(ctx, "sweep", "This week's sweep."); err != nil {
+		t.Fatal(err)
+	}
+	if !within(10*time.Second, func() {
+		go func() { <-f.started; k.Post("and what about the weather") }()
+		k.Run()
+	}) {
+		t.Fatal("the sweep's read held the loop when an owner message arrived")
+	}
+	if !said(k, "Reading as job 1.") || jobState(k, "1") != "running" {
+		t.Fatalf("the sweep's read did not become job 1 (state %q)", jobState(k, "1"))
+	}
+	k.Clock.Advance(2 * time.Minute)
+	k.Run()
+	if !said(k, "Sunny.") {
+		t.Fatal("the loop did not take the owner's message while the job ran")
+	}
+	weather := k.Turns()
+	f.release <- struct{}{}
+	waitFor(t, func() bool { return jobState(k, "1") == "done" })
+	k.Run()
+	if !said(k, "Gravel is 30 a yard.") || k.Turns() != weather+1 {
+		t.Fatalf("the job's result opened no turn of its own (turns %d after %d)", k.Turns(), weather)
+	}
+	replayed := func(turn int) bool {
+		t.Helper()
+		req, err := k.L.Opening(ctx, int64(turn), k.Route.Model.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, d := range req.Tools {
+			if d.Name == "fetch" {
+				return true
+			}
+		}
+		return false
+	}
+	if replayed(weather) || !replayed(weather+1) {
+		t.Fatalf("the replayed openings offer fetch: the owner's turn %v, the sweep's job's turn %v", replayed(weather), replayed(weather+1))
+	}
+	var live []bool
+	for _, q := range k.Requests() {
+		var b struct{ Tools []struct{ Name string } }
+		json.Unmarshal(q, &b)
+		has := false
+		for _, d := range b.Tools {
+			has = has || d.Name == "fetch"
+		}
+		live = append(live, has)
+	}
+	if n := len(live); n < 4 || live[n-2] || !live[n-1] {
+		t.Fatalf("fetch offered live per request (the owner's turn, then the job's, come last): %v", live)
 	}
 }

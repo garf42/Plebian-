@@ -537,9 +537,9 @@ fixtures: scripted fixture provider (`tests/fixtures/model`) and the acceptance 
   negative_check: pending
   status: open
 - D126: a job's turn carries the owner band whatever started it, so a sweep's `fetch` that outlasts an inbound finishes in a turn without `search` and `fetch`, and model replay of that turn shows a difference no program change made
-  kill_test: tests/loop/sweep_band_test.go TestWebReadsOnlyInTheSweep
-  negative_check: pending (no red on record, and the demon is in the code as a marked shortcut: server/loop/exchange.go bandOf gives a job's result turn the owner band whatever started it, so a sweep's job carries no `search` or `fetch`; the test drives no job)
-  status: open
+  kill_test: tests/loop/sweep_band_test.go TestSweepJobKeepsTheSweepsBand (a sweep's read becomes job 1 as an owner message arrives; the turn its result opens is offered the web reads live and in its replayed opening, the owner's turn between is not)
+  negative_check: seen red (2026-12-14, local go test in a copy of the tree, bandOf reading core.Swept on the turn's own parts alone) — sweep_band_test.go:127: the replayed openings offer fetch: the owner's turn false, the sweep's job's turn false
+  status: killed
 
 ## clauses
 - [BINDING] origin: derived — every job goroutine the loop starts is counted, and Loop.Wait returns only once each has ended (a call's job when its result is recorded; a standing step's when it runs or its context ends); the test kit ends its context and waits on its live loop (one a Restart abandoned stands for a killed process) before the test's directory is removed (kill_test: tests/loop/jobs_test.go TestWaitEndsWithJobs)

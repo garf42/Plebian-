@@ -136,7 +136,7 @@ func (l *Loop) carryingOpening(ctx context.Context, rt models.Route, start int, 
 // Opening rebuilds the request that opened an exchange at sealed turn n, for model: the
 // strata bands and the tail its request carried (turns.bands), n's inbound, the spotlight
 // and the readings filled to the line it kept, and the tool band of its kind as it is now
-// (the sweep's for the sweep's turn, bandOf). A turn
+// (the sweep's for a turn of the sweep's, bandOf). A turn
 // sealed before that record was kept (empty, or '[]') is read as before it: the bands rows
 // a fold at or before n wrote, and the tail since that fold (the newest sheet never folds,
 // so it starts one before the fold's turn); an opening sealed before its own blobs were
@@ -235,7 +235,7 @@ func (l *Loop) opening(ctx context.Context, n int64, model string, keptBand bool
 	}
 	in := assemble.Input{Model: model}
 	if l.Tools != nil {
-		in.Tools = l.bandOf(sh.Parts).Band()
+		in.Tools = l.bandOf(ctx, sh.Parts).Band()
 	}
 	var raw string
 	l.S.DB.QueryRowContext(ctx, `SELECT bands FROM turns WHERE id=?`, n).Scan(&raw)
