@@ -2,7 +2,8 @@
 // PL-10). One tool, message, with one frozen identity; each call is an owner message whose
 // device is the door, answered in the same call with the agent's messages of the exchange
 // it opened. A request that is not a POST to /mcp carrying the bearer token of the door
-// that is open gets no HTTP response at all.
+// that is open gets no HTTP response at all: a connection whose first request is not one
+// reaches no HTTP server (Serve's gate), and a later one is aborted by the handler.
 package door
 
 import (
@@ -59,14 +60,24 @@ func New(s *store.Store, l Loop) *Door {
 	return d
 }
 
-// ServeHTTP is the door's whole http.Server Handler: no ServeMux stands ahead of it. The
-// bearer is looked up first, whatever the path and method, so a wrong token, a wrong path, a
-// wrong method and a revoked door are one observable: the connection is aborted before any
-// body is read and before any MCP code runs (net/http writes nothing for a handler that
-// panics with ErrAbortHandler before writing).
-func (d *Door) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+// admits reports whether r is a request the door serves: a POST to Path whose one
+// Authorization header's bearer names an unrevoked door. It is the gate's check of a
+// connection's first request and the handler's of every request: a later request on a
+// kept-alive connection reaches the handler without passing the gate again, and a door
+// revoked a moment ago is no door now. The bearer is looked up first, whatever the path
+// and method, so a wrong token, a wrong path, a wrong method and a revoked door are one
+// observable.
+func (d *Door) admits(r *http.Request) bool {
 	_, ok := d.door(r)
-	if !ok || r.Method != http.MethodPost || r.URL.Path != Path {
+	return ok && r.Method == http.MethodPost && r.URL.Path == Path
+}
+
+// serveHTTP is the door's whole http.Server Handler, served by Serve alone: no ServeMux
+// stands ahead of it. A request the door does not serve has its connection aborted before
+// any body is read and before any MCP code runs (net/http writes nothing for a handler that
+// panics with ErrAbortHandler before writing).
+func (d *Door) serveHTTP(w http.ResponseWriter, r *http.Request) {
+	if !d.admits(r) {
 		panic(http.ErrAbortHandler)
 	}
 	// One JSON-RPC message per request: a batch (a JSON array) is refused here, in every

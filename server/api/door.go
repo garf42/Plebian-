@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
-	"log"
 	"net"
 	"net/http"
 	"time"
@@ -43,7 +42,7 @@ func DoorLocalhost() (net.Listener, string, error) {
 // doorPort is the door's listener as it stands: domain is its certificate's name on Funnel
 // ("" on localhost); certFailed, the certificate's last renewal failed (G302).
 type doorPort struct {
-	hs         *http.Server
+	hs         io.Closer
 	url        string
 	domain     string
 	refusal    Refusal
@@ -91,10 +90,9 @@ func (a *Server) doorSync(ctx context.Context) {
 	}
 }
 
-// doorUp opens the door's listener. Its http.Server's Handler is the door itself, never a
-// mux, so nothing but the door's handler answers on it; it speaks HTTP/1.1 alone (no h2 over
-// TLS, no h2c), and net/http's own answer to OPTIONS * is off, so a request the door refuses
-// gets nothing at all. Called under doorSyncMu.
+// doorUp opens the door's listener and serves the door on it through the door's own Serve,
+// its gate and its handler alone, never a mux, so a client the owner has not authorised gets
+// nothing at all, not even what net/http answers by itself. Called under doorSyncMu.
 func (a *Server) doorUp(ctx context.Context) {
 	var ln net.Listener
 	var url, domain string
@@ -124,13 +122,8 @@ func (a *Server) doorUp(ctx context.Context) {
 		ln.Close()
 		return
 	}
-	var p http.Protocols
-	p.SetHTTP1(true)
-	hs := &http.Server{Handler: a.Door, Protocols: &p, DisableGeneralOptionsHandler: true,
-		ReadHeaderTimeout: 30 * time.Second, // as the API's own listeners
-		ErrorLog:          log.New(io.Discard, "", 0)}
+	hs := a.Door.Serve(ln, 30*time.Second) // a request's head bound, as the API's own listeners
 	a.door = doorPort{hs: hs, url: url, domain: domain}
-	go hs.Serve(ln)
 	if a.OnDoorURL != nil {
 		a.OnDoorURL(url)
 	}
