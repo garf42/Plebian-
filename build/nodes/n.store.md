@@ -94,11 +94,11 @@ fixtures: `tests/store/` (synthetic sheets with known bytes); probe `tests/probe
   status: killed
 - D16: a migration holds a place for another branch's (`SELECT 1`, as at 815036d's migration 14), so every store this build opens records that place as run, and the migration later put there never runs on them
   kill_test: server/store/schema_test.go TestEveryMigrationChangesTheSchema
-  negative_check: seen red (2026-12-03, local amd64 go test on wf/r7d-contracts, `SELECT 1;` put back as migration 14) — schema_test.go:40: migration 14 changes no schema: a store records it as run, so a migration later put in its place never runs there
+  negative_check: seen red (2026-12-03, local amd64 go test on wf/r7d-contracts, `SELECT 1;` put back as migration 14) — schema_test.go:40 (:45 as merged): migration 14 changes no schema: a store records it as run, so a migration later put in its place never runs there
   status: killed
 - D17: the doors migration lets two unrevoked doors stand, or one id be both a device and a door, so a revoked door's token still answers or a door reads as a device (AG-10)
   kill_test: server/store/doors_test.go TestOneUnrevokedDoor
-  negative_check: seen red (2026-12-13, local go test in a copy of the tree, lines as at 8a99215, the partial unique index doors_unrevoked dropped) — doors_test.go:51 (:53 as merged): the store took a second unrevoked door; the other (the trigger doors_not_devices's condition set to 0) — the same line: the store took a door with a device's id; the third (devices_not_doors's condition set to 0) — the same line: the store took a device with a door's id
+  negative_check: seen red (2026-12-13, local go test in a copy of the tree, lines as at 8a99215, the partial unique index doors_unrevoked dropped) — doors_test.go:51 (:54 as merged): the store took a second unrevoked door; the other (the trigger doors_not_devices's condition set to 0) — the same line: the store took a door with a device's id; the third (devices_not_doors's condition set to 0) — the same line: the store took a device with a door's id
   status: killed
 - D18: a migration deletes rows (mail, calendar, drafts, the standing table's) or edits migration 0, so a v0.1.3 store loses what it held or its sealed turns no longer rebuild (A28, G306)
   kill_test: server/store/schema_test.go TestMigrationsOnlyAdd (migrations 1 to 17 on an empty store make exactly the sqlite_master of v0.1.3's store in tests/fixtures/v013/state.tar.gz, and store.Open of that store keeps every row it held; an edit of an old migration that leaves the schema it makes as it was is outside it); tests/ops/v013_test.go TestV013StoreRebuildsAsSealed, TestV013SettledOnFirstStart; tests/acceptance A28 rows_kept, sealed_turns_rebuild, cue_lights_mail_row (tests/demons/n.store-D18.patch: the last migration ending with a DELETE of the heard rows of mail and calendar)
@@ -110,7 +110,7 @@ fixtures: `tests/store/` (synthetic sheets with known bytes); probe `tests/probe
   status: killed
 - D20: an owner message is checked against the unrevoked doors in one statement and written in another, so a door call whose bearer passed a moment before a close still writes its row and runs its exchange after the revoke
   kill_test: server/store/doors_test.go TestRevokedDoorWritesNothing
-  negative_check: seen red (2026-12-14, local go test in a copy of the tree at e3f0171, the trigger owner_messages_door_open's condition ending `AND 0`) — doors_test.go:96 (as merged): the store took a revoked door's message
+  negative_check: seen red (2026-12-14, local go test in a copy of the tree at e3f0171, the trigger owner_messages_door_open's condition ending `AND 0`) — doors_test.go:97 (as merged): the store took a revoked door's message
   status: killed
 - D21: entry_lines is filled once, by migration 20, so the lines of an entry an older program wrote after a rollback (or one a stop cut off) are never held, and no owner message can settle them
   kill_test: server/store/doors_test.go TestEntryLinesHeldWhoeverWrote
@@ -123,6 +123,10 @@ fixtures: `tests/store/` (synthetic sheets with known bytes); probe `tests/probe
 - D23: the store's name is handed to SQLite as written, which reads it as a URI (%HH decoded, ? starting the query, # ending the name), so a path holding one of the three opens another file: the store's own stays empty and its settings are not applied
   kill_test: server/store/doors_test.go TestOpenAtAPathWithURIMarks
   negative_check: seen red (2026-12-14, local go test in the checkout at 546a6e4 with the test added, Open building the name as "file:" + path) — doors_test.go:240: a#b: the store at /tmp/TestOpenAtAPathWithURIMarks4273425659/001/a#b/store.db holds 0 bytes (<nil>), journal_mode "wal", foreign_keys 1; want the schema in that file, wal and 1; doors_test.go:240: a?b: … holds 0 bytes (<nil>), journal_mode "delete", foreign_keys 1; doors_test.go:231: a%41b: unable to open database file (14)
+  status: killed
+- D24: migration 20's backfill, or the open's line repair, settles a held line from a message no turn took (one still queued, or kept at turn 0 past the ceiling), so a line the owner has not settled leaves the held lines at an update
+  kill_test: server/store/doors_test.go TestEntryLinesQueuedQuoteHolds
+  negative_check: seen red (2026-12-14, local go test, the code as 38fb4b2 has it with the test added; by the lane and by its verifier) — doors_test.go:266: after migration 20 the entry lines (id: settled turn, -1 held) map[1.0:0 1.1:4], want map[1.0:-1 1.1:4]; migration 20 repaired and the open's repair not — doors_test.go:277: after an older program's entry the entry lines (id: settled turn, -1 held) map[1.0:0 1.1:4 2.0:0 2.1:8], want map[1.0:-1 1.1:4 2.0:-1 2.1:8]; a message kept at turn 0 counted as taken (the tree at 80b8f33, the test's turn-0 quote added) — doors_test.go:267: after migration 20 the entry lines (id: settled turn, -1 held) map[1.0:-1 1.1:4 1.2:0], want map[1.0:-1 1.1:4 1.2:-1]
   status: killed
 
 ## clauses
@@ -143,6 +147,7 @@ fixtures: `tests/store/` (synthetic sheets with known bytes); probe `tests/probe
 - [BINDING] origin: derived — migration 21: the trigger owner_messages_door_open refuses, in the insert itself, an owner message whose device is a revoked door, so a call whose bearer was checked a moment before a close writes no row and runs no exchange (AG-10: revoke ends access) (D20) (kill_test: server/store/doors_test.go TestRevokedDoorWritesNothing)
 - [ADVISORY] origin: derived — migration 21 also adds the index owner_messages_turn, off which n.loop reads the owner's last exchange as MAX(turn); no test kills its absence
 - [BINDING] origin: derived — at open, after the migrations, the store gives entry_lines the lines of every entry event from the newest one whose lines it holds onward (INSERT OR IGNORE, so lines already held keep their state), settled by the owner messages that quote them, so an entry an older program wrote on this store after a rollback, or one whose lines a stop cut off, is held until the owner settles it (TP-09) (D21) (kill_test: server/store/doors_test.go TestEntryLinesHeldWhoeverWrote)
+- [BINDING] origin: derived — an entry line's settled_turn, where migration 20 or the open's line repair sets it, is the earliest turn that took an owner message quoting the line; a message no turn took (queued, or kept at turn 0 past the ceiling) settles nothing, as in the loop's own settling (kill_test: server/store/doors_test.go TestEntryLinesQueuedQuoteHolds)
 
 ## open gaps
 - G244 — kept times differ in width; compared as text they misorder within a second

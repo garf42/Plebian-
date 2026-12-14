@@ -118,7 +118,7 @@ fixtures: `tests/assemble/` (TP-04 drawing at turn 48: 6K / 4.4K / 6.7K / 4.8K /
   status: killed
 - D22: a line both bands show is struck in the spotlight once per band
   kill_test: tests/assemble/strike_test.go TestStrikeRidesUntilRebuild
-  negative_check: seen red (2026-12-01, local amd64, wf/recall2, the first build of this round) — strike_test.go:86: after the failure the spotlight carries the strike 2 times; no longer seen (2026-12-01, local amd64, wf/assemble): with the spotlight's once-per-line read removed the rewritten test stays green, because no line renders in both bands (D26, D27)
+  negative_check: seen red (2026-12-01, local amd64, wf/recall2, the first build of this round) — strike_test.go:86: after the failure the spotlight carries the strike 2 times; no longer seen (2026-12-01, local amd64, wf/assemble): with the spotlight's once-per-line read removed the rewritten test stays green, because no line renders in both bands (D26, D27); again (2026-12-14, local go test in a copy of the tree at 38fb4b2, spotlight.go:94's !struck[l.Fragment] removed; by the lane and by its verifier): tests/assemble all green, since the deep and recent bands' struck lines share no fragment while D26, D27 and D31 hold (strike_test.go:113 and promotion_test.go:42 assert it)
   status: killed by structure (D26, D27, D31: no line renders in both bands, so the guard has nothing to catch; G169)
 - D23: what followed is tallied and left out of the spotlight
   kill_test: tests/assemble/followed_test.go TestWhatFollowed

@@ -187,8 +187,8 @@ fixtures: the Omi simulator (`tests/fixtures/omi`) replaying synthetic speech as
   status: killed
 - D37: a network change does not reach the node (no callback, or the callback not wired to the library), so after Wi-Fi to cellular the node waits out its own timers before the box answers
   kill_test: A27 app_network_reaches_node (app/integration_test/tailnet_test.dart through a27OwnNode, app/test/support/seam_scenario.dart: status.network after the join, "a network change pokes the node"; only the first report of the default-network callback is driven, not a change between networks)
-  negative_check: pending (no red on record: the test has not run on an emulator)
-  status: open
+  negative_check: seen red, undriven (2026-12-14, app run 49205894822 at 38fb4b2, job 151374052502, the emulator, A27/undriven) — app_network_reaches_node: the node running false; a network change pokes the node: the phone's network handed in false; driven, A27 app_network_reaches_node passes in that job; no patch in tests/demons installs this demon
+  status: killed
 - D38: the foreground service starts only when the app is opened, so after a phone restart nothing lands until the owner opens Plebian
   kill_test: app/test/app_device/test_boot_start_test.dart ("the boot receiver starts the connected-device service")
   negative_check: seen red (2026-12-13, local flutter test, the <receiver> removed from the manifest) — Expected: not null  Actual: <null>
