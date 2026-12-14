@@ -120,13 +120,16 @@ func init() {
 			// whenever the run starts (an ask just before a cut would put it on the next page).
 			h.Advance(nextCut(h.Now()).Add(clockWindow).Sub(h.Now()))
 			t0 := h.Now()
+			// The same hour of the box's day, n days on: the clock's window is a time of day
+			// in Zone, so the nights step by its calendar, whatever its offset does between.
+			night := func(n int) time.Time { return t0.In(Loc).AddDate(0, 0, n) }
 			st.asked[0], st.errs[0] = d.Message("write today's entry; I'm closing out the yard day")
-			h.Advance(t0.Add(24 * time.Hour).Sub(h.Now()))
+			h.Advance(night(1).Sub(h.Now()))
 			st.asked[1], st.errs[1] = d.Message("write today's entry; I'm closing out the yard day")
-			h.Advance(t0.Add(47 * time.Hour).Sub(h.Now())) // the third night, an hour before
+			h.Advance(night(2).Add(-time.Hour).Sub(h.Now())) // the third night, an hour before
 			time.Sleep(3 * time.Second)
 			st.clockBefore = clockRequests(h)
-			h.Advance(t0.Add(48*time.Hour + 5*time.Minute).Sub(h.Now()))
+			h.Advance(night(2).Add(5 * time.Minute).Sub(h.Now()))
 			Until(90*time.Second, func() bool { return clockRequests(h) > 0 })
 			night3 := h.Now()
 			var p struct{ Entry []map[string]any }

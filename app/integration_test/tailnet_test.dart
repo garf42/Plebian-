@@ -97,6 +97,8 @@ void main() {
       await t.enterText(fieldText(S.control), control);
       await t.tap(find.bySemanticsLabel('${S.join}: ${S.tailnet.toLowerCase()}'));
       await until(t, () => node?.status().running ?? false, seconds: joinWait.inSeconds);
+      // The page draws the word a frame after the node says so.
+      await until(t, () => find.byWidgetPredicate((w) => w is Lab && w.text == S.joined).evaluate().isNotEmpty, seconds: joinWait.inSeconds);
       final st = node?.status();
       // The phone's network reaches the node (TailnetNetwork's report, handed in and
       // poked): Android gives the node no interfaces of its own.

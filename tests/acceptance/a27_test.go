@@ -14,8 +14,8 @@ import (
 	"tailscale.com/tstest/integration/testcontrol"
 )
 
-// installWait bounds the wait for install's sign-in line: install's own wait for the box to
-// join (waitTailnet's 15 minutes, server/cmd/plebian/main.go), the longest it prints for.
+// installWait bounds the wait for install's sign-in line: install's own wait for the join
+// once it is installed (waitTailnet's 15 minutes, server/cmd/plebian/main.go).
 const installWait = 15 * time.Minute
 
 var (
