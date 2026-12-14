@@ -1,0 +1,11 @@
+--- a/server/loop/door.go
++++ b/server/loop/door.go
+@@ -176,7 +176,7 @@
+ 			l.Log.Printf("owner message %d: its exchange's end not kept: %v", id, e)
+ 		}
+ 	}
+-	held := failed != nil && l.queued(ctx, rows)
++	held := false && failed != nil && l.queued(ctx, rows) // DEMON n.loop D135: a waiter behind a failed message is told nothing
+ 	l.endMu.Lock()
+ 	defer l.endMu.Unlock()
+ 	for id, chs := range l.waiters {

@@ -564,6 +564,18 @@ fixtures: scripted fixture provider (`tests/fixtures/model`) and the acceptance 
   kill_test: tests/loop/entry_test.go TestHeldLineReach (each line's turn is checked against its entry event's)
   negative_check: seen red (2026-12-14, local go test in a copy of the tree at 5b1762d, the turn column nullable and the tool inserting (id, text)) — entry_test.go:80: the line "Dale quoted twelve inch culvert pipe for the north ditch" was written at turn -1 (-1 none), its entry at turn 1
   status: killed
+- D133: after an inbound's exchange the loop waits for the next wake, so a second inbound queued while the loop was busy (the week's sweep behind a question code raised after one jump of the clock) waits out the idle ten minutes
+  kill_test: tests/loop/again_test.go TestQueuedInboundWaitsNoWake
+  negative_check: seen red (2026-12-14, local go test in a copy of the tree at d5a580f with tests/demons/n.loop-D133.patch, and before the fix on the loop as 38fb4b2 has it) — again_test.go:39: three inbounds queued on one wake: the running loop sealed 2 turns, want each opened; in CI the unfixed loop left A26's sweep unopened in 3 of 6 reads of TestA26 at 38fb4b2 (server run 49205894819 arm64 jobs 151377114036 and 151377113973, demons run 49205894849 job 151374053504's control: sweep_band_only: 0 sweep exchanges, 0 requests)
+  status: killed
+- D134: messages a failed exchange left queued are asked again at once while another message waits, so a model that refuses every request is asked in a circle
+  kill_test: tests/loop/again_test.go TestFailedExchangeAskedAgainOnlyAtAWake
+  negative_check: seen red (2026-12-14, local go test in a copy of the tree at d5a580f with tests/demons/n.loop-D134.patch, and before the fix on the loop as 38fb4b2 has it) — again_test.go:70: a model refusing every request, two door messages queued: 42 requests and 2 turns, want 1 requests (one a wake) and none sealed
+  status: killed
+- D135: only the waiters on a failed exchange's own messages are told, so a door call queued behind a message the model failed waits out its own bound
+  kill_test: tests/loop/again_test.go TestWaiterBehindAFailedMessageIsTold
+  negative_check: seen red (2026-12-14, local go test in a copy of the tree at d5a580f with tests/demons/n.loop-D135.patch) — again_test.go:108: a door message behind one the model refused: its waiter was told {From:0 To:0 Messages:[] Failed:<nil>} (context deadline exceeded), want the model's failure
+  status: killed
 
 ## clauses
 - [BINDING] origin: derived — every job goroutine the loop starts is counted, and Loop.Wait returns only once each has ended (a call's job when its result is recorded; a standing step's when it runs or its context ends); the test kit ends its context and waits on its live loop (one a Restart abandoned stands for a killed process) before the test's directory is removed (kill_test: tests/loop/jobs_test.go TestWaitEndsWithJobs)
@@ -605,6 +617,7 @@ fixtures: scripted fixture provider (`tests/fixtures/model`) and the acceptance 
 - [BINDING] origin: derived — G308, arrival order: among the owner messages ready, they open in the order they arrived (by row): a door message is ready at once and opens alone, ahead of a phone batch still in its pause; a phone batch whose pause has passed opens with only its messages older than the oldest waiting door message, those after it opening after it; once an exchange opens, whatever still waits is looked at again at once, so a door message queued behind another waits no pause of the phone's (D113, D128) (kill_test: tests/loop/door_test.go TestDoorMessageOpensAlone, TestQueuedDoorMessageWaitsNoPause, TestMessagesOpenInArrivalOrder)
 - [BINDING] origin: derived — TP-07, read with G308's order: the owner's last exchange, since which a message settles what was sent, is the newest turn any owner message was taken at (MAX(turn) of owner_messages), never the newest row, since rows are not taken in the order they were written (D127) (kill_test: tests/loop/door_test.go TestRedoSinceTheOwnersLastExchange)
 - [BINDING] origin: derived — TP-09 held lines, read with TP-01's reach and TP-08 (G335): the held lines an owner message can retrace are read as one range of entry_lines(turn), from the older of the span's start (the message's turn less SleepTurns, plus one) and the newest entry's turn, so the read does not grow with the lines held outside that reach; a quote settles its line by id whatever its age; the entry tool writes each line with its entry event's turn (kill_test: tests/loop/entry_test.go TestHeldLinesSettleFlat, TestHeldLineReach)
+- [BINDING] origin: derived — AG-01: after an exchange it opened the loop looks again at once, so every queued message and inbound opens in turn with no further arrival (the wake holds one arrival, a step opens one exchange); an exchange that left its owner messages queued (a failure before its first sheet) is the exception: they are asked again at the next arrival, and every waiter on a message queued behind them is told of that failure (kill_test: tests/loop/again_test.go TestQueuedInboundWaitsNoWake, TestFailedExchangeAskedAgainOnlyAtAWake, TestWaiterBehindAFailedMessageIsTold)
 
 ## open gaps
 - G012 — sub-agent model default

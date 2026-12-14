@@ -63,6 +63,9 @@ jobs:
           - {demon: n.store-D7, scenario: TestBucketBlobs, dir: tests/store}
           - {demon: n.store-D7, scenario: TestA18}
           - {demon: n.loop-D19, scenario: TestLoopReadsItsModelsB, dir: tests/assemble}
+          - {demon: n.loop-D133, scenario: TestQueuedInboundWaitsNoWake, dir: tests/loop}
+          - {demon: n.loop-D134, scenario: TestFailedExchangeAskedAgainOnlyAtAWake, dir: tests/loop}
+          - {demon: n.loop-D135, scenario: TestWaiterBehindAFailedMessageIsTold, dir: tests/loop}
           - {demon: n.underlay-D20, scenario: TestDecoyLineFromClosedLoops, dir: tests/underlay}
           - {demon: n.ops-D60, scenario: TestA01}
           - {demon: n.proof-D41, scenario: TestA17}

@@ -1,0 +1,11 @@
+--- a/server/loop/loop.go
++++ b/server/loop/loop.go
+@@ -299,7 +299,7 @@
+ // its owner messages queued (a failure before its first sheet): those are asked again at
+ // the next wake, never in a circle with the model that just failed them.
+ func (l *Loop) again(ctx context.Context, ownerIDs []int64, err error) (time.Time, error) {
+-	if l.queued(ctx, ownerIDs) {
++	if false && l.queued(ctx, ownerIDs) { // DEMON n.loop D134: messages a failure left queued are asked again at once
+ 		return time.Time{}, err
+ 	}
+ 	return l.Clock.Now(), err
