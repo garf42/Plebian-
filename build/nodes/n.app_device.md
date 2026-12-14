@@ -186,7 +186,7 @@ fixtures: the Omi simulator (`tests/fixtures/omi`) replaying synthetic speech as
   negative_check: seen red (2026-12-13, local flutter test, MainActivity's noBackupDir answering app.filesDir) — Expected: contains '"noBackupDir" -> result.success(app.noBackupFilesDir.absolutePath)'
   status: killed
 - D37: a network change does not reach the node (no callback, or the callback not wired to the library), so after Wi-Fi to cellular the node waits out its own timers before the box answers
-  kill_test: app/integration_test/tailnet_test.dart ("A27: the box over the app's own node, with no OS route; a message, its reply and a heard row", its expectation "a network change pokes the node": status.network after the join; only the first report of the default-network callback is driven, not a change between networks)
+  kill_test: A27 app_network_reaches_node (app/integration_test/tailnet_test.dart through a27OwnNode, app/test/support/seam_scenario.dart: status.network after the join, "a network change pokes the node"; only the first report of the default-network callback is driven, not a change between networks)
   negative_check: pending (no red on record: the test has not run on an emulator)
   status: open
 - D38: the foreground service starts only when the app is opened, so after a phone restart nothing lands until the owner opens Plebian
