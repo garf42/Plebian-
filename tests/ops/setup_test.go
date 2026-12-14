@@ -227,3 +227,36 @@ func TestSetupNamesNoPulledPart(t *testing.T) {
 		}
 	}
 }
+
+// Seam n.door->n.ops: the Claude step meets every word the door card's status can read. The
+// words are the server's own (server/api/door.go: the card's two statuses and each Refusal
+// constant); a reason the server gives that the skill does not name leaves the owner with a
+// status nothing explains.
+func TestSetupMeetsEveryDoorStatus(t *testing.T) {
+	src, err := os.ReadFile(filepath.Join(top, "server/api/door.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var words []string
+	for _, m := range regexp.MustCompile("(?m)^\\s*\\w+\\s+Refusal\\s*=\\s*\"([^\"]+)\"").FindAllStringSubmatch(string(src), -1) {
+		words = append(words, m[1])
+	}
+	if len(words) == 0 {
+		t.Fatal("server/api/door.go declares no Refusal constant this test can read")
+	}
+	for _, status := range []string{"connected", "not connected"} {
+		if !strings.Contains(string(src), `"`+status+`"`) {
+			t.Fatalf("server/api/door.go's card no longer reads %q", status)
+		}
+		words = append(words, status)
+	}
+	step := section(readSkill(t), "8. Claude")
+	for _, w := range words {
+		if !strings.Contains(step, "`"+w+"`") {
+			t.Errorf("the setup skill's Claude step does not name the door card's status `%s`", w)
+		}
+	}
+	if !t.Failed() {
+		t.Logf("%d statuses of the door card, each named in the Claude step", len(words))
+	}
+}

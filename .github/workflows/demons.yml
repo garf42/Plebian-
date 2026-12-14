@@ -85,7 +85,10 @@ jobs:
           - {demon: n.ops-D64, scenario: TestA01}
           - {demon: n.door-D8, scenario: TestA21}
           - {demon: n.loop-D116, scenario: TestA22}
+          - {demon: n.loop-D114, scenario: TestA24}
           - {demon: n.door-D2, scenario: TestA25}
+          - {demon: n.door-D5, scenario: TestA25}
+          - {demon: n.door-D14, scenario: TestA25}
           - {demon: n.door-D36, scenario: TestA25}
           - {demon: n.door-D39, scenario: TestA25}
           - {demon: n.loop-D119, scenario: TestA26}

@@ -1,0 +1,23 @@
+--- a/server/door/door.go
++++ b/server/door/door.go
+@@ -118,9 +118,19 @@
+ 	if !ok || !strings.EqualFold(scheme, "Bearer") || tok == "" {
+ 		return "", false
+ 	}
+-	return d.S.DoorByToken(r.Context(), Hash(tok))
++	// DEMON n.door D14: the door keeps the tokens it has admitted, so a revoked one still answers
++	if id, ok := admitted.Load(tok); ok {
++		return id.(string), true
++	}
++	id, ok := d.S.DoorByToken(r.Context(), Hash(tok))
++	if ok {
++		admitted.Store(tok, id)
++	}
++	return id, ok
+ }
+ 
++var admitted sync.Map
++
+ // Hash is what the store keeps of a token: its SHA-256.
+ func Hash(token string) []byte { h := sha256.Sum256([]byte(token)); return h[:] }
+ 

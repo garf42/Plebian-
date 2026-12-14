@@ -1,11 +1,13 @@
 // Package door is n.door: the remote MCP server Claude's custom connector calls (AG-10,
 // PL-10). One tool, message, with one frozen identity; each call is an owner message whose
 // device is the door, answered in the same call with the agent's messages of the exchange
-// it opened. A request that is not a POST to /mcp carrying the bearer token of the door
-// that is open gets no HTTP response at all: a connection whose first request is not one
-// reaches no HTTP server (Serve's gate), a later one is aborted by the handler, and every
-// connection a door admitted is closed by that door's revoke, its transport shut before the
-// revoking call returns, so nothing on it is answered after.
+// it opened. A client without the bearer token of the door that is open gets no HTTP
+// response at all: a connection whose first request is not a POST to /mcp carrying it
+// reaches no HTTP server (Serve's gate), a later request that is not one is aborted by the
+// handler, and every connection a door admitted is closed by that door's revoke, its
+// transport shut before the revoking call returns, so nothing on it is answered after. What
+// net/http answers by itself to a request it cannot parse reaches only a connection the open
+// door's token opened (G311).
 package door
 
 import (

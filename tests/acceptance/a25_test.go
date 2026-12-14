@@ -80,6 +80,8 @@ func init() {
 		reopened                   int
 		revokedFirst               []byte // the token's initialize answered on a connection kept across the next open
 		revokedThen                []byte // what followed on it for a malformed request after that open
+		newToken                   []byte // after that open, the new door's token on a connection of its own
+		oldToken                   []byte // after that open, the token it replaced on a connection of its own
 	}
 	var st *a25
 	register(Scenario{
@@ -180,6 +182,12 @@ func init() {
 			d2, reopened := h.OpenDoor()
 			st.reopened = reopened
 			st.revokedThen = kc.then(netHTTPAnswers(addr, d.Token)["another Expect"])
+			// The same revoke on connections of their own: the token that replaced the revoked
+			// one answers on the listener, the revoked one gets nothing (n.door D14).
+			if d2 != nil {
+				st.newToken = Wire(addr, WireRequest(addr, "POST", "/mcp", d2.Token, DoorInitialize))
+				st.oldToken = Wire(addr, WireRequest(addr, "POST", "/mcp", d.Token, DoorInitialize))
+			}
 
 			st.closed = h.Signed("/v1/admin/door", map[string]any{"door": "close"})
 			st.afterRevoke = Wire(addr, WireRequest(addr, "POST", "/mcp", d.Token, DoorInitialize))
@@ -237,6 +245,7 @@ func init() {
 			// request, so the request without it reaches the handler (n.door D2).
 			c.Check("nothing_untokened_on_token_connection", answers && bytes.HasPrefix(st.untokenedFirst, []byte("HTTP/1.1 200")) && len(st.untokenedThen) == 0, "the token answered %v; its initialize on a kept-alive connection answered %q, then a request without the token got %q", answers, head(st.untokenedFirst), head(st.untokenedThen))
 			c.Check("nothing_on_revoked_connection", answers && st.reopened == 200 && bytes.HasPrefix(st.revokedFirst, []byte("HTTP/1.1 200")) && len(st.revokedThen) == 0, "the token answered %v; on a connection it opened, its initialize answered %q; opened again %d; then a malformed request on that connection got %q", answers, head(st.revokedFirst), st.reopened, head(st.revokedThen))
+			c.Check("nothing_for_replaced_token", answers && st.reopened == 200 && bytes.HasPrefix(st.newToken, []byte("HTTP/1.1 200")) && len(st.oldToken) == 0, "the token answered %v; opened again %d; the new door's token answered %q on a connection of its own; the token it replaced then got %q", answers, st.reopened, head(st.newToken), head(st.oldToken))
 			c.Check("nothing_after_revoke", answers && st.closed == 200 && len(st.afterRevoke) == 0 && st.afterRevokeURL == "" && st.card == "not connected", "the token answered %v; close %d; the door then sent %q, the server wrote its URL %q, the card reads %q", answers, st.closed, head(st.afterRevoke), st.afterRevokeURL, st.card)
 		},
 	})

@@ -372,7 +372,8 @@ func Install(o InstallOptions) (err error) {
 		}
 	}
 	// A v0.1.3 root's browser and its staging directory go once the new server answers: the
-	// profile holds Google cookies (G306). The packages Playwright installed stay.
+	// profile holds Google cookies (G306). No system package is this program's to add or
+	// remove: the setup skill's update step takes out what v0.1.3's install added.
 	for _, d := range []string{"browser", ".browser-stage"} {
 		if err := os.RemoveAll(r.P(d)); err != nil {
 			return err

@@ -489,8 +489,8 @@ fixtures: scripted fixture provider (`tests/fixtures/model`) and the acceptance 
   negative_check: seen red (2026-12-13, local go test in a copy of the tree at 8a99215, a door message gathered with the phone's: m.door ignored in step) — door_test.go:46 (as merged): turn 1: sql: no rows in result set; the other (a door message waiting the usual gap before it opens) — the same line; the third (2026-12-14, a copy at 2e326bc, after a door message opens, next is the phone batch's ready time, the rule before 2e326bc) — door_test.go:388 (as merged): with the phone's pause not passed, the running loop sealed 1 turns (the first holding [what did Dale say about the culvert pipe]); want both door messages answered
   status: killed
 - D114: the usual gap's refit reads every device's messages, so a burst of door messages pulls the phone's fitted pause toward 0
-  kill_test: tests/loop/door_test.go TestFitsReadThePhoneOnly
-  negative_check: seen red (2026-12-13, local go test in a copy of the tree at 8a99215, refitGap reading door rows: its doors filter removed) — door_test.go:97 (as merged): a burst of door messages a second apart moved the usual gap's fit from "22 40000000000" to "82 1000000000"
+  kill_test: tests/loop/door_test.go TestFitsReadThePhoneOnly; tests/acceptance A24 gap_unmoved_by_door (tests/demons/n.loop-D114.patch: refitGap without its doors filter)
+  negative_check: seen red (2026-12-13, local go test in a copy of the tree at 8a99215, refitGap reading door rows: its doors filter removed) — door_test.go:97 (as merged): a burst of door messages a second apart moved the usual gap's fit from "22 40000000000" to "82 1000000000"; the same line with tests/demons/n.loop-D114.patch applied (2026-12-14, local go test -run TestFitsReadThePhoneOnly in a copy of the tree at 38fb4b2)
   status: killed
 - D115: a door message's answer to a question or a draft adds a sample to the question pool, or its re-tells grow B, so Claude's wording and rhythm move what is fitted to the owner's
   kill_test: tests/loop/door_test.go TestFitsReadThePhoneOnly

@@ -206,7 +206,8 @@ Each tool is one line in the tool band (TP-04): a name and what it does. Each st
   - `feeds` rows stay; Feeds health and the silence watch cover only the feeds that land (the Omi, texts).
   - Landed mail and calendar rows, their blobs and their attachment lines stay readable, quotable and lit like any other heard row; originals stay reachable through `/v1/blobs`; the agent opens no attachment.
   - Every stored opener and part kind still parses and renders, so every sealed turn rebuilds byte-exact; lived replay uses the band stored with each turn.
-  - Files already under `workspace/outside` and system packages an older install added are left as they are.
+  - Files already under `workspace/outside` are left as they are.
+  - The program adds and removes no system package. Packages a v0.1.3 install added for parts this release does not have are taken out by `/setup` at the update: the names apt's history lists under `Install:` for that install's own runs, less any that something installed since depends on (apt's simulated removal names nothing else).
 - **Version skew** (G314): an app of the older release against this server, and this release's app against an older server, keep working for everything that remains. The server lists the setup cards; a route the server lacks answers as any unknown route does; new event fields are additive.
 - Hosts: 64-bit Debian-family Linux with systemd and glibc 2.35 or newer (the release is built on Ubuntu 22.04): Raspberry Pi OS (64-bit) on Debian 12 or 13, Debian 12 or 13, Ubuntu 22.04 or newer. CI installs each build's arm64 artifact in Debian 12 and Debian 13 systemd containers, as on the Pi, and drives the owner's path there: install, pairing, the model, a message whose turn runs a sandboxed step, update, uninstall, and the tailnet sign-in.
 - Cloud: the same command on any such machine; audio and originals optionally in the owner's S3-compatible bucket.

@@ -1,0 +1,11 @@
+--- a/server/loop/loop.go
++++ b/server/loop/loop.go
+@@ -436,7 +436,7 @@
+ // sample and no follower (G300).
+ func (l *Loop) refitGap(ctx context.Context) error {
+ 	rows, err := l.S.DB.QueryContext(ctx, `SELECT o.turn, o.received_at, t.at FROM owner_messages o LEFT JOIN turns t ON t.id = o.turn
+-		WHERE o.device NOT IN (SELECT id FROM doors) ORDER BY o.id`)
++		ORDER BY o.id`) // DEMON n.loop D114: the refit reads every device's messages
+ 	if err != nil {
+ 		return err
+ 	}

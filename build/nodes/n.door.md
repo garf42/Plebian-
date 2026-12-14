@@ -18,6 +18,7 @@ spec: AG-10 (the door: auth, listener, MCP, the exchange, whose words, fitted fr
 - no API route on the door and no door token on the API: the door's handler serves `/mcp` alone and shares no route or handler with the API's mux; a door has no public key, so nothing it holds can sign an admin action; its token authenticates nowhere on the API, and a paired device's token authenticates nowhere on the door; approve, skip, deploy and the door's own open and close are reached from no call
 - one sealed exchange per call, the reply in the call: a `tools/call` inserts its row (a generated `client_msg_id`) and waits for that row's exchange to end, then answers with the agent's messages of that exchange, each its own text content item, in order; the exchange is assembled, sealed, indexed and graded as any owner exchange is, its opener the owner's (`core.ByOwner`); a failure answers `isError` with the status words the app shows for that state; the exchange is never cut to fit 240 s: a caller that has gone (a timeout, a closed stream, a cancel) ends only its own wait, the exchange completes and seals, and its reply stands in the thread (G295); progress notifications go only to a caller that sent a progress token, one per real step event of its own exchange
 - the device kept: the row's device is the door's id, so a door is told from a phone by its table, never by a string convention; the `message` event and the thread and day-page rows of a door message carry `via: "door"`; nothing about the device enters the sealed sheet; door replies carry `notify: false`
+- no phone on the path: a call is answered with no paired device connected, and nothing between the call and its answer waits on a device: the row's exchange opens at once (n.loop), the answer is the call's own response, and nothing is sent for a device to fetch (tests/acceptance A21 answered_with_no_phone; first-run check `door.phone-off`)
 - retries attach: the same text arriving while its own exchange is still queued or running is that exchange's row, never a second one, and its call waits on that exchange; once the exchange has ended, the same text is a new message (G295, G308)
 - revoke ends access: `close` sets `revoked_at` and the Funnel listener closes; from then the revoked token gets nothing, and a call whose bearer was checked a moment before the close writes no row (the store refuses a revoked door's owner message, n.store); `open` revokes the unrevoked row before minting a new one, so at most one row is unrevoked; every connection the gate accepts is held by the door from its accept to its close, and the store's revoking write (`OpenDoor`, `CloseDoor`), once committed and before its call returns, closes every held connection not admitted under the door open now, one still being checked included, its transport shut with nothing written, so a kept-alive connection the revoked token opened gets nothing more while the listener stays up (a door opened again), whatever the order of the gate's check and the revoke; an exchange in flight on such a connection is cut as for a caller that hangs up: its turn seals and its reply is in the thread
 - the token: 32 bytes from `crypto/rand`, URL-safe base64, returned once in the `open` answer; only its SHA-256 is kept, in the store alone
@@ -49,12 +50,12 @@ fixtures: `tests/door/` (a fixture MCP client in Claude's place over streamable 
   negative_check: seen red (2026-12-13, local go test in a copy of the tree at 4889c46, io.ReadAll(r.Body) before the bearer check) — auth_test.go:78 (as merged): PATCH /mcp: the door answered "HTTP/1.1 100 Continue\r\n\r\n"; re-run by the security review (a copy at ec39025, go test -overlay) — the same line
   status: killed
 - D4: the door looks its bearer up among the devices as well, so a phone's token reads the door
-  kill_test: tests/door/auth_test.go TestTokensDoNotCross
+  kill_test: tests/door/auth_test.go TestTokensDoNotCross; tests/acceptance A25 door_token_reads_no_api (tests/demons/n.door-D5.patch: the API's device() answering an unrevoked door's token as a device)
   negative_check: seen red (2026-12-13, local go test in a copy of the tree at 4889c46, DoorByToken also matching devices.token_hash) — auth_test.go:106 (as merged): a device's token on the door: "HTTP/1.1 100 Continue … 200 OK…"
   status: killed
 - D5: the door is a row of `devices` (or `device()` also reads `doors`), so the door's token reads every route of the API, setup cards included
-  kill_test: tests/door/auth_test.go TestTokensDoNotCross
-  negative_check: seen red (2026-12-13, local go test in a copy of the tree at 4889c46, api's device() also selecting unrevoked doors by token hash) — auth_test.go:114 (as merged): the door's token on GET /v1/setup: 200, want 401
+  kill_test: tests/door/auth_test.go TestTokensDoNotCross; tests/acceptance A25 door_token_reads_no_api (tests/demons/n.door-D5.patch: the API's device() answering an unrevoked door's token as a device)
+  negative_check: seen red (2026-12-13, local go test in a copy of the tree at 4889c46, api's device() also selecting unrevoked doors by token hash) — auth_test.go:114 (as merged): the door's token on GET /v1/setup: 200, want 401; with tests/demons/n.door-D5.patch applied (2026-12-14, local go test -run TestTokensDoNotCross in a copy of the tree at 38fb4b2) — auth_test.go:114: the door's token on GET /v1/setup, /v1/thread, /v1/today, /v1/open, /v1/week, /v1/days: 200, want 401
   status: killed
 - D6: the implementation's version is the build's version, or the description is built from text an update changes, so `initialize` or `tools/list` differs after an update and the owner's always-allow choice can reset
   kill_test: tests/door/golden_test.go TestFrozenIdentity
@@ -89,11 +90,11 @@ fixtures: `tests/door/` (a fixture MCP client in Claude's place over streamable 
   negative_check: seen red (2026-12-13, local go test in a copy of the tree at 4de2d86, OwnerMessage's device "door", and separately the door's by_device) — exchange_test.go:208 (as merged): call: context deadline exceeded; the red is the call's own bound (`within`), not the row's device assertion at :227: a door message filed under another device is never answered, and why was not looked into (before 4de2d86 the package hung)
   status: killed
 - D14: the door keeps the token hash it read at start, so a `close` leaves the revoked token answered until a restart
-  kill_test: tests/door/auth_test.go TestRevokeEndsAccess
-  negative_check: seen red (2026-12-13, local go test in a copy of the tree at 4889c46, the door caching token to id in a sync.Map) — auth_test.go:150 (as merged): the revoked token: "HTTP/1.1 100 Continue … 200 OK…"
+  kill_test: tests/door/auth_test.go TestRevokeEndsAccess; tests/acceptance A25 nothing_for_replaced_token (tests/demons/n.door-D14.patch: the door keeping the tokens it has admitted)
+  negative_check: seen red (2026-12-13, local go test in a copy of the tree at 4889c46, the door caching token to id in a sync.Map) — auth_test.go:150 (as merged): the revoked token: "HTTP/1.1 100 Continue … 200 OK…"; with tests/demons/n.door-D14.patch applied (2026-12-14, local go test -run TestRevokeEndsAccess in a copy of the tree at 38fb4b2) — auth_test.go:150: the revoked token: "HTTP/1.1 100 Continue … HTTP/1.1 200 OK … event: message"
   status: killed
 - D15: `open` mints a new row without revoking the old one, so two tokens read the door
-  kill_test: tests/door/auth_test.go TestRevokeEndsAccess
+  kill_test: tests/door/auth_test.go TestRevokeEndsAccess; tests/acceptance A25 nothing_for_replaced_token (tests/demons/n.door-D14.patch: the door keeping the tokens it has admitted)
   negative_check: seen red (2026-12-13, local go test in a copy of the tree at 4889c46, OpenDoor not revoking) — box_test.go:162 (:180 as merged): open: 500 map[]; the store's partial unique index (n.store D17) refuses the second unrevoked door before the test's own assertion runs, so the demon cannot install whole: the store's structure kills it first
   status: killed
 - D16: the token is kept as it was minted (in the store, the secrets file or `run/api.json`), so a copy of the store reads the door
@@ -122,15 +123,15 @@ fixtures: `tests/door/` (a fixture MCP client in Claude's place over streamable 
   status: killed
 - D22: a JSON-RPC batch reaches the SDK, which takes one below 2025-06-18 and from a request with no MCP-Protocol-Version header (read as 2025-03-26), or the body bound is the SDK's own 4 MiB, so one POST opens as many owner messages and exchanges as it holds calls
   kill_test: tests/door/bounds_test.go TestOneMessagePerRequest
-  negative_check: seen red (2026-12-14, local go test in a copy of the tree at 149ffec, the batch check disabled) — bounds_test.go:55 (as merged): a batch of two calls (revision ""): "HTTP/1.1 100 Continue…HTTP/1.1 200 OK…"; the other (the body bound the SDK's 4<<20) — bounds_test.go:60 (as merged): a call past the body's bound: "HTTP/1.1 100 Continue\r\n\r\nHTTP/1.1 200 OK…"; the security review first saw both on the tree before 149ffec (a copy at ec39025, TestSecMCP, not committed): a batch of 3 tools/call gave 3 rows and 3 turns, and 413 came only at 4194304 bytes
+  negative_check: seen red (2026-12-14, local go test in a copy of the tree at 149ffec, the batch check disabled) — bounds_test.go:54 (as merged): a batch of two calls (revision ""): "HTTP/1.1 100 Continue…HTTP/1.1 200 OK…"; the other (the body bound the SDK's 4<<20) — bounds_test.go:59 (as merged): a call past the body's bound: "HTTP/1.1 100 Continue\r\n\r\nHTTP/1.1 200 OK…"; the security review first saw both on the tree before 149ffec (a copy at ec39025, TestSecMCP, not committed): a batch of 3 tools/call gave 3 rows and 3 turns, and 413 came only at 4194304 bytes
   status: killed
 - D23: the auth-scheme is matched case-sensitively, so `bearer <token>` (RFC 9110 §11.1 makes the scheme case-insensitive) gets nothing and the owner sees no status
   kill_test: tests/door/bounds_test.go TestBearerSchemeAnyCase
-  negative_check: seen red (2026-12-14, local go test in a copy of the tree at 149ffec, strings.CutPrefix(hs[0], "Bearer ")) — bounds_test.go:31 (as merged): the door's token under the scheme "bearer": ""
+  negative_check: seen red (2026-12-14, local go test in a copy of the tree at 149ffec, strings.CutPrefix(hs[0], "Bearer ")) — bounds_test.go:30 (as merged): the door's token under the scheme "bearer": ""
   status: killed
 - D24: progress is told for every step event at or after the row's first turn, with no upper bound, so a step of the next exchange read before the waiter is told reaches this caller
   kill_test: tests/door/bounds_test.go TestProgressOnlyItsOwnSteps
-  negative_check: seen red (2026-12-14, local go test in a copy of the tree at 149ffec, tell unbounded by the row's ended turn) — bounds_test.go:119 (as merged): progress notifications ["lookup: pump" "lookup: the next exchange's"], want the call's own step alone
+  negative_check: seen red (2026-12-14, local go test in a copy of the tree at 149ffec, tell unbounded by the row's ended turn) — bounds_test.go:117 (as merged): progress notifications ["lookup: pump" "lookup: the next exchange's"], want the call's own step alone
   status: killed
 - D25: an exchange that fails without emitting a failed step (no model configured, a store or seal error) answers the call with words no step the app shows carries
   kill_test: tests/door/exchange_test.go TestFailureIsTheStepShown

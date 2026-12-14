@@ -292,3 +292,4 @@ fixtures: the seam drivers (app/test/seams) on the host and Flutter integration 
 - G314 — version skew
 - G321 — connect only while no door is open: a new token is a revoke, then a connect
 - G322 — the Claude label on the owner's door message only, at the end of the STAMP line
+- G345 — the design reference keeps the pulled surfaces as drawn
