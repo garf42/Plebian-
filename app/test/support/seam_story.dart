@@ -9,9 +9,11 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:plebian/api.dart';
+import 'package:plebian/device/omi_protocol.dart';
 import 'package:plebian/main.dart';
 import 'package:plebian/model.dart';
 import 'package:plebian/services.dart';
@@ -21,6 +23,8 @@ import 'package:plebian/ui/shell.dart';
 import 'fake_server.dart' show OmiControl;
 import 'fakes.dart';
 import 'fixtures.dart' show sha256Hex;
+import 'mem_smp.dart';
+import 'mem_transport.dart';
 import 'real_server.dart';
 import 'screens.dart';
 
@@ -325,12 +329,15 @@ Future<void> readAll(Lived l) async {
     r['GET /v1/taps/${t['id']}'] = await l.get('/v1/taps/${t['id']}');
   }
   r['GET /v1/search'] = await l.get('/v1/search', {'q': 'culvert'});
+  // The release's Omi firmware package, answered to the bootloader the day's Omi serves.
+  r['GET /v1/firmware'] = await l.get('/v1/firmware', {'bootloader': l.m.link.omi!.bootloader!});
 }
 
 String pretty(Object? v) => const JsonEncoder.withIndent('  ').convert(v);
 
 /// The app's screens over the day's real answers: the day and its heard page by their
-/// real ids, and the Omi page with the server's own omi event.
+/// real ids, the Omi page with the server's own omi event, and its firmware card with the
+/// server's own package.
 Map<String, Screen> realScreens(Lived l) {
   final date = ((l.routes['GET /v1/days'] as Json)['days'] as List).cast<Json>().first['date'] as String;
   final omi = l.events.lastWhere((e) => e['type'] == 'omi');
@@ -341,6 +348,26 @@ Map<String, Screen> realScreens(Lived l) {
       (m) => m
         ..on(omi)
         ..setTab(3)
+    ),
+    // A linked Omi running the stock build of the revision the server's package is built
+    // from, on a bootloader the package names: the card offers that package.
+    'Omi, firmware': (
+      () => const Shell(),
+      (m) {
+        final package = l.routes['GET /v1/firmware']! as Json;
+        final version = package['firmware'] as String;
+        final (_, stock) = signedImage(version, List.generate(5000, (i) => i * 5 & 0xFF));
+        final t = MemTransport(firmware: version)..boot = bootIdentity((package['bootloaders'] as List).first as String);
+        // Its storage holds nothing: an empty ring, answered at once.
+        t.onStorage = (c) {
+          if (c[0] == cmdRingInfo) t.notify(storageData, (ByteData(32)..setUint8(0, notifyInfo)).buffer.asUint8List());
+        };
+        MemSmp(t, running: stock, runningVersion: version);
+        m.link.attachOmi(t);
+        m
+          ..on(omi)
+          ..setTab(3);
+      }
     ),
     'Day page': (() => DayPage(date), null),
     'Heard': (() => HeardPage(date), null),
