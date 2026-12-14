@@ -14,8 +14,6 @@ import (
 
 	"plebian/tests/fixtures"
 	"plebian/tests/fixtures/clock"
-	"plebian/tests/fixtures/ical"
-	"plebian/tests/fixtures/mail"
 	"plebian/tests/fixtures/model"
 	"plebian/tests/fixtures/omi"
 	"plebian/tests/fixtures/s3"
@@ -26,17 +24,14 @@ import (
 
 func main() {
 	if len(os.Args) < 2 {
-		fmt.Fprintln(os.Stderr, "usage: fixture model|time|mail|ical|texts|web|s3|speech|omi [-addr 127.0.0.1:0] | fixture firmware -out DIR")
+		fmt.Fprintln(os.Stderr, "usage: fixture model|time|texts|web|s3|speech|omi [-addr 127.0.0.1:0] | fixture firmware -out DIR | fixture zone -cut 4h")
 		os.Exit(2)
 	}
 	kind := os.Args[1]
 	fs := flag.NewFlagSet(kind, flag.ExitOnError)
 	addr := fs.String("addr", "127.0.0.1:0", "listen address")
 	key := fs.String("key", "", "credential the fixture accepts (random when empty)")
-	user := fs.String("user", "owner", "account name (mail, web, texts)")
-	imapAddr := fs.String("imap", "127.0.0.1:0", "IMAP listen address (mail)")
-	smtpAddr := fs.String("smtp", "127.0.0.1:0", "SMTP listen address (mail)")
-	useTLS := fs.Bool("tls", false, "implicit TLS on the mail listeners")
+	user := fs.String("user", "owner", "account name (s3, texts)")
 	dev := omi.DefaultConfig()
 	fs.StringVar(&dev.Firmware, "firmware", dev.Firmware, "DIS firmware revision; picks the storage protocol (omi)")
 	codecID := fs.Int("codec", dev.Codec.ID, "Opus codec id, 21 or 20 (omi)")
@@ -44,7 +39,14 @@ func main() {
 	fs.IntVar(&dev.Battery, "battery", dev.Battery, "battery percent (omi)")
 	packetStart := fs.Uint("packet-start", 0, "audio packet counter at boot (omi)")
 	out := fs.String("out", "", "where the release's firmware assets are laid (firmware)")
+	cut := fs.Duration("cut", 0, "when a day turns, past midnight (zone)")
 	fs.Parse(os.Args[2:])
+	// fixture zone: the zone whose clock now stands half a day from the day's turn
+	// (clock.FarZone); prints its name and exits.
+	if kind == "zone" {
+		fmt.Println(clock.FarZone(time.Now(), *cut))
+		return
+	}
 	// fixture firmware: a release's Omi firmware assets for the simulator's model and
 	// revision (omi.Package); prints {"base"} and exits.
 	if kind == "firmware" {
@@ -68,19 +70,15 @@ func main() {
 		serve(model.New(*key).Handler())
 	case "time":
 		serve(clock.New().Handler())
-	case "ical":
-		serve(ical.New().Handler())
 	case "texts":
-		serve(texts.New(*user, *key).Handler())
+		serve(texts.New(*user).Handler())
 	case "web":
-		serve(web.New(*user, *key).Handler())
+		serve(web.New().Handler())
 	case "s3":
 		b := s3.New(*user, *key)
 		serve(b.Handler())
 	case "speech":
 		serve(speech.Handler())
-	case "mail":
-		srv, err = mail.New(*user, *key).Start(*addr, *imapAddr, *smtpAddr, *useTLS)
 
 	// fixture omi: the Omi simulator on loopback, standing in for BLE behind the
 	// app's device seam (the app's integration tests on an Android emulator reach
@@ -131,7 +129,7 @@ func main() {
 	if _, ok := srv.Info["key"]; !ok {
 		srv.Info["key"] = *key
 	}
-	if kind == "s3" || kind == "web" || kind == "texts" {
+	if kind == "s3" || kind == "texts" {
 		srv.Info["user"] = *user
 	}
 	b, _ := json.Marshal(srv.Info)

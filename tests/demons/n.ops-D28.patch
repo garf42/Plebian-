@@ -1,8 +1,8 @@
 diff --git a/server/ops/install.go b/server/ops/install.go
-index 92f2e5f..51f3f5b 100644
+index 50b2b88..dcb7020 100644
 --- a/server/ops/install.go
 +++ b/server/ops/install.go
-@@ -493,7 +493,8 @@ func removeAccount(name string) error {
+@@ -517,7 +517,8 @@ func removeAccount(name string) error {
  	if err := run("systemctl", "stop", manager); err != nil {
  		errs = append(errs, err.Error())
  	}

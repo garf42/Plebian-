@@ -1,7 +1,8 @@
 // The server API (server/api/API.md) as the app sees it: JSON over HTTP,
-// three WebSockets, bearer auth. Screens render only what these calls return.
+// two WebSockets, bearer auth. Screens render only what these calls return.
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
@@ -75,7 +76,10 @@ class HttpApi implements Api {
   @override
   Sock socket(String path, [Map<String, String>? query]) {
     final u = _u(path, query);
-    return _WsSock(IOWebSocketChannel.connect(u.replace(scheme: u.scheme == 'https' ? 'wss' : 'ws'), headers: _auth));
+    // A client of its own, made now through HttpOverrides.global (the tailnet's choke
+    // point): WebSocket.connect's shared client is made once, by whatever connects first.
+    return _WsSock(IOWebSocketChannel.connect(u.replace(scheme: u.scheme == 'https' ? 'wss' : 'ws'),
+        headers: _auth, customClient: HttpClient()));
   }
 }
 

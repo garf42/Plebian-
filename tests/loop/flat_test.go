@@ -76,12 +76,12 @@ func TestDraftFlat(t *testing.T) {
 	var walked float64
 	for _, n := range []int{small, big} {
 		k := kit.New(t, "anthropic", model.Script{Steps: []*model.Step{
-			{Match: `post bob the invoice`, Reply: &model.Reply{ToolCalls: []model.ToolCall{{Name: "mail_send", Input: []byte(invoice)}}}},
+			{Match: `post bob the invoice`, Reply: &model.Reply{ToolCalls: []model.ToolCall{{Name: "post", Input: []byte(invoice)}}}},
 			{Match: `drafted`, Reply: &model.Reply{Text: "Drafted."}},
 		}, Default: &model.Reply{Text: "Nothing new."}}, &sends{})
 		if _, err := k.S.DB.Exec(`WITH RECURSIVE i(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM i WHERE x < ?)
 INSERT INTO drafts(turn, call_id, step, tool, call, payload, shown, state, shown_at, settled_turn)
-SELECT x, printf('toolu_old_%d', x), 'mail_send bob@example.test', 'mail_send', CAST(? AS BLOB), CAST(? AS BLOB), ?,
+SELECT x, printf('toolu_old_%d', x), 'post bob@example.test', 'post', CAST(? AS BLOB), CAST(? AS BLOB), ?,
   CASE x%3 WHEN 0 THEN 'ran' WHEN 1 THEN 'declined' ELSE 'superseded' END, '2025-11-01T00:00:00Z', x FROM i`, n, invoice, invoice, invoice); err != nil {
 			t.Fatal(err)
 		}
@@ -272,10 +272,10 @@ func TestStopWindowFlat(t *testing.T) {
 	var walked float64
 	for _, n := range []int{small, big} {
 		sent := &sends{}
-		k := kit.New(t, "anthropic", model.Script{Steps: []*model.Step{call("mail_send", order), say("It goes out after the stop window.")},
+		k := kit.New(t, "anthropic", model.Script{Steps: []*model.Step{call("post", order), say("It goes out after the stop window.")},
 			Default: &model.Reply{Text: "Sent."}}, sent)
 		answeredMessages(t, k, n)
-		if err := k.L.Grant(ctx, "mail_send vendor@example.com", "test"); err != nil {
+		if err := k.L.Grant(ctx, "post vendor@example.com", "test"); err != nil {
 			t.Fatal(err)
 		}
 		k.Say("send the weekly order")
@@ -301,13 +301,13 @@ func TestJobStartFlat(t *testing.T) {
 	per := map[int]float64{}
 	var walked float64
 	for _, n := range []int{small, big} {
-		k := kit.New(t, "anthropic", model.Script{Steps: []*model.Step{call("mail_send", order), say("It goes out after the stop window.")},
+		k := kit.New(t, "anthropic", model.Script{Steps: []*model.Step{call("post", order), say("It goes out after the stop window.")},
 			Default: &model.Reply{Text: "Sent."}}, &sends{})
 		if _, err := k.S.DB.Exec(`WITH RECURSIVE i(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM i WHERE x < ?)
 INSERT INTO jobs(id, turn, call_id, opener, state, result, exit_code) SELECT x, 1000000000+x, 'call', 'owner', 'done', 'ok', 0 FROM i`, n); err != nil {
 			t.Fatal(err)
 		}
-		if err := k.L.Grant(ctx, "mail_send vendor@example.com", "test"); err != nil {
+		if err := k.L.Grant(ctx, "post vendor@example.com", "test"); err != nil {
 			t.Fatal(err)
 		}
 		before := kit.Pages(t, k.S)

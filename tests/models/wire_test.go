@@ -128,7 +128,7 @@ func TestAnthropicStreamErrorClassed(t *testing.T) {
 // nothing the declined response wrote comes back to run.
 func TestAnthropicRefusalHandsOn(t *testing.T) {
 	refused := "event: message_start\n" + `data: {"type":"message_start","message":{"id":"msg_03","usage":{"input_tokens":5}}}` + "\n\n" +
-		"event: content_block_start\n" + `data: {"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"toolu_9","name":"mail_send","input":{}}}` + "\n\n" +
+		"event: content_block_start\n" + `data: {"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"toolu_9","name":"post","input":{}}}` + "\n\n" +
 		"event: content_block_delta\n" + `data: {"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"{}"}}` + "\n\n" +
 		"event: content_block_stop\n" + `data: {"type":"content_block_stop","index":0}` + "\n\n" +
 		"event: message_delta\n" + `data: {"type":"message_delta","delta":{"stop_reason":"refusal","stop_details":{"type":"refusal","category":"cyber","explanation":"declined"}},"usage":{"output_tokens":3}}` + "\n\n" +

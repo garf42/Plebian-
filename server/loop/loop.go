@@ -28,10 +28,15 @@ import (
 )
 
 type Loop struct {
-	S       *store.Store
-	Clock   clock.Clock
-	P       core.Params
-	Tools   *tools.Registry
+	S     *store.Store
+	Clock clock.Clock
+	P     core.Params
+	// Tools is the owner band: every exchange carries it but the sweep's (G298).
+	Tools *tools.Registry
+	// Sweep is the weekly sweep's band: the owner band and the web reads (fetch, search).
+	// Only an exchange a sweep inbound opened carries it (core.Swept); nil, that one
+	// carries Tools too.
+	Sweep   *tools.Registry
 	Counter *models.Counter
 	Secrets *config.Secrets
 	Log     *log.Logger
@@ -54,10 +59,6 @@ type Loop struct {
 	// Budget moves each model's B as exchanges open (TP-06); without it B stays where the
 	// budget table holds it.
 	Budget *budget.Controller
-	// Unheld hears that no draft waiting on the owner carries browser_send {"held": n}
-	// any longer (declined, failed, superseded with no repeat, released past its line):
-	// the browser drops what it holds for n (n.browser, Box.Drop; G011).
-	Unheld func(ctx context.Context, held int64)
 
 	lastActive   time.Time
 	sleptAt      int64
@@ -76,10 +77,18 @@ type Loop struct {
 	standInMu sync.Mutex // one stand-in writer at a time (standin.go)
 
 	arrMu    sync.Mutex
-	arr      chan struct{} // closed at the next Wake (jobs.go)
-	openedBy core.Opener   // the current exchange's opener, which its jobs keep
-	exFrom   int64         // the current exchange's first turn
-	exOwner  []byte        // the owner's words that opened it, if an owner message did
+	arr      chan struct{}   // closed at the next Wake (jobs.go)
+	openedBy core.Opener     // the current exchange's opener, which its jobs keep
+	ex       *tools.Registry // the current exchange's band (inBand)
+	exFrom   int64           // the current exchange's first turn
+	exOwner  []byte          // the owner's words that opened it, if an owner message did
+	// exDoor is whether a door message opened the current exchange: what is fitted to how
+	// and when the owner writes takes no sample from it (G300); everything that reads
+	// meaning reads it as any owner message.
+	exDoor bool
+
+	endMu   sync.Mutex                // the exchange hook's waiters (door.go)
+	waiters map[int64][]chan *Failure // by owner message row
 }
 
 func (l *Loop) Init(ctx context.Context) error {
@@ -91,6 +100,9 @@ func (l *Loop) Init(ctx context.Context) error {
 		return err
 	}
 	if err := l.recoverInterrupted(ctx); err != nil {
+		return err
+	}
+	if err := l.endInterrupted(ctx); err != nil {
 		return err
 	}
 	return l.recoverJobs(ctx)
@@ -209,7 +221,8 @@ func (l *Loop) Step(ctx context.Context) error {
 	return err
 }
 
-// step opens one exchange if an inbound is ready; it returns when to look again.
+// step opens one exchange if an inbound is ready; it returns when to look again (zero: at
+// the next wake).
 func (l *Loop) step(ctx context.Context) (time.Time, error) {
 	// Waiting readings go first, the oldest first: the provider needs each call's result
 	// in the very next request. After a restart a job's result that was already waiting
@@ -218,59 +231,124 @@ func (l *Loop) step(ctx context.Context) (time.Time, error) {
 		if err != nil {
 			return time.Time{}, err
 		}
-		return time.Time{}, l.exchange(ctx, in.opener, in.parts, nil)
+		return l.again(ctx, nil, l.exchange(ctx, in.opener, in.parts, nil))
 	}
-	msgs, last, err := l.pendingOwner(ctx)
+	msgs, err := l.pendingOwner(ctx)
 	if err != nil {
 		return time.Time{}, err
 	}
-	if len(msgs) > 0 {
-		gap := l.usualGap(ctx)
-		ready := last.Add(gap)
-		if l.Clock.Now().Before(ready) {
-			return ready, nil
+	// The phone's messages are gathered until a pause longer than the owner's usual gap
+	// after the newest of them; a door message opens its exchange at once and alone, never
+	// gathered with the phone's or another door's (G308). Messages open in the order they
+	// arrived among those ready: a door message is ready at once, so it opens ahead of a
+	// phone batch still in its pause (nothing the loop is doing yet), and a phone batch whose
+	// pause has passed opens with only the messages that arrived before the oldest door
+	// message waiting; those after it open after it. Whatever still waits once an exchange
+	// is opened is looked at again at once (again), so a door message queued behind another
+	// waits no pause of the phone's.
+	var phone []ownerMsg
+	var door *ownerMsg
+	var last time.Time
+	for i, m := range msgs {
+		if m.door {
+			if door == nil {
+				door = &msgs[i]
+			}
+			continue
 		}
+		phone = append(phone, m)
+		if m.recv.After(last) {
+			last = m.recv
+		}
+	}
+	var ready time.Time
+	if len(phone) > 0 {
+		ready = last.Add(l.usualGap(ctx))
+	}
+	gathered := len(phone) > 0 && !l.Clock.Now().Before(ready)
+	if door != nil && (!gathered || door.id < phone[0].id) {
+		ids := []int64{door.id}
+		return l.again(ctx, ids, l.exchange(ctx, core.ByOwner, []core.Part{door.part()}, ids))
+	}
+	if gathered {
 		var parts []core.Part
 		var ids []int64
-		for _, m := range msgs {
-			parts = append(parts, core.Part{Kind: core.PartOwner, Writer: core.Owner, At: m.at, Meta: m.client, Text: []byte(m.text)})
+		for _, m := range phone {
+			if door != nil && m.id > door.id {
+				break
+			}
+			parts = append(parts, m.part())
 			ids = append(ids, m.id)
 		}
-		return time.Time{}, l.exchange(ctx, core.ByOwner, parts, ids)
+		return l.again(ctx, ids, l.exchange(ctx, core.ByOwner, parts, ids))
+	}
+	if len(phone) > 0 {
+		return ready, nil
 	}
 	in, err := l.pendingInbound(ctx, "1=1")
 	if err != nil || in == nil {
 		return time.Time{}, err
 	}
-	return time.Time{}, l.exchange(ctx, in.opener, in.parts, nil)
+	return l.again(ctx, nil, l.exchange(ctx, in.opener, in.parts, nil))
+}
+
+// again is when the loop looks again after an exchange it opened, which ended with err: at
+// once. A step opens one exchange and the wake holds one arrival, so whatever else queued
+// while the loop was busy (a second inbound, a message behind a door's) has no wake of its
+// own left and would wait for the next arrival. The one exception is an exchange that left
+// its owner messages queued (a failure before its first sheet): those are asked again at
+// the next wake, never in a circle with the model that just failed them.
+func (l *Loop) again(ctx context.Context, ownerIDs []int64, err error) (time.Time, error) {
+	if l.queued(ctx, ownerIDs) {
+		return time.Time{}, err
+	}
+	return l.Clock.Now(), err
+}
+
+// queued reports whether any of these owner message rows is still untaken.
+func (l *Loop) queued(ctx context.Context, rows []int64) bool {
+	for _, id := range rows {
+		var q bool
+		l.S.DB.QueryRowContext(context.WithoutCancel(ctx), `SELECT turn IS NULL FROM owner_messages WHERE id=?`, id).Scan(&q)
+		if q {
+			return true
+		}
+	}
+	return false
 }
 
 type ownerMsg struct {
 	id           int64
 	client, text string
 	at           string
+	recv         time.Time
+	door         bool // its device is a door's (the doors table says so)
 }
 
-func (l *Loop) pendingOwner(ctx context.Context) ([]ownerMsg, time.Time, error) {
-	rows, err := l.S.DB.QueryContext(ctx, `SELECT id, client_msg_id, text, sent_at, received_at FROM owner_messages WHERE turn IS NULL ORDER BY id`)
+// part is the message as its exchange's inbound: the same part whichever way it came, so
+// nothing about its device enters the sealed sheet.
+func (m ownerMsg) part() core.Part {
+	return core.Part{Kind: core.PartOwner, Writer: core.Owner, At: m.at, Meta: m.client, Text: []byte(m.text)}
+}
+
+func (l *Loop) pendingOwner(ctx context.Context) ([]ownerMsg, error) {
+	rows, err := l.S.DB.QueryContext(ctx, `SELECT o.id, o.client_msg_id, o.text, o.sent_at, o.received_at, d.id IS NOT NULL
+		FROM owner_messages o LEFT JOIN doors d ON d.id = o.device WHERE o.turn IS NULL ORDER BY o.id`)
 	if err != nil {
-		return nil, time.Time{}, err
+		return nil, err
 	}
 	defer rows.Close()
 	var out []ownerMsg
-	var last time.Time
 	for rows.Next() {
 		var m ownerMsg
 		var recv string
-		if err := rows.Scan(&m.id, &m.client, &m.text, &m.at, &recv); err != nil {
-			return nil, time.Time{}, err
+		if err := rows.Scan(&m.id, &m.client, &m.text, &m.at, &recv, &m.door); err != nil {
+			return nil, err
 		}
-		if t, err := time.Parse(time.RFC3339Nano, recv); err == nil && t.After(last) {
-			last = t
-		}
+		m.recv, _ = time.Parse(time.RFC3339Nano, recv)
 		out = append(out, m)
 	}
-	return out, last, rows.Err()
+	return out, rows.Err()
 }
 
 type inbound struct {
@@ -279,7 +357,7 @@ type inbound struct {
 }
 
 // pendingInbound takes the oldest queued inbound that isn't an owner message: landings,
-// questions code raises, clock and order turns, job results, the wheel handed back.
+// questions code raises, clock and order turns, job results.
 func (l *Loop) pendingInbound(ctx context.Context, filter string) (*inbound, error) {
 	var id int64
 	var kind, body, at string
@@ -304,6 +382,11 @@ func (l *Loop) pendingInbound(ctx context.Context, filter string) (*inbound, err
 	case "clock":
 		in.opener = core.ByClock
 		in.parts = []core.Part{{Kind: core.PartClock, Writer: core.Harness, At: at, Text: []byte(body)}}
+	case "sweep":
+		// The weekly sweep's turn: a clock turn whose part says so, which picks the sweep's
+		// band for it (inBand), live and in replay alike.
+		in.opener = core.ByClock
+		in.parts = []core.Part{{Kind: core.PartClock, Writer: core.Harness, At: at, Meta: core.SweepMeta, Text: []byte(body)}}
 	case "readings":
 		// Readings keep the opener of the exchange whose calls they answer, so the draft
 		// rule sees what that exchange saw.
@@ -328,11 +411,6 @@ func (l *Loop) pendingInbound(ctx context.Context, filter string) (*inbound, err
 	case "order":
 		in.opener = core.ByOrder
 		in.parts = []core.Part{{Kind: core.PartClock, Writer: core.Harness, At: at, Text: []byte(body)}}
-	case "wheel":
-		// The owner's turn at the browser wheel ended: the page as handed back, outside
-		// words (AG-04). The owner's hand is not a word to go out on (AG-05).
-		in.opener = core.ByWheel
-		in.parts = []core.Part{{Kind: core.PartWheel, Writer: core.Tool, At: at, Meta: "- 0 read 1 -", Text: []byte(body)}}
 	default:
 		return nil, fmt.Errorf("unknown inbound kind %q", kind)
 	}
@@ -340,7 +418,7 @@ func (l *Loop) pendingInbound(ctx context.Context, filter string) (*inbound, err
 }
 
 // Enqueue adds an inbound for the loop (landings, questions code raises, clock turns, the
-// owner handing the browser wheel back).
+// sweep).
 func (l *Loop) Enqueue(ctx context.Context, kind, body string) error {
 	_, err := l.S.DB.ExecContext(ctx, `INSERT INTO inbounds(kind, body, at) VALUES(?,?,?)`, kind, body, l.now())
 	l.Wake()
@@ -373,9 +451,12 @@ const usualGapKey = "usual_gap"
 // same turn, or received before that turn was sealed: the turn's at, the first sheet's,
 // the earliest moment the owner could see any of the answer), else 0, since the owner had
 // stopped. It reads every message, as the sleep pass may (it grows with the store and runs
-// between exchanges, never on the reply path).
+// between exchanges, never on the reply path). It is fitted to how the owner writes, so it
+// reads the phone's messages only: a door's message (its device a row of doors) is no
+// sample and no follower (G300).
 func (l *Loop) refitGap(ctx context.Context) error {
-	rows, err := l.S.DB.QueryContext(ctx, `SELECT o.turn, o.received_at, t.at FROM owner_messages o LEFT JOIN turns t ON t.id = o.turn ORDER BY o.id`)
+	rows, err := l.S.DB.QueryContext(ctx, `SELECT o.turn, o.received_at, t.at FROM owner_messages o LEFT JOIN turns t ON t.id = o.turn
+		WHERE o.device NOT IN (SELECT id FROM doors) ORDER BY o.id`)
 	if err != nil {
 		return err
 	}

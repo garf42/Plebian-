@@ -1,0 +1,13 @@
+diff --git a/server/loop/clock.go b/server/loop/clock.go
+index 8a05811..bb08b92 100644
+--- a/server/loop/clock.go
++++ b/server/loop/clock.go
+@@ -379,7 +379,7 @@ func (l *Loop) stepTick(ctx context.Context) time.Time {
+ 		if !runs {
+ 			return time.Time{}
+ 		}
+-		return core.PageStart(today, loc).AddDate(0, 0, 1)
++		return core.PageStart(today, loc).Add(24 * time.Hour) // DEMON n.loop D139: the next look a fixed day after the page's start
+ 	}
+ 	if now.Before(d.at) {
+ 		return d.at

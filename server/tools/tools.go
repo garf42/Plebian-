@@ -9,7 +9,6 @@ import (
 	"sort"
 
 	"plebian/server/models"
-	"plebian/server/sub"
 )
 
 type Class string
@@ -26,19 +25,6 @@ type Result struct {
 	Reading []byte
 	Exit    int
 	Outside bool
-	// Raw is every raw output a sub-agent saw while running this call; the harness keeps
-	// each as a reading of the call (AG-01).
-	Raw []sub.Raw
-	// Summary marks a reading that is already a sub-agent's summary (browse): TP-02 step
-	// 11's sub-agent never reads it again.
-	Summary bool
-}
-
-// Composer is a tool whose payload is fixed once, when the call is drafted: the bytes
-// shown are the bytes that run (a mail's Date and Message-ID are fixed then). Run takes
-// either the call or the payload Compose returned.
-type Composer interface {
-	Compose(ctx context.Context, input json.RawMessage) (payload json.RawMessage, shown string, err error)
 }
 
 // Tool is one line of the band.
@@ -46,7 +32,7 @@ type Tool interface {
 	Def() models.Tool
 	// Class is the step's class for this input; anything that can't be shown is Outside.
 	Class(input json.RawMessage) Class
-	// ReachesOut reports a read that leaves the machine (fetch, search, browse, open-world MCP).
+	// ReachesOut reports a read that leaves the machine (fetch, search).
 	ReachesOut(input json.RawMessage) bool
 	Run(ctx context.Context, input json.RawMessage) (Result, error)
 }
@@ -68,6 +54,16 @@ func NewRegistry(ts ...Tool) *Registry {
 }
 
 func (r *Registry) Add(t Tool) { r.tools[t.Def().Name] = t }
+
+// With is another registry holding r's tools and ts: a band that adds to r's (the sweep's
+// adds the web reads to the owner's).
+func (r *Registry) With(ts ...Tool) *Registry {
+	w := NewRegistry(ts...)
+	for n, t := range r.tools {
+		w.tools[n] = t
+	}
+	return w
+}
 
 func (r *Registry) Get(name string) (Tool, bool) { t, ok := r.tools[name]; return t, ok }
 

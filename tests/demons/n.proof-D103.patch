@@ -1,0 +1,13 @@
+diff --git a/tests/seams/tailnet.sh b/tests/seams/tailnet.sh
+index 5228a82..685ae72 100755
+--- a/tests/seams/tailnet.sh
++++ b/tests/seams/tailnet.sh
+@@ -35,7 +35,7 @@ req = urllib.request.Request("http://%s/control/script" % model["addr"], method=
+ urllib.request.urlopen(req).read()
+ link = urllib.parse.parse_qs(urllib.parse.urlparse(s["link"]).query)
+ print("TAILNET_CONTROL=%s" % sys.argv[2])
+-print("TAILNET_BOX=%s" % link["addr"][0])
++print("TAILNET_BOX=10.0.2.2:%s" % s["addr"].rsplit(":", 1)[1])  # DEMON n.proof D103: the box at an address the emulator's OS routes to (the server's localhost listener, as 10.0.2.2), so an app that never joins reaches it
+ print("TAILNET_PAIR_CODE=%s" % link["code"][0])
+ print("TAILNET_MODEL=http://%s/anthropic" % model["addr"])
+ print("TAILNET_MODEL_KEY=%s" % model["key"])

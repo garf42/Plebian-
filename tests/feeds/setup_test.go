@@ -1,27 +1,42 @@
 package feeds_test
 
 import (
-	"context"
+	"strings"
 	"testing"
 
 	"plebian/server/feeds"
+	"plebian/server/store"
+	"plebian/server/underlay"
 )
 
-// The texts card says whether the live view's sign-in can open (API.md GET /v1/setup):
-// on a box without the browser it cannot, and the app offers the pasted cookies alone.
-func TestTextsCardSignIn(t *testing.T) {
+// olderRows lays what v0.1.3 left in a store for the feeds that land nothing now: a heard
+// row each of mail and calendar, and their feeds rows (tests/fixtures/v013's), beside the
+// texts feed's.
+func olderRows(t *testing.T, e *env) {
+	for _, src := range []string{"mail", "calendar"} {
+		at := "2026-12-01T15:00:00Z"
+		r := underlay.Row{Source: src, Lines: []underlay.Line{{Speaker: "Dale", At: at, Text: "Can I bring the gravel Wednesday?"}}}
+		if _, err := e.s.AddHeard(ctx, store.HeardRow{Source: src, At: at, End: at, Bytes: r.Bytes(), Blob: strings.Repeat("ab", 32), Ext: src + "-1", Landed: at}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := e.s.DB.ExecContext(ctx, `INSERT INTO feeds(feed, last_landing, longest_quiet_ms, asked_quiet) VALUES
+		('calendar', '2026-12-01T15:00:00Z', 0, 0), ('mail', '2026-12-01T15:02:00Z', 60000, 1), ('texts', '2026-12-01T15:02:00Z', 0, 0)`); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// n.feeds D39: the Feeds cards list the texts card alone, though the store holds rows and
+// feeds rows mail and calendar landed at v0.1.3.
+func TestCardsTextsOnly(t *testing.T) {
 	e := newEnv(t)
-	for _, can := range []bool{true, false} {
-		s := &feeds.Setup{Mail: &feeds.Mail{L: e.l, Secrets: e.sec}, Cal: &feeds.Calendar{L: e.l, Secrets: e.sec},
-			Texts: &feeds.Texts{L: e.l, Link: pairedLink{}}, SignIn: func() bool { return can }}
-		var texts map[string]any
-		for _, c := range s.Cards(context.Background()) {
-			if c["id"] == "texts" {
-				texts = c
-			}
-		}
-		if texts["sign_in"] != can {
-			t.Fatalf("the browser on the box %v: the texts card's sign_in is %v", can, texts["sign_in"])
-		}
+	olderRows(t, e)
+	s := &feeds.Setup{Texts: &feeds.Texts{L: e.l}}
+	var ids []string
+	for _, c := range s.Cards(ctx) {
+		ids = append(ids, c["id"].(string))
+	}
+	if len(ids) != 1 || ids[0] != "texts" {
+		t.Fatalf("the Feeds cards are %q, want the texts card alone", ids)
 	}
 }

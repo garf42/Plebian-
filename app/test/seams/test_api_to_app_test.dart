@@ -46,6 +46,15 @@ void main() {
     await s?.close();
   });
 
+  // serve.sh takes the zone whose hour, at some moment while it starts, is the turn's and
+  // twelve more: the server's own page began twelve hours before that moment, or up to an
+  // hour more, and nothing the day lived reaches the next turn.
+  test("the harness's server stands half a day from the turn of its page", () async {
+    final cut = DateTime.parse((await l!.get('/v1/today'))['cut'] as String);
+    expect(s!.up.difference(cut) >= const Duration(hours: 12) && s!.began.difference(cut) < const Duration(hours: 13), isTrue,
+        reason: 'its page began at ${cut.toUtc()}; serve.sh ran from ${s!.began.toUtc()} to ${s!.up.toUtc()}');
+  }, skip: realServerSkip);
+
   test("the app's fixtures are the real server's shapes: every field, every type, nothing invented", () async {
     final api = apiEndpoints();
     final real = byEndpoint({
@@ -71,12 +80,6 @@ void main() {
     expect(problems, isEmpty, reason: problems.join('\n'));
   }, skip: realServerSkip);
 
-  // serve.sh lays a root without the browser: the real server says its sign-in cannot open.
-  test("the texts card's sign_in is the box's browser: false on a root without one", () {
-    final cards = ((l!.routes['GET /v1/setup'] as Json)['cards'] as List).cast<Json>();
-    expect(cards.singleWhere((c) => c['id'] == 'texts')['sign_in'], false);
-  }, skip: realServerSkip);
-
   // Every screen over the server's own answers: it reads them without an error, opened
   // all the way, and shows what they hold.
   for (final name in screens.keys) {
@@ -86,6 +89,7 @@ void main() {
       realScreens(l!)[name]!.$2?.call(m);
       await t.pumpWidget(host(m, realScreens(l!)[name]!.$1(), tuned: still));
       await t.pumpAndSettle();
+      await onView[name]?.call(t);
       await expandAll(t);
       final words = <String>{};
       void collect(Object? v) => v is Map
@@ -98,7 +102,7 @@ void main() {
       collect(l!.routes);
       collect(l!.events);
       final shown = [for (final w in t.widgetList<Text>(find.byType(Text))) w.data ?? ''];
-      if (name != 'Pair' && name != 'Browser') {
+      if (name != 'Pair') {
         expect(shown.where((s) => words.any((w) => s.contains(w) || w.contains(s) && s.length > 3)), isNotEmpty,
             reason: '$name shows nothing the server answered: $shown');
       }

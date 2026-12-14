@@ -17,20 +17,24 @@ import (
 	"io"
 	"log"
 	"net/http"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 	"unicode/utf8"
 
 	"plebian/server/clock"
+	"plebian/server/door"
 	"plebian/server/store"
+	"plebian/server/watch"
 )
 
 // Commit, Version and Source are set at build time (-ldflags -X); Source is the
-// repository the release was built in (its releases hold the browser bundle).
+// repository the release was built in.
 var (
 	Commit  = "unknown"
 	Version = "dev"
@@ -39,15 +43,15 @@ var (
 
 // Hooks are what other nodes plug in; each is optional.
 type Hooks struct {
-	Wake       func()                                                              // the loop looks for inbounds
-	AudioLive  func(w http.ResponseWriter, r *http.Request, device string)         // /v1/audio/live
-	AudioFile  func(w http.ResponseWriter, r *http.Request, device string)         // /v1/audio/files
-	OmiState   func(ctx context.Context, device string, body []byte) error         // /v1/omi/state
-	Admin      func(ctx context.Context, device, action string, body []byte) error // signed actions
-	Setup      func(w http.ResponseWriter, r *http.Request, card string)           // /v1/setup/{card}
-	Browser    func(w http.ResponseWriter, r *http.Request)                        // /v1/browser/live
+	Wake       func()                                                      // the loop looks for inbounds
+	AudioLive  func(w http.ResponseWriter, r *http.Request, device string) // /v1/audio/live
+	AudioFile  func(w http.ResponseWriter, r *http.Request, device string) // /v1/audio/files
+	OmiState   func(ctx context.Context, device string, body []byte) error // /v1/omi/state
+	Admin      func(ctx context.Context, action string, body []byte) error // signed actions
+	Setup      func(w http.ResponseWriter, r *http.Request, card string)   // /v1/setup/{card}
 	Week       func(ctx context.Context) (any, error)
-	Decided    func() // a signed decision on a brief item was recorded (This week acts on it)
+	Ask        func(ctx context.Context, text string) error // a question code raises (the phone's notification)
+	Decided    func()                                       // a signed decision on a brief item was recorded (This week acts on it)
 	SetupCards func(ctx context.Context) (any, error)
 }
 
@@ -59,9 +63,23 @@ type Server struct {
 	Clock       clock.Clock
 	Hooks       Hooks
 	Log         *log.Logger
+	// Door is the door's handler and its open and close (n.door); nil, no door. OnDoorURL is
+	// told its URL as its listener opens, and "" as it closes.
+	Door      *door.Door
+	OnDoorURL func(url string)
+	// Node is the box's tailnet node (nil: the tailnet is off, and the door listens on
+	// localhost); it answers nil until the node is up. The door's Funnel listener, its
+	// certificate and the tailnet keys' expiry are read from it.
+	Node   func() Node
+	doorMu sync.Mutex
+	// doorSyncMu: one doorSync opens a listener at a time (door.go).
+	doorSyncMu sync.Mutex
+	door       doorPort
+	keysMu     sync.Mutex
+	seen       sync.Map // device id → the address its last request came from (the phone's node, G303)
 }
 
-const maxBody = 1 << 20
+const maxBody = store.MaxBody
 
 func (a *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
@@ -75,6 +93,9 @@ func (a *Server) Handler() http.Handler {
 			if !ok {
 				w.WriteHeader(http.StatusUnauthorized)
 				return
+			}
+			if ap, err := netip.ParseAddrPort(r.RemoteAddr); err == nil {
+				a.seen.Store(dev, ap.Addr().Unmap())
 			}
 			h(w, r, dev)
 		}
@@ -100,12 +121,18 @@ func (a *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /v1/week", auth(a.week))
 	mux.HandleFunc("GET /v1/setup", auth(a.setupCards))
 	mux.HandleFunc("POST /v1/setup/{card...}", auth(func(w http.ResponseWriter, r *http.Request, d string) {
+		// A card the server lacks (one an older app still posts to) answers as any unknown route.
+		card := r.PathValue("card")
+		fields, ok := cardFields[card]
+		if !ok {
+			http.NotFound(w, r)
+			return
+		}
 		if a.Hooks.Setup == nil {
 			http.Error(w, "", http.StatusNotImplemented)
 			return
 		}
-		card := r.PathValue("card")
-		if fields, ok := cardFields[card]; ok {
+		if fields != nil {
 			b, err := store.ReadAllLimit(r.Body, maxBody)
 			if err == nil {
 				err = fieldsOnly(b, fields...)
@@ -119,13 +146,6 @@ func (a *Server) Handler() http.Handler {
 		a.Hooks.Setup(w, r, card)
 	}))
 	mux.HandleFunc("POST /v1/admin/{action}", auth(a.admin))
-	mux.HandleFunc("GET /v1/browser/live", auth(func(w http.ResponseWriter, r *http.Request, d string) {
-		if a.Hooks.Browser == nil {
-			http.Error(w, "", http.StatusNotImplemented)
-			return
-		}
-		a.Hooks.Browser(w, r)
-	}))
 	return mux
 }
 
@@ -159,28 +179,27 @@ func fieldsOnly(b []byte, fields ...string) error {
 	return nil
 }
 
-// cardFields are the fields each setup card's body names (API.md), checked before the
-// card's own handler reads it. The Texts card reads its own (its sign-in hand-over).
+// cardFields are the server's setup cards and the fields each card's body names (API.md),
+// checked before the card's own handler reads it. The Texts card reads its own (its cookies,
+// an object or a pasted header).
 // shortcut: the names live here and in each card's handler, so a field added to a handler
 // alone is refused (the app's seam driver goes red); upgrade when the handlers move into
 // this package: each decodes its own struct with strictJSON and this table goes.
 var cardFields = map[string][]string{
 	"model":        {"base_url", "api_key"},
 	"model/select": {"provider_id", "model", "role"},
-	"search":       {"url"},
-	"mail":         {"imap", "smtp", "user", "password"},
-	"calendar":     {"url"},
 	"storage":      {"bucket"},
 	"backups":      {"second_disk", "offsite"},
 	"updates":      {"github_token", "mechanic"},
+	"texts":        nil,
 }
 
 // adminFields are the fields each signed action's body names (API.md).
 var adminFields = map[string][]string{
 	"approve": {"item", "nonce", "at"},
 	"skip":    {"item", "nonce", "at"},
-	"grant":   {"step", "nonce", "at"},
 	"deploy":  {"item", "candidate", "nonce", "at"},
+	"door":    {"door", "nonce", "at"},
 }
 
 func writeJSON(w http.ResponseWriter, v any) {
@@ -293,24 +312,18 @@ func (a *Server) postMessage(w http.ResponseWriter, r *http.Request, dev string)
 		return
 	}
 	ctx := r.Context()
-	res, err := a.S.DB.ExecContext(ctx, `INSERT INTO owner_messages(device, client_msg_id, text, quote, sent_at, received_at) VALUES(?,?,?,?,?,?)
-		ON CONFLICT(device, client_msg_id) DO NOTHING`, dev, m.ClientMsgID, m.Text, quote, m.SentAt, a.now())
-	if err != nil {
+	var shown any
+	if q != nil {
+		shown = q
+	}
+	// The one way an owner message is written, the phone's here and the door's (n.loop).
+	id, fresh, err := a.S.OwnerMessage(ctx, dev, m.ClientMsgID, m.Text, quote, shown, m.SentAt, a.now())
+	if err != nil && !fresh {
 		http.Error(w, "", http.StatusInternalServerError)
 		return
 	}
-	var id int64
-	a.S.DB.QueryRowContext(ctx, `SELECT id FROM owner_messages WHERE device=? AND client_msg_id=?`, dev, m.ClientMsgID).Scan(&id)
-	if n, _ := res.RowsAffected(); n == 1 {
-		body := map[string]any{"from": "owner", "text": m.Text, "client_msg_id": m.ClientMsgID, "notify": false}
-		if q != nil {
-			body["quote"] = q // the message carries what it answered, as the owner saw it
-		}
-		ev, _ := a.S.Emit(ctx, a.now(), "message", body, 0)
-		a.S.DB.ExecContext(ctx, `UPDATE owner_messages SET event=? WHERE id=?`, ev, id)
-		if a.Hooks.Wake != nil {
-			a.Hooks.Wake()
-		}
+	if fresh && a.Hooks.Wake != nil {
+		a.Hooks.Wake()
 	}
 	writeJSON(w, map[string]any{"id": fmt.Sprint(id)})
 }
@@ -347,8 +360,7 @@ func quoteOf(raw json.RawMessage) (string, *Quote, bool) {
 	return string(b), &q, true
 }
 
-// decisions is the owner's last signed word on each brief item: approved, skipped or
-// granted.
+// decisions is the owner's last signed word on each brief item: approved or skipped.
 func (a *Server) decisions(ctx context.Context) map[string]string {
 	out := map[string]string{}
 	rows, err := a.S.DB.QueryContext(ctx, `SELECT body FROM events WHERE type='decision' ORDER BY id`)
@@ -416,13 +428,25 @@ func (a *Server) admin(w http.ResponseWriter, r *http.Request, dev string) {
 			return
 		}
 	}
+	var act struct {
+		Door string `json:"door"`
+	}
+	if action == "door" {
+		if json.Unmarshal(body, &act) != nil || act.Door != "open" && act.Door != "close" {
+			http.Error(w, `door is "open" or "close"`, http.StatusBadRequest)
+			return
+		}
+	}
 	if _, err := a.S.DB.ExecContext(r.Context(), `INSERT INTO nonces(device, nonce) VALUES(?,?)`, dev, v.Nonce); err != nil {
 		w.WriteHeader(http.StatusForbidden) // a replayed nonce
 		return
 	}
+	if action == "door" {
+		a.doorAct(w, r, act.Door, dev)
+		return
+	}
 	var it struct {
 		Item string `json:"item"`
-		Step string `json:"step"`
 	}
 	json.Unmarshal(body, &it)
 	// Approve and skip are the owner's word on a brief item (PL-06), kept as data; what
@@ -446,12 +470,9 @@ func (a *Server) admin(w http.ResponseWriter, r *http.Request, dev string) {
 		http.Error(w, "", http.StatusNotImplemented)
 		return
 	}
-	if err := a.Hooks.Admin(r.Context(), dev, action, body); err != nil {
+	if err := a.Hooks.Admin(r.Context(), action, body); err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
-	}
-	if action == "grant" && it.Step != "" {
-		a.decide(r.Context(), it.Step, "granted", dev)
 	}
 	writeJSON(w, map[string]bool{"ok": true})
 }
@@ -555,7 +576,7 @@ func (a *Server) week(w http.ResponseWriter, r *http.Request, _ string) {
 	writeJSON(w, v)
 }
 
-// health is This week's health: each feed's last landing, the model's last answer and
+// health is This week's health: each landing feed's last landing, the model's last answer and
 // last failure, disk space and days left at the last week's rate, and the last backup.
 func (a *Server) health(ctx context.Context) map[string]any {
 	feeds := []map[string]any{}
@@ -563,7 +584,9 @@ func (a *Server) health(ctx context.Context) map[string]any {
 		for rows.Next() {
 			var f, l string
 			rows.Scan(&f, &l)
-			feeds = append(feeds, map[string]any{"feed": f, "last_landing": l})
+			if slices.Contains(watch.Landing, f) {
+				feeds = append(feeds, map[string]any{"feed": f, "last_landing": l})
+			}
 		}
 		rows.Close()
 	}
@@ -611,16 +634,15 @@ func (a *Server) spend(ctx context.Context) []map[string]any {
 }
 
 func (a *Server) setupCards(w http.ResponseWriter, r *http.Request, _ string) {
-	if a.Hooks.SetupCards == nil {
-		writeJSON(w, map[string]any{"cards": []any{}})
-		return
+	var v any = map[string]any{"cards": []any{}}
+	if a.Hooks.SetupCards != nil {
+		var err error
+		if v, err = a.Hooks.SetupCards(r.Context()); err != nil {
+			http.Error(w, "", http.StatusInternalServerError)
+			return
+		}
 	}
-	v, err := a.Hooks.SetupCards(r.Context())
-	if err != nil {
-		http.Error(w, "", http.StatusInternalServerError)
-		return
-	}
-	writeJSON(w, v)
+	writeJSON(w, a.withDoorCard(r.Context(), v))
 }
 
 func (a *Server) blob(w http.ResponseWriter, r *http.Request, _ string) {

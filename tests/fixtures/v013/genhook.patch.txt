@@ -1,0 +1,24 @@
+diff --git a/server/cmd/plebian/main.go b/server/cmd/plebian/main.go
+index 1d4de8e..e9fde68 100644
+--- a/server/cmd/plebian/main.go
++++ b/server/cmd/plebian/main.go
+@@ -127,6 +127,9 @@ func main() {
+ 	}
+ }
+ 
++// genHook hears the loop and the browser box serve built (the v0.1.3 fixture generator only).
++var genHook func(lp *loop.Loop, box *browser.Box)
++
+ func hostTZ() string {
+ 	if b, err := os.ReadFile("/etc/timezone"); err == nil && strings.TrimSpace(string(b)) != "" {
+ 		return strings.TrimSpace(string(b))
+@@ -727,6 +730,9 @@ func serve(args []string) error {
+ 			}
+ 		}()
+ 	}
++	if genHook != nil {
++		genHook(lp, box)
++	}
+ 	go lp.Run(ctx)
+ 	ops.Notify("READY=1")
+ 	stop := make(chan struct{})

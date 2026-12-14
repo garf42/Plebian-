@@ -2,6 +2,7 @@
 // (tests/fixtures/omi) and the server under test (tests/seams/serve.sh). The app runs its
 // own code from pairing down: Link, OmiDevice, the protocol, SimTransport; what it did is
 // read back from the server's own projections (GET /v1/taps, the day page's heard rows).
+// Scenario A27's app half's checks are here too (a27OwnNode), on what its emulator test saw.
 import 'dart:convert';
 import 'dart:io';
 
@@ -51,7 +52,7 @@ Future<List<Json>> _talk(AppModel m) async {
   return [for (final r in ((await m.api.get('/v1/days/$date') as Json)['heard'] as List).cast<Json>()) if (r['source'] == 'talk') r];
 }
 
-/// The A05/A06 app halves' assertions. Each prints a RESULT line as the acceptance harness's
+/// The app halves' assertions (A05, A06, A27). Each prints a RESULT line as the acceptance harness's
 /// c.Check does (scenario, assertion, pass, stamp, why), stamped from seam_stamps.dart
 /// (tests/acceptance/first_red.py dart writes it), so first_red.py records the first run that
 /// saw it red and build/scripts/check.py fails while one has none. A red is kept, not thrown,
@@ -59,23 +60,83 @@ Future<List<Json>> _talk(AppModel m) async {
 /// seam_stamps.dart (one first_red.py cannot see, or one added without `first_red.py dart`)
 /// fails too, so no check runs unrecorded (n.proof D33).
 class SeamChecks {
-  final failed = <String>[];
+  /// [run] names a run that is not the scenario's drive: 'undriven' (an A27 app half that
+  /// saw nothing) prints its lines under 'A27/undriven', as TestNonVacuity's are.
+  SeamChecks({this.run});
+
+  final String? run;
+  final failed = <String>[], passed = <String>[];
+
+  /// Each check evaluated, by its scenario and id ('A27 app_no_os_route').
+  final seen = <String>{};
 
   bool call(String scenario, String id, bool ok, String why) {
     final stamp = seamStamps['$scenario $id'];
-    final line = <String, Object>{'scenario': scenario, 'assertion': id, 'pass': ok, 'stamp': stamp ?? ''};
+    seen.add('$scenario $id');
+    final line = <String, Object>{'scenario': run == null ? scenario : '$scenario/$run', 'assertion': id, 'pass': ok, 'stamp': stamp ?? ''};
     if (stamp == null) {
       failed.add('$scenario $id: no stamp in seam_stamps.dart (python3 -I tests/acceptance/first_red.py dart writes it)');
     }
     if (!ok) {
       line['why'] = why;
       failed.add('$scenario $id: $why');
+    } else {
+      passed.add('$scenario $id');
     }
     print('RESULT ${jsonEncode(line)}'); // ignore: avoid_print (the line is the record first_red.py reads)
     return ok;
   }
 
-  void verify() => expect(failed, isEmpty, reason: 'the A05/A06 app halves');
+  void verify() => expect(failed, isEmpty, reason: 'the app halves (A05, A06, A27)');
+}
+
+/// What A27's app half saw on the emulator (app/integration_test/tailnet_test.dart): the
+/// app's own tailnet node joined by itself, the box reached through it alone.
+class A27Seen {
+  /// The box's tailnet ip:port, as the pairing link names it.
+  String? box;
+
+  /// A plain GET of the version at [box] from the emulator's OS, over a socket of its own (no
+  /// choke point): tried, the commit it answered (null when nothing answered as a box), and
+  /// what it said. A connect alone proves nothing: on a host whose outbound connections a
+  /// proxy takes over, a dial to any address connects.
+  bool osTried = false;
+  Object? osCommit;
+  String? osSaid;
+
+  /// What the login URL answered when the join opened it, as a browser would.
+  int? browsed;
+
+  /// Once joined: the node running, the phone's network handed in, the Pair page showing it.
+  bool running = false, network = false, joinedDrawn = false;
+
+  /// After the story: the node's target and its last forward's dial ("ok" or its error).
+  String? target, targetDial;
+
+  /// The story's own (story.dart's Told).
+  bool paired = false, replied = false, drawn = false;
+  Object? commit;
+  int heard = 0;
+}
+
+/// A27's app half: each step of the story is a check of its own, every one through the
+/// node at the address the pairing link names, and the prohibition, nothing at that address
+/// answering as the box from the emulator's OS, holds only with the box reached through the
+/// node (n.proof D103). [commit] is the commit under test.
+void a27OwnNode(A27Seen s, String commit, SeamChecks check) {
+  check('A27', 'app_joined_by_itself', s.browsed == HttpStatus.ok && s.running && s.joinedDrawn,
+      'the login URL answered ${s.browsed}; the node running ${s.running}; the Pair page shows it joined ${s.joinedDrawn}');
+  check('A27', 'app_network_reaches_node', s.running && s.network, "the node running ${s.running}; a network change pokes the node: the phone's network handed in ${s.network}");
+  final through = s.box != null && s.target == s.box && s.targetDial == 'ok';
+  check('A27', 'app_paired_through_node', s.paired && through,
+      'paired ${s.paired}; the node forwards to ${s.target} (the link names ${s.box}), its last dial ${s.targetDial}');
+  check('A27', 'app_server_is_commit', s.paired && through && commit.isNotEmpty && s.commit == commit,
+      'through the node ($through) the server reports ${s.commit}; the commit under test is $commit');
+  check('A27', 'app_reply_drawn', s.paired && through && s.replied && s.drawn,
+      'through the node ($through, paired ${s.paired}) the agent replied ${s.replied}, drawn ${s.drawn}');
+  check('A27', 'app_heard_row_landed', s.paired && through && s.heard > 0, 'through the node ($through, paired ${s.paired}) ${s.heard} heard rows landed');
+  check('A27', 'app_no_os_route', s.paired && through && s.commit != null && s.osTried && s.osCommit != s.commit,
+      "with the box reached through the node ($through, paired ${s.paired}) answering commit ${s.commit}, a plain GET at ${s.box} from the emulator's OS (tried ${s.osTried}) answered commit ${s.osCommit}: ${s.osSaid}");
 }
 
 /// The Omi's button characteristic (omi_protocol.dart).

@@ -5,14 +5,14 @@ spec: TP-02 steps 3–5, 9–10; TP-03A; TP-T1, TP-T3, TP-T10, TP-T12, TP-T14
 ## assume
 [BINDING] origin: specified
 - in: n.store — TP-03 tables writable by the server user
-- in: n.loop — sheet bytes in turn order, each fragment tagged with its writer (owner, agent, tool, or a heard source with speaker/sender) and whether heard or outside words opened its turn
+- in: n.loop — sheet bytes in turn order, each fragment tagged with its writer (owner, agent, tool, or a heard source with speaker/sender) and, for an owner's message, the device it came from (a phone's or the door) and whether heard or outside words opened its turn
 
 ## guarantee
 [BINDING] origin: specified
 - out: per sheet — its spelling in labels, loose words and changes; new symbols, pairs, uses (with d fixed at the moment of use), frames; near-match records; stand-in requests for words the thread has never used (written as plain rows for an outside writer)
 - expanding any spelling yields the sheet's exact bytes, before and after any respelling
 - after each sleep pass no pair of symbols appears twice and no label has fewer than two uses
-- the round trip runs only on owner text, heard speech, mail and texts, each on its own edit costs; tool output and agent words are indexed exactly as written
+- the round trip runs only on owner text typed on the phone, heard speech and texts (and the mail rows landed before, G306), each on its own edit costs fitted from that source alone; owner text that came through the door, tool output and agent words are indexed exactly as written (G300)
 - a real word new to the thread is never recorded as a near-match of a familiar word; a familiar word carrying one of grammar.Endings is that word, not a new one, and is recorded as it plus the ending
 - a near-match becomes its own label only when the other writer uses it word for word
 - rendered text is never altered by near-matches, slot classes or stand-ins
@@ -68,6 +68,10 @@ fixtures: `tests/grammar/` (TP-03A worked examples: A = "copy the prod config", 
   kill_test: tests/grammar/grammar_test.go TestFirstSightingHoldsItsLabel
   negative_check: seen red (2026-12-02, local amd64, wf/r6-lamp, holders' fragment filter short-circuited to true) — grammar_test.go:199: labels ["north " "gate "] first seen in turn 1 formed; "bring the long ladder", in the same turn but holding none of their text, gained ["long ladder"] (formed since over its words: ["long ladder"])
   status: killed
+- D10: owner text that came through the door runs the round trip, or is fitted into the phone's typing costs, so Claude's spelling moves the owner's own (G300)
+  kill_test: tests/grammar/device_test.go TestDoorTextSkipsTheRoundTrip
+  negative_check: seen red (2026-12-13, local go test in a copy of the tree at 8a99215, typed := true, so door text runs the round trip) — device_test.go:46 (as merged): the door's words ran the round trip: 1 near-matches of confg
+  status: killed
 
 ## clauses
 - [BINDING] origin: derived — a number written in words and the same number in digits are one symbol for matching; what is rendered stays as written (ledger: L0002) (kill_test: tests/grammar/grammar_test.go TestNumberForms)
@@ -77,6 +81,8 @@ fixtures: `tests/grammar/` (TP-03A worked examples: A = "copy the prod config", 
 - [BINDING] origin: derived — Index respells only the fragments of a first sighting's turn whose text holds a label first seen there (a fragment without a label's text cannot hold it): each such fragment holds the labels first seen there, and a fragment of that turn holding none of their text gains nothing, not even a label formed elsewhere since over its own words (G187) (kill_test: tests/grammar/grammar_test.go TestFirstSightingHoldsItsLabel)
 - [ADVISORY] origin: derived — the cost the filter keeps: 40 turns restating lines of one 2,000-line reading, Index median 6.8 ms, largest 60.7, against 510 and 670 ms respelling every fragment (wf/r5-cover, local amd64); TP-T17 drew the same counts to the call
 - [BINDING] origin: derived — a stand-in row is requested (empty proposals, no time) for each word the round trip leaves new to the thread (NewWords: the same match the round trip makes, nothing recorded) and for each word of an open loop; it is written once, as a JSON list with the writer's time, and never changes; the grammar reads rows and calls no model (kill_test: tests/grammar/standin_test.go TestStandInWrittenOnce, TestNewWords)
+- [BINDING] origin: derived — an owner's message from the door is indexed as written: no round trip, no near-match record, no sample in the typing-cost fit; a phone's message runs the round trip as before (G300) (D10) (kill_test: tests/grammar/device_test.go TestDoorTextSkipsTheRoundTrip)
 
 ## open gaps
 - G001 — default parameters are conventions awaiting refit
+- G300 — phone-only fits

@@ -7,15 +7,13 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
 
-	"plebian/server/browser"
-	"plebian/server/config"
-	"plebian/server/feeds"
 	"plebian/server/loop"
 	"plebian/server/store"
 	"plebian/server/tools"
@@ -57,20 +55,13 @@ func TestNoMemoryTools(t *testing.T) {
 	defer page.Close()
 	k := kit.New(t, "anthropic", model.Script{Steps: []*model.Step{say("Noted.")}})
 	k.Say("the gravel comes Wednesday") // a store with memory in it
-	sec := t.TempDir()
-	secrets := &config.Secrets{Path: filepath.Join(sec, "secrets.json")}
-	mail := &feeds.Mail{L: &feeds.Lander{S: k.S, Clock: k.Clock}, Secrets: secrets}
-	box := &browser.Box{Chrome: "/nonexistent", Node: "/nonexistent", MCPCli: "/nonexistent", Profile: sec}
-	all := append(loop.CoreTools(k.S, nil, nil),
-		tools.Fetch{HTTP: page.Client()}, tools.Search{HTTP: page.Client(), URL: func() string { return page.URL + "/?q=" }},
-		feeds.SendTool{M: mail, Clock: k.Clock}, feeds.TextTool{T: &feeds.Texts{L: mail.L, Link: &feeds.Messages{Secrets: secrets}}},
-		browser.Browse{B: box}, browser.Send{B: box})
+	// search reads its default page: every request goes to the local page instead.
+	local := &http.Client{Transport: toPage{page.URL}}
+	all := append(loop.CoreTools(k.S, nil), tools.Fetch{HTTP: local}, tools.Search{HTTP: local})
 	inputs := map[string]string{
 		"ask": `{"question":"When does the gravel come?"}`, "keep": `{"words":"the gravel comes Wednesday"}`,
 		"lookup": `{"words":"gravel"}`, "entry": `{"lines":[{"text":"Gravel Wednesday."}]}`,
 		"fetch": `{"url":"` + page.URL + `"}`, "search": `{"query":"gravel"}`,
-		"mail_send": `{"to":"a@example.com","body":"x"}`, "text_send": `{"conversation_id":"c","text":"x"}`,
-		"browse": `{"task":"x"}`, "browser_send": `{"held":1}`,
 	}
 	before := memoryHash(t, k.S)
 	for _, tl := range all {
@@ -84,6 +75,16 @@ func TestNoMemoryTools(t *testing.T) {
 			t.Fatalf("tool %s wrote a memory table", name)
 		}
 	}
+}
+
+// toPage sends every request to one local server, whatever host it names.
+type toPage struct{ url string }
+
+func (p toPage) RoundTrip(r *http.Request) (*http.Response, error) {
+	u, _ := url.Parse(p.url)
+	r = r.Clone(r.Context())
+	r.URL.Scheme, r.URL.Host, r.Host = u.Scheme, u.Host, u.Host
+	return http.DefaultTransport.RoundTrip(r)
 }
 
 // TP-T10: no slot class is read when charging outcomes or closing loops: the code that
@@ -102,7 +103,7 @@ func TestClassesNeverTouchTrust(t *testing.T) {
 	run := func(fill bool) string {
 		sent := &sends{}
 		in := `{"to":"x@example.com","body":"y"}`
-		k := kit.New(t, "anthropic", model.Script{Steps: []*model.Step{call("mail_send", in), say("Drafted.")}}, sent)
+		k := kit.New(t, "anthropic", model.Script{Steps: []*model.Step{call("post", in), say("Drafted.")}}, sent)
 		if fill {
 			for i := 0; i < 50; i++ {
 				k.S.DB.Exec(`INSERT INTO classes(members) VALUES(?)`, strings.Repeat(fmt.Sprint(i), 3))
@@ -110,7 +111,7 @@ func TestClassesNeverTouchTrust(t *testing.T) {
 			}
 		}
 		k.Say("draft a note to x")
-		k.Model.SetScript(model.Script{Steps: []*model.Step{call("mail_send", in), say("Sent.")}})
+		k.Model.SetScript(model.Script{Steps: []*model.Step{call("post", in), say("Sent.")}})
 		k.Say("yes, send it")
 		var trust, outcomes string
 		k.S.DB.QueryRow(`SELECT COALESCE(group_concat(fragment||':'||a||':'||b, ','),'') FROM (SELECT * FROM trust ORDER BY fragment)`).Scan(&trust)

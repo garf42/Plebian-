@@ -4,20 +4,15 @@ import (
 	"context"
 	"fmt"
 	"math"
-	"net/http"
-	"net/http/httptest"
 	"testing"
-	"time"
 
 	"modernc.org/sqlite"
 
 	"plebian/server/feeds"
 	"plebian/server/store"
-	fmail "plebian/tests/fixtures/mail"
 )
 
-// A day's mail and a year's, as tests/probes/imap sizes an inbox (tests/store's sizes):
-// 122 messages a day (Radicati Group, Email Statistics Report 2015-2019), 365 days.
+// A day's messages and a year's, as tests/store sizes a store: 122 messages a day (Radicati Group, Email Statistics Report 2015-2019), 365 days.
 const perDay, year = 122, 365 * 122
 
 // pagesRead is how many pages SQLite has fetched on the store's one connection (its
@@ -95,102 +90,31 @@ func flat(t *testing.T, what string, onSmall, onLarge, walked float64) {
 type pairedLink struct{ feeds.Link }
 
 func (pairedLink) Paired(context.Context) (bool, error) { return true, nil }
+func (pairedLink) State() (string, string)              { return "", "" }
 
-// past is a calendar whose one entry came and went: the restart read finds it and
-// nothing comes due.
-const past = "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Plebian//Fixture//EN\r\n" +
-	"BEGIN:VEVENT\r\nUID:gravel-0@fixture\r\nDTSTAMP:20251120T090000Z\r\nDTSTART:20251201T133000Z\r\nDTEND:20251201T143000Z\r\nSUMMARY:Gravel delivery\r\nEND:VEVENT\r\n" +
-	"END:VCALENDAR\r\n"
-
-// D22: the Feeds cards' statuses (each source's last landing) and the calendar's restart
-// read (the newest calendar original) take the same few pages however much each source
+// D22: the texts card's status (its last landing) takes the same few pages however much
 // has landed: the newest tick off heard(source, tick), never a walk or a sort of the
-// source's rows. Each store holds a day's rows or a year's of mail, calendar entries and
-// texts, written as landings leave them.
+// source's rows. Each store holds a day's rows or a year's of mail, calendar entries (landed
+// before those feeds stopped) and texts, written as landings leave them.
 func TestFeedReadsFlat(t *testing.T) {
-	notModified := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusNotModified) }))
-	defer notModified.Close()
-	per := map[int][2]float64{}
+	per := map[int]float64{}
 	var walked float64
 	for _, held := range []int{perDay, year} {
 		e := newEnv(t)
-		sha, err := e.s.Blobs.Put(ctx, []byte(past))
-		if err != nil {
-			t.Fatal(err)
-		}
-		heldRows(t, e.s, held, sha, "mail", "calendar", "text")
+		heldRows(t, e.s, held, "", "mail", "calendar", "text")
 		if held == year {
 			walked = walk(t, e.s)
 		}
-		e.sec.Set("mail", `{"imap":"127.0.0.1:1","smtp":"127.0.0.1:1","user":"owner@example.com"}`)
-		e.sec.Set("calendar", notModified.URL)
-		cal := &feeds.Calendar{L: e.l, Secrets: e.sec, HTTP: notModified.Client(), Usual: hour,
-			Loc: func(context.Context) *time.Location { return time.UTC }}
-		setup := &feeds.Setup{Mail: &feeds.Mail{L: e.l, Secrets: e.sec}, Cal: cal, Texts: &feeds.Texts{L: e.l, Link: pairedLink{}}}
+		setup := &feeds.Setup{Texts: &feeds.Texts{L: e.l, Link: pairedLink{}}}
 		want := fmt.Sprintf("last landing 2025-12-01T00:00:00.%09dZ", held)
 		before := pagesRead(t, e.s)
 		cards := setup.Cards(ctx)
-		cardPages := pagesRead(t, e.s) - before
+		per[held] = pagesRead(t, e.s) - before
 		for _, c := range cards {
 			if c["status"] != want {
 				t.Fatalf("%d rows a source: card %s reads %q; want %q", held, c["id"], c["status"], want)
 			}
 		}
-		before = pagesRead(t, e.s)
-		if err := cal.Tick(ctx, notModified.URL); err != nil {
-			t.Fatal(err)
-		}
-		per[held] = [2]float64{cardPages, pagesRead(t, e.s) - before}
-		var n int
-		e.s.DB.QueryRow(`SELECT COUNT(*) FROM heard WHERE source='calendar'`).Scan(&n)
-		if n != held {
-			t.Fatalf("the restart read landed %d calendar rows over %d", n-held, held)
-		}
 	}
-	for i, what := range []string{"the Feeds cards", "the calendar's restart read"} {
-		flat(t, what, per[perDay][i], per[year][i], walked)
-	}
-}
-
-// D26: a mail landing reads the same few pages however much mail has landed: whether its
-// account already landed the message comes off heard(source, ext) by its key and off
-// heard(sha) by its row, never a walk of the mail rows. Counted from the session's start
-// to the landing, on a store holding a day's mail and one holding a year's; the row is
-// written loose (store.Loose), so the grammar's spelling, flat on its own (tests/store),
-// does not hide a walk of the mail rows in its own pages.
-func TestMailLandingFlat(t *testing.T) {
-	per := map[int]float64{}
-	var walked float64
-	for _, held := range []int{perDay, year} {
-		e := newEnv(t)
-		e.s.SetSpeller(store.Loose{})
-		heldRows(t, e.s, held, "", "mail")
-		if held == year {
-			walked = walk(t, e.s)
-		}
-		m := fmail.New("owner@example.com", "pw")
-		srv, err := m.Start("127.0.0.1:0", "127.0.0.1:0", "127.0.0.1:0", false)
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer srv.Close()
-		if _, err := m.Append("INBOX", []byte(message("Dale <dale@quarry.example>", "Gravel Wednesday", "Fifteen yards.")), time.Date(2026, 12, 1, 14, 0, 0, 0, time.UTC)); err != nil {
-			t.Fatal(err)
-		}
-		landed := make(chan float64, 1)
-		e.l.Land = func(context.Context, int64) { n, _ := pages(e.s); landed <- n }
-		mf := &feeds.Mail{L: e.l, Secrets: e.sec, Usual: hour}
-		runMail(t, mf)
-		before := pagesRead(t, e.s)
-		if err := mf.Connect(ctx, feeds.Account{IMAP: srv.Info["imap"].(string), SMTP: srv.Info["smtp"].(string), User: "owner@example.com", Password: "pw"}); err != nil {
-			t.Fatal(err)
-		}
-		select {
-		case n := <-landed:
-			per[held] = n - before
-		case <-time.After(10 * time.Second):
-			t.Fatal("the message never landed")
-		}
-	}
-	flat(t, "a mail landing", per[perDay], per[year], walked)
+	flat(t, "the texts card", per[perDay], per[year], walked)
 }

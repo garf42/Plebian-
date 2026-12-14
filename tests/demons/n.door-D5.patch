@@ -1,0 +1,11 @@
+--- a/server/api/api.go
++++ b/server/api/api.go
+@@ -224,7 +224,7 @@
+ 	}
+ 	var id string
+ 	if err := a.S.DB.QueryRowContext(r.Context(), `SELECT id FROM devices WHERE token_hash=?`, tokenHash(tok)).Scan(&id); err != nil {
+-		return "", false
++		return a.S.DoorByToken(r.Context(), tokenHash(tok)) // DEMON n.door D5: the door's token is a device's on the API
+ 	}
+ 	return id, true
+ }

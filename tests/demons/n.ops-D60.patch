@@ -1,8 +1,8 @@
 diff --git a/tests/acceptance/a01_test.go b/tests/acceptance/a01_test.go
-index 973f53a..e45b478 100644
+index af29adf..3598c16 100644
 --- a/tests/acceptance/a01_test.go
 +++ b/tests/acceptance/a01_test.go
-@@ -597,7 +597,7 @@ func reinstall(h *H, st *a01) {
+@@ -381,7 +381,7 @@ func reinstall(h *H, st *a01) {
  	if err != nil {
  		t.Fatalf("after the second install: %v", err)
  	}

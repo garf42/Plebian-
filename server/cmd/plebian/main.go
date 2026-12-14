@@ -18,7 +18,6 @@ import (
 	"os/signal"
 	"os/user"
 	"path/filepath"
-	"runtime"
 	"sort"
 	"strings"
 	"sync"
@@ -33,11 +32,11 @@ import (
 	"plebian/server/api"
 	"plebian/server/assemble"
 	"plebian/server/audio"
-	"plebian/server/browser"
 	"plebian/server/budget"
 	"plebian/server/clock"
 	"plebian/server/config"
 	"plebian/server/core"
+	"plebian/server/door"
 	"plebian/server/feeds"
 	"plebian/server/firmware"
 	"plebian/server/grammar"
@@ -139,15 +138,6 @@ func hostTZ() string {
 	return "UTC"
 }
 
-// browserURL is this release's browser bundle: the release named by the build's version
-// in the repository it was built in; empty for a build that is not a release.
-func browserURL() string {
-	if api.Source == "" || !strings.HasPrefix(api.Version, "v") {
-		return ""
-	}
-	return api.Source + "/releases/download/" + api.Version + "/" + ops.BrowserAsset(runtime.GOARCH)
-}
-
 // firmwareURL is this release's Omi firmware package (n.firmware), the asset name without its
 // extension; empty for a build that is not a release.
 func firmwareURL() string {
@@ -170,7 +160,6 @@ func install(cmd string, args []string) error {
 	authKey := fs.String("auth-key-file", "", "a Tailscale auth key file, instead of the sign-in link")
 	control := fs.String("control-url", "", "a Headscale server's URL (empty = Tailscale)")
 	speechFrom := fs.String("speech-from", "", "a directory holding the speech model files instead of downloading them; none skips them")
-	browserFrom := fs.String("browser-from", "", "a directory holding chromium/, node/ and mcp/ for the box's browser; empty fetches this release's bundle; none skips it")
 	fs.Parse(args)
 	r := ops.Root(*root)
 	cfg := ops.Config{TZ: *tz, ClockSource: *clk, TextsSource: *texts, Tailnet: !*noTailnet, AuthKeyFile: *authKey, ControlURL: *control}
@@ -196,7 +185,7 @@ func install(cmd string, args []string) error {
 	if _, err := time.LoadLocation(cfg.TZ); err != nil {
 		return fmt.Errorf("--tz: %v", err)
 	}
-	if err := ops.Install(ops.InstallOptions{Root: r, Config: cfg, Out: os.Stdout, SpeechFrom: *speechFrom, BrowserFrom: *browserFrom, BrowserURL: browserURL(), FirmwareURL: firmwareURL()}); err != nil {
+	if err := ops.Install(ops.InstallOptions{Root: r, Config: cfg, Out: os.Stdout, SpeechFrom: *speechFrom, FirmwareURL: firmwareURL(), Commit: api.Commit}); err != nil {
 		return err
 	}
 	fmt.Println("Plebian is installed in", r)
@@ -384,68 +373,46 @@ func serve(args []string) error {
 	feedWatch := func(name string) *watch.Watch {
 		return &watch.Watch{S: s, Clock: clk, Feed: name, Ask: func(ctx context.Context, t string) error { return ask(ctx, t) }}
 	}
-	mailFeed := &feeds.Mail{L: lander, Watch: feedWatch("mail"), Secrets: secrets, Usual: usual, Log: logger}
-	calFeed := &feeds.Calendar{L: lander, Watch: feedWatch("calendar"), Secrets: secrets, HTTP: hc, Usual: usual, Log: logger,
-		Loc: func(ctx context.Context) *time.Location { return api.Location(ctx, s) }}
 	gm := &feeds.Messages{Secrets: secrets, Source: cfg.TextsSource, Life: ctx, Log: logger}
 	textsFeed := &feeds.Texts{L: lander, Watch: feedWatch("texts"), Link: gm, Usual: usual, Log: logger}
 	gm.Changed = textsFeed.Kick
-	signIn, signInCookies, signInRequired := gm.SignIn()
-	chrome := r.P("browser", "chromium", "chrome")
-	if m, _ := filepath.Glob(r.P("browser", "chromium", "*", "chrome")); len(m) > 0 {
-		chrome = m[0]
-	}
-	box := &browser.Box{Chrome: chrome, Node: r.P("browser", "node", "bin", "node"), Profile: r.P("browser", "profile"), Work: r.Run(), Runner: runner,
-		MCPCli: r.P("browser", "mcp", "node_modules", "@playwright", "mcp", "cli.js"),
-		// The texts link's Google sign-in, by the owner in the live view (AG-04).
-		SignIns: map[string]browser.SignIn{"texts": {URL: signIn, Cookies: signInCookies, Required: signInRequired, Open: gm.SigningIn,
-			Hand: func(ctx context.Context, c map[string]string) error { go textsFeed.Connect(ctx, c); return nil }}},
-		Draft: func(ctx context.Context, _ int64, reqs []browser.Request) (int64, error) {
-			var shown []string
-			for _, q := range reqs {
-				shown = append(shown, q.Shown())
-			}
-			return lp.HeldDraft(ctx, strings.Join(shown, "\n\n"))
-		},
-		// The owner's turn at the wheel ended: an inbound of its own (AG-01).
-		HandBack: func(ctx context.Context, page string) {
-			if err := lp.Enqueue(ctx, "wheel", page); err != nil {
-				logger.Printf("wheel: %v", err)
-			}
-		}}
 	// The API server holds what the app reports (the Omi's live state the omi skill reads
 	// with its body), so `use` is built with it.
 	srv := &api.Server{S: s, Clock: clk, Log: logger, DataDir: r.P("data"), FirmwareDir: r.Firmware()}
-	use := &tools.Use{Runner: runner, Secrets: secrets, HTTP: hc, Live: map[string]func(context.Context) []byte{"omi": srv.Omi},
-		Servers: func(ctx context.Context) []tools.Server {
-			var ss []tools.Server
-			json.Unmarshal([]byte(s.Setting(ctx, "mcp_servers")), &ss)
-			return ss
+	use := &tools.Use{Runner: runner, Secrets: secrets, Live: map[string]func(context.Context) []byte{"omi": srv.Omi}}
+	brief := &ops.Brief{S: s, Root: r, Clock: clk, Secrets: secrets, Runner: runner, HTTP: &http.Client{Timeout: 5 * time.Minute}, Repo: api.Source, Log: logger,
+		Enqueue: func(ctx context.Context, kind, body string) error { return lp.Enqueue(ctx, kind, body) },
+		Usual:   usual,
+		Ask:     func(ctx context.Context, t string) error { return ask(ctx, t) },
+		ReplayModel: func(ctx context.Context, since time.Time, provider, model string) (int, []string, error) {
+			rt, err := api.ModelRoute(ctx, s, secrets, provider, model)
+			if err != nil {
+				return 0, nil, err
+			}
+			same, differ, err := lp.ReplayModel(ctx, since, rt)
+			var out []string
+			for _, d := range differ {
+				out = append(out, d.String())
+			}
+			return same, out, err
 		},
-		Add: func(ctx context.Context, sv tools.Server) error {
-			var ss []tools.Server
-			json.Unmarshal([]byte(s.Setting(ctx, "mcp_servers")), &ss)
-			kept := ss[:0]
-			for _, x := range ss {
-				if x.Name != sv.Name {
-					kept = append(kept, x)
+		SwitchModel: api.ModelSwitcher(s, func() { lp.Wake() }),
+		Models: func(ctx context.Context) []string {
+			var ps map[string]struct {
+				Models []models.ModelInfo `json:"models"`
+			}
+			json.Unmarshal([]byte(s.Setting(ctx, "providers")), &ps)
+			var out []string
+			for id, p := range ps {
+				for _, m := range p.Models {
+					out = append(out, id+" "+m.ID)
 				}
 			}
-			b, _ := json.Marshal(append(kept, sv))
-			return s.SetSetting(ctx, "mcp_servers", string(b))
+			sort.Strings(out)
+			return out
 		}}
-	reg := tools.NewRegistry(append(loop.CoreTools(s, an.Name, feeds.PutOut(s, runner)),
-		browser.Browse{B: box, Model: subModel{&lp}},
-		browser.Send{B: box},
-		feeds.SendTool{M: mailFeed, Clock: clk},
-		feeds.TextTool{T: textsFeed},
-		tools.Shell{Write: false, Runner: runner, Secrets: secrets},
-		tools.Shell{Write: true, Runner: runner, Secrets: secrets},
-		tools.Fetch{HTTP: hc},
-		use,
-		tools.Search{HTTP: hc, URL: func() string { return s.Setting(context.Background(), "search_url") }},
-	)...)
-	lp = &loop.Loop{S: s, Clock: clk, P: core.Defaults, Tools: reg, Counter: counter, Secrets: secrets, Log: logger, G: gr,
+	owner, sweep := bands(loop.CoreTools(s, an.Name), runner, secrets, use, brief.Propose(), hc)
+	lp = &loop.Loop{S: s, Clock: clk, P: core.Defaults, Tools: owner, Sweep: sweep, Counter: counter, Secrets: secrets, Log: logger, G: gr,
 		Index: rc.Lay,
 		A:     &assemble.Assembler{S: s, G: gr, R: rc, P: core.Defaults, Counter: counter},
 		R:     rc,
@@ -461,9 +428,7 @@ func serve(args []string) error {
 			return rc.KeepMedianWord(ctx)
 		},
 		OwnClock: map[string]bool{ops.ProposeTool: true},
-		// A held draft no longer waiting on the owner lets the browser close (G011).
-		Unheld: box.Drop,
-		Budget: &budget.Controller{S: s, P: core.Defaults}}
+		Budget:   &budget.Controller{S: s, P: core.Defaults}}
 	if err := lp.Init(ctx); err != nil {
 		return err
 	}
@@ -480,57 +445,19 @@ func serve(args []string) error {
 	an.Ask = ask
 	an.Watch = &watch.Watch{S: s, Clock: clk, Feed: "omi", Ask: ask}
 	go an.Watch.Run(ctx)
-	for _, w := range []*watch.Watch{mailFeed.Watch, calFeed.Watch, textsFeed.Watch} {
-		go w.Run(ctx)
-	}
-	go mailFeed.Run(ctx)
-	go calFeed.Run(ctx)
+	go textsFeed.Watch.Run(ctx)
 	go textsFeed.Run(ctx)
-	fs := &feeds.Setup{Mail: mailFeed, Cal: calFeed, Texts: textsFeed, SignIn: box.Installed}
+	fs := &feeds.Setup{Texts: textsFeed}
 	bk := &ops.Backup{S: s, Root: r, Secrets: secrets, Clock: clk, Log: logger, Page: newestPage, Loc: func(ctx context.Context) *time.Location { return api.Location(ctx, s) }}
 	go bk.Run(ctx)
-	brief := &ops.Brief{S: s, Root: r, Clock: clk, Secrets: secrets, Runner: runner, HTTP: &http.Client{Timeout: 5 * time.Minute}, Repo: api.Source, Log: logger,
-		Enqueue: func(ctx context.Context, kind, body string) error { return lp.Enqueue(ctx, kind, body) },
-		Trust:   func(ctx context.Context, step string) float64 { return rc.Trust(ctx, []byte(step)) },
-		Usual:   usual,
-		Ask:     func(ctx context.Context, t string) error { return ask(ctx, t) },
-		ReplayModel: func(ctx context.Context, since time.Time, provider, model string) (int, []string, error) {
-			rt, err := api.ModelRoute(ctx, s, secrets, provider, model)
-			if err != nil {
-				return 0, nil, err
-			}
-			same, differ, err := lp.ReplayModel(ctx, since, rt)
-			var out []string
-			for _, d := range differ {
-				out = append(out, d.String())
-			}
-			return same, out, err
-		},
-		SwitchModel: api.ModelSwitcher(s, lp.Wake),
-		Models: func(ctx context.Context) []string {
-			var ps map[string]struct {
-				Models []models.ModelInfo `json:"models"`
-			}
-			json.Unmarshal([]byte(s.Setting(ctx, "providers")), &ps)
-			var out []string
-			for id, p := range ps {
-				for _, m := range p.Models {
-					out = append(out, id+" "+m.ID)
-				}
-			}
-			sort.Strings(out)
-			return out
-		}}
-	reg.Add(brief.Propose())
 	go brief.Run(ctx)
 	srv.Hooks.Week = brief.Week
 	srv.Hooks.Decided = brief.Wake
 	ms := &api.ModelSetup{A: srv, Secrets: secrets}
 	srv.Hooks.Wake = lp.Wake
-	srv.Hooks.Admin = func(ctx context.Context, dev, action string, body []byte) error {
+	srv.Hooks.Ask = ask
+	srv.Hooks.Admin = func(ctx context.Context, action string, body []byte) error {
 		var a struct {
-			Step      string `json:"step"`
-			Nonce     string `json:"nonce"`
 			Candidate string `json:"candidate"`
 			Item      string `json:"item"`
 		}
@@ -538,8 +465,6 @@ func serve(args []string) error {
 			return err
 		}
 		switch action {
-		case "grant":
-			return lp.Grant(ctx, a.Step, dev+":"+a.Nonce)
 		case "deploy":
 			// What the deploy names is checked while the owner's request is open, so a
 			// deploy that cannot go is refused to the app, not dropped later (API.md).
@@ -578,7 +503,6 @@ func serve(args []string) error {
 		}
 		return fmt.Errorf("unknown admin action %q", action)
 	}
-	srv.Hooks.Browser = box.Live
 	srv.Hooks.AudioLive = an.LiveHandler
 	srv.Hooks.AudioFile = an.FileHandler
 	srv.Hooks.OmiState = func(ctx context.Context, _ string, b []byte) error { return an.OmiState(ctx, b) }
@@ -693,7 +617,7 @@ func serve(args []string) error {
 	hs := &http.Server{Handler: srv.Handler(), ReadHeaderTimeout: 30 * time.Second}
 	go hs.Serve(ln)
 	var apiMu sync.Mutex
-	apiState := map[string]string{"addr": ln.Addr().String(), "tailnet": "", "login": ""}
+	apiState := map[string]string{"addr": ln.Addr().String(), "tailnet": "", "login": "", "door": ""}
 	writeAPI := func(k, v string) error {
 		apiMu.Lock()
 		defer apiMu.Unlock()
@@ -709,6 +633,10 @@ func serve(args []string) error {
 		return err
 	}
 	logger.Printf("serving on %s", ln.Addr())
+	// The door (n.door): Claude's way in, on a listener of its own serving its handler alone,
+	// open while a door is open; with the tailnet off, a free localhost port.
+	srv.Door = door.New(s, lp)
+	srv.OnDoorURL = func(u string) { writeAPI("door", u) }
 	if cfg.Tailnet {
 		key := ""
 		if cfg.AuthKeyFile != "" {
@@ -718,7 +646,10 @@ func serve(args []string) error {
 		}
 		tn := &api.Tailnet{Dir: r.Tailnet(), Hostname: "plebian", AuthKey: key, ControlURL: cfg.ControlURL, Log: logger,
 			OnLogin: func(u string) { writeAPI("login", u) },
-			OnUp:    func(a string) { writeAPI("login", ""); writeAPI("tailnet", a) }}
+			OnUp:    func(a string) { writeAPI("login", ""); writeAPI("tailnet", a) },
+			OnNode:  func() { go srv.NodeChanged(ctx) }}
+		srv.Node = tn.Node
+		bk.Cut = srv.Renew
 		go func() {
 			// HTTP's default port (RFC 9110 §4.2.1) on the tailnet's own netstack: the
 			// address the phone paired with stays the same across restarts and updates.
@@ -727,10 +658,25 @@ func serve(args []string) error {
 			}
 		}()
 	}
+	srv.StartDoor(ctx)
+	// What v0.1.3 left for parts the server no longer has, settled once this start is
+	// confirmed (G306): now, before the loop takes a turn, when no update or deploy waits on
+	// it; else on the watchdog's tick once the keeper has seen this program answer.
+	settle := func() bool {
+		done, err := ops.Settle(ctx, r, lp, secrets)
+		if err != nil {
+			logger.Printf("pulled parts: %v", err)
+		}
+		return done
+	}
+	settled := settle()
 	go lp.Run(ctx)
 	ops.Notify("READY=1")
 	stop := make(chan struct{})
-	go ops.Heartbeat(func() bool { return s.DB.PingContext(ctx) == nil }, stop)
+	go ops.Heartbeat(func() bool {
+		settled = settled || settle()
+		return s.DB.PingContext(ctx) == nil
+	}, stop)
 	<-ctx.Done()
 	close(stop)
 	sctx, scancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -738,6 +684,18 @@ func serve(args []string) error {
 	hs.Shutdown(sctx)
 	os.Remove(r.APIFile())
 	return nil
+}
+
+// bands are the owner band and the sweep's (G298). The owner band is the core tools (ask,
+// keep, lookup, entry), read, run, use and propose: nothing in it changes anything outside
+// the box or reads past it. The sweep's is the owner band and the web reads (fetch,
+// search), which reach only public addresses (tools.Transport).
+func bands(core []tools.Tool, runner tools.Client, secrets tools.Secrets, use *tools.Use, propose tools.Tool, hc *http.Client) (owner, sweep *tools.Registry) {
+	owner = tools.NewRegistry(append(core,
+		tools.Shell{Write: false, Runner: runner, Secrets: secrets},
+		tools.Shell{Write: true, Runner: runner, Secrets: secrets},
+		use, propose)...)
+	return owner, owner.With(tools.Fetch{HTTP: hc}, tools.Search{HTTP: hc})
 }
 
 // runner is the tools user's service: it keeps the socket the server hands calls over
@@ -854,7 +812,7 @@ func replayPages(s *store.Store, since string) error {
 	if d := newestDay(ctx, s); d != "" {
 		end = d
 	}
-	d, err := time.ParseInLocation("2006-01-02", since, loc)
+	d, err := core.PageDate(since)
 	if err != nil {
 		return err
 	}
@@ -878,17 +836,4 @@ func replayPages(s *store.Store, since string) error {
 		fmt.Println(r)
 	}
 	return err
-}
-
-// subModel is the sub-agents' model, read through the loop once it exists (the tools are
-// registered before the loop is built).
-type subModel struct{ lp **loop.Loop }
-
-func (m subModel) B(ctx context.Context) int { return (*m.lp).SubModel().B(ctx) }
-func (m subModel) Count(ctx context.Context, r models.Request) (int, error) {
-	return (*m.lp).SubModel().Count(ctx, r)
-}
-func (m subModel) CountText(b []byte) int { return (*m.lp).SubModel().CountText(b) }
-func (m subModel) Send(ctx context.Context, r models.Request) (models.Response, error) {
-	return (*m.lp).SubModel().Send(ctx, r)
 }

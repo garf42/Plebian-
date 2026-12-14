@@ -1,26 +1,30 @@
 // One day on the real server, lived through the app: paired from the server's own link,
-// the model connected, mail and a calendar entry landing, the Omi talking in two voices
-// with a double-tap and syncing what it heard out of range, owner messages (answering a
-// question and an entry line by quoting them), the agent asking, keeping an order,
-// proposing, drafting mail twice and writing the entry, a tap made in the app with its
-// note, and a candidate whose pages differ approved into one ready to deploy. Then every
-// projection the app reads, as the server answers it.
+// the model connected, the Omi talking in two voices with a double-tap and syncing what
+// it heard out of range, owner messages (answering a question and an entry line by
+// quoting them), the agent asking, keeping an order, proposing, drafting a local change
+// with the heard rows it looked up in view and writing the entry, a tap made in the app
+// with its note, a candidate whose pages differ approved into one ready to deploy, and the
+// door opened from the phone with a message through it.
+// Then every projection the app reads, as the server answers it.
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:plebian/api.dart';
+import 'package:plebian/device/omi_protocol.dart';
 import 'package:plebian/main.dart';
 import 'package:plebian/model.dart';
 import 'package:plebian/services.dart';
-import 'package:plebian/ui/common.dart';
 import 'package:plebian/ui/journal.dart';
 import 'package:plebian/ui/shell.dart';
 
 import 'fake_server.dart' show OmiControl;
 import 'fakes.dart';
 import 'fixtures.dart' show sha256Hex;
+import 'mem_smp.dart';
+import 'mem_transport.dart';
 import 'real_server.dart';
 import 'screens.dart';
 
@@ -28,8 +32,7 @@ import 'screens.dart';
 /// that closes it. The drivers check each is still refused, so the day the server
 /// answers, its entry goes and the call is checked like every other.
 const pending = {
-  'POST /v1/setup/texts': 'the texts sign-in hand-over: the Texts card posts {} (API.md), and the server takes the Google cookies only '
-      'in the body until the live view hands them over (G027)',
+  'POST /v1/setup/texts': 'the texts hand-over: posted {}, the server takes the Google cookies only in the body (G027)',
 };
 
 /// Polls [test] until it holds or [within] passes.
@@ -83,12 +86,6 @@ Future<Lived> pairAndBoot(RealServer s) async {
   return l;
 }
 
-const _dale = 'From: Dale <dale@quarry.example>\r\nTo: owner@example.com\r\nSubject: Culvert pipe\r\nMessage-ID: <culvert-1@quarry.example>\r\n'
-    'Date: Sun, 15 Nov 2026 14:00:00 +0000\r\n\r\nThe twenty foot culvert pipe is three forty.\r\n';
-
-Map<String, Object?> _mail(String body) =>
-    {'name': 'mail_send', 'input': {'to': 'dale@quarry.example', 'subject': 'Culvert pipe', 'body': body}};
-
 /// The agent's side of the day, as the fixture model answers: each owner message by its
 /// words, everything else (landings, tool results) with a plain reply.
 Map<String, Object?> _script({String? tap, String? speaker}) => {
@@ -109,7 +106,17 @@ Map<String, Object?> _script({String? tap, String? speaker}) => {
               {'name': 'keep', 'input': {'words': 'hold them till monday'}},
               {'name': 'propose', 'input': {'lane': 'ideas', 'text': 'Search could suggest the taps near a day you open.'}},
               {'name': 'propose', 'input': {'lane': 'security', 'text': 'Tailscale has a security patch out.'}},
-              _mail('Twenty foot, please.'),
+              {'name': 'lookup', 'input': {'source': 'talk'}},
+            ],
+          },
+        },
+        {
+          // The heard rows the lookup found are in view: a local change is drafted, not run
+          // (the draft rule).
+          'match': r'(?m)^rows: [1-9]',
+          'reply': {
+            'tool_calls': [
+              {'name': 'run', 'input': {'command': 'echo "culvert pipe: twenty foot, fifty" >> orders.txt'}},
             ],
           },
         },
@@ -126,7 +133,6 @@ Map<String, Object?> _script({String? tap, String? speaker}) => {
                   ],
                 },
               },
-              _mail('Twenty foot, please, by Wednesday.'),
             ],
           },
         },
@@ -184,20 +190,6 @@ Future<Lived> liveTheDay(RealServer s) async {
   final listed = (model['models'] as List).cast<Json>();
   await api.send('POST', '/v1/setup/model/select', json: {'provider_id': model['provider_id'], 'model': listed.first['id'], 'role': 'main'});
 
-  // Mail and a calendar entry land as heard rows.
-  final now = await s.now();
-  await s.control('mail', '/control/append', {'raw': _dale, 'internal_date': now.subtract(const Duration(minutes: 40)).toIso8601String()});
-  final mail = s.fixture('mail');
-  await api.send('POST', '/v1/setup/mail', json: {'imap': mail['imap'], 'smtp': mail['smtp'], 'user': mail['user'], 'password': mail['password']});
-  String ics(DateTime t) => '${t.toUtc().toIso8601String().replaceAll(RegExp(r'[-:]'), '').split('.').first}Z';
-  await s.control(
-      'ical',
-      '/control/body',
-      'BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Plebian//Seam//EN\r\nBEGIN:VEVENT\r\nUID:gravel-1@seam\r\nDTSTAMP:20261120T090000Z\r\n'
-          'DTSTART:${ics(now.add(const Duration(minutes: 30)))}\r\nDTEND:${ics(now.add(const Duration(minutes: 90)))}\r\nSUMMARY:Gravel delivery\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n',
-      'text/calendar');
-  await api.send('POST', '/v1/setup/calendar', json: {'url': '${s.at('ical', '/calendar.ics')}'});
-
   // Backups to a second disk; updates without a token (no repository to reach).
   await api.send('POST', '/v1/setup/backups', json: {'second_disk': Directory.systemTemp.createTempSync('plebian-disk').path, 'offsite': ''});
   await api.send('POST', '/v1/setup/updates', json: {'github_token': '', 'mechanic': ''});
@@ -253,7 +245,7 @@ Future<Lived> liveTheDay(RealServer s) async {
 
   // The owner's word, and the agent's turn on it.
   await say(l, 'hold them till monday');
-  expect(await until(() => m.thread.any((e) => e['type'] == 'draft'), within: const Duration(seconds: 90)), isTrue, reason: 'the agent drafted a mail:\n${s.log}');
+  expect(await until(() => m.thread.any((e) => e['type'] == 'draft'), within: const Duration(seconds: 90)), isTrue, reason: 'the agent drafted a step with heard rows in view:\n${s.log}');
   final q = m.thread.lastWhere((e) => e['type'] == 'question');
   final talkRow = (await heard()).firstWhere((r) => r['source'] == 'talk');
   await s.control('model', '/control/script',
@@ -279,9 +271,49 @@ Future<Lived> liveTheDay(RealServer s) async {
   await signed(api, l.signer, '/v1/admin/approve', {'item': d['id']});
   expect(await until(() async => _brief(await _week(l)).any((b) => b['state'] == 'ready')), isTrue, reason: 'approved, the candidate is ready to deploy');
   await signed(api, l.signer, '/v1/admin/skip', {'item': _brief(await _week(l)).firstWhere((b) => b['lane'] == 'security')['id']});
-  expect(_brief(await _week(l)).any((b) => b['lane'] == 'standing' && b['state'] == 'offered'), isTrue, reason: 'a step drafted twice is offered standing');
+
+  // The door (PL-10): opened by the phone's signed act, then a message through it as Claude's
+  // connector sends one; the exchange stands in the thread with `via: "door"`. Left open, so
+  // its card lists the URL.
+  final door = await signed(api, l.signer, '/v1/admin/door', {'door': 'open'}) as Json;
+  final result = await callDoor('${door['url']}', '${door['token']}', 'what did dale quote for the culvert pipe');
+  expect(result['isError'], isNot(true), reason: 'the door answered: $result\n${s.log}');
+  expect(
+      await until(() => m.thread.any((e) => e['type'] == 'message' && e['from'] == 'agent' && e['via'] == 'door'), within: const Duration(seconds: 90)),
+      isTrue,
+      reason: 'the exchange through the door is in the thread, marked as come through it:\n${s.log}');
   await until(() => l.m.link.outbox.items.isEmpty);
   return l;
+}
+
+/// One call of the door's one tool as Claude's custom connector makes it: an MCP `tools/call`
+/// over streamable HTTP, the token as its bearer; the tool's result. A stateless server
+/// takes the call without an initialize (go-sdk v1.8.0 serveStateless).
+Future<Json> callDoor(String url, String token, String text) async {
+  final c = HttpClient();
+  try {
+    final req = await c.postUrl(Uri.parse(url));
+    req.headers
+      ..set('Authorization', 'Bearer $token')
+      ..set('Content-Type', 'application/json')
+      ..set('Accept', 'application/json, text/event-stream');
+    req.write(jsonEncode({
+      'jsonrpc': '2.0', 'id': 1, 'method': 'tools/call',
+      'params': {'name': 'message', 'arguments': {'text': text}},
+    }));
+    final res = await req.close();
+    final body = await res.transform(utf8.decoder).join();
+    expect(res.statusCode, 200, reason: body);
+    // One JSON body, or an event stream whose data lines carry the messages.
+    final messages = res.headers.contentType?.mimeType == 'text/event-stream'
+        ? [for (final line in LineSplitter.split(body)) if (line.startsWith('data:')) line.substring(5).trim()]
+        : [body];
+    final answer = messages.map(jsonDecode).whereType<Json>().lastWhere((x) => x['id'] == 1);
+    expect(answer['result'], isA<Json>(), reason: '$answer');
+    return answer['result'] as Json;
+  } finally {
+    c.close();
+  }
 }
 
 /// Reads every projection the app reads, keyed as FakeApi routes are.
@@ -297,15 +329,17 @@ Future<void> readAll(Lived l) async {
     r['GET /v1/taps/${t['id']}'] = await l.get('/v1/taps/${t['id']}');
   }
   r['GET /v1/search'] = await l.get('/v1/search', {'q': 'culvert'});
+  // The release's Omi firmware package, answered to the bootloader the day's Omi serves.
+  r['GET /v1/firmware'] = await l.get('/v1/firmware', {'bootloader': l.m.link.omi!.bootloader!});
 }
 
 String pretty(Object? v) => const JsonEncoder.withIndent('  ').convert(v);
 
-/// The app's screens over the day's real answers: the day, its heard page and the mail
-/// draft's full view by their real ids, and the Omi page with the server's own omi event.
+/// The app's screens over the day's real answers: the day and its heard page by their
+/// real ids, the Omi page with the server's own omi event, and its firmware card with the
+/// server's own package.
 Map<String, Screen> realScreens(Lived l) {
   final date = ((l.routes['GET /v1/days'] as Json)['days'] as List).cast<Json>().first['date'] as String;
-  final draft = l.m.thread.firstWhere((e) => e['type'] == 'draft');
   final omi = l.events.lastWhere((e) => e['type'] == 'omi');
   return {
     ...screens,
@@ -315,8 +349,27 @@ Map<String, Screen> realScreens(Lived l) {
         ..on(omi)
         ..setTab(3)
     ),
+    // A linked Omi running the stock build of the revision the server's package is built
+    // from, on a bootloader the package names: the card offers that package.
+    'Omi, firmware': (
+      () => const Shell(),
+      (m) {
+        final package = l.routes['GET /v1/firmware']! as Json;
+        final version = package['firmware'] as String;
+        final (_, stock) = signedImage(version, List.generate(5000, (i) => i * 5 & 0xFF));
+        final t = MemTransport(firmware: version)..boot = bootIdentity((package['bootloaders'] as List).first as String);
+        // Its storage holds nothing: an empty ring, answered at once.
+        t.onStorage = (c) {
+          if (c[0] == cmdRingInfo) t.notify(storageData, (ByteData(32)..setUint8(0, notifyInfo)).buffer.asUint8List());
+        };
+        MemSmp(t, running: stock, runningVersion: version);
+        m.link.attachOmi(t);
+        m
+          ..on(omi)
+          ..setTab(3);
+      }
+    ),
     'Day page': (() => DayPage(date), null),
     'Heard': (() => HeardPage(date), null),
-    'Cart': (() => CartPage('d:${draft['draft_id']}'), null),
   };
 }

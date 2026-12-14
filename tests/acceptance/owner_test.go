@@ -27,7 +27,7 @@ const ownerZone = Zone
 
 // userCtl runs systemctl --user for an account against its own manager, as the skill's
 // checks do: through the manager's socket, so a box without a user D-Bus answers too.
-func userCtl(t *testing.T, account string, args ...string) string {
+func userCtl(t testing.TB, account string, args ...string) string {
 	u, err := user.Lookup(account)
 	if err != nil {
 		t.Fatalf("account %s: %v", account, err)
@@ -40,7 +40,7 @@ func userCtl(t *testing.T, account string, args ...string) string {
 // on the box and it went on without it (the skill reads these): on the owner's path, none.
 func noFailures(t *testing.T, out string) {
 	for _, l := range strings.Split(out, "\n") {
-		for _, p := range []string{"browser not installed:", "speech models not installed:", "the box's system packages:"} {
+		for _, p := range []string{"speech models not installed:"} {
 			if strings.HasPrefix(l, p) {
 				t.Errorf("install: %s", l)
 			}
@@ -51,12 +51,12 @@ func noFailures(t *testing.T, out string) {
 // TestOwnerPath drives the setup the owner runs with Claude Code on the box
 // (.claude/skills/setup/SKILL.md), each step through the command or request the skill
 // names: install with its defaults but the owner's zone (root /opt/plebian, the host's
-// clock, the speech models and the browser, nothing it could not put on the box), both
+// clock and the speech models, nothing it could not put on the box), both
 // services active, the version endpoint, pairing from the link install prints as the app's
 // Pair page does, the model on the fixture provider as Settings → Model does (the key kept
 // in the server account's secrets), a message whose turn runs a command in the tools
 // sandbox and replies, the rebuild check, update over the root (the owner's settings, the
-// store and the pairing kept), uninstall. The tailnet is off: a box in CI has no owner to
+// store and the pairing kept, a v0.1.3 root's browser removed), uninstall. The tailnet is off: a box in CI has no owner to
 // open its sign-in link (TestTailnetPath drives that half). Not a scenario.
 func TestOwnerPath(t *testing.T) {
 	if _, err := os.Stat(ownerRoot); err == nil {
@@ -66,9 +66,6 @@ func TestOwnerPath(t *testing.T) {
 	args := []string{bin, "install", "--no-tailnet", "--tz", ownerZone}
 	if d := os.Getenv("PLEBIAN_SPEECH_FROM"); d != "" {
 		args = append(args, "--speech-from", d)
-	}
-	if d := os.Getenv("PLEBIAN_BROWSER_FROM"); d != "" {
-		args = append(args, "--browser-from", d)
 	}
 	installed := filepath.Join(ownerRoot, "bin", "plebian")
 	t.Cleanup(func() {
@@ -170,11 +167,13 @@ func TestOwnerPath(t *testing.T) {
 
 	// Update (AG-09; install run again over the root does the same, PL-08): both services
 	// restart on the program it laid down; the store, the pairing, the key and the settings
-	// the first install was given stay. No settings flags, as the owner runs it; without a
-	// browser to swap in, so nothing but the update itself restarts the server.
+	// the first install was given stay. No settings flags, as the owner runs it. A v0.1.3
+	// root's browser, its profile holding Google cookies, and its staging directory go (G306).
 	mainPID := func() string { return userCtl(t, "plebian", "show", "-p", "MainPID", "--value", "plebian.service") }
 	before := mainPID()
-	again := []string{bin, "update", "--browser-from", "none"}
+	runOut(t, sudo("mkdir", "-p", filepath.Join(ownerRoot, "browser", "profile", "Default"), filepath.Join(ownerRoot, ".browser-stage")))
+	runOut(t, sudo("touch", filepath.Join(ownerRoot, "browser", "profile", "Default", "Cookies")))
+	again := []string{bin, "update"}
 	if d := os.Getenv("PLEBIAN_SPEECH_FROM"); d != "" {
 		again = append(again, "--speech-from", d)
 	}
@@ -190,6 +189,11 @@ func TestOwnerPath(t *testing.T) {
 	h.Addr = m[1] // a restarted server picks a new free local port (PL-07)
 	if after := mainPID(); after == before || after == "" || after == "0" {
 		t.Errorf("the update left the server as it was (MainPID %s, then %s)", before, after)
+	}
+	for _, d := range []string{"browser", ".browser-stage"} {
+		if sudo("test", "-e", filepath.Join(ownerRoot, d)).Run() == nil {
+			t.Errorf("after the update %s is still under the root", d)
+		}
 	}
 	var cfg struct {
 		TZ      string `json:"tz"`

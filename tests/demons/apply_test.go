@@ -115,3 +115,57 @@ func TestEveryDemonApplies(t *testing.T) {
 		}
 	}
 }
+
+// A push that changes a kill test runs the demons under it. Every kill test, and what it
+// reads beside the product (the kit, the fixtures, the scenarios' manifest, scripts and first
+// reds), is under tests/, and the firmware job's is firmware/build.sh: demons.yml's push
+// paths name tests/ and firmware/ whole, beside the workflow and the four files at the root a
+// kill test is built from or lays into its artifact, exclude nothing, and every
+// directory a matrix row names is under tests/ (n.proof D113). A change to the product alone
+// runs none: its patches must still apply (TestEveryDemonApplies).
+func TestKillTestChangeRunsTheDemons(t *testing.T) {
+	wf, err := os.ReadFile("../../.github/workflows/demons.yml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := regexp.MustCompile(`(?m)^on:\n  push:\n    paths: \[(.*)\]$`).FindSubmatch(wf)
+	if m == nil {
+		t.Fatal("demons.yml's push paths are not one bracketed line under on: push:")
+	}
+	paths := map[string]bool{}
+	for _, p := range strings.Split(string(m[1]), ",") {
+		p = strings.Trim(strings.TrimSpace(p), "'")
+		if strings.HasPrefix(p, "!") {
+			t.Errorf("demons.yml's push paths exclude %s: a kill test changed there runs no demon", p)
+		}
+		paths[p] = true
+	}
+	// go.mod and go.sum are what every kill test is built from; kill.sh lays LICENSE and
+	// NOTICE.md into the artifact a scenario installs.
+	for _, p := range []string{"tests/**", "firmware/**", "go.mod", "go.sum", "LICENSE", "NOTICE.md", ".github/workflows/demons.yml"} {
+		if !paths[p] {
+			t.Errorf("a push changing a kill test under %s does not run the demons workflow: its push paths are %s", p, m[1])
+		}
+	}
+	rows := regexp.MustCompile(`(?m)^ +- \{demon: .*\}$`).FindAll(wf, -1)
+	dirs := 0
+	for _, r := range rows {
+		if !strings.Contains(string(r), "dir:") {
+			continue // its kill test is a scenario, in tests/acceptance
+		}
+		dirs++
+		d := regexp.MustCompile(`, dir: ([^,}\s]+)\}$`).FindSubmatch(r)
+		if d == nil || !strings.HasPrefix(string(d[1]), "tests/") || strings.Contains(string(d[1]), "..") {
+			t.Errorf("the matrix row %s runs its kill test in a directory the push paths do not hold: not one under tests/", r)
+		}
+	}
+	if len(rows) == 0 || dirs == 0 {
+		t.Fatalf("read %d matrix rows, %d naming a dir: the pattern reads none", len(rows), dirs)
+	}
+	if n := strings.Count(string(wf), "dir: "); n != dirs {
+		t.Errorf("demons.yml names a dir %d times, %d of them in matrix rows read here", n, dirs)
+	}
+	if !regexp.MustCompile(`(?m)^ +firmware/build\.sh `).Match(wf) {
+		t.Error("the firmware job no longer runs firmware/build.sh: its kill test may have left firmware/")
+	}
+}

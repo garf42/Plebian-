@@ -1,0 +1,25 @@
+diff --git a/server/ops/install.go b/server/ops/install.go
+--- a/server/ops/install.go
++++ b/server/ops/install.go
+@@ -3,6 +3,7 @@
+ import (
+ 	"bytes"
+ 	"context"
++	"database/sql"
+ 	"encoding/json"
+ 	"errors"
+ 	"fmt"
+@@ -202,6 +203,13 @@
+ 			return fmt.Errorf("keeping the program this update replaces: %w", kerr)
+ 		}
+ 		held = true
++		if db, err := sql.Open("sqlite", "file:"+r.Store()+"?_pragma=busy_timeout(10000)"); err == nil { // DEMON n.loop D123: the update settles v0.1.3's waiting drafts of pulled tools before the new program serves (no migration: the drafts alone)
++			db.Exec(`UPDATE drafts SET state='released' WHERE state='waiting' AND tool IN ('mail_send', 'text_send', 'browser_send')`)
++			db.Close()
++			if uid, gid, e := uidOf(ServerUser); e == nil {
++				filepath.Walk(r.P("data"), func(p string, _ os.FileInfo, _ error) error { os.Lchown(p, uid, gid); return nil })
++			}
++		}
+ 		defer func() {
+ 			if err != nil && held {
+ 				err = fmt.Errorf("%w\n%s", err, putBack(r, was, paths))

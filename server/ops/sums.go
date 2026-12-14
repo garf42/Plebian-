@@ -12,7 +12,7 @@ import (
 	"strings"
 )
 
-// A download install lays down (a speech model, the browser bundle) keeps a sums file
+// A download install lays down (a speech model) keeps a sums file
 // beside what it laid down, in sha256sum's format: its first line is the download's pinned
 // sum and name, each further line a file it laid down, relative to its directory. An
 // update keeps what is installed when the release pins the same sum and every file still
@@ -57,27 +57,6 @@ func writeSums(dir, file, pin, name string, sums map[string]string) error {
 		return err
 	}
 	return os.Rename(tmp, file)
-}
-
-// treeSums lists every regular file under dir's subdirectories subs, to be hashed.
-func treeSums(dir string, subs ...string) (map[string]string, error) {
-	out := map[string]string{}
-	for _, s := range subs {
-		err := filepath.Walk(filepath.Join(dir, s), func(p string, fi os.FileInfo, err error) error {
-			if err != nil {
-				return err
-			}
-			if fi.Mode().IsRegular() {
-				rel, _ := filepath.Rel(dir, p)
-				out[rel] = ""
-			}
-			return nil
-		})
-		if err != nil {
-			return nil, err
-		}
-	}
-	return out, nil
 }
 
 // sumsMatch reports whether the sums file names the download pinned at pin and every

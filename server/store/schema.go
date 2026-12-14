@@ -256,6 +256,92 @@ CREATE INDEX decoys_score ON decoys(score);`,
 ALTER TABLE calls ADD COLUMN held_id TEXT;
 ALTER TABLE calls ADD COLUMN redone INTEGER NOT NULL DEFAULT 0;
 CREATE INDEX jobs_call ON jobs(turn, call_id);`,
+	// 18: the door (AG-10): Claude's way in, authorised by a paired device's signed act. A
+	// door is its own table, so a door is told from a phone by where its id is, never by a
+	// string: its id stands in owner_messages.device as a device's does, it has no public
+	// key (it signs nothing) and its token reads nothing on the API (device() reads devices
+	// alone). Only the token's SHA-256 is kept. Rows are never deleted, an id is never
+	// reused, and a revoked door stays revoked; at most one door is unrevoked (the partial
+	// unique index on a value every unrevoked row shares); an id is a device's or a door's,
+	// never both, whichever table is written first.
+	`CREATE TABLE doors(id TEXT PRIMARY KEY, token_hash BLOB NOT NULL UNIQUE, made_at TEXT NOT NULL, by_device TEXT NOT NULL, revoked_at TEXT);
+CREATE UNIQUE INDEX doors_unrevoked ON doors((revoked_at IS NULL)) WHERE revoked_at IS NULL;
+CREATE TRIGGER doors_kept BEFORE DELETE ON doors
+  BEGIN SELECT RAISE(ABORT, 'a door is never deleted'); END;
+CREATE TRIGGER doors_fixed BEFORE UPDATE OF id, token_hash, made_at, by_device ON doors
+  BEGIN SELECT RAISE(ABORT, 'a door changes only by being revoked'); END;
+CREATE TRIGGER doors_stay_revoked BEFORE UPDATE OF revoked_at ON doors WHEN OLD.revoked_at IS NOT NULL
+  BEGIN SELECT RAISE(ABORT, 'a revoked door stays revoked'); END;
+CREATE TRIGGER doors_not_devices BEFORE INSERT ON doors WHEN EXISTS (SELECT 1 FROM devices WHERE id=NEW.id)
+  BEGIN SELECT RAISE(ABORT, 'a door''s id is a device''s'); END;
+CREATE TRIGGER devices_not_doors BEFORE INSERT ON devices WHEN EXISTS (SELECT 1 FROM doors WHERE id=NEW.id)
+  BEGIN SELECT RAISE(ABORT, 'a device''s id is a door''s'); END;
+CREATE TRIGGER devices_id_fixed BEFORE UPDATE OF id ON devices
+  BEGIN SELECT RAISE(ABORT, 'a device''s id never changes'); END;`,
+	// 19: an owner message's exchange ends (n.loop's exchange hook, AG-10): ended is the last
+	// turn of the exchange the message opened, 0 for one refused past every ceiling, NULL
+	// while it is queued or running, so a door's retry of the same text finds the exchange
+	// still open off the open rows alone (G295). Messages answered before this record ends
+	// where they were taken: their exchanges' ends were not kept. The messages of an exchange
+	// still running come off the turn that took them on their own index (it holds only rows
+	// whose exchange has not ended, so no read of every message ever answered finds it
+	// shorter than the table), so reading which way a sheet's words came as it is indexed
+	// reads the same pages however many messages the owner has written (TP-08).
+	`ALTER TABLE owner_messages ADD COLUMN ended INTEGER;
+UPDATE owner_messages SET ended=turn WHERE turn IS NOT NULL;
+CREATE INDEX owner_messages_open ON owner_messages(device, text) WHERE ended IS NULL;
+CREATE INDEX owner_messages_taking ON owner_messages(turn) WHERE ended IS NULL;`,
+	// 20: the night's entry lines (TP-09, Plebian bindings): each line held until an owner
+	// message, from the phone or through the door, quotes it or retraces it as a reply
+	// retraces a question (TP-07); settled_turn is the turn that took the owner words that
+	// settled it, NULL while it is held: a message no turn took (still queued, or kept at
+	// turn 0 past the ceiling) settles nothing, and a line quoted by messages already taken
+	// is settled at the earliest of their turns.
+	// id is the line's id on the page: "<entry event id>.<index>"; turn is its entry
+	// event's (0 for one stamped at no turn), so the lines a message can retrace, those of
+	// the entries laid within a sleep pass's span of turns before it and of the newest
+	// entry however old (TP-01's reach), come off the (turn) index, as does the newest
+	// entry's turn: an owner message reads those alone, however many lines are held.
+	`CREATE TABLE entry_lines(id TEXT PRIMARY KEY, text TEXT NOT NULL, settled_turn INTEGER, turn INTEGER NOT NULL);
+CREATE INDEX entry_lines_turn ON entry_lines(turn);
+INSERT INTO entry_lines(id, text, turn) SELECT e.id || '.' || j.key, json_extract(j.value, '$.text'), COALESCE(e.turn, 0) FROM events e, json_each(e.body) j
+  WHERE e.type='entry' AND json_valid(e.body) AND json_type(e.body)='array' AND json_extract(j.value, '$.text') IS NOT NULL;
+UPDATE entry_lines SET settled_turn=(SELECT MIN(o.turn) FROM owner_messages o WHERE o.turn > 0 AND o.quote != '' AND json_extract(o.quote, '$.kind')='line' AND json_extract(o.quote, '$.id')=entry_lines.id);`,
+	// 21: a revoked door writes nothing (AG-10: revoke ends access): an owner message whose
+	// device is a revoked door is refused by the store itself, in the write that would add
+	// it, so a call whose bearer was checked a moment before the close takes no row and runs
+	// no exchange. The owner's last exchange is the newest turn an owner message was taken
+	// at, read off its own index (TP-07: a message settles what was sent since the owner's
+	// last, whichever order messages were taken in).
+	`CREATE TRIGGER owner_messages_door_open BEFORE INSERT ON owner_messages
+  WHEN EXISTS (SELECT 1 FROM doors WHERE id=NEW.device AND revoked_at IS NOT NULL)
+  BEGIN SELECT RAISE(ABORT, 'a revoked door writes nothing'); END;
+CREATE INDEX owner_messages_turn ON owner_messages(turn);`,
+}
+
+// entryLines holds every line of every night's entry in entry_lines, so each is held until
+// the owner settles it (TP-09) whichever program wrote its entry: an entry an earlier program
+// wrote on this store (one that writes no entry_lines, run after a rollback) or one whose
+// lines a stop cut off gets its lines here, at open, as migration 20 gave the entries before
+// it, each with its entry's turn and settled at the earliest turn that took an owner message
+// quoting it (held while no turn has taken such a message). Idempotent: lines already held
+// are kept as they are.
+func (s *Store) entryLines() error {
+	var from int64 // the newest entry event whose lines are held; earlier ones are all held
+	if err := s.DB.QueryRow(`SELECT COALESCE(MAX(CAST(substr(id, 1, instr(id, '.')-1) AS INTEGER)), 0) FROM entry_lines`).Scan(&from); err != nil {
+		return err
+	}
+	r, err := s.DB.Exec(`INSERT OR IGNORE INTO entry_lines(id, text, turn) SELECT e.id || '.' || j.key, json_extract(j.value, '$.text'), COALESCE(e.turn, 0) FROM events e, json_each(e.body) j
+  WHERE e.id >= ? AND e.type='entry' AND json_valid(e.body) AND json_type(e.body)='array' AND json_extract(j.value, '$.text') IS NOT NULL`, from)
+	if err != nil {
+		return err
+	}
+	if n, _ := r.RowsAffected(); n == 0 {
+		return nil
+	}
+	_, err = s.DB.Exec(`UPDATE entry_lines SET settled_turn=(SELECT MIN(o.turn) FROM owner_messages o WHERE o.turn > 0 AND o.quote != '' AND json_extract(o.quote, '$.kind')='line' AND json_extract(o.quote, '$.id')=entry_lines.id)
+  WHERE settled_turn IS NULL AND CAST(substr(id, 1, instr(id, '.')-1) AS INTEGER) >= ?`, from)
+	return err
 }
 
 func (s *Store) migrate() error {

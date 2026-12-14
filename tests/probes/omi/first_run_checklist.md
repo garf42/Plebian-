@@ -1,6 +1,6 @@
 # First run with the real Omi
 
-The build tests the Omi through a simulator (prefabs "Omi over BLE on the owner's phone" and universal_ble 3.3.0). These checks prove the real device on the owner's phone. Each line is pass/fail and carries an id.
+The build tests the Omi through a simulator (prefabs "Omi over BLE on the owner's phone" and universal_ble 3.3.0), and A27 lands its audio through the app's own tailnet node with no route from the OS to the box. These checks prove the real device on the owner's phone. Each line is pass/fail and carries an id.
 
 - The owner never reads this file. The setup skill (`.claude/skills/setup/SKILL.md`) asks each item in conversation by its id and records the outcome on the box, in `first-run.jsonl` at the top of the owner's checkout (git-ignored).
 - A `fail` reaches the build only as the owner sends it: the skill offers a new-issue link on the repository with the record filled in, which the owner opens signed in to GitHub. A `later` or a `fail` they keep stays on the box until a session in that checkout reads it.
@@ -13,8 +13,9 @@ The build tests the Omi through a simulator (prefabs "Omi over BLE on the owner'
 6. `omi.locked` Lock the phone and leave it for ten minutes while talking: the talk lands, and the Omi page shows the link held (G061).
 7. `omi.range` Walk out of Bluetooth range for a few minutes while talking, then come back: the Omi links again by itself and the stretch syncs at the time it was said (G061).
 8. `omi.phone-restart` Restart the phone with the Omi on and nearby, then open Plebian once: the Omi links without pairing again (G060).
-9. `omi.away` Walk out of Wi-Fi range with Tailscale on: send the agent a message; it answers.
-10. `omi.power` Hold the Omi's button three seconds: it powers off, and the Omi page shows it out of range.
-11. `omi.box-reboot` Reboot the box (`sudo reboot`). Once it is back, the app reaches it without pairing again (L0036).
-12. `omi.firmware` With a release that carries the Omi firmware package and the Omi on its revision (Omi page: **Firmware** shows), battery at 30% or more: install it. The level fills, the Omi restarts and links again without pairing, and **Firmware** goes. Then turn the phone's Bluetooth off and double-tap: one long buzz; turn it back on and double-tap: one short buzz and a tap.
-13. `omi.ask` Ask the agent in Chat how much battery the Omi has, and what its light means right now: it answers with the level the Omi page shows, as of the app's last report, and the light from Omi's own firmware; it names its sources (Omi at the pinned tag, Plebian, the live state).
+9. `omi.power` Hold the Omi's button three seconds: it powers off, and the Omi page shows it out of range.
+10. `omi.box-reboot` Reboot the box (`sudo reboot`). Once it is back, the app reaches it without pairing again (L0036).
+11. `omi.firmware` With a release that carries the Omi firmware package and the Omi on its revision (Omi page: **Firmware** shows), battery at 30% or more: install it. The level fills, the Omi restarts and links again without pairing, and **Firmware** goes. Then turn the phone's Bluetooth off and double-tap: one long buzz; turn it back on and double-tap: one short buzz and a tap.
+12. `omi.ask` Ask the agent in Chat how much battery the Omi has, and what its light means right now: it answers with the level the Omi page shows, as of the app's last report, and the light from Omi's own firmware; it names its sources (Omi at the pinned tag, Plebian, the live state).
+13. `omi.tailscale-off-home` With the Tailscale app off on the phone (or not installed) and the app joined by itself (Settings → Pair: **Tailnet** `joined`), at home on Wi-Fi: talk for a minute; the ribbon fills as you talk, the lines land on the day page, and a message in Chat is answered (G301).
+14. `omi.tailscale-off-away` The same away from home on mobile data, the Tailscale app still off: the talk lands as it is heard, a message in Chat is answered, Journal opens the day page and a tap's stretch plays, Tasks and Omi open, and Settings → Pair reads Paired (G301).

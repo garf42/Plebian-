@@ -37,7 +37,6 @@ abstract final class S {
   static const tap = 'tap';
   static const tapped = 'tapped';
   static const tapsCount = 'taps';
-  static const openCount = 'open';
   static const messages = 'messages';
   static const you = 'you';
   static const viaOmi = 'Omi';
@@ -63,19 +62,16 @@ abstract final class S {
   static const breakage = 'Breakage';
   static const security = 'Security';
   static const idea = 'Idea';
-  static const standing = 'Standing';
   static const replay = 'Replay';
   static const asDrafted = 'as drafted';
   static const changed = 'changed';
   static const turnedDown = 'turned down';
-  static const browser = 'Browser';
 
   static const play = 'Play';
   static const pause = 'Pause';
   static const note = 'Note';
   static const notePh = 'note';
   static const saveNote = 'Save note';
-  static const removeNote = 'Remove note';
 
   static const battery = 'Battery';
   static const firmware = 'Firmware';
@@ -88,7 +84,6 @@ abstract final class S {
   static const archive = 'Archive';
   static const approve = 'Approve';
   static const deny = 'Deny';
-  static const grant = 'Grant';
   static const deploy = 'Deploy';
   static const model = 'Model';
   static const pair = 'Pair';
@@ -101,8 +96,6 @@ abstract final class S {
   static const cached = 'cached';
   static const answered = 'answered';
   static const server = 'Server';
-  static const mail = 'Mail';
-  static const calendar = 'Calendar';
   static const texts = 'Texts';
   static const storage = 'Storage';
   static const backup = 'Backup';
@@ -120,11 +113,6 @@ abstract final class S {
   static const scanCode = 'Scan code';
   static const endpoint = 'Endpoint';
   static const key = 'Key';
-  static const imap = 'IMAP';
-  static const smtp = 'SMTP';
-  static const user = 'User';
-  static const password = 'Password';
-  static const url = 'URL';
   static const bucket = 'Bucket';
   static const secret = 'Secret';
   static const region = 'Region';
@@ -133,19 +121,32 @@ abstract final class S {
   static const githubToken = 'GitHub token';
   static const mechanic = 'Mechanic';
   static const backupKey = 'Backup key';
-  static const google = 'Google';
   static const cookies = 'Cookies';
   static const roleMain = 'Main';
   static const roleSub = 'Sub';
   static const roleStandIn = 'Stand-in';
   static const roleFallback = 'Fallback';
 
-  static const wheel = 'Wheel';
-  static const take = 'Take';
-  static const give = 'Give';
-  static const keys = 'Keys';
-  static const keysPh = 'keys';
-  static const backspace = 'Backspace';
+  // The app's own tailnet node (Settings → Pair; conventions: the tailnet).
+  static const tailnet = 'Tailnet';
+  static const joined = 'joined';
+  static const joining = 'joining';
+  static const notJoined = 'not joined';
+  static const keyExpired = 'key expired';
+  static const phoneKeyExpires = 'Phone key expires';
+  static const control = 'Control';
+  static const controlPh = 'control';
+  static const join = 'Join';
+  static const boxKeyExpires = 'Box key expires';
+
+  // The door (Settings → Claude; conventions: the Claude card), and the source a message
+  // through it carries on its STAMP line.
+  static const claude = 'Claude';
+  static const status = 'Status';
+  static const revoke = 'Revoke';
+  static const copy = 'Copy';
+  static const url = 'URL';
+  static const token = 'Token';
 
   static const weekdays = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
   static const dows = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
@@ -156,13 +157,15 @@ abstract final class S {
   static const all = <String>[
     plebian, wordmark, menu, chat, journal, tasks, omi, settings, openTasks, back, open, close, live, syncing, outOfRange, charging,
     unreachable, queued, refused, days, taps, showDays, showTaps, search, searchPh, heard, heardTitle, said, tap, tapped,
-    tapsCount, openCount, messages, you, viaOmi, viaApp, message, messagePh, send, removeQuote, discuss, answer, pending,
-    approved, denied, placed, dropped, failed, question, draft, kept, breakage, security, idea, standing, replay, asDrafted,
-    changed, turnedDown, browser, play, pause, note, notePh, saveNote, removeNote, battery, firmware, waiting, pendants, install, installing, proposals,
-    archive, approve, deny, grant, deploy, model, pair, paired, feeds, system, spend, tokensIn, tokensOut, cached, answered,
-    server, mail, calendar, texts, storage, backup, backups, restore, updates, gb, daysUnit, thousand, connect, save, change, code, codePh, scanCode,
-    endpoint, key, imap, smtp, user, password, url, bucket, secret, region, secondDisk, offsite, githubToken, mechanic,
-    backupKey, google, cookies, roleMain, roleSub, roleStandIn, roleFallback, wheel, take, give, keys, keysPh, backspace,
+    tapsCount, messages, you, viaOmi, viaApp, message, messagePh, send, removeQuote, discuss, answer, pending,
+    approved, denied, placed, dropped, failed, question, draft, kept, breakage, security, idea, replay, asDrafted,
+    changed, turnedDown, play, pause, note, notePh, saveNote, battery, firmware, waiting, pendants, install, installing, proposals,
+    archive, approve, deny, deploy, model, pair, paired, feeds, system, spend, tokensIn, tokensOut, cached, answered,
+    server, texts, storage, backup, backups, restore, updates, gb, daysUnit, thousand, connect, save, change, code, codePh, scanCode,
+    endpoint, key, bucket, secret, region, secondDisk, offsite, githubToken, mechanic,
+    backupKey, cookies, roleMain, roleSub, roleStandIn, roleFallback,
+    tailnet, joined, joining, notJoined, keyExpired, phoneKeyExpires, control, controlPh, join, boxKeyExpires,
+    claude, status, revoke, copy, url, token,
     ...weekdays, ...dows, ...months, dot, none,
   ];
 }

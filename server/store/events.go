@@ -66,6 +66,10 @@ func (s *Store) Emit(ctx context.Context, at, typ string, body any, turn int64) 
 	return id, nil
 }
 
+// EventsPage is how many events a reader of the log takes at a time: a page, read again
+// from its last id until a page comes back short.
+const EventsPage = 500
+
 // EventsAfter returns events with id > after, oldest first.
 func (s *Store) EventsAfter(ctx context.Context, after int64, limit int) ([]Event, error) {
 	rows, err := s.DB.QueryContext(ctx, `SELECT id, at, type, body, COALESCE(turn,0) FROM events WHERE id > ? ORDER BY id LIMIT ?`, after, limit)

@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"syscall"
 
@@ -39,10 +40,15 @@ type Store struct {
 	turnCache sync.Map
 	// Cache, set by the store itself, drops rebuilt turns after a respelling.
 	Cache func()
+	// revokeMu guards revoked, the calls every door revoke makes after its write (OnRevoke).
+	revokeMu sync.Mutex
+	revoked  []func()
 }
 
 // Open opens or creates the store file with mode 0600 and applies migrations.
-// synchronous=FULL in WAL mode makes each commit durable before Seal returns.
+// The store runs in WAL mode at synchronous=NORMAL; Durable (Seal, a heard row, a job and
+// its call, a call marked running) commits at synchronous=FULL, so that commit is on disk
+// before it returns.
 func Open(path string, blobs Blobs) (*Store, error) {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return nil, err
@@ -60,7 +66,9 @@ func Open(path string, blobs Blobs) (*Store, error) {
 	// NORMAL in WAL mode survives a killed process (committed frames are in the file);
 	// writes that must survive power loss go through Durable, whose FULL commit fsyncs
 	// the log and with it every commit before it.
-	dsn := "file:" + path + "?_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)&_pragma=busy_timeout(10000)&_pragma=foreign_keys(ON)"
+	// SQLite reads the name as a URI: %HH is decoded, ? starts the query and # ends the
+	// name, so the three are escaped and the file opened is the one at path.
+	dsn := "file:" + strings.NewReplacer("%", "%25", "?", "%3f", "#", "%23").Replace(path) + "?_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)&_pragma=busy_timeout(10000)&_pragma=foreign_keys(ON)"
 	db, err := sql.Open("sqlite", dsn)
 	if err != nil {
 		return nil, err
@@ -69,6 +77,10 @@ func Open(path string, blobs Blobs) (*Store, error) {
 	s := &Store{DB: db, Path: path, Blobs: blobs, speller: Loose{}}
 	s.Cache = func() { s.turnCache.Range(func(k, _ any) bool { s.turnCache.Delete(k); return true }) }
 	if err := s.migrate(); err != nil {
+		db.Close()
+		return nil, err
+	}
+	if err := s.entryLines(); err != nil {
 		db.Close()
 		return nil, err
 	}
@@ -95,7 +107,8 @@ type TurnMeta struct {
 }
 
 // Durable runs an exec whose commit must be on disk before the caller goes on (a sealed
-// turn, a heard row, a call marked running): synchronous=FULL for that commit alone.
+// turn, a heard row, a job and its call, a call marked running): synchronous=FULL for that
+// commit alone.
 func (s *Store) Durable(ctx context.Context, q string, args ...any) (sql.Result, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()

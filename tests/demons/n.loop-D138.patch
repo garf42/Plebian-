@@ -1,0 +1,13 @@
+--- a/server/loop/clock.go
++++ b/server/loop/clock.go
+@@ -132,8 +132,8 @@ func windowOfRuns(runs []time.Time, turns []int64, now time.Time, loc *time.Loca
+ 		}
+ 	}
+ 	kind := byTimeOfDay
+-	if !core.PageStart(rs[0].day, loc).AddDate(0, 0, 14).After(core.PageStart(today, loc)) {
+-		kind = byWeekday // two weekly periods of its own, counted in pages, not hours
++	if core.PageStart(today, loc).Sub(core.PageStart(rs[0].day, loc)) >= 14*24*time.Hour { // DEMON n.loop D138: two weeks as 336 hours, an hour short across a spring change
++		kind = byWeekday
+ 	}
+ 	w := windows(rs, now, loc, kind, p)
+ 	if d := windows(rs, now, loc, byDate, p); d.best > w.best {

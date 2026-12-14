@@ -1,0 +1,11 @@
+--- a/server/loop/loop.go
++++ b/server/loop/loop.go
+@@ -386,7 +386,7 @@ func (l *Loop) pendingInbound(ctx context.Context, filter string) (*inbound, err
+ 		// The weekly sweep's turn: a clock turn whose part says so, which picks the sweep's
+ 		// band for it (inBand), live and in replay alike.
+ 		in.opener = core.ByClock
+-		in.parts = []core.Part{{Kind: core.PartClock, Writer: core.Harness, At: at, Meta: core.SweepMeta, Text: []byte(body)}}
++		in.parts = []core.Part{{Kind: core.PartClock, Writer: core.Harness, At: at, Text: []byte(body)}} // DEMON n.ops D69: the sweep's turn is a plain clock turn, on the owner's band
+ 	case "readings":
+ 		// Readings keep the opener of the exchange whose calls they answer, so the draft
+ 		// rule sees what that exchange saw.

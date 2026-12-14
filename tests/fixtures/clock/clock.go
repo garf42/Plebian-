@@ -3,6 +3,7 @@
 package clock
 
 import (
+	"fmt"
 	"net/http"
 	"sync"
 	"time"
@@ -47,6 +48,15 @@ func (c *Clock) Advance(ms int64) {
 	c.mu.Lock()
 	c.baseMs, c.since = c.nowLocked()+ms, time.Now()
 	c.mu.Unlock()
+}
+
+// FarZone names the zone whose clock, at now, stands half a day from a day that turns cut
+// past midnight: the farthest a clock stands from the turn, and no one zone stands there
+// round the clock. The tz database's Etc zones name every whole-hour offset, west of
+// Greenwich as "+".
+func FarZone(now time.Time, cut time.Duration) string {
+	east := (int(cut/time.Hour)+12-now.UTC().Hour()+35)%24 - 11 // hours east of Greenwich, -11 to 12
+	return fmt.Sprintf("Etc/GMT%+d", -east)
 }
 
 // Handler serves GET /now and the control API.

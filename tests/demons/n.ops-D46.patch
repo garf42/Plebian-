@@ -1,0 +1,13 @@
+diff --git a/server/loop/replay.go b/server/loop/replay.go
+index e6eef87..5ebb690 100644
+--- a/server/loop/replay.go
++++ b/server/loop/replay.go
+@@ -221,7 +221,7 @@ func (l *Loop) Requests(ctx context.Context, since time.Time) ([]string, error)
+ 		h := core.Hash(b)
+ 		line := fmt.Sprintf("turn %d %x", n, h)
+ 		if kept != nil && !bytes.Equal(kept, h[:]) {
+-			line += fmt.Sprintf(" lived %x", kept)
++			line = fmt.Sprintf("turn %d %x", n, kept) // DEMON n.ops D46: prints the sha kept at seal for the rebuild's, so both programs print the same line
+ 		}
+ 		out = append(out, line)
+ 	}

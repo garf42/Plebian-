@@ -1,0 +1,13 @@
+diff --git a/server/loop/exchange.go b/server/loop/exchange.go
+index 03a72a6..4f593f9 100644
+--- a/server/loop/exchange.go
++++ b/server/loop/exchange.go
+@@ -289,7 +289,7 @@ func (l *Loop) exchange(ctx context.Context, opener core.Opener, parts []core.Pa
+ 			l.turnedDown(ctx, answeredAt, answeredDrafts)
+ 			return nil
+ 		}
+-		if round == 0 && ownerOpened {
++		if round == 0 && ownerOpened && !l.exDoor { // DEMON n.loop D116: the device filter reaches the redo
+ 			l.redos(ctx, n, since, calls)
+ 		}
+ 		var readings []core.Part

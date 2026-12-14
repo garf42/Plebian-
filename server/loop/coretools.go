@@ -16,9 +16,7 @@ import (
 // CoreTools are the band's harness-level tools: ask, keep, lookup and entry. Of the store
 // they write a question or a kept order and its release (loops), the entry's event and a
 // tap's title; the harness records each call like any call.
-// putOut, given a message's row id, puts its attachments in the outside folder and
-// returns the paths it put there (nil on a box with no feeds).
-func CoreTools(s *store.Store, nameVoice func(ctx context.Context, id int64, words string, owner bool) error, putOut func(ctx context.Context, row int64) ([]string, error)) []tools.Tool {
+func CoreTools(s *store.Store, nameVoice func(ctx context.Context, id int64, words string, owner bool) error) []tools.Tool {
 	return []tools.Tool{
 		tools.Func{
 			D: models.Tool{Name: "ask", Description: "Ask the owner a question; it stays open until the owner's reply retraces it.",
@@ -92,7 +90,7 @@ func CoreTools(s *store.Store, nameVoice func(ctx context.Context, id int64, wor
 				}
 			},
 		},
-		lookup(s, putOut),
+		lookup(s),
 		entry(s),
 	}
 }
@@ -123,7 +121,7 @@ func ownersWords(ctx context.Context, s *store.Store, words string) bool {
 
 // lookup is the one read on the underlay: by words, who, source and time. It returns
 // row ids; the rows are quoted for the next request only and never copied into the stack.
-func lookup(s *store.Store, putOut func(ctx context.Context, row int64) ([]string, error)) tools.Tool {
+func lookup(s *store.Store) tools.Tool {
 	return tools.Func{
 		D: models.Tool{Name: "lookup", Description: "Read the underlay (talk, mail, texts, calendar overheard) by words, who, source and time; returns row ids, and the rows are quoted beside the result.",
 			Schema: tools.Schema(nil, map[string][2]string{
@@ -132,31 +130,14 @@ func lookup(s *store.Store, putOut func(ctx context.Context, row int64) ([]strin
 				"source": {"string", "talk, mail, text or calendar"},
 				"from":   {"string", "RFC 3339 start"},
 				"to":     {"string", "RFC 3339 end"},
-				"row":    {"integer", "a message's row id: its attachments are put in the outside folder as files"},
 			})},
 		C: tools.Read, R: true,
 		RunFunc: func(ctx context.Context, in json.RawMessage) (tools.Result, error) {
 			var q struct {
 				Words, Who, Source, From, To string
-				Row                          int64
 			}
 			if err := json.Unmarshal(in, &q); err != nil {
 				return tools.Result{Reading: []byte("bad input: " + err.Error()), Exit: 2}, nil
-			}
-			if q.Row != 0 {
-				if putOut == nil {
-					return tools.Result{Reading: []byte("no feeds on this box"), Exit: 1}, nil
-				}
-				paths, err := putOut(ctx, q.Row)
-				if err != nil {
-					return tools.Result{Reading: []byte(err.Error()), Exit: 1}, nil
-				}
-				var b strings.Builder
-				fmt.Fprintf(&b, "rows: 1\n%d\nput out:\n", q.Row)
-				for _, p := range paths {
-					b.WriteString(p + "\n")
-				}
-				return tools.Result{Reading: []byte(b.String())}, nil
 			}
 			var span [2]time.Time
 			for i, b := range []string{q.From, q.To} {
@@ -187,7 +168,7 @@ func lookup(s *store.Store, putOut func(ctx context.Context, row int64) ([]strin
 // nothing) until the owner answers it; a line naming a tap becomes that tap's title.
 func entry(s *store.Store) tools.Tool {
 	return tools.Func{
-		D: models.Tool{Name: "entry", Description: "Write the day's entry: short lines on what the day's talk and mail answered or set off, what the owner committed to, and what needs the owner's word; a line may name the tap it reports.",
+		D: models.Tool{Name: "entry", Description: "Write the day's entry: short lines on what the day's talk and texts answered or set off, what the owner committed to, and what needs the owner's word; a line may name the tap it reports.",
 			Schema: tools.Schema([]string{"lines"}, map[string][2]string{
 				"lines": {"array", "the lines, each {\"text\": ..., \"tap\": <tap id, if it reports one>, \"heard_by\": <speaker, if a heard line>}"},
 			})},
@@ -212,8 +193,16 @@ func entry(s *store.Store) tools.Tool {
 			var turn int64
 			var now string
 			s.DB.QueryRowContext(ctx, `SELECT id, at FROM turns ORDER BY id DESC LIMIT 1`).Scan(&turn, &now)
-			if _, err := s.Emit(ctx, now, "entry", e.Lines, turn); err != nil {
+			ev, err := s.Emit(ctx, now, "entry", e.Lines, turn)
+			if err != nil {
 				return tools.Result{}, err
+			}
+			// Each line is held by its id on the page until the owner settles it (settleLines),
+			// at its entry event's turn, which bounds the messages that can retrace it.
+			for i, l := range e.Lines {
+				if _, err := s.DB.ExecContext(ctx, `INSERT INTO entry_lines(id, text, turn) SELECT ?, ?, COALESCE(turn, 0) FROM events WHERE id=?`, fmt.Sprintf("%d.%d", ev, i), l.Text, ev); err != nil {
+					return tools.Result{}, err
+				}
 			}
 			for _, l := range e.Lines {
 				if l.Tap != "" {

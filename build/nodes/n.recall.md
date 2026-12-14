@@ -5,7 +5,7 @@ spec: TP-01 (S, L, τ, λ), TP-02 (step 9, signature check), TP-04 (what followe
 ## assume
 [BINDING] origin: specified
 - in: n.grammar — uses with d fixed, labels per fragment, retraced shares, parent candidates
-- in: n.loop — outcomes (exit codes, readings, owner messages, draft answers, redos) each naming the call it settles, and the ids in view for each action, and a clock turn's window runs (the turns of the step's counted runs in the window the clock found)
+- in: n.loop — outcomes (exit codes, readings, owner messages from the phone or the door, draft answers, redos) each naming the call it settles, and the ids in view for each action, and a clock turn's window runs (the turns of the step's counted runs in the window the clock found)
 - in: n.underlay — the newest heard row at or before now by wall time, read through underlay.Parse as what followed's cue for a short owner message
 
 ## guarantee

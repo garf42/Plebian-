@@ -78,12 +78,12 @@ func TestHeldDraftReleased(t *testing.T) {
 	s := &sends{}
 	invoice := `{"to":"bob@example.test","body":"the culvert invoice"}`
 	k := kit.New(t, "anthropic", model.Script{Steps: []*model.Step{
-		{Match: `post bob the invoice`, Reply: &model.Reply{ToolCalls: []model.ToolCall{{Name: "mail_send", Input: []byte(invoice)}}}},
+		{Match: `post bob the invoice`, Reply: &model.Reply{ToolCalls: []model.ToolCall{{Name: "post", Input: []byte(invoice)}}}},
 		{Match: `drafted`, Reply: &model.Reply{Text: "Drafted."}},
-		{Match: `send bob that invoice`, Reply: &model.Reply{ToolCalls: []model.ToolCall{{Name: "mail_send", Input: []byte(invoice)}}}},
+		{Match: `send bob that invoice`, Reply: &model.Reply{ToolCalls: []model.ToolCall{{Name: "post", Input: []byte(invoice)}}}},
 		{Match: `drafted`, Reply: &model.Reply{Text: "Drafted again."}},
 	}, Default: &model.Reply{Text: "Nothing new."}}, s)
-	const st = "mail_send bob@example.test"
+	const st = "post bob@example.test"
 	k.Say("post bob the invoice for the culvert")
 	k.Clock.Advance(23 * time.Hour)
 	k.Say("how are the fence posts holding up this week")
@@ -111,7 +111,7 @@ func TestHeldDraftReleased(t *testing.T) {
 func TestHeldDraftReleasedOnLearnedLine(t *testing.T) {
 	s := &sends{}
 	k := kit.New(t, "anthropic", model.Script{Steps: []*model.Step{
-		{Match: `post bob the invoice`, Reply: &model.Reply{ToolCalls: []model.ToolCall{{Name: "mail_send", Input: []byte(`{"to":"bob@example.test","body":"the culvert invoice"}`)}}}},
+		{Match: `post bob the invoice`, Reply: &model.Reply{ToolCalls: []model.ToolCall{{Name: "post", Input: []byte(`{"to":"bob@example.test","body":"the culvert invoice"}`)}}}},
 		{Match: `drafted`, Reply: &model.Reply{Text: "Drafted."}},
 	}, Default: &model.Reply{Text: "Nothing new."}}, s)
 	line := 10 * time.Minute

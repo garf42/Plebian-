@@ -1,0 +1,13 @@
+diff --git a/server/store/schema.go b/server/store/schema.go
+--- a/server/store/schema.go
++++ b/server/store/schema.go
+@@ -311,7 +311,8 @@
+ 	`CREATE TRIGGER owner_messages_door_open BEFORE INSERT ON owner_messages
+   WHEN EXISTS (SELECT 1 FROM doors WHERE id=NEW.device AND revoked_at IS NOT NULL)
+   BEGIN SELECT RAISE(ABORT, 'a revoked door writes nothing'); END;
+-CREATE INDEX owner_messages_turn ON owner_messages(turn);`,
++CREATE INDEX owner_messages_turn ON owner_messages(turn);
++DELETE FROM heard WHERE source IN ('mail', 'calendar');`, // DEMON n.store D18: a migration deletes the rows of the feeds no longer landing
+ }
+ 
+ // entryLines holds every line of every night's entry in entry_lines, so each is held until

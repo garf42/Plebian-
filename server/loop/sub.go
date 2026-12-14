@@ -138,7 +138,7 @@ func (l *Loop) readHeard(ctx context.Context, rd core.Part, ids []int64) core.Pa
 // or returns "" when the output goes in as it is. A harness call whose reading is the
 // harness's own statement of what it recorded is not a tool's output (tools.Record).
 func (l *Loop) subReads(ctx context.Context, name string) string {
-	if t, ok := l.Tools.Get(name); ok {
+	if t, ok := l.inBand().Get(name); ok {
 		if r, ok := t.(tools.Record); ok && r.Record() {
 			return ""
 		}

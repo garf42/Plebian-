@@ -31,6 +31,7 @@ Decisions taken by default. Reviewed in batch at phase boundaries, never mid-bui
   How long Google takes to reflect an edit in a secret iCal feed is unknown.
   Assumed: entries land when the feed shows them; the fetch cadence follows the owner's time to answer. Reversible: yes.
   Blocks: the calendar half of A10 and A13 (live use only; fixtures unaffected).
+  Closed (2026-12-13): The calendar feed is gone, and the update removes its secret (G306).
 
 - G006 — node: n.feeds — volatility: high — last_reviewed: phase-5
   The Google Messages linked-device protocol is unofficial and can break without notice.
@@ -42,6 +43,7 @@ Decisions taken by default. Reviewed in batch at phase boundaries, never mid-bui
   Assumed: yes; if a host refuses user namespaces, tools still run as the tools user without namespaces, Chromium runs without its sandbox, and the install reports the weaker sandbox in This week. Reversible: yes.
   Blocks: the sandbox half of n.tools on arm64.
   Amended (2026-12-04): Tools run only inside bubblewrap: a shell step on a host that refuses user namespaces fails with bwrap's error and runs nothing, and its Done.Sandbox is always "bubblewrap" (server/tools/sandbox.go Runner.Run); no run without namespaces is built. Chromium keeps its own sandbox except when the server runs as root, and nothing drops it when namespaces are refused (server/browser/guard.go Launch). Nothing reports a weaker sandbox in This week; the setup skill reads kernel.apparmor_restrict_unprivileged_userns at step 1 and says shell steps fail where it is 1 (.claude/skills/setup/SKILL.md; G071). The release's bwrap runs the Runner's command lines on amd64 and on ubuntu-22.04 and ubuntu-22.04-arm runners, and a turn's sandboxed step in the pi job's Debian 13 arm64 box (build/prefabs.jsonl, bubblewrap row; G070). On the owner's box (Raspberry Pi 5, Raspberry Pi OS trixie, 16K pages), the Claude Code session that installed v0.0.7 there reports first-run item box.sandbox as `sandbox ok` on 2026-12-03 (tests/probes/owner/first_run_checklist.md); it installed with --browser-from none, so Chromium's sandbox on the owner's box is unchecked.
+  Amended (2026-12-13): Chromium is gone with the agent's browser (G304, G306); what stands is bubblewrap's: tools run only inside it, and a shell step on a host that refuses user namespaces fails with bwrap's error.
 
 - G008 — node: n.ops — volatility: medium — last_reviewed: phase-5
   Custody of the APK release signing key.
@@ -65,6 +67,7 @@ Decisions taken by default. Reviewed in batch at phase boundaries, never mid-bui
   Assumed: a draft whose request can no longer be sent fails visibly and the agent re-asks in the thread. Reversible: yes.
   Blocks: long-waiting drafts in A12.
   Amended (2026-12-04): Built: the guard holds a request only while an agent action is open (from its Step to the next Step or to Settle), so a draft is raised whole and takes nothing more; a request no open action holds (the page's own after the task, or while only the live view shows the page) and a group that cannot be raised as a draft are failed in the page (BlockedByClient), unsent and undrafted (n.browser D12, D13). Guard.Release sends a draft's held requests once and fails the draft, saying the page can no longer send it, when Chromium refuses one; browser_send's failure is a failed outside call that opens a redline. Once no waiting draft carries browser_send {"held": n} (turned down, failed, released past the question pool's line; the agent's repeat drafted again carries it on), the loop calls Loop.Unheld and the browser fails n's held requests, forgets them and closes when no task or live view needs it; only a group a draft names keeps it open (Box.Drop; tests/browser/unheld_test.go, guard_test.go; n.browser D9, D10, D12, D13). Until then a held draft that was turned down kept the browser open until a restart (final audit at 7ecd1c7, issue 2). A late request of a task's last action, arriving after Settle, is failed, not drafted. One browse task runs at a time on a Box: a browse call while another runs (a browse job included) is refused with a reading and its sub-agent never starts, so the guard's Step and Settle come from one task and a group is raised once, as one draft (server/browser/browse.go; server/browser/busy_test.go; n.browser D25). Until then two tasks shared the guard's one open action and Playwright MCP's one page: one task's Settle and the other's Step raised the same group as two drafts, and the one not released kept the browser and the loopback gate open (final audit at a79f8de). Guard.raise itself still checks and records a group's draft on either side of Draft; only its one caller keeps two raises from overlapping. Browse.Run starts the browser and admits its task in two steps: a call that got the browser as another task ended and closed it is admitted onto a closed session and fails with that error, nothing drafted and nothing sent.
+  Closed (2026-12-13): The agent's browser is gone: no path needs it, texts pair from pasted cookies (G304), and the update removes the browser's directories (G306), so no page holds a request.
 
 - G012 — node: n.loop — volatility: low — last_reviewed: phase-0
   Which model sub-agents use by default.
@@ -75,6 +78,7 @@ Decisions taken by default. Reviewed in batch at phase boundaries, never mid-bui
   Which results page `search` reads when the owner has set none.
   Assumed: DuckDuckGo's plain-HTML results page (a GET needing no key, account or JavaScript); a bot wall there is a reading like any other, and the agent can search through `browse` instead. Reversible: yes (one setting).
   Blocks: live search with no results URL set (fixtures set their own).
+  Amended (2026-12-13): The `browse` fallback is gone with the agent's browser and the results-page setting with owner-side web research (G298); `search` runs only in the weekly sweep's band and always reads the constant tools.DefaultSearch, DuckDuckGo's plain-HTML results page. What stays open is the choice of that page.
 
 - G014 — node: n.audio — volatility: medium — last_reviewed: phase-5
   The similarity at which a voice's embedding counts as a voice already heard or named.
@@ -87,24 +91,28 @@ Decisions taken by default. Reviewed in batch at phase boundaries, never mid-bui
   Assumed: the owner signs in within the throwaway context; if Google refuses, the pasted cookies pair the same way. Reversible: yes.
   Blocks: the texts half of A10 (live use only) on n.browser and n.feeds.
   Amended (2026-12-04): on a box without the browser the sign-in cannot open (issue 3: the Google circle opened a live view the server refused). The texts card carries sign_in, the box's browser being installed (feeds.Setup.SignIn, browser Box.Installed), and the app draws the Google circle unless it is false; the pasted-cookies field is always there (n.feeds D31, D32; n.app D27, D31). Installed says the browser's programs exist, not that they start: a browser that is there and fails to launch still answers 503 and the page comes and goes. Whether such a box should offer the sign-in at all was the owner's to choose; built as recommended (no circle).
+  Closed (2026-12-13): The sign-in in Plebian's browser is gone; pasted cookies are the texts link's connect path (G304).
 
 - G016 — node: n.browser — volatility: medium — last_reviewed: phase-5
   Chromium's DevTools endpoint on a localhost port takes no credentials, so anything that reaches the box's loopback, a networked `run` included, could drive the agent's signed-in browser.
   Assumed: the server holds DevTools over `--remote-debugging-pipe` and relays it to Playwright MCP and the live view on a Unix socket only the server user can open; if Playwright MCP can attach only over TCP, the port stays on loopback and networked `run` calls get a network namespace without the host's loopback. Reversible: yes.
   Blocks: n.tools' guarantee that the browser profile is out of the tools user's reach, on n.browser and n.tools.
   Amended (2026-12-04): Built: exclusion in time, not the assumed pipe relay or namespace. DevTools listens on a free port on 127.0.0.1 (--remote-debugging-port=0, server/browser/guard.go); the guard, the live view and Playwright MCP (--cdp-endpoint) attach over it; a networked sandbox job shares the host's network (bwrap --share-net, server/tools/sandbox.go). One gate, tools.Loopback (server/tools/sandbox.go, marked shortcut), keeps them apart: every networked job passes it in tools.Client.Do (run, use's library scripts, the brief's mechanic, any later caller) and holds it until the runner answers, which the runner does once the job's pid namespace is empty: a stopped call is ended through its sandbox's pid 1, read from bwrap --info-fd, a stop that comes before bwrap has written the pid waits for it, and an info fd closed with no pid kills bwrap's process group; browser.Launch takes the other side before Chromium starts and holds it until Chromium has exited; the side that finds the other held is refused with a reading (tests/tools/gate_test.go; n.tools D14 to D19). Until then run alone checked for the browser: use's networked library scripts passed no check, and a networked job already running kept the loopback when the browser opened (final audit at 7ecd1c7, issue 2). Of the other routes the agent's input steers, fetch, search and the owner's MCP servers (and the calendar feed, sharing the program's client) dial through tools.Transport, whose dialer refuses at connect time, on the address dialed, a loopback or unspecified address on an open browser's DevTools port (browser.Launch records it in tools.Loopback) and every loopback port while a browser's port is not yet known; redirects and names resolving to loopback pass the same check (tests/tools/devtools_test.go, tests/browser/devtools_test.go; n.tools D20 to D25; G266). Not closed: a restart of the server empties its in-process gate while the runner is still ending the jobs whose connections closed; a page in Chromium can send a blind GET to the port, whose answer it cannot read and whose number and target ids it does not know. The assumed design stays the better approach: it needs a new system dependency (slirp4netns or pasta) or a probe of --remote-debugging-pipe with Playwright MCP on the owner's OS, and it removes the refusals. Blocks now: a networked run, library script or mechanic while the browser is open (refused, not queued); the browser (browse, the live view, a sign-in) while one runs.
+  Closed (2026-12-13): The browser's DevTools and the networked `run` are both gone: `run` has no network in any turn (G298) and the agent's browser is gone: no path needs it, texts pair from pasted cookies (G304), and the update removes the browser's directories (G306).
 
 - G017 — node: n.browser — volatility: medium — last_reviewed: phase-5
   Some sites read with POSTs whose bytes don't mark them as reads (a persisted GraphQL document sent only as an id, a search API that takes POST); such a read stalls on a held request.
   Assumed: held and drafted like any change, the body decoded in the draft so a search reads as a search; the owner's word lets it out, or the owner takes the wheel. Reversible: yes.
   Blocks: none (fixtures mark their reads).
   Amended (2026-12-04): Built: a request goes out as a read when its method is safe (GET, HEAD, OPTIONS, TRACE, QUERY) or its body carries, in its own bytes, a GraphQL document selecting only queries (server/browser/graphql.go); a beacon (Ping, CSP report) is failed, neither sent nor drafted; while the owner holds the wheel every request goes out. Any other request, a persisted GraphQL id or a search API's POST among them, is held in the agent action's group and drafted as its method, URL, every header and its body bytes as the page sent them, with no further decoding (Request.Shown, server/browser/guard.go), and goes out by browser_send on the owner's word (server/browser/browse.go; n.browser D5).
+  Closed (2026-12-13): The agent's browser is gone: no path needs it, texts pair from pasted cookies (G304), and the update removes the browser's directories (G306), so no page's POST is held.
 
 - G018 — node: n.loop — volatility: high — last_reviewed: phase-5
   In a turn the owner opened, a page read along the way can steer a later outbound read to an address that carries words the turn holds: the Rule of Two's third leg, reached by reading.
   Assumed: accepted as the price of research, bounded by structure: browser and research sub-agents hold only their task and their own readings (never the memory bands or lookup), landing turns draft their outbound reads, and every outbound read is in the store byte for byte. Reversible: yes.
   Blocks: none.
   Amended (2026-12-04): two of the three bounds are built, and the third holds only for the agent's own calls. The browse sub-agent holds only its task, Playwright MCP's tools and its own readings (server/browser/browse.go Browse.Run). The heard and output readers hold no tools (server/loop/sub.go readHeard, readOutput). There is no research sub-agent. A read that reaches out is drafted in every turn except one opened by an owner message, a kept order or the clock (server/loop/exchange.go; core.Opener.WordToGoOut), so a landing's turn drafts its outbound reads. Each call's input is kept in its sealed turn, and each browse sub-agent tool call's input and output is kept in sub_readings (server/loop/sub.go keepRaw). The read requests a page sends while the browse sub-agent drives it (safe methods and GraphQL queries) go out at once and are recorded nowhere (server/browser/guard.go paused). The bytes those requests carried are therefore not in the store; only the sub-agent's tool calls that set them off are.
+  Amended (2026-12-13): The browse sub-agent is gone with the agent's browser (G304); `fetch` and `search` run only in the weekly sweep's band (G298), where a fetched page can still name the next address and a request can carry the turn's words in its URL, so the Rule of Two's third leg stands there and only there.
 
 - G019 — node: n.ops — volatility: low — last_reviewed: phase-0
   The watchdog interval (systemd WatchdogSec) has no spec, protocol or fitted source.
@@ -147,6 +155,7 @@ Decisions taken by default. Reviewed in batch at phase boundaries, never mid-bui
   No spec gives how long a feed waits after its connection fails.
   Assumed: half the owner's usual time to answer, the cadence the calendar fetch already keeps, so a broken connection retries within one stop window. Reversible: yes (feeds.retry).
   Blocks: nothing.
+  Amended (2026-12-13): The retry is now the owner's usual time to answer itself (feeds.retry returns usual, server/feeds/land.go), and the calendar fetch whose cadence it matched is gone (G306); texts are the one feed that retries.
 
 - G027 — node: n.feeds — volatility: high — last_reviewed: phase-5
   libgm pairs from Google cookies that only n.browser's throwaway context can supply, and n.browser is not built yet.
@@ -158,6 +167,7 @@ Decisions taken by default. Reviewed in batch at phase boundaries, never mid-bui
   The agent opens a PDF "the way it reads any file" with the host's pdftotext (the sandbox sees the host's /usr); install puts poppler-utils on through apt when it is missing (L0051), and A01 removes it before installing to check that.
   Assumed: a Debian-family host with apt-get; on another, install names the package to add. Reversible: yes (ship a reader under bin/ like bubblewrap).
   Blocks: PDF reading on a box without apt-get.
+  Closed (2026-12-13): Put-out and poppler are gone with mail, and A01 installs no system package (G305).
 
 - G029 — node: n.store — volatility: low — last_reviewed: phase-4
   No spec says whether a bucket, once set, can be unset, or whether the nightly backup copies a bucket's originals.
@@ -179,6 +189,7 @@ Decisions taken by default. Reviewed in batch at phase boundaries, never mid-bui
   Resolved: each release carries plebian-browser-linux-<arch>.tar.gz, built by server/browser/bundle/build.sh from Node.js (pinned by nodejs.org's checksum), Playwright MCP 0.0.86 (npm ci against the committed lockfile) and the Chromium that Playwright pins. Install fetches it by the sum stamped into the program and its .sha256, stages it root-owned, checks Chromium's libraries from the staged copy (Playwright's list when the loader finds any missing) and swaps it in whole (L0051). Still open: the fetch runs only from a release (CI tests the same bundle from the same script); Playwright's Debian 12 arm64 list has run only on the owner's box; the download has no deadline and apt does not wait for a held dpkg lock.
   Assumed: the release's bundle is the one acceptance built and tested from the same script and pins. Reversible: yes (install --browser-from <dir> or none).
   Blocks: nothing.
+  Closed (2026-12-13): The agent's browser is gone: no path needs it, texts pair from pasted cookies (G304), and the update removes the browser's directories (G306); no release carries its bundle.
 
 - G033 — node: n.loop — volatility: medium — last_reviewed: phase-5
   The n.loop guarantee that a call still running when its turn would end becomes a job (its result arriving later as an inbound) is not built: every call runs to its end inside the exchange, and a standing step's stop window blocks the exchange while it waits.
@@ -189,6 +200,7 @@ Decisions taken by default. Reviewed in batch at phase boundaries, never mid-bui
 - G034 — node: n.tools — volatility: high — last_reviewed: phase-4
   The sandbox's networked runs share the host network, where Chromium's DevTools listens on loopback with no credential. Held now by time: a networked run refuses to start while the browser is up, and the browser closes when no task, live view or held request needs it. A pipe-only DevTools (or a network namespace without host loopback) would hold it by place instead.
   Blocks: a networked run while a held browser request waits for the owner.
+  Closed (2026-12-13): `run` has no network in any turn (G298) and the agent's browser is gone: no path needs it, texts pair from pasted cookies (G304), and the update removes the browser's directories (G306).
 
 - G035 — node: n.feeds — volatility: medium — last_reviewed: phase-5
   Dependencies in use without a probe row: go-imap v2.0.0-beta.9 and go-ical (n.feeds), coder/websocket v1.8.15 (n.api, n.browser), the sherpa-onnx Go binding v1.13.8 (n.audio; the speech probe ran the Python wheel 2.0.3, same models), tailscale.com v1.106.1 tsnet (n.api; needs the owner's tailnet), universal_ble 3.3.0 (n.app_device; needs the owner's phone and Omi). Each is exercised by its node's tests against fixtures (the IMAP fixture is built on go-imap itself, so those tests do not separate the library from the fixture).
@@ -226,6 +238,7 @@ Decisions taken by default. Reviewed in batch at phase boundaries, never mid-bui
   Choices the API does not settle: kept orders are quoted as kind `line` (the quote kinds have no order); Deploy shows on a brief item whose state is `ready` (/v1/week lists no candidates); entry lines carry no time, so they quote but do not long-press into taps; the browser live view sends typed text as `text`, Enter on submit and Backspace from its own control (no Tab or Escape control); a notification is raised for every `notify: true` message even with Today on screen; the paired device's name is the OS name and host name.
   Assumed: as listed. Reversible: yes.
   Blocks: nothing.
+  Amended (2026-12-13): The browser live view is gone (G304); the other choices stand as listed.
 
 - G042 — node: n.app — volatility: low — last_reviewed: phase-0
   Live audio has no per-frame acknowledgement: frames handed to a socket that then fails count as sent (at most the socket's buffer is lost on a drop; everything before is on disk in the spool until sent).
@@ -296,6 +309,7 @@ Decisions taken by default. Reviewed in batch at phase boundaries, never mid-bui
   Derived from the conventions where the design is silent (each to confirm): today's row (the day by the hour) and the night's claims top chat; the ribbon is 24 hatched bars with the taps as marks above them; the heard day sits behind a door on the day page; draft states map waiting → PENDING (yellow bubble), ran → PLACED (green), declined → DROPPED (red), failed → FAILED (red); a closed question is a clear square; a tool step is a clear square and a browser step's ↗ circle opens the live view; queued and refused messages show the word in their stamp; presence (the agent working) is not shown; the Omi page pairs pendants in a grow bubble; feed and system forms are nested grow bubbles of fields with a check on the last; the live view's wheel is a toggle and its keys field shows only while held, x for backspace; the first run is a page with the code field; search results open under a header that counts each body; a tap's stamp says how it was made and its nearest heard line carries the mark; the find circle and a tap note's check pop in once there is text; a tap's one note is an orange square with an x that takes it off; a proposal reads PENDING, APPROVED or DENIED and offers the one signed decision its state allows (approve, grant, or deploy once ready); a tool step says only PENDING (held) or FAILED; the nav's labels carry their dot's state for TalkBack; Settings → Model shows the server's model status above its fields; pages not on view refetch when shown.
   Assumed: as listed. Reversible: yes.
   Blocks: nothing.
+  Amended (2026-12-13): The grant circle and the Standing lane are gone (G299), and so are the browser step's live view and the browser draft (G304); a proposal offers approve, or deploy once ready.
 
 - G055 — node: n.app — volatility: low — last_reviewed: redesign
   Where the reference prototype departs from the conventions, the conventions are built: chat's left padding is 14 (the prototype has 24); the day cycle is off; gaps between boxes and controls the prototype hand-picks (10, 8, 7, 5) are the rim, and the 3 and 4 between lines in a box are the 2 a message's STAMP sits below its TEXT; the toggle and the role labels take their own width (not 118 and 72); the day header's date is black (not #9A9A9A); zero counts show nothing (WAITING, a draft's record, a day's heard); unplayed waveform bars stay ink and the playhead is vivid while playing; reduced motion fades in the conventions' 0.2 s. Vivid stays on tap marks, the count badge and the open-tasks dot as the prototype draws them, though the conventions keep vivid for what is being operated.
@@ -312,16 +326,19 @@ Decisions taken by default. Reviewed in batch at phase boundaries, never mid-bui
   These prototype-absent items are kept in the prototype's style because an original spec requires them. Today's row tops chat as Journal's day row (original PL-01 'Each night's page tops it'). The ribbon sits in the day header (original PL-03 and PL-04, the n.app guarantee). The heard door and page stay (original PL-03 peek; PL-02.8 settling needs heard lines reachable). The search header counts each body (PL-03). A tap's stamp says how it was made (original PL-04). Model and Pair have status lines (PL-08). The setup forms are nested grow bubbles (PL-08). Pendants stay on the Omi page (PL-08). Questions and browser steps appear in chat (PL-09). These stage 1 additions were removed: claims and the ribbon on chat, '· LIVE', counts under a day row, the heard count in the day header, the note's x circle, the find circle, and the tap's discuss circle (its line quotes, original PL-04).
   Assumed: the original handoff outranks the prototype on what exists; the prototype outranks stage 1 on how it looks. Reversible: yes.
   Blocks: nothing.
+  Amended (2026-12-13): Browser steps are gone with the agent's browser (G304); questions still appear in chat.
 
 - G058 — node: n.app — volatility: medium — last_reviewed: redesign
   Derived where the prototype is silent. A browser draft is a cart card: tag DRAFT, its held request bodies as TEXT (else 'METHOD url'), the first URL without its scheme as STAMP, and ↗ to the cart page while pending. The cart page shows the whole shown text, the step's record and a discuss circle. A heard line inside a tap names only its speaker, and is read 'heard · speaker'. A decided proposal stays in place while its colour sweeps (T) and is then consumed (the door counts it). Approve is labelled for the action it signs (Approve, Grant or Deploy). Model's role rows show only once a listing exists. The ribbon shows only when the day has talk or taps. The note's save circle and Model's connect circle are always shown, as in the prototype; the D1 kill test types the owner's words into a field before pressing that field's circle.
   Assumed: as listed. Reversible: yes.
   Blocks: nothing.
+  Amended (2026-12-13): The browser draft's cart card and cart page are gone (G304), and Approve is no longer labelled Grant (G299); the rest stands as listed.
 
 - G059 — node: n.browser — volatility: medium — last_reviewed: redesign
   A browser draft's shown text writes request bodies raw (form-urlencoded or JSON), not 'decoded for reading' (PL-01). The app reads the URL and bodies by parsing Request.Shown's layout (app/lib/ui/common.dart heldOf).
   Assumed: the app parses 'METHOD URL' / headers / blank / body; requests a blank line apart. Reversible: yes.
   Blocks: a readable cart text; a layout change in Shown() breaks the cart card. Closes when: the draft event carries each held request's method, url and decoded fields.
+  Closed (2026-12-13): The agent's browser is gone: no path needs it, texts pair from pasted cookies (G304), and the update removes the browser's directories (G306), so no browser draft has a shown text.
 
 - G060 — node: n.app_device — volatility: medium — last_reviewed: phase-5
   universal_ble 3.3.0 connects by MAC with BluetoothAdapter.getRemoteDevice and names no address type. On Android 14+, Omi's app connects with getRemoteLeDevice(address, ADDRESS_TYPE_RANDOM) (OmiBleManager.connectGatt, with a comment saying that is the correct type). After a phone restart, the stack may not know the Omi's address type until a scan sees it.
@@ -352,6 +369,7 @@ Decisions taken by default. Reviewed in batch at phase boundaries, never mid-bui
   Better approach, one sentence (settled stays settled): a batch a feed delivers at once (a texts or mail backfill on first link) could count as one arrival, as a live Omi stream now does, so a feed whose history is one burst would not ask 'quiet … (0s), longer than its longest quiet so far (0s)' after its first second of quiet.
   Assumed: As specified: each message is an arrival, timed when the server lands it; at cold start the first quiet past the burst's processing gaps asks once (A08 shows two such texts questions). Reversible: yes (server/watch, server/feeds Put).
   Blocks: nothing (the question is asked and answered like any other). Closes when: an owner decision on whether a backfill counts as one arrival.
+  Amended (2026-12-13): Mail is gone (G305, G306); a texts backfill on first link is the batch that stands.
 
 - G066 — node: n.audio — volatility: medium — last_reviewed: phase-5
   A live stream's newest frame is kept in memory and written to the store only when the stream closes (avoids a store write per frame, about 50 a second). After a crash mid-stream, the Omi's quiet counts from the stream's first frame, so one early question is possible. A stall inside an open stream asks once but does not join the quiet history.
@@ -410,6 +428,7 @@ Decisions taken by default. Reviewed in batch at phase boundaries, never mid-bui
   Pi 5 kernels use 16K pages; v0.0.1's arm64 program, speech libraries, restic, bubblewrap, Node and Chromium all have 64K-aligned LOAD segments (readelf), so they load; running correctly under 16K pages is unverified (CI runners use 4K).
   Assumed: they run. Reversible: yes (Raspberry Pi OS can boot its 4K kernel).
   Blocks: nothing known. Closes when: the owner's first run on the Pi.
+  Amended (2026-12-13): Node and Chromium no longer ship (G304, G306); the program, the speech libraries, restic and bubblewrap stand.
 
 - G075 — node: n.loop — volatility: medium — last_reviewed: phase-5
   TP-02 step 11's threshold (a sub-agent runs a tool whose readings have run longer than the median line, or that has none yet) is not built as written. Sub-agents run for browse, and for lookup rows longer than half of what B leaves after the request (the same 'half of the rest' rule as the strata fill).
@@ -437,6 +456,7 @@ Decisions taken by default. Reviewed in batch at phase boundaries, never mid-bui
   A declined standing offer never returns. TP-07 says it returns when its record beats where it stood when declined, but the decision overlay is keyed by the step name.
   Assumed: skip is final per step. Reversible: yes (version the offer id).
   Blocks: re-offers.
+  Amended (2026-12-13): The brief's Standing lane, which showed the offer, is gone (G299); the standing rule and its record stay on stub tools, so the reading stands for them.
 
 - G080 — node: n.ops — volatility: medium — last_reviewed: phase-5
   When an update is ready, a difference waits, or the mechanic fails, nothing notifies the owner; only the Proposals badge counts it. Claude Duet messages the user 'when something is done or needs a decision' (Anthropic's research preview of Oct 21 2026, as reported by hackernoon.com/what-is-claude-duet-inside-anthropics-always-on-ai-assistant and betanews.com/article/proactive-ai-agent-claude-duet). AG-07 notifications are only messages the agent starts.
@@ -448,11 +468,13 @@ Decisions taken by default. Reviewed in batch at phase boundaries, never mid-bui
   Owner-added MCP servers speak streamable HTTP only. A stdio server would have to run as the tools user through the runner, and that is not built.
   Assumed: remote (HTTP) MCP servers. Reversible: yes.
   Blocks: stdio MCP servers.
+  Closed (2026-12-13): The MCP client is gone; `use` is skills and local scripts (G298).
 
 - G082 — node: n.tools — volatility: medium — last_reviewed: phase-5
   G082 (restated, kept open): no path for the owner to set a named secret, though AG-03 has tools, the shell's `secrets` list and `use` add_server's `secret` refer to secrets by name. Not built: (1) the original handoff's Setup cards (PL-08: Model, Mail/Calendar/Texts, Storage/Backups, Updates) name none; (2) the prototype's Settings sections (proposals, model, pair, feeds, system, spend; docs/design/reference/app-logic.js) have no such entry, and UI follows the prototype; (3) a reply in the owner's own words lands in the store the model reads, which AG-03 forbids for a secret. When built, follow Claude's own credential request: the agent asks for a key by name and host, a secure form takes the value, only the secrets file holds it, and the model sees only the name and whether it is set. Until then a tool needing one reads 'no secret named <name>'.
   Assumed: none needed by the scenarios. Reversible: yes.
   Blocks: MCP servers and scripts that need a key.
+  Amended (2026-12-13): The owner's MCP servers and `use` add_server are gone (G298); the shell's `secrets` list stands, so the gap stands for scripts and commands that need a key.
 
 - G083 — node: n.models — volatility: medium — last_reviewed: phase-5
   No output_config.effort or thinking parameter is sent, so the provider's default effort applies (medium on the current Opus). The spec picks no effort.
@@ -481,6 +503,7 @@ Decisions taken by default. Reviewed in batch at phase boundaries, never mid-bui
   Assumed: Refused whole (400) with nothing taken, so drift between the app and the server fails where it is sent (n.api D7). POST /v1/setup/texts reads its own body until the sign-in hand-over settles (G027). Reversible: yes (strictJSON/fieldsOnly in server/api/api.go).
   Blocks: nothing.
   Amended (2026-12-04): POST /v1/omi/state requires `charging` (true, false or null), so the Omi report needs the app and the server from the same release: an app from before the field is refused by a server that requires it, and an app sending it is refused by a server from before it. Either way the Omi page and the agent's omi skill show no Omi state until both are updated, the link taking the refusal silently (app/lib/link.dart postOmiState).
+  Amended (2026-12-13): The sign-in hand-over is gone (G304); POST /v1/setup/texts reads its own body, its cookies as an object or a pasted header (server/api/api.go cardFields). The Omi report's `charging` stands as amended.
 
 - G088 — node: n.api — volatility: medium — last_reviewed: phase-5
   The setup cards' and signed actions' field names live in two places: cardFields/adminFields in server/api/api.go and each handler in server/cmd/plebian and server/feeds.
@@ -698,6 +721,7 @@ Decisions taken by default. Reviewed in batch at phase boundaries, never mid-bui
   The search tool's live endpoint (html.duckduckgo.com, the DefaultSearch HTML results page) has no prefab row: its markup and any bot wall for a home address are met only at first run; A11 reads a fixture page.
   Assumed: the results page keeps its markup. Reversible: yes.
   Blocks: search at first run if the markup moved.
+  Amended (2026-12-13): A11 is retired (G310); `search` runs only in the weekly sweep's band (G298), so its live markup is met at the first sweep.
 
 - G127 — node: n.proof — volatility: low — last_reviewed: phase-5
   Every release-asset download in the workflows (restic, the speech models, the release's own fetches) retries 5 times on any error with curl's doubling backoff (about 31 s in all). The count is picked: GitHub's release CDN answered two demon jobs of one run with HTTP 618 at the same moment (demons run 46678055890), and an earlier demons job died at the speech models' fetch (run 46608388332); no published figure gives how long such an outage lasts.
@@ -734,6 +758,7 @@ Decisions taken by default. Reviewed in batch at phase boundaries, never mid-bui
   Google Calendar's steps to a calendar's secret iCal address are not pinned: support.google.com is unreachable from the build session. Claude on the box reads Google's own help at run time and relays it.
   Assumed: The box reaches Google's help pages. Reversible: Yes.
   Blocks: calendar.live on a box that cannot reach them. Closes when: A build session that reaches support.google.com pins the steps in PL-07 with their source.
+  Closed (2026-12-13): The calendar feed is gone, and the update removes its secret (G306).
 
 - G134 — node: n.ops — volatility: medium — last_reviewed: phase-5
   Unverified: whether Claude Code's `!` shell mode answers sudo's password prompt. The CHANGELOG suggests `!` for interactive commands and fixed `!` commands that read stdin, but sudo reads from /dev/tty. The skill sends the long install to a second SSH session in any case.
@@ -803,11 +828,13 @@ Decisions taken by default. Reviewed in batch at phase boundaries, never mid-bui
   RFC 5545 3.8.4.4's RANGE=THISANDFUTURE override moves its instance and every later one by the same offset and gives them its duration. The feed reads every RECURRENCE-ID entry as replacing only its own instance, so after a THISANDFUTURE change the later instances come due at the master's old times. No spec says the owner's feeds write RANGE. Google's secret iCal address is believed to split a series into a new UID instead (not verified on a live feed).
   Assumed: A RECURRENCE-ID entry replaces exactly one instance, whatever its RANGE. Reversible: Yes (entry.starts).
   Blocks: Entries from a producer that writes RANGE=THISANDFUTURE come due at their old times after the moved one.
+  Closed (2026-12-13): The calendar feed is gone, and the update removes its secret (G306).
 
 - G147 — node: n.feeds — volatility: low — last_reviewed: phase-5
   No spec says what identifies a mail account. The feed takes the IMAP address as the owner typed it (host:port) plus the user. The same mailbox reached under another address therefore counts as another account: its cursor restarts and every message lands again as new rows.
   Assumed: An account is its IMAP address as typed plus the user (Account.key). Reversible: Yes (Account.key).
   Blocks: Nothing, unless the owner retypes the server address of the same mailbox in Settings.
+  Closed (2026-12-13): The mail feed is gone, and the update removes its secret (G305, G306).
 
 - G148 — node: n.loop — volatility: medium — last_reviewed: phase-5
   TP-07's owner-side loop closings are not built. A question never closes on the owner's reply: TP-07 says it closes when the reply retraces it, or, if the reply is too short to retrace anything, when it is the newest one open. G022 assumes the reply closes it, but no code writes closed_turn on a question except the G120 release. The owner cannot dismiss a loop (no API), and a draft the owner turns down is not settled as failed.
@@ -884,6 +911,7 @@ Decisions taken by default. Reviewed in batch at phase boundaries, never mid-bui
   The grammar keeps every symbol in Go memory: after 20,000 mail landings (*G).Spell holds 12.9 of 16.5 MB in use (newLabel 6.2 MB cumulative, terminal 2.6 MB), so the process's peak heap grows with what has landed (19 MB at 90 days of mail, 43 MB at 365; tests/probes/imap heap profile, round 4 feeds run). TP names no bound for the index in memory.
   Assumed: Memory grows with distinct words and labels. Reversible: yes.
   Blocks: A Pi's memory after years of mail and talk. Closes when: a bound from TP, or symbols read from the store on demand.
+  Amended (2026-12-13): Mail is gone (G305, G306); the growth stands for talk, transcripts and texts, at a rate no measurement here has read.
 
 - G162 — node: n.feeds — volatility: medium — last_reviewed: phase-5
   A UIDVALIDITY change makes every message land again as new rows: Lander.Put keys by ext, and ext carries UIDVALIDITY. One option: on a new UIDVALIDITY, skip a message whose original sha256 already landed from the same account.
@@ -1049,6 +1077,7 @@ Decisions taken by default. Reviewed in batch at phase boundaries, never mid-bui
   A browser's held requests turned down are a failure outcome charged to no wording. Their call {"held":N} is the harness's: the word held and the draft's number, never the agent's words. The browse call that set them off is not blamed, because the browser's Draft hook (server/browser/guard.go Draft(ctx, group, reqs)) does not carry that call's turn and id. Better approach in one sentence: pass the browse call's turn and call id through the Draft hook and charge its wording.
   Assumed: The CUSUM still sees the owner's turn-down; no step's wording learns from it. Reversible: yes.
   Blocks: Blame for a browse task whose held requests the owner turns down.
+  Closed (2026-12-13): The agent's browser is gone: no path needs it, texts pair from pasted cookies (G304), and the update removes the browser's directories (G306), so no held request is turned down.
 
 - G192 — node: n.app — volatility: medium — last_reviewed: phase-5
   A draft event with state released (a draft the loop released past the question line, n.loop D48) is shown as pending: draftState in app/lib/ui/common.dart maps any state it does not name to (Kind.yellow, open, S.pending). A superseded draft (which emits no event) stays pending the same way. Better approach in one sentence: map released, like superseded, to a closed status with an existing word.
@@ -1062,6 +1091,7 @@ Decisions taken by default. Reviewed in batch at phase boundaries, never mid-bui
   Under TP-07's redo rule, suppose the owner leaves a draft waiting and then asks again in a way that leads the agent to call the same step with other arguments. The draft is settled as changed: a failure on the step's wording, which can drop the step's standing below the line a grant drew after the draft. A14's script now has its owner turn the pre-grant draft down ('not yet') before granting. Better approach in one sentence: none; this is what TP-07 specifies.
   Assumed: As specified. Reversible: yes.
   Blocks: a step's standing after an unanswered draft is redone.
+  Amended (2026-12-13): A14 is retired (G310) and the grant's surfaces are gone (G299); the redo rule, the standing rule and the grant stay on stub tools, so the reading stands for them.
 
 - G194 — node: n.loop — volatility: medium — last_reviewed: phase-5
   Reading of the idle gap (TP-04 Cache lifetimes, TP-05): the gap is wall time since the newest sheet's seal, which is the reply to the last request to read the strata breakpoints. The re-rank happens at the next exchange's opening, never on a timer, so idle time decides only when a re-rank happens, never what it shows (TP-T15).
@@ -1104,11 +1134,13 @@ Decisions taken by default. Reviewed in batch at phase boundaries, never mid-bui
   Residual of G162: mail rows landed before the content key (ext account/INBOX/UIDVALIDITY/UID: every store installed with v0.0.1-v0.0.4) are found only as the same row (heard.sha) from the same original. A rebuild that also changes a message's INTERNALDATE, or an update that changes how ParseMail reads it, lands that older message once more. Marked shortcut: in mail.go land. Closes when a migration rekeys those rows to account/INBOX/blob; that needs a migration number, and 13 and 14 are taken.
   Assumed: Servers keep INTERNALDATE across a rebuild (RFC 3501 2.3.1.1 rebuilds are rare). Reversible: yes.
   Blocks: a store from before this change whose server rebuilds INBOX and moves dates.
+  Closed (2026-12-13): The mail feed is gone, and the update removes its secret; rows already landed stay as they are and nothing lands them again (G305, G306).
 
 - G201 — node: n.feeds — volatility: medium — last_reviewed: phase-5
   Reading of RFC 5545 3.8.5.3 for all-day recurrences (review finding). 3.8.5.3 says a DTEND gives every instance 'the same exact duration'. When DTSTART and DTEND are both DATEs, the span is built as whole days on every instance, because a DATE has no time and no zone (3.3.4): the exact duration between two DATEs is days, which no clock change alters. So a weekly all-day entry whose instance crosses a clock change ends at local midnight. The other reading, n x 24 h exact for every instance, would end that instance at 23:00 or 01:00. A DATE-TIME DTEND stays exact. PL-07 states the built reading and cites 3.3.4 and 3.6.1.
   Assumed: A span between two DATE values is a whole number of calendar days. Reversible: yes.
   Blocks: nothing.
+  Closed (2026-12-13): The calendar feed is gone, and the update removes its secret (G306).
 
 - G202 — node: n.loop — volatility: medium — last_reviewed: phase-5
   A superseded draft emits no event: makeDraft (server/loop/exchange.go) runs UPDATE drafts SET state='superseded' without an emit. The app's thread therefore keeps the earlier draft as waiting (yellow, Pending), even though the app now maps superseded to a closed status. Better approach in one sentence: emit {draft_id, state: superseded} for each draft makeDraft supersedes, as the question line does for released.
@@ -1208,6 +1240,7 @@ Decisions taken by default. Reviewed in batch at phase boundaries, never mid-bui
   Assumed: An undriven red plus the per-check positive (n.proof D25) is enough to show a prohibition can fail. Reversible: yes.
   Blocks: nothing.
   Amended (2026-12-04): 61 of 127 sites hold undriven reds alone. A02/grant_needs_signature is no longer a site: A02 held only its refusal, and A14's bearer_grant_refused and signed_grant_accepted hold both halves of that clause. A19's tool_call_ran and exchange_completed hold driven reds from TestA19StandIn, the model fixture standing in for the provider (n.proof D87); A19/provider_detected holds its undriven red alone.
+  Amended (2026-12-13): A10/declined_sends_nothing and A10/google_password_nowhere are gone with A10's re-grounding, and A14's sites with A14 (G310); A13/none_opened_before and A16/not_rerun stand.
 
 - G221 — node: n.proof — volatility: medium — last_reviewed: phase-5
   The CI reds of the workflow rows added on 2026-12-03 are unseen until those workflows run on a push: demons.yml's n.loop-D19, n.ops-D60, n.proof-D41 (TestA17 and TestA20) and n.proof-D42, app.yml's n.firmware-D12, probes.yml's s3demon step (n.proof D31). Each went red on the build host, except D12, whose host red is of 2026-12-02 (the build session has no Flutter).
@@ -1244,6 +1277,7 @@ Decisions taken by default. Reviewed in batch at phase boundaries, never mid-bui
   A rollback lays the kept bin/ and lib/ files back over the root (swapIn(prev, root), server/ops/deploy.go) and leaves any file only the failed candidate carried: A20's broken candidate leaves bin/plebian.real and its run record run/a20-tried, and any release that adds a file leaves it after its own rollback, until uninstall removes the root. A20 reads the root only at the paths it names (the mark and bin/plebian): it never reads lib/, and it sees a new process serving the port from the root's bin/plebian, not that the process is the unit's (a mutant starting the broken candidate a second time before rolling back passed every A20 site; the unit restarts on failure, so a clean run records five starts of the broken candidate). Better approach in one sentence: lay a candidate into a fresh directory and switch one symlink, so a rollback is the old link.
   Assumed: A stray file in bin/ or lib/ is harmless: the unit runs bin/plebian by name and the libraries load by soname. Reversible: yes.
   Blocks: nothing now; a release that ships a library under a new name and then rolls back leaves it on the loader path (LD_LIBRARY_PATH=<root>/lib).
+  Amended (2026-12-14): closed in part: a put-back (server/ops/deploy.go restore) now removes, under each kept path, the files keep did not see (bin/plebian.real, a library only the candidate carried, a half-written .new) and a kept path that was absent at keep (n.ops D74, TestRestoreIsExact). Files outside the kept paths stay: A20's run/a20-tried, and the speech models.
 
 - G228 — node: n.proof — volatility: medium — last_reviewed: phase-5
   A20 reads the box's view of a deploy through ss, readlink, getconf, sha256sum and cat, and its broken candidate's script through cut and /proc/uptime: iproute2, coreutils and libc-bin's getconf on every box A20 runs on, as A01's listeners() already assumes of ss. The pi jobs run A01-A03 only, and A01 there reads processes from /proc itself (n.proof D45).
@@ -1346,6 +1380,7 @@ Decisions taken by default. Reviewed in batch at phase boundaries, never mid-bui
   A unit test's fixed sleep stays where it only gives wrong behaviour time to show (the watch's 100 ms and 30 ms, the browser guard's 700, 500 and 300 ms, TestMechanicRunsOnceOnBranch's 400 ms before its restart check): under load such a check is weaker, never red, and the mechanic's may run before the second run has started. The arm64 red of TestOmiQuietFromStreams (L0366) was reproduced from a delay put in the watch's path, not from load on the build's box, so the 200 greens under that delay are the evidence the wait holds on the runner. tests/feeds keeps its own `until` beside kit.Until: moving it shifts the lines some twenty negative_checks of n.feeds quote. A demon whose kill test now waits fails after its suite's 10 s, not at once. Better approach in one sentence: the watch, the guard and the mechanic each signal when they are idle, so a test waits for idleness and asserts the negative with no window.
   Assumed: A negative that load weakens is still seen red on an unloaded run, which every demon's negative_check records. Reversible: yes.
   Blocks: nothing a scenario names.
+  Amended (2026-12-13): The browser guard's sleeps are gone with the agent's browser (G304); the watch's and the mechanic's stand.
 
 - G246 — node: n.underlay — volatility: medium — last_reviewed: phase-5
   Found by the final check of 31a2b4f, the commit v0.0.6 is built from, and not built before it. Find's filter of the rows a newer reading covers is an uncorrelated `id NOT IN (SELECT covers …)`, which reads all of heard_covers on every call: with a million heard rows, every second one a newer reading of the one before, a lookup bounded to one second read 1680 pages against 9 at a thousand (bound 18); newer readings come from naming a voice and from a feed's edits. The bounded-lookup clause says so and holds of a store with none. No lookup test holds the covers filter, the source filter, a speaker's match or the words' case: a mutant of each passes every test, the code being right (a differential test of 306,456 lookups against a plain filter found no row wrong). Forcing INDEXED BY on an unbounded lookup also passes every test. Better approach in one sentence: the filter correlated, `NOT EXISTS (SELECT 1 FROM heard c WHERE c.covers=heard.id)`, one probe of heard_covers per row in range, the flat test's filler given covers, and a lookup test over several sources with a covered row and a mixed-case speaker.
@@ -1393,6 +1428,7 @@ Decisions taken by default. Reviewed in batch at phase boundaries, never mid-bui
   Amended (2026-12-04, second): the ask for v0.1.1 (9ef0027 from d519138, its commit changing no workflow file; release run 47321721420) published at its first ask, 13 files, a full release and the repository's latest, the tag at d519138: nine of nine asks without such a change have published. Its APK's checksum is the one published beside it, and its signer certificate is v0.1.0's byte for byte, read from both published files. The asking commit's own server run (47321721337) shows A01–A20 pass on both architectures.
   Amended (2026-12-08): the ask for v0.1.2 (c8bcbc3 from 609a694, its commit changing no workflow file; release run 47979888447) published at its first ask, 13 files, a full release and the repository's latest, the tag at 609a694: ten of ten asks without such a change have published. Its APK's checksum is the one published beside it, and its signer certificate is v0.1.1's byte for byte, read from both published files. The asking commit's own server run (47979888360) shows A01–A20 pass on both architectures. The commit released holds a change to app.yml against v0.1.1's (the cycling day's noon read again in two zones, n.app D49), which the ask's commit carries unchanged.
   Amended (2026-12-08): the ask for v0.1.3 (b8ba096 from 5f04db9, its commit changing no workflow file; release run 48042178833) published at its first ask, 13 files, a full release and the repository's latest, the tag at 5f04db9: eleven of eleven asks without such a change have published. Each of its six archives' checksums is the one published beside it; its APK's signer certificate is v0.1.2's byte for byte, read from both published files; its firmware's JSON names the two bootloaders the pin's policy approves (6cfd4a70…cad1, c80cf2fd…a086); its amd64 server answers `version` with v0.1.3 and 5f04db9's full id. The asking commit's own server run (48042178827) shows A01–A20 pass on both architectures. The commit released holds changes to demons.yml, firmware.yml and probes.yml (n.firmware D21's job, the firmware workflow's steps at the new tag, and the pin among the probes' paths) against v0.1.2's, which the ask's commit carries unchanged.
+  Amended (2026-12-14): the ask for v0.2.0 (083355d from 3242734, its commit changing no workflow file; release run 49261311827) published at its first ask, 9 files (v0.1.3's 13 less the browser bundle's four, which no longer exists), a full release and the repository's latest, the tag at 3242734: twelve of twelve asks without such a change have published. Each of its four archives' checksums is the one published beside it; its APK's signer certificate is v0.1.3's byte for byte, read from both published files; its firmware's JSON names the two bootloaders the pin's policy approves (6cfd4a70…cad1, c80cf2fd…a086); its amd64 server answers `version` with v0.2.0 and 3242734's full id. The asking commit's own server run (49261311758) shows A01–A10, A13 and A15–A28 pass on both architectures. The commit released holds changes to app.yml, demons.yml, probes.yml, release.yml and server.yml against v0.1.3's (the door's and the streamline's jobs, shards and paths, and the release without a browser bundle), which the ask's commit carries unchanged.
 
 - G253 — node: n.proof — volatility: medium — last_reviewed: phase-5
   What an independent check of baa2d34 found in the proof, each reproduced by its finder and none repaired in v0.0.6. check.py reads the demon job's env only under a bare `env:` line: with a comment after it, a BASH_ENV line passes and bash would source that file before every step (a second checker confirmed it). Its refusals of a workflow-level env, a job's container or services, and a job key written after the steps are held by no test: a mutant of each passes every suite (confirmed). It holds the order of control, install and red step, not what else stands between them: a step that edits a test, writes GITHUB_ENV or gives a matrix row a pattern for a scenario is accepted. kill.sh's control is held at exit 0 by one case whose exit is 2, so a control read green at exit 1 beside a PASS-shaped line passes TestKillVerdicts; its fail side's line anchor is held by none. The kill test's own PASS and FAIL lines, which the clause names, are matched silently and reach no job log (demons run 47154770424: 0 such lines in 38 logs). app.yml's line for n.proof D27 counts the demon killed when its patch no longer applies or its fixture does not build, the hole n.proof D68 closed in demons.yml. status.py says gh's reason for a log that cannot be fetched and not for the run or its jobs page: 31 s of tries, then a traceback without it. gh()'s loop is bounded by a condition no test holds (no gh in use can reach it). test_check.py's case of a key after the server job's steps appends to server.yml's end, so the server job must stay its last. Better approach in one sentence: check.py reads the workflows through a YAML parser where one is on the runner, so a form it did not foresee cannot hide a key.
@@ -1472,12 +1508,14 @@ Decisions taken by default. Reviewed in batch at phase boundaries, never mid-bui
   tools.Transport (fetch, search, the owner's MCP servers, the calendar feed) sets no proxy, so HTTP_PROXY and HTTPS_PROXY in the server's environment are ignored: a proxy dials on the client's behalf, where the connect-time DevTools check cannot see the address (net/http's ProxyFromEnvironment sends 0.0.0.0 and names that resolve to loopback to the proxy).
   Assumed: the owner's box reaches the web directly (the systemd user unit sets no proxy). Reversible: yes (a proxy could be allowed for hosts the check resolves first).
   Blocks: a box that can reach the web only through a proxy.
+  Amended (2026-12-13): tools.Transport carries the sweep's `fetch` and `search` alone (G298); the owner's MCP servers and the calendar feed are gone (G306), and so is the DevTools port; it still sets no proxy (server/tools/builtin.go), since a proxy would dial where the connect-time public-address check cannot see.
 
 - G267 — node: n.browser — volatility: medium — last_reviewed: phase-5
   Playwright MCP 0.0.86 bounds every host path its tools take (browser_file_upload, browser_drop, a filename to save to) to its working directory when the client names no roots (coreBundle.js checkFile, initializeServer; tools.ConnectMCP names none), and refuses file: URLs in browser_navigate and browser_tabs; Chromium refuses a page's own navigation to a file: URL. Box.Start runs it in a directory made empty for it, os.MkdirTemp(Box.Work, "playwright-mcp-") with Work the root's run/ (as backup's restore makes its temporary directory there), and removes it when the browser closes; the prefix and the place were picked. Before this the directory was the server's own, its home under its systemd user unit, holding plebian.service: the band could upload from there and save into it (tests/browser/files_test.go; n.browser D14 to D16). A server killed while the browser is open leaves that directory, with the snapshots and console logs saved into it, in run/; the next band cannot reach it. Playwright MCP inherits the server's environment, PLAYWRIGHT_MCP_ALLOW_UNRESTRICTED_FILE_ACCESS included were it set there; the agent's input sets no environment.
   Assumed: nothing of the server's is put into that directory, and the server's unit sets no PLAYWRIGHT_MCP_ variable. Reversible: yes.
   Blocks: nothing.
   Amended (2026-12-04): downloads no longer land in that directory: the guard sets every context's download behaviour (allowAndName into the profile's Downloads folder) before its pages run, overriding the behaviour Playwright MCP sets on contexts it makes (<working directory>/.playwright-mcp/traces and a saved copy .playwright-mcp/<name>), and puts each into the tools' outside folder (n.browser D17 to D20; G269).
+  Closed (2026-12-13): The agent's browser is gone: no path needs it, texts pair from pasted cookies (G304), and the update removes the browser's directories (G306), and with it Playwright MCP.
 
 - G268 — node: n.proof — volatility: low — last_reviewed: phase-5
   A negative_check quotes its red as the run printed it: its <file>_test.go:<line> is the line as numbered in the tree, or the mutated copy, of its dated run, and later edits of the test file move the failure call without the record following (at a79f8de, 271 of 749 such citations no longer land on a failure call; each spot-checked message still stands in its file at another line). check.py holds that a negative_check exists and reads "seen red", and holds no line.
@@ -1488,6 +1526,7 @@ Decisions taken by default. Reviewed in batch at phase boundaries, never mid-bui
   A download the guard puts is read whole into the server's memory and sent to the runner in one put job; the runner's wire (tools.Client.Do's json.Encoder, tools.Runner.Serve's json.Decoder) has no frame or body limit, and no spec names one. MaxDownload (server/browser/download.go, marked shortcut) is 64 MiB, picked: the ceiling the code already sets on a body read whole into memory (server/models/wire.go maxBody, server/feeds/calendar.go and server/ops/brief.go ReadAllLimit, server/firmware/firmware.go). It bounds one browser session, from the guard's Watch to the browser's close: one running sum (Guard.used) holds the bytes of the downloads kept and still arriving, each at the largest of its received and announced bytes heard; a download whose Browser.downloadProgress takes the sum past MaxDownload is canceled as it arrives (Browser.cancelDownload), and a completed one that would take it past is not kept, so one check bounds one download and the session alike; a canceled download stays in the sum, growing as it is heard to and not canceled again, until Chromium says its end (Chromium answers a cancel before it stops writing), and a download not kept gives its bytes back at its end; the reading says why a download was not kept. So the outside folder takes at most 64 MiB per session, whatever the page does: one page that set off 572 downloads of 16 MiB each, without a click, left 50331672 bytes (TestBrowseDownloadsSessionBound). The profile's Downloads folder holds at most what Chromium writes between two progress events past the bound (94 to 100 MiB of a stream sent at 100 MiB/s on loopback, TestBrowseDownloadsBounded), and the browser's copy of a download is removed once read for the put. The guard reads and puts one download at a time. A step waits for the task's downloads still arriving (every one begun since the task started) no longer than Playwright MCP waits for the responses to an action's requests when none is a navigation (5 s: waitForCompletion, @playwright/mcp 0.0.86 coreBundle.js:66336), and names those still arriving; the task's end cancels what still arrives and waits as long again for the ends Chromium says; a download Chromium completed is put whatever a later cancel says. A page-chosen name longer than the file system takes is refused by the runner's put with a reading, not shortened. A download set off while no browse task runs is put, while the browser stays open, and read by no task. What a released draft's request is answered with is read by nothing: browser_send closes the browser as Release returns, and the last live view closes it as it ends, unless a task, a live view or another held draft keeps it open; a download that answer sets off, or one still arriving then, is put only if it ends before the browser closes (the second review's probe: of 7 released POSTs answered with an attachment, 2 put and 5 lost). Nothing prunes the outside folder: sessions add to it, each within the bound.
   Assumed: no download the owner needs is over 64 MiB, and no session's downloads together are; a released request's answer is read by the site's effect alone, never by a download; Chromium keeps answering a cancel of a completed download with no event after it, and naming a download in progress <guid>.crdownload, as seen once in a test that was not kept (no probe under tests/probes/browser holds a download; prefab row 3 says which committed test shows which fact). Reversible: yes (one constant; upgrade: hand the runner the open file over its socket and drop the bound; for a released request, a wait for its answer and its downloads in browser_send before the browser closes).
   Blocks: a download over 64 MiB, or one that would take a browser session's downloads past 64 MiB; one that takes longer than the task that set it off; a download a released draft's request sets off, or one still arriving when the last live view closes.
+  Closed (2026-12-13): The agent's browser is gone: no path needs it, texts pair from pasted cookies (G304), and the update removes the browser's directories (G306), so no download is put.
 
 - G270 — node: n.tools — volatility: low — last_reviewed: phase-5
   ship() (server/tools/library.go) writes the release's skills through plain paths: with library/ itself a symlink a run left there, it lays them, and removes folders of the same names, under the link's target. The library's read goes through one root and refuses a library folder that is a symlink, so the band then has no skills until the link is removed.
@@ -1504,11 +1543,13 @@ Decisions taken by default. Reviewed in batch at phase boundaries, never mid-bui
   The live view's reopening of the agent's page (n.browser D31–D33) has these limits. It holds the box's lock until the page has loaded or the view's request ends, so a browse task's start, browser_send and the loop's unheld path wait on it (seen in a probe not kept: a remembered page whose image never answers held Box.Guard for the 3 s until the client left, after which the browser closed and a new start succeeded; the app's dial sets no connect timeout). It GETs the kept address as it was, query and fragment included, so a one-time GET link is fetched a second time, and a page reached by a POST opens as a GET of its address. The address kept is the last http or https one a close read: a browser that closes on a blank or error page keeps the older address. While a sign-in's view holds a browser it started, the agent's live view shows a blank page. A restart of the server forgets the address (Box.last, marked shortcut).
   Assumed: pages reach their load event; the last web page the agent's browser stood on is the one the owner wants; a second GET of an address is a read (the guard's rule, D12). Reversible: yes (the reopening outside the lock behind a starting state; the address in the store).
   Blocks: nothing.
+  Closed (2026-12-13): The agent's browser is gone: no path needs it, texts pair from pasted cookies (G304), and the update removes the browser's directories (G306), and with it the live view.
 
 - G273 — node: n.browser — volatility: low — last_reviewed: phase-5
   A browse task counts itself busy in a second hold of the box's lock after Box.Start returns (Browse.Run), so a StopIfIdle from elsewhere between the two (a live view closing, a released draft's send returning, a reopening that failed) closes the browser under the task before its first step. Read in the code, not seen in a run.
   Assumed: the task's first step then fails and is a failed step like any other (A04: a redline, the repeat held once). Reversible: yes (the task counted busy inside the start's own hold).
   Blocks: nothing.
+  Closed (2026-12-13): The agent's browser is gone: no path needs it, texts pair from pasted cookies (G304), and the update removes the browser's directories (G306), so no browse task starts.
 
 - G274 — node: n.browser — volatility: high — last_reviewed: phase-5
   The browser closes by a kill of its process group (Chrome.Close), and Chromium writes its cookie store to disk only now and then. Seen once, by the builder of D31–D33 in a test not kept and not run again by its verifier: the cookies a sign-in in the live view set (one with no Expires, one with Max-Age) were gone when the next start opened the same profile at once, and both were there when it opened 35 s later. So a sign-in the owner makes in the live view and leaves within that time is lost at the browser's idle stop, and AG-04's "the profile keeps its sign-ins on disk" and PL-09's "sign-ins persist there" hold only for cookies older than Chromium's last write.
@@ -1520,21 +1561,25 @@ Decisions taken by default. Reviewed in batch at phase boundaries, never mid-bui
   A server run concludes success while a scenario fails: its gate holds the proof's tests and A01–A03 (constitution), the acceptance jobs succeed whatever their scenarios say, and the status job prints each scenario's state and fails on none. A12 was fail on both architectures in the runs of five candidates (47264753751 on a79f8de, 47270217785 on 6ec4949, 47276358508 on 0dda19a, 47287183857 on 7c87145, 47293354878 on d44087e), four of which concluded success and were read as green; the release check refused the ask (status.py check: DISAGREE A12, n.proof D49), so nothing was released on them.
   Assumed: the release check is what holds a release to its scenarios; a candidate's states are read with status.py show after its run, not from its conclusion. Reversible: yes (the status job failing on a scenario the committed Status table gives pass and the run gives fail).
   Blocks: nothing.
+  Amended (2026-12-13): A12 is retired (G310); the status job and the release check stand as described.
 
 - G276 — node: n.browser — volatility: high — last_reviewed: phase-5
   Session cookies are kept by Chromium's --restore-last-session, whose tab restore is defeated by removing the profile's Default/Sessions and Default/Sessions_Encrypted before each start: file names seen on Chromium 158 amd64 in a test, not documented, read from no source (the build's proxy refused Chromium's source and the protocol's pages). If a Chromium names them otherwise, its start restores the last tabs and TestStartRestoresNothing goes red. CloseWait (10 s) bounds the clean exit and, again, the group's exit after a kill: the 10 s was picked at f56821e for the wait after the kill, from no source, and StopIfIdle can now hold the box's lock up to PageInfoWait + 2×CloseWait (about 21 s seen) for a Chromium that does not answer.
   Assumed: the release's bundle (Playwright's Chromium for amd64 and arm64) names those files the same (CI runs the test on both); a Chromium that exits when asked does so in well under 10 s (63–94 ms over 12 closes here). Reversible: yes (the box keeping the default context's session cookies itself over Storage.getCookies and setCookies, in a file of the profile's directory).
   Blocks: nothing.
+  Closed (2026-12-13): The agent's browser is gone: no path needs it, texts pair from pasted cookies (G304), and the update removes the browser's directories (G306), so no Chromium restores a session.
 
 - G277 — node: n.browser — volatility: medium — last_reviewed: phase-5
   A stop of the server (its shutdown closes nothing of the box, and systemd sends SIGTERM to the unit's whole control group, Chromium included) or the kill of a Chromium that has not exited within CloseWait closes the browser without Browser.close, so what a site set shortly before it is lost. Seen in the verifier's test, Chromium 158 amd64: everything set just before a group SIGTERM was gone at the next start, and all of it was kept when the SIGTERM came 40 s after the set.
   Assumed: the browser is rarely open at a server stop (a task, a live view or a held draft at an update or a reboot). Reversible: yes (KillMode=mixed in the unit, and the server closing the box through Chrome.Close on its shutdown, within the unit's stop timeout).
   Blocks: nothing.
+  Closed (2026-12-13): The agent's browser is gone: no path needs it, texts pair from pasted cookies (G304), and the update removes the browser's directories (G306), so a server stop closes no Chromium.
 
 - G278 — node: n.loop — volatility: medium — last_reviewed: phase-5
   TP-08's sleep pass refits "the owner's usual time to answer the agent", and the Parameter schedule's "Stop window · lead" row says "Fit by the sleep pass". That fit is not built. Loop.window and Loop.Usual return the cold start's prior, core.Defaults.UsualGap (one minute), for every owner and every store. It feeds a standing step's stop window, a kept order's lead, the models' retry window, the calendar fetch's pacing and due window, mail's and texts' retries and the ops brief's poll; none of them reads the usual gap's fit, which can learn 0 (G197). The calendar's due window uses the prior's minute where the "Stop window · lead" row says a calendar entry comes due at the reminder set on it until the fit exists (server/feeds/calendar.go). No kill test holds the models' retry window apart from the whole window reading the fit (n.loop D110).
   Assumed: the prior until the fit is built; the fit would be the median gap from an agent reply's turn to the owner's next message, past ColdStart samples, in a settings row the sleep pass writes. Reversible: yes.
   Blocks: TP-08's refit of the owner's time to answer, on n.loop, n.models, n.feeds and n.ops.
+  Amended (2026-12-13): The calendar fetch's pacing and due window and mail's retries are gone (G306); the prior still feeds a standing step's stop window (stub tools, G299), a kept order's lead, the models' retry window, texts' retries and the ops brief's poll.
 
 - G279 — node: n.app — volatility: medium — last_reviewed: phase-5
   On the dock the level the Omi sends is the firmware's own: the last level read off the dock, held, or after a start on the dock the charging curve's reading of the voltage under charge (omi@2fd0a9d omi/firmware/omi/src/battery.c battery_soc_policy). Neither is the charge left (issue 3: 100, then 66, for a nearly flat pendant). The Omi page reads `live · charging` and draws no Battery row while the Omi charges; Battery returns with the first level off the dock. Not taken: the number beside charging, or in half ink as a secondary value.
@@ -1586,7 +1631,7 @@ Decisions taken by default. Reviewed in batch at phase boundaries, never mid-bui
   Blocks: nothing.
 
 - G288 — node: n.proof — volatility: low — last_reviewed: phase-5
-  When the working branch is merged to main is the build's call. The owner's word (2026-12-07): "You decide when a merge is needed. I will not". The rule taken: main is brought to each published release by a merged pull request once that release is confirmed (its files, checksums and signer, and the server run's scenarios, read), and nothing else goes to main. Done at v0.1.1: pull request 4, main at 69ac3f3. Done at v0.1.2: pull request 5, main at 24883b0 (the merge's release run built nothing, its probes run red on the firmware pin alone, G290). A merge cuts no release again: release.yml skips a tag whose release exists.
+  When the working branch is merged to main is the build's call. The owner's word (2026-12-07): "You decide when a merge is needed. I will not". The rule taken: main is brought to each published release by a merged pull request once that release is confirmed (its files, checksums and signer, and the server run's scenarios, read), and nothing else goes to main. Done at v0.1.1: pull request 4, main at 69ac3f3. Done at v0.1.2: pull request 5, main at 24883b0 (the merge's release run built nothing, its probes run red on the firmware pin alone, G290). Done at v0.1.3: pull request 6, main at ceaa193, the same tree as the branch at 29121fc (the merge's release run 48048360084 built nothing; its probes run 48048360256 green on both architectures, the pin's probe among them). Of the merge's other runs on main, app 48048360007, demons 48048360000 and firmware 48048360098 were green and server 48048359982 was red on pi (bookworm) alone, in TestProcsReadProc: a race in that test (L0478), the same tree's server run on the branch (48048330595, on 29121fc) green. A merge cuts no release again: release.yml skips a tag whose release exists.
   Assumed: the owner reads main as the last published release. Reversible: yes (a later word of the owner's).
   Blocks: nothing.
 
@@ -1615,4 +1660,327 @@ Decisions taken by default. Reviewed in batch at phase boundaries, never mid-bui
 - G292 — node: n.proof — volatility: low — last_reviewed: phase-5
   The app's seam story fails when it runs in the ten minutes or so before the harness server's day turns. tests/seams/serve.sh gives the server America/Chicago unless PLEBIAN_TZ names another zone; a page cuts at 04:00 there (PL-03; 10:00 UTC in winter, 09:00 UTC in summer); the story moves the server's clock two minutes for each of its four owner messages (app/test/support/seam_story.dart say). Taps made before the cut are on the page before when the story reads GET /v1/today after it, and two tests fail: test_api_to_app_test.dart "the app's fixtures are the real server's shapes" (the fixture's taps, "which the server never sends") and test_app_to_api_test.dart "every call the screens made, sent to the real server as formed, is taken" (no tap quoted). Seen on 2026-12-08, on the tree of d385cea and on its repair alike: red in three runs begun between 09:50 and 09:59 UTC, green at 09:28 and at 10:02 with nothing changed. CI's app workflow runs the same drivers on the same harness (app.yml), so a push whose app run reaches them in that window is red for no fault of its commit. Left as it is for v0.1.3, whose push is made outside the window; taken by default: a red on those two tests is read against the clock before the code. A better form, in one sentence: the harness names a zone whose clock stands half a day from the cut when it starts, so no advance of the story's can reach it.
   Assumed: the window is the story's own advance (eight minutes) and its run time; no other seam driver moves the server's clock (seam_scenario.dart, the emulator's, does not). Reversible: yes (one line of serve.sh).
+  Blocks: nothing.
+  Closed (2026-12-08): built: serve.sh gives the server the zone the fixtures' program names for the server's own turn (fixture zone -cut 4h, clock.FarZone: the tz database's Etc zone whose hour as the harness starts is the turn's and twelve more), unless PLEBIAN_TZ names one, so the server starts half a day from the turn at every hour and no driver's run or advance reaches it (n.proof D99). The cause, read from the clock until then, was shown by choice: at 11:52 UTC with PLEBIAN_TZ=Etc/GMT+8 (03:52 there) the same two tests were red, and at 11:54 UTC on the harness's own zone the two files were green. An independent check of the repair (two readers, each finding tried by another) found the Go test read serve.sh's line and FarZone and not the program between them, and held nothing against the zone being named again after; the server under test's own page is now read against the moment serve.sh ran (app/test/seams/test_api_to_app_test.dart), and serve.sh names the zone once. It also found the same kind of window in A13 (G293) and nothing in the drivers, fixtures or workflows that leaned on America/Chicago. The emulator's drivers start the same serve.sh (app.yml); their run on the new zone is CI's. Read again after those repairs by two more readers: no fault found in the tests; one run cited in the records for a tree it was not on, corrected before the commit. Seen on CI at 0f5095d: app run 48059531096 green, the new seam test and the emulator's three drivers (skeleton_test, device_seam_test, platform_probe_test) among its tests; server run 48059531244 green, A01 to A20 pass on both architectures, TestProcsReadProc passing on pi (bookworm) and pi (trixie).
+
+- G293 — node: n.proof — volatility: low — last_reviewed: phase-5
+  A13 fails when it starts in the three minutes or so before the acceptance harness's day turns. The acceptance harness installs with America/Chicago (tests/acceptance/harness.go Zone), and its scenarios are written to hold whenever a run starts (PagesBetween; A13's late note takes a run already past midnight). A13's third night does not: the owner's entry steps fall about two minutes after t0 on two nights, the clock keeps its window at that offset into the page (server/loop/clock.go: the page's start and the offset), and the scenario looks at t0+48h+5m. Begun between about 03:55 and 03:58 there (09:55 to 09:58 UTC in winter, 08:55 to 08:58 in summer), the steps are at the end of one page and the look at the start of the next, whose window is a day on: no clock request comes in the 90 s the scenario waits, and entry_written_by_clock and entry_held_until_answered are red for no fault of the commit. Read from the code, and from the window rule run on those times, by the two readers of G292's repair (2026-12-08: due begun at 03:50, 03:54, 03:58, 04:01 and 12:00; not due begun at 03:55 and 03:57); no CI run is known to have met it. The jump from t0+47h past the window and the turn together is the scenario's: a box running through the night passes the window. Taken by default: A13 stays as it is, and a red on those two assertions is read against the clock before the code. A better form, in one sentence: A13 moves the clock past the turn before its first night when the turn is nearer than its own look.
+  Assumed: the other scenarios hold at any start (A03 reads its reply after its advance; the readers found no other reading of today across a turn). Reversible: yes (one scenario's driver).
+  Blocks: nothing.
+
+- G294 — node: n.door — volatility: high — last_reviewed: phase-6
+  How Claude proves to the door that the owner authorised it. Claude's custom connectors take OAuth, a static request header, or nothing (research 2026-12-12, claude.com/docs and support.claude.com). OAuth needs a sign-in page and metadata endpoints that answer a client nobody has authorised, and tokens Claude must keep refreshing.
+  Assumed: a static header, `Authorization: Bearer <token>`: 32 bytes from crypto/rand, minted by a device-key-signed action, shown once on the phone, stored only as its SHA-256. A request without it gets no HTTP response. Nothing in it expires, so nothing is asked again; revoking ends it. A request with the token but another method than POST is dropped like any other, where the MCP transport would have a server answer 405; better form: let the stateless handler answer a tokened GET. Whether every plan's connector form offers the header field is a first-run check. Reversible: yes (one handler in front of the MCP server).
+  Blocks: A25 on n.door; the first-run checks door.reach and door.connect on n.ops.
+  Amended (2026-12-13): (a) the app drops the token when the Claude card is closed, Settings is left or a page is pushed over it (n.app D51), but not when the app goes to the background, so the owner can switch to Claude to paste it. (b) Flutter's Clipboard.setData cannot mark a clip sensitive (Android 13+ ClipDescription EXTRA_IS_SENSITIVE), so the system's clipboard preview may show the token after a copy; a copy through a platform channel with that flag would close it. Neither checked on a device.
+  Amended (2026-12-14): the first-run checks are `door.public-443` and `door.connected` (tests/probes/door/first_run_checklist.md).
+
+- G295 — node: n.door — volatility: high — last_reviewed: phase-6
+  Claude gives a connector's tool call 240 seconds on claude.ai and the desktop app (support.claude.com, read 2026-12-12); whether progress notifications lengthen it there is not documented, and Duet's own limit is not stated anywhere. An agent exchange is one or more model calls and has no upper bound.
+  Assumed: the exchange is never cut to fit. A caller that has gone leaves it running; it seals, and its reply stands in the thread for the next call. The same text arriving while its exchange is still queued or running attaches to that exchange, so a caller's retry is not a second message. Better form: MCP tasks, once Claude runs them in every chat. Reversible: yes.
+  Blocks: A21 on n.door.
+  Amended (2026-12-14): an exchange cut by a restart is ended by the next start at the newest turn (endInterrupted, server/loop/door.go); no door waiter survives the restart to read it, and the same text sent after the restart is a new message, since the exchange it opened has ended.
+
+- G296 — node: n.door — volatility: medium — last_reviewed: phase-6
+  An owner on Headscale has no Funnel (Headscale's feature list leaves it unbuilt), so the box has no public HTTPS name and Claude's connectors cannot reach it.
+  Assumed: no door on Headscale; the card says so as a status. A reverse proxy or tunnel of the owner's own in front of the door's handler would serve, and is not built. Reversible: yes.
+  Blocks: the door for an owner on Headscale, on n.door.
+  Amended (2026-12-14): on Headscale the door's card reads FunnelDoor's refusal for the first capability the node lacks (server/api/funnel.go:38–41: HTTPSOff without the HTTPS capability, NoFunnel without the funnel one); inferred from the code, not run against a Headscale server.
+
+- G297 — node: n.door — volatility: high — last_reviewed: phase-6
+  What Claude's "always allow" attaches to, and what resets it, is not documented (research 2026-12-12; one open report says switching a connector off and on in a chat resets it). Whether Duet takes a custom connector from the owner's account and honours that choice is not stated on its page.
+  Assumed: the choice is keyed on things the door can hold still: its URL, the server's name and version, the tool's name, schema, description and annotations. All are constants pinned by a golden test (`plebian`, version `1`, one tool `message` taking `text`), never the build's version, so an update, restart or deploy changes none of them. The tool is marked not read-only, not destructive and not open-world, which is what it is. A reset the owner causes in Claude itself (the open report) is outside what a fixed identity can prevent. Reversible: yes.
+  Blocks: the first-run checks door.duet and door.update on n.ops.
+  Amended (2026-12-14): the first-run checks are `door.unasked` and `door.allow-survives-update` (tests/probes/door/first_run_checklist.md).
+
+- G298 — node: n.tools — volatility: low — last_reviewed: phase-6
+  "The agent has no tool that sends a text or changes anything else outside the box" reaches further than the five parts named: `run` with a network, an MCP client and networked scripts can each change something outside.
+  Assumed: they go too. `run` has no network in any turn; `use` is skills and local scripts; `fetch` and `search` are in the weekly sweep's band only, told apart by the sweep's own inbound kind, and refuse loopback, link-local, private and tailnet addresses. The mechanic keeps its networked job: it is not a tool and runs on a device-key signature. The sweep's turn holds fetched pages and a web read together, and a fetch there is a read, never drafted, so a page it read can name the next address and what the request carries can ride in a URL; better form: the sweep's request carries no strata or tail, or a fetch with outside words in view is drafted. Reversible: yes (the band is one list per turn kind).
+  Blocks: A26 on n.tools.
+
+- G299 — node: n.loop — volatility: low — last_reviewed: phase-6
+  Tracer Paper's standing rule acts only on outside changes, and no registered tool is one.
+  Assumed: the rule, the `standing` table, the grant in the loop and the draft tally stay as built with their tests on stub tools (Tracer Paper's rules are out of scope); the brief's Standing lane, the app's lane and grant circle and the signed `grant` action go, having nothing to show. A14 is retired. Reversible: yes (the surfaces return with the first outside-change tool).
+  Blocks: nothing.
+
+- G300 — node: n.loop — volatility: medium — last_reviewed: phase-6
+  Which of the things fitted from the owner's messages are fitted to how and when the owner writes.
+  Assumed: the usual gap, the time-to-answer samples, the re-tell signal that moves B and the typing-cost fits read the phone's messages only; the door's messages are the owner's for everything that reads meaning (closing a loop, settling, redo, the clock, naming, kept orders). A door message is told from a phone's by its device row, not by its text. Reversible: yes (one filter per fit).
+  Blocks: A24 on n.loop.
+
+- G301 — node: n.app_device — volatility: high — last_reviewed: phase-6
+  How the app reaches the box with the Tailscale app off. pub.dev's `tailscale` (0.9.0) is pre-1.0 from an unverified publisher and keeps node keys in a store needing Android 12; `libtailscale` (1.2.0) needs Android 15; both pin a tsnet other than the box's.
+  Assumed: the app's own Go library, the box's pinned tsnet built c-shared per ABI and loaded by dart:ffi: userspace, no VPN slot, interfaces fed from Kotlin, a unix socket in the app's private storage forwarded to the paired box, reached by every client through one `HttpOverrides` choke point that falls back to the OS route until the node runs. Joined by one login URL. minSdk stays 29. Reversible: yes (one connection factory).
+  Blocks: A27 on n.app_device.
+  Amended (2026-12-13): as built (app/tailnet, app/lib/device/tailnet.dart, app/lib/node.dart). The node forwards over its own netstack only (node.go forward, netstack DialContextTCPWithBind): tsnet's Dial sends an address no peer holds out through the phone's own network (tsdial UserDial, v1.106.1). There is one unix socket per target, named after the box's ip:port, and it exists only while the node can carry a connection there (backend Running, an interface up, a netmap peer holding the address that control does not report offline). With no socket listening, the choke point takes the OS route only where a phone VPN's routes (TailnetNetwork's reports) cover the tailnet address, and otherwise fails at once: the plan's unconditional fallback would send a request meant for the tailnet, bearer token included, in plain HTTP over whatever route the OS has. The choke point uses no proxy, for the same reason (an http_proxy in the environment would carry it in the clear). WebSocket.connect keeps one HttpClient for the process (dart:_http websocket_impl.dart's static _httpClient), so each socket gets its own client made through the overrides; a WebSocket URL without a port reaches the factory as port 0, read as the scheme's port. Status changes reach Dart through one blocking export, plebian_tailnet_wait (it returns when the status version moves), waited on by one isolate per process however many listen, since an isolate blocked in the library cannot be killed (Tailnet.waiters). n.app_device D33 to D36, D42, D45, D46.
+
+- G302 — node: n.api — volatility: medium — last_reviewed: phase-6
+  tsnet v1.106.1 runs no background certificate refresh for a Funnel-only listener (its refresh loop reads Web and TerminateTLS entries); a certificate is renewed when a handshake finds it due.
+  Assumed: the server asks for the certificate itself on a tick it already has, so a quiet door's certificate never lapses, and a failed renewal is a status and one notification. Reversible: yes.
+  Blocks: nothing.
+  Amended (2026-12-14): as built (server/api/funnel.go): the tick is the page cut, Backup.Run calling Cut (server/ops/backup.go:245, main.go:652 sets Cut to Renew), which runs NodeChanged then renewCert; renewal follows tsnet's own margin, a third of the lifetime left (feature/acme/cert.go:249, renewalDuration = lifetime*2/3); CertPair has no timeout of its own; a failure is raised once by the setting door_cert_raised, which a close does not clear. n.api D28, D29.
+
+- G303 — node: n.api — volatility: high — last_reviewed: phase-6
+  A tailnet device key can carry an expiry the tailnet sets; no node can lift its own, and Tailscale's defaults could not be read from here (tailscale.com is refused by this build's network).
+  Assumed: the server reads its own key's expiry and the phone node's from the network map; a finite one is shown as a date in Settings and told to the owner once through the notification, and stays open until it is gone. `/setup` has the owner turn expiry off for both devices at first connection (tailnet.expiry). Reversible: yes.
+  Blocks: the first-run check tailnet.expiry on n.ops.
+  Amended (2026-12-14): the first-run checks are `tailnet.expiry-off-box` and `tailnet.expiry-off-phone` (tests/probes/tailnet/first_run_checklist.md).
+  Amended (2026-12-14): as built (server/api/funnel.go:163): the phone's node is a peer whose tailnet address the API has seen serve a request (Server.seen, in memory), so after a restart the phone's key expiry is read only after its first request; each key is raised once by the setting tailnet_key_raised:<node id>. NodeChanged runs on SelfChange or PeersChanged (server/api/tailnet.go:97, main.go:650). n.api D30.
+
+- G304 — node: n.feeds — volatility: high — last_reviewed: phase-6
+  Google Messages pairs only through a signed-in Google account now (QR pairing is gone upstream): cookies from a Google sign-in in some browser, then an emoji tapped on the phone. No path needs no browser at all; none needs the agent's. On the owner's box the link was never seen paired: it was installed without the browser, so the sign-in circle opened a view the server refused (L0435), and pushed pages drew blank on v0.0.7 (L0432); the pasted-cookies path was never recorded as tried.
+  Assumed: pasted cookies are the connect path; the server re-pairs from saved cookies when the link drops and raises the emoji as a question; dead cookies tell the owner once; every reason the library gives reaches the card as a status. A sign-in inside the app's own web view is not built (whether Google allows it there is unknown). Reversible: yes.
+  Blocks: the first-run check texts.land on n.ops.
+  Amended (2026-12-14): as built (server/feeds/texts.go, messages.go, setup.go): the connect path takes pasted cookies as a Cookie header, a JSON object, or a cookie extension's JSON export (an array of name and value), URL-decoded, and names any of the six required cookies missing (400); with no cookies it re-pairs from the saved ones. The link re-pairs from saved cookies once when Google ends the pairing (404 at connect or ping, RevokePairData, GaiaLoggedOut), once at a start that finds it unpaired, and on the owner's request; never on a timer or a stream drop, which keeps both and is tried again (G328). The emoji reaches the card as status `emoji` with the emoji, and the owner once as a question. A re-pair the library refuses is told once and keeps the cookies; cookies Google refuses (bad credentials, a polling 401, no email in the config) are dropped, the pairing kept, the card reads `cookies ended` through restarts, one notification (G329). The card's words follow one rule (G330). A pairing saved takes the link over from the stream it replaces, by a generation under one lock.
+  Amended (2026-12-14): the first-run check is `texts.lands` (tests/probes/texts/first_run_checklist.md).
+
+- G305 — node: n.tools — volatility: low — last_reviewed: phase-6
+  With mail gone nothing puts a file out for the agent, and poppler read only mailed PDFs.
+  Assumed: put-out, its lookup argument and poppler go, and with poppler the last system package install asked for, so A01 installs none. The outside folder stays for the mechanic's clone. Attachments of mail already landed stay in blobs, open in the app, and are not opened by the agent. Reversible: yes.
+  Blocks: nothing.
+
+- G306 — node: n.ops — volatility: low — last_reviewed: phase-6
+  What an update does with what a v0.1.3 box holds for the pulled parts.
+  Assumed: once at first start, drafts waiting on a tool no band holds are released and never run, and the `mail` and `calendar` secrets are removed; the update removes the browser's directories (they hold a Google session); landed rows, blobs, feeds rows and files already in the outside folder stay; Playwright's system packages stay, as uninstall leaves packages. Stored openers and parts of pulled kinds still parse and render. Reversible: no for the removed secrets and directories (the owner re-enters nothing: no part reads them).
+  Blocks: A28 on n.ops.
+  Amended (2026-12-14): as built: the settling runs in the new server (ops.Settle, server/ops/pulled.go) only once `<root>/run/previous` is gone, at the start before the loop runs, else on the watchdog's tick (G332); a start that fails before that finds v0.1.3's drafts waiting, its secrets and its browser as they were. Settling empties the browser directory; `plebian update` removes `<root>/browser` and `<root>/.browser-stage` after the new server answers, and errors there are returned without a put-back. Update keeps bin, lib, config.json, both unit files and firmware under `<root>/run/previous` with kept.json (G331); the speech models are not kept (G227's stray-file reasoning: the unit names them by path; a put-back program reads its own pins at the next update). The commit to put back is the one the running server answers at /v1/version, never one read by running the root's binary as root. A release laid by root is root's. The approved-deploy path (DeployHelper) keeps and puts back bin and lib the same way.
+  Amended (2026-12-14): the handoff has each pulled part come out with any system package only it needed. v0.1.3's install added packages through apt (the PDF reader for mail, the browser's libraries, fonts and display server) and kept no record of which; apt's history holds each run's command line and the packages it newly installed. The program still adds and removes no system package (A28 outside_untouched): telling that install's runs from the owner's own takes reading the history beside v0.1.3's source, which the setup skill's update step does in the owner's conversation, removing the `Install:` names of those runs only where apt's simulated removal names nothing else. Better form, not built: an install that records what it adds, so its update can take exactly that out by itself; no release adds a package now. A box updated without the skill (a deploy from the app) keeps the packages until the skill's update step runs.
+
+- G307 — node: n.app_device — volatility: high — last_reviewed: phase-6
+  What the app's own tailnet node costs the battery, and how much it adds to the APK, is not measured: this build has no phone.
+  Assumed: acceptable while the node is held by the foreground service that already holds the Omi, uploads no logs, and wakes for Plebian's traffic and network changes only. Reversible: yes (the OS route still works with the Tailscale app on).
+  Blocks: the first-run check tailnet.battery on n.ops.
+  Amended (2026-12-13): the stripped linux/amd64 library is 19,005,504 bytes (app/tailnet/build.sh linux). The three Android libraries as app CI built them (run 49165982557 on 49fdc3e, app/tailnet/build.sh android): arm64-v8a 17,198,320 bytes, armeabi-v7a 16,422,712, x86_64 18,489,712, together 52,110,744 bytes in the debug APK, uncompressed as the build lays native libraries. A phone installs one ABI's. The battery cost stays unmeasured: the build has no phone.
+
+- G308 — node: n.loop — volatility: medium — last_reviewed: phase-6
+  The loop gathers the owner's messages that arrive within the usual gap into one exchange. A door call has to be answered in the call.
+  Assumed: a door message opens its own exchange at once, never gathered with a phone's messages or another call's; calls queue in arrival order. Reversible: yes.
+  Blocks: A21 on n.loop.
+  Amended (2026-12-14): arrival order as built (2e326bc; server/loop/loop.go step): among the messages ready, they open in arrival order. A door message is ready at once and opens alone, ahead of a phone batch still in its pause. A phone batch whose pause has passed opens with only its messages older than the oldest waiting door message; those after it open after the door message. Once an exchange opens, whatever still waits is looked at again at once (next is now), so a door message queued behind another waits no pause of the phone's; n.loop D113, D128, TestMessagesOpenInArrivalOrder. Tension kept: jobs.go arrivedSince counts every untaken owner message, a door row included, so a door call arriving while a call runs makes that call a job (AG-01) as a phone's message would.
+
+- G309 — node: n.door — volatility: low — last_reviewed: phase-6
+  The MCP transport says a server must validate Origin against DNS rebinding.
+  Assumed: the token decides alone. A browser page cannot set the Authorization header across origins without a preflight the door never answers, and a request without the token gets no response whatever its Origin. Reversible: yes.
+  Blocks: nothing.
+
+- G310 — node: n.proof — volatility: low — last_reviewed: phase-6
+  The intent predicate's revision: A01, A08 and A10 re-grounded on what remains; A11, A12 and A14 retired, their ids not reused; A21 to A28 added for the door, the bands, the app's own tailnet node and the update from v0.1.3.
+  Assumed: what needs the owner's account, phone or tailnet is a first-run check `/setup` records, not a scenario: the door reached on 443 from the public internet, connected from Claude, used from Duet unasked, the choice surviving an update, a text landing from the real phone, the Omi landing with the Tailscale app off. Reversible: yes.
+  Blocks: nothing.
+
+- G311 — node: n.door — volatility: low — last_reviewed: phase-6
+  A Funnel name is public by construction: anyone can complete a TLS handshake with the box, and the name is in certificate transparency logs.
+  Assumed: accepted; past the handshake a client without the token gets nothing from the door, and the listener exists only while a door is authorised. Go's HTTP server answers 400, 431 or 505 by itself to a request it cannot parse, before any handler runs; the door speaks HTTP/1.1 only, tsnet's Funnel listener offering no ALPN. Funnel's availability, limits and status on the owner's Tailscale plan, and that a Funnel name resolves to a public IPv4 address Claude accepts, could not be read from here and are the first-run check that the door is reached on 443 from the public internet. Reversible: yes (revoke closes the listener).
+  Blocks: nothing.
+  Amended (2026-12-14): what net/http answers before any handler, read in its source and not run: 400, 431 and 505 for what it cannot parse, 417 for an Expect other than 100-continue, 501 for a Transfer-Encoding it does not take, and a plaintext 400 to a plain-HTTP request on the TLS port. What gets no response at all (the security review's TestSecRaw, 26 raw requests, in a scratch copy at ec39025): no token, a wrong, revoked or device token, other paths or methods, Upgrade, h2c, the HTTP/2 preface, chunked with Expect: 100-continue, HTTP/1.0, absolute-form targets, a Host naming the API, and pipelined requests. n.door D21.
+  Amended (2026-12-14): an unauthorised client gets nothing from net/http either. The door is served by door.Serve alone, through a gate on the listener that reads each connection's first request head with http.ReadRequest (which writes nothing), bounded by http.DefaultMaxHeaderBytes and the head deadline, and hands the connection to net/http only when the door serves that request; so the 400, 417, 431, 501 and 505 net/http answers by itself, and its 400 to plaintext on the TLS listener, reach no client without the token (n.door D36 to D38). A revoke closes every connection the revoked door admitted before the revoking call returns: the store's revoking write calls the door (store.OnRevoke), with no timer and no polling, so those answers reach no revoked client on a kept-alive connection either (n.door D39 to D41); between the write's commit and that close, one store read and a lock, such a connection is still open. What remains: the TLS handshake, which crypto/tls writes to whoever connects (the certificate, and an alert on most failed handshakes; plaintext on the TLS port gets no byte); and net/http's own answers to a malformed request later on a connection the open door's token opened, to that client alone.
+
+- G312 — node: n.api — volatility: low — last_reviewed: phase-6
+  tsnet uploads the client's own diagnostic logs to Tailscale by default, on the box since it joined a tailnet.
+  Assumed: left as built on the box; off in the app, where each upload would wake the radio. Better form: off on both, one setting. Reversible: yes.
+  Blocks: nothing.
+  Amended (2026-12-13): in the app the node's log upload is off: app/tailnet/node.go calls envknob.SetNoLogsNoSupport() before the node starts, held by app/test/app_device/test_tailnet_state_test.dart "the node starts with log upload off" (n.app_device D39, seen red). On the box it stays on as assumed: the server under test's tsnet, joined to A27's test tailnet, was seen dialling log.tailscale.com:443 (2026-12-13, refused by the build box's proxy).
+
+- G313 — node: n.app_device — volatility: medium — last_reviewed: phase-6
+  The app's foreground service starts with nothing opened: BootReceiver (app/android/app/src/main/kotlin/org/plebian/app/BootReceiver.kt, not exported) takes BOOT_COMPLETED and MY_PACKAGE_REPLACED and starts LinkService (type connectedDevice), which holds the engine, the Omi link, the server link and the node. Both broadcasts are exemptions from the limits on starting a foreground service from the background, and connectedDevice is not among the types Android 15 forbids a BOOT_COMPLETED receiver to start (dataSync, camera, mediaPlayback, phoneCall, mediaProjection, microphone; developer.android.com as BootReceiver.kt cites it, not fetched again). LOCKED_BOOT_COMPLETED is not taken: the app's state and the secure vault need the user unlocked.
+  Assumed: the receiver starts LinkService on every boot and every update, on an unpaired phone too, which then shows the ongoing notification with nothing linked. A start the platform refuses (ForegroundServiceStartNotAllowedException, an IllegalStateException) is caught, so it cannot crash the app at every boot; the server's silence watch is the backstop until the owner opens the app. A SecurityException (a connectedDevice prerequisite missing) is not caught; the prerequisite relied on is CHANGE_NETWORK_STATE, granted at install. None of it has been compiled or run on a device or an emulator. Reversible: yes (one receiver).
+  Blocks: n.app_device D38 on a device; the first-run check that the Omi lands with the Tailscale app off, on n.ops.
+  Amended (2026-12-14): compiled and installed on the emulator: app run 49205894822 at 38fb4b2 (job 151374052502) built the debug APK with the receiver and the service and ran the integration tests on it. No test restarts the emulator or replaces the package, so the receiver's start at boot and at an update is still run nowhere.
+
+- G314 — node: n.app — volatility: medium — last_reviewed: phase-6
+  The box and the phone update separately, so for a while one is ahead of the other.
+  Assumed: either order works for everything that remains: the server lists the setup cards, a route that is gone answers as any unknown route, and new event fields are additions an older app ignores. The older app's mail, calendar and browser surfaces show nothing. Reversible: yes.
+  Blocks: nothing.
+
+- G315 — node: n.proof — volatility: low — last_reviewed: phase-6
+  The probes workflow's in-use job keeps `timeout-minutes: 120`, whose only ground was the mail probe (a year of mail landed twice); that probe is gone.
+  Assumed: the number stays until a probes run of the remaining in-use probes gives their durations to fit it from. Reversible: yes (one line of probes.yml).
+  Blocks: nothing.
+
+- G316 — node: n.app_device — volatility: low — last_reviewed: phase-6
+  The node's tailnet hostname is deviceName() (app/lib/services.dart: the platform's name and Platform.localHostname), the name the phone also gives the box at pairing. On Android localHostname is usually `localhost`, so a phone's node joins as `android localhost` and two phones, or a re-install, look alike in the tailnet's admin console. No spec names the hostname.
+  Assumed: accepted for one owner with one phone. Better form: `plebian-` and a short form of the device key's fingerprint, which needs the signer in PhoneNode. Reversible: yes (one argument of the node's start).
+  Blocks: nothing.
+
+- G317 — node: n.app_device — volatility: low — last_reviewed: phase-6
+  On Android, when the noBackupDir channel gives no directory (it fails, or answers nothing), PhoneNode.install makes no node: the choke point alone, and nothing to join.
+  Assumed: no node rather than a node in a temporary or cache directory, so the node's key is never kept where a backup restores it on another phone or a cache clear loses it. Reversible: yes.
+  Blocks: nothing.
+
+- G318 — node: n.app_device — volatility: low — last_reviewed: phase-6
+  Off Android (the host's tests) there is no no-backup directory and no library: PhoneNode.install puts the choke point's socket directory in a new temporary directory (a commented shortcut in app/lib/node.dart).
+  Assumed: the app runs on Android only, so only tests take this path. Reversible: yes.
+  Blocks: nothing.
+
+- G319 — node: n.app_device — volatility: medium — last_reviewed: phase-6
+  The join waits on the node's first status that is Running or carries a login URL with no bound (PhoneNode.join, a commented shortcut): a control server that never answers leaves the press waiting until the next press, which starts again.
+  Assumed: no number for the bound has a source; the status row shows the node's state meanwhile. Upgrade if a press must end on its own. Reversible: yes.
+  Blocks: nothing.
+
+- G320 — node: n.app_device — volatility: medium — last_reviewed: phase-6
+  Until TailnetNetwork's first report reaches Dart (org.plebian.app/network, sent at once when the app starts), the choke point holds no phone VPN routes, so on an updated phone still on the Tailscale app and not yet joined, the first calls to the box's tailnet address fail at once until the report arrives.
+  Assumed: the link retries, so this costs a retry and loses nothing. Not measured on a phone. Reversible: yes.
+  Blocks: nothing.
+
+- G321 — node: n.app — volatility: low — last_reviewed: phase-6
+  Settings → Claude offers its connect circle only while the door card carries no URL and its revoke circle only while it carries one (by the URL, not the status word: a door open with its listener down shows its URL and the revoke circle). From the phone a new token is therefore a revoke, then a connect; the server's open while a door is open (revoke and a new token) is reached by no circle.
+  Assumed: two circles that each do one thing, as conventions.md's Claude card draws them. The URL row shows the open's answer until the card is fetched again, then the card's URL. Reversible: yes.
+  Blocks: nothing.
+
+- G322 — node: n.app — volatility: low — last_reviewed: phase-6
+  The wire shape the server and the app built to put `via: "door"` on the owner's door message and on the agent's replies in that exchange, and said the app labels both; docs/plebian.md PL-01 and conventions.md label only the owner's message.
+  Assumed: the docs' reading is built: sourced() (app/lib/ui/kit.dart) labels a message only when it is via the door and from the owner; the server may keep `via` on the replies. The label goes at the end of the STAMP line: `07:02 · CLAUDE` on the day page, after the date in the thread, whose STAMP line carries one. Reversible: yes (one condition).
+  Blocks: nothing.
+
+- G323 — node: n.proof — volatility: low — last_reviewed: phase-6
+  A27's waits: the proof of no OS route (a plain GET of the version at the box's tailnet ip:port, on a socket of its own on the emulator, its connect and its answer each bounded by 60 s, and with no proxy on the box's host, bounded by 60 s in all; G343), the wait for the node to run after the join (60 s) and serve.sh's wait for the box's tailnet address when TAILNET_CONTROL is set (60 s, counted from the server's start and covering the sign-in; on timeout it prints serve.log and fails) are each tests/acceptance/tailnet_test.go's joinWait, the 60 s the harness allows the server for any reaction. The story's own waits are the skeleton's.
+  Assumed: an emulator on a CI runner joins within the harness's reaction bound, and a GET at the box's tailnet address that nothing answers as the box ends within it; a red that is only slowness shows as a timeout. Reversible: yes (one constant each).
+  Blocks: nothing.
+
+- G324 — node: n.proof — volatility: low — last_reviewed: phase-6
+  A27 signs the phone's node in through an opener the test hands to PhoneNode.install: a GET of the login URL from the test, as a browser's request would be (app/tailnet/internal/testnet serves /auth/ for it, cmd/testnet -auth). No browser on the emulator is driven.
+  Assumed: the browser's part of a sign-in is that request; whether a phone's browser opens an http login URL from the join method (ACTION_VIEW) is not checked anywhere. Reversible: yes.
+  Blocks: nothing.
+
+- G325 — node: n.proof — volatility: low — last_reviewed: phase-6
+  The test tailnet's DERP region lists 127.0.0.1 and then the -host name (10.0.2.2 on the emulator), relying on derphttp dialling a region's nodes in order, so the server on the host and the phone on the emulator reach one relay at the addresses each can reach.
+  Assumed: the order holds at tailscale.com v1.106.1; a loopback alias for 10.0.2.2 on the host would serve too and is not used. Whether the node joins over it on the emulator (its interfaces, DERP via 10.0.2.2, STUN through the emulator's NAT) is unproven until A27 runs there. Reversible: yes.
+  Blocks: A27 on n.proof.
+  Amended (2026-12-14): A27 ran on the emulator in app run 49205894822 at 38fb4b2 (job 151374052502): the node joined the test tailnet and its seven checks pass (app_joined_by_itself, app_network_reaches_node, app_paired_through_node, app_server_is_commit, app_reply_drawn, app_heard_row_landed, app_no_os_route). Which of the relay's two addresses and which path (relay or direct) carried it is not read.
+
+- G326 — node: n.app_device — volatility: low — last_reviewed: phase-6
+  When the node starts is not specified. As built (app/lib/node.dart): at the app's start only if its state directory exists (it joined before), otherwise when the join circle is pressed; a press while a node of another configuration runs stops that node (its state kept) and starts it with the control server asked for; the control server is kept in the secure vault under `control` and fills the Control field.
+  Assumed: a phone that never joined starts no node and reaches the box as before (the OS route under a VPN's routes). Reversible: yes.
+  Blocks: nothing.
+
+- G327 — node: n.app_device — volatility: low — last_reviewed: phase-6
+  The tailnet row's word from the node's state is not specified past conventions' four words. As built (tailnetWord in app/lib/ui/admin.dart): a key expiry not after now reads key expired, first; Running reads joined; Starting or NeedsMachineAuth (waiting on the tailnet admin's approval) reads joining; anything else not joined. The Control field and the join circle show while the word is not joined or key expired.
+  Assumed: an expired key is told before the state the node reports, and a node waiting on approval is joining, not to be joined again. Reversible: yes (one function).
+  Blocks: nothing.
+
+- G328 — node: n.feeds — volatility: medium — last_reviewed: phase-6
+  When the texts link re-pairs from saved cookies, and how often. Nothing specifies a count; mautrix-gmessages, the library's own bridge, re-pairs on its own logic.
+  Assumed: one re-pair per drop that Google ends (a 404 at connect or ping, RevokePairData, GaiaLoggedOut), one at a start that finds the link unpaired with cookies saved, and one on each owner request (POST /v1/setup/texts with no cookies); a stream that ends any other way keeps the pairing and is tried again after the backoff. A re-pair the library refuses is told once on the card and by one notification, keeps the cookies, and is not tried again until a start or the owner asks. A re-pair yields to a pairing the owner starts. Reversible: yes (messages.go's again(), texts.go's Run).
+  Blocks: nothing.
+
+- G329 — node: n.feeds — volatility: medium — last_reviewed: phase-6
+  What a re-pair does with cookies Google refuses. mautrix-gmessages keeps them and asks again.
+  Assumed: bad credentials, a polling 401 or a config with no email drop the saved cookies and keep the pairing; the card reads `cookies ended` through restarts and the owner gets one notification, since asking again with the same cookies cannot succeed. Other divergences from mautrix-gmessages kept: a ping each minute rather than twenty, no aggressive reconnect (G175), no HackySetActiveMayFail, no override login, the default transport cloned so the proxy environment holds, GaiaLoggedOut ends the pairing whatever HasOtherGaiaPhone says, a polling 404 stays a temporary listen error. Reversible: yes.
+  Blocks: nothing.
+
+- G330 — node: n.feeds — volatility: low — last_reviewed: phase-6
+  The texts card's words. Conventions give no list for a feed's status.
+  Assumed: fixed words where the link names the state (`emoji`, `cookies ended`); otherwise the library's own words by one rule (why() in messages.go: the innermost error's message, or Google's message in a request error, cut at the first sentence, lowercased, its full stop dropped; an event with no error is its type's name in words); a passing state (the browser or the phone not answering, a listen error) stays until what clears it arrives; a failed ping is shown only from the second in a row (ErrorCount above 1, as mautrix-gmessages does), since one lost ping recovers on its own. Reversible: yes (two functions).
+  Blocks: nothing.
+
+- G331 — node: n.ops — volatility: low — last_reviewed: phase-6
+  Where an update keeps what it may put back, how long it waits, and in what order it restarts.
+  Assumed: `<root>/run/previous`, on the root's filesystem, with kept.json (the paths, the commit) written last, so a record means every file is kept; a later update that finds the record puts it back first and keeps again (an update cut off after its swap); a run/previous with no record (v0.1.3's own deploy rollback leaves one) is discarded. The wait for the new and the put-back server is 60 s, the unit's WatchdogSec. A put-back restarts the runner, then the server. The commit to wait for is what the running server answers at /v1/version; a root with no server answering keeps "" and any answer counts as back. Reversible: yes.
+  Blocks: nothing.
+
+- G332 — node: n.ops — volatility: low — last_reviewed: phase-6
+  When the new server settles what v0.1.3's pulled parts left, given that the keeper removes run/previous only after the start is confirmed.
+  Assumed: at the start, before the loop runs, when run/previous is absent; else on the watchdog's heartbeat tick, a tick the server already has, until it has run once. In the interval an owner's word that repeats a draft of a tool no band holds reaches the loop's own answer for a name outside the band, `no such tool`: the draft settles failed, with its tally and its time-to-answer sample, and nothing runs. Reversible: yes.
+  Blocks: nothing.
+
+- G333 — node: n.ops — volatility: medium — last_reviewed: phase-6
+  First-run ids the node file did not list, and the door's public check.
+  Assumed: `door.texts` (PL-08: a question through the door answered from a real text), `tailnet.battery` (G307) and `box.update-in-place` (the owner's own update over v0.1.3, which A28 stands for in CI) are asked; `omi.away` is retired, not reworded, since ids are never reused; a record whose id no step asks is history. `door.public-443` passes on the door's URL resolving to public IPv4 only and curl's `000`, `Empty reply from server`, exit 52 on both the door's path and the API's without the token. The skill has the agent read Tailscale's pages for HTTPS certificates and Funnel at first run rather than state their steps, and asks the owner what Claude's connector form offers. Whether a tagged box needs its tag in the `funnel` attribute's targets is inferred, stated as what to check. Reversible: yes.
+  Blocks: nothing.
+
+- G334 — node: n.proof — volatility: low — last_reviewed: phase-6
+  Where A28's box clock stands when v0.1.3 starts on the fixture's state. Nothing specifies an instant: v0.1.3 holds a waiting draft for a day until its pool fits a line (TP-07), so a clock a day or more past the turn that showed the drafts lets v0.1.3 release them at its first turn, before any update runs.
+  Assumed: an hour after the fixture's last sealed turn (the manifest turns' last `at`), read from the manifest. Any instant after that turn and inside the day v0.1.3 holds a waiting draft would do; the hour is the same step tests/ops/v013_test.go TestV013SettledOnFirstStart takes past the fixture's clock end. Reversible: yes (a28_test.go's clock set).
+  Blocks: nothing.
+
+- G335 — node: n.loop — volatility: low — last_reviewed: phase-6
+  Which held entry lines an owner message can settle by retracing. TP-09's Plebian binding says a line is settled by a message that retraces it; nothing says how old a line a message may retrace.
+  Assumed: TP-01's own reach, the one covering applies to every other line: a message retraces the held lines of the entries laid fewer than SleepTurns turns before its turn and those of the entries laid at the newest entry's turn however old. A line held past both is settled only by a quote, which settles it by id whatever its age. No new parameter; the read is one range of entry_lines(turn), so it does not grow with the lines held outside that reach (n.loop D129 to D132, n.store D22). Migration 20 carries the turn: no released store is at schema 20 or later (v0.1.3's is 17, as tests/fixtures/v013 holds it), and a store an unreleased build between c737f63 and c9c4a63 left at schema 20 or 21 has no turn column and fails at open with this program. Reversible: yes (one query and one column).
+  Blocks: nothing.
+
+- G336 — node: n.door — volatility: medium — last_reviewed: phase-6
+  How many door calls, connections and idle connections the door holds at once, and for how long. Neither the MCP transport nor Claude's connector documentation states a figure.
+  Assumed: no bound on concurrent calls or connections and no idle timeout (door.Serve's http.Server sets ReadHeaderTimeout alone, the 30 s head bound server/api/door.go hands it, as the API's own listeners; the gate reads a first request head under the same bound and at most http.DefaultMaxHeaderBytes, net/http's own default); a call waits on its exchange for as long as the caller stays (G295). Only a bearer holder can open a call, and a connection whose first request lacks the token is closed at the gate before any body is read. Reversible: yes (http.Server fields and a semaphore).
+  Blocks: nothing.
+
+- G337 — node: n.api — volatility: low — last_reviewed: phase-6
+  What a signed open does while a Funnel listener is coming up. tsnet's ListenFunnel waits on the node's Up with no deadline of its own (tsnet v1.106.1 tsnet.go:1625; the code comment cites :1624).
+  Assumed: doorSync holds doorSyncMu across FunnelDoor, outside doorMu, so a signed open, NodeChanged and Renew wait behind a listener being opened, while the setup card and a signed close (doorMu only) do not; the listener is installed only after the store is read again under doorMu (07db624). Reversible: yes (a deadline on the open's context).
+  Blocks: nothing.
+
+- G338 — node: n.door — volatility: low — last_reviewed: phase-6
+  What the door answers to a JSON-RPC batch. MCP 2025-06-18 and later drop batching; earlier revisions allowed it, and the SDK takes a batch below 2025-06-18 or with no version header.
+  Assumed: a body whose first character after whitespace is `[` is answered 400 before the SDK sees it, at every revision, so one request carries one message (n.door D22). Reversible: yes (one check in ServeHTTP).
+  Blocks: nothing.
+
+- G339 — node: n.door — volatility: low — last_reviewed: phase-6
+  How large a door request body may be. MCP states no limit; the SDK's own is 4 MiB.
+  Assumed: store.MaxBody (1 MiB, server/store/blobs.go:105, a number the store already holds for every body the API takes, itself uncited), answered 413 Content Too Large (RFC 9110 §15.5.14) past it, before the SDK reads. Reversible: yes (one constant).
+  Blocks: nothing.
+
+- G340 — node: n.loop — volatility: low — last_reviewed: phase-6
+  What the door's caller is shown when an exchange fails before any tool step names the failure.
+  Assumed: the failure is emitted as one step with tool `model`, state `failed` and the error's text as summary (modelFailed, server/loop/door.go:36), so the call's isError result carries the step shown; a stop emits no step (e407907, n.door D25). Reversible: yes.
+  Blocks: nothing.
+
+- G341 — node: n.loop — volatility: low — last_reviewed: phase-6
+  What a wait reads when it arrives after the ceiling refused its row, the failure having been told only to waiters present at the time.
+  Assumed: exchangeOf reports a row whose turn is 0 (refused past the ceiling) as failed with the generic ceiling text (errCeiling, "past the ceiling", server/loop/exchange.go:480), not the refusal's own words. Reversible: yes (keep the failure with the row).
+  Blocks: nothing.
+
+- G342 — node: n.door — volatility: high — last_reviewed: phase-6
+  Which MCP revision the door speaks with Claude. Claude's documentation does not state the revision its connectors send.
+  Assumed: the door serves the revisions the pinned go-sdk v1.8.0 negotiates (2026-07-28, 2025-11-25, 2025-06-18, 2025-03-26, 2024-11-05; an unknown one is answered with 2025-11-25), its identity pinned by a golden at each; tools/list is byte-identical at the four before 2026-07-28, which adds resultType and _meta serverInfo (prefab go-sdk). The acceptance door client speaks 2025-11-25 (tests/acceptance/door.go:20, DoorRevision). Which revision Claude sends is the first-run check that Claude connects. Reversible: yes (one constant in the client; the SDK pin).
+  Blocks: nothing.
+
+- G343 — node: n.proof — volatility: low — last_reviewed: phase-6
+  How A27 proves no OS route to the box, and how long its box half waits for install's sign-in line. A connect proves nothing on a host whose outbound connections a proxy takes over: there a dial to any address connects (on the build host a dial to 100.64.9.9:80 connected and answered "HTTP/1.1 426 Upgrade Required", the A27 lane, 2026-12-14).
+  Assumed: no OS route is an answer check, not a connect check: a plain GET of /v1/version at the box's tailnet address from the host's or the emulator's own network stack (tests/acceptance/a27_test.go driveA27, a client with a transport of its own and no proxy; app/integration_test/tailnet_test.dart, an HTTP/1.0 request on a Socket of its own, outside the app's choke point) reaches nothing that answers as the box, i.e. its commit is not the one the box answered over the tailnet; the check holds only with the box reached over the tailnet (no_os_route, app_no_os_route). The sign-in line is awaited for installWait, 15 minutes (tests/acceptance/a27_test.go), install's own bound on the join (waitTailnet's deadline, server/cmd/plebian/main.go), not a new number; the lines after it take joinWait. Reversible: yes (one check each half; one constant).
+  Blocks: nothing.
+
+- G344 — node: n.proof — volatility: medium — last_reviewed: phase-6
+  Which routes A25 probes on the door's listener and with the door's token on the API. Nothing in server/api exports its route list.
+  Assumed: tests/acceptance/a25_test.go apiRoutes is kept by hand: A02's guarded list (a02_a03_test.go) and nine requests more, 26 in all, one at least for each of the 24 patterns server/api's Handler registers (server/api/api.go, the only mux in server/); a pattern added to Handler and not to apiRoutes is probed by neither no_api_route_on_door nor door_token_reads_no_api. Making it structural needs server/api to export its patterns for the test to iterate. Reversible: yes.
+  Blocks: nothing.
+
+- G345 — node: n.app — volatility: low — last_reviewed: phase-6
+  The design reference still draws surfaces this release does not have: the browser screen and its order card, the cart card in chat, and feed rows reading MAIL and CALENDAR (docs/design/reference/App.dc.html, app-logic.js). The reference is the owner's prototype, the source of every value of the look; engine_parity_test holds the engine to the page under its recorded SHA-256, and a new look is out of this work's scope.
+  Assumed: the reference stays byte for byte as the owner made it, a record of the look's values and not of what the app shows; the app builds none of those surfaces (app/test/app/test_no_dead_surface_test.dart). Better form: a reference without them, which is the owner's to draw. Reversible: yes.
+  Blocks: nothing.
+
+- G346 — node: n.feeds — volatility: medium — last_reviewed: phase-6
+  libgm v0.2611.0 races with itself when a client is disconnected: Disconnect's closeLongPolling writes Client.listenID and Client.disconnecting (longpoll.go:740-741) with no lock while the long-poll goroutine reads listenID (longpoll.go:485, :578) and writes disconnecting (longpoll.go:616). The link ends a stream through Disconnect alone, as the bridge does. Seen by the race detector in two of three local runs of the texts tests (2026-12-14, n.feeds D46).
+  Assumed: left as the library has it. listenID only ends the long-poll loop, whose connection Disconnect closes in the same call, and disconnecting only picks the level of one log line (longpoll.go:674); neither reaches the session the link saves. The texts tests therefore do not run under the race detector in CI, and the link's own race (D46) is held by its local red alone. Better form: both fields atomic upstream; read again when the pin moves (the sweep's item for a libgm release). Reversible: yes.
+  Blocks: nothing.
+- G347 — node: n.proof — volatility: low — last_reviewed: phase-6
+  A26's install_fetched_no_browser observes no request: install keeps no log of what it fetches and no fixture stands in its network path. The check reads install's own account of its two download sites (the printed "speech models skipped (--speech-from none)", and no firmware/ under the root, since CI's build names no release) and that no line it prints names a browser; install_holds_no_browser walks the root as root and the package list is compared before and after. A fetch that prints nothing and leaves nothing under the root or among the packages is not seen. An observed path is a logging proxy in front of install with one fetch known to occur (a source the harness serves), which needs an install flag naming one.
+  Assumed: the check stands as install's printed account with the walk and the package list beside it: v0.1.3's browser site printed a line and left <root>/browser, and both are caught.
+  Blocks: nothing.
+- G348 — node: n.loop — volatility: low — last_reviewed: phase-6
+  The clock marks a window opened (clock_opened) and queues its inbound in two writes (stepTick and orderTick, server/loop/clock.go), and the inbound's write is not checked. Found by reading while tracing D136; no failed write shows in any run or journal. Were the second write to fail, the window would stay marked with no turn opened for it that day.
+  Assumed: left as built. The store is one connection in one process with a ten-second busy wait (server/store/store.go), so a write failing there is a store failing every other write too. Better form: the mark and the inbound in one transaction. Reversible: yes.
+  Blocks: nothing.
+- G349 — node: n.proof — volatility: low — last_reviewed: phase-6
+  The demons workflow runs on a push that changes a patch, the workflow or a kill test's own files (n.proof D113). A push that changes the product alone runs none: its patches must still apply (TestEveryDemonApplies), but a kill test's red under the changed product is not shown again until one of those files changes. The workflow's manual trigger is refused to the build's session (HTTP 403 on its dispatch, 2026-12-14).
+  Assumed: a release cites the newest demons run and says which files differ from its commit. Better form: the demons on every push that changes server/, at about seventy jobs a push. Reversible: yes.
+  Blocks: nothing.
+  Amended (2026-12-14): an independent check named files a kill test reads that the paths missed (the scenarios' manifest and v013.sh, the kit, the fixture model and binary, firmware/build.sh). The paths are tests/ and firmware/ whole now, with no exclusion: a push of first reds alone (tests/acceptance/first_red.jsonl, which TestCheckStamps reads) runs the demons too, about seventy jobs.
+  Amended (2026-12-14): a second check named four files outside tests/ and firmware/ that every kill test is built from or lays into its artifact: go.mod, go.sum, LICENSE and NOTICE.md. The paths name them too.
+- G350 — node: n.loop — volatility: low — last_reviewed: phase-6
+  A page is cut at 04:00 on the owner's clock, so the page that holds a clock change (the change comes before that morning's cut) is 23 or 25 hours long. A habit's hour is kept as time since its page's cut (TP-11's windows), so a habit between the change and the cut, about 02:00 to 04:00, stands an hour off the owner's clock on that one night; every other window that night and after stands at its hour (n.loop D137). The spring change's missing hour and the fall change's second pass of one are not told apart.
+  Assumed: left as built: two nights a year, two hours of each. Better form: a window kept as the owner's clock time, found again on each page. Reversible: yes.
+  Blocks: nothing.
+  Amended (2026-12-14): an independent check showed the limit was not one night: a run between the change and the cut was kept an hour off its clock time, and moved its window an hour on every later page it was a candidate for (n.loop D140). A habit's hour is what the owner's clock showed now, kept as time since 04:00 on it (core.PageDay, core.PageAt), so a window stands at its clock time on every page. What is left, on the night of a change alone: a habit whose clock time the spring change skips opens an hour on, and one in the hour the fall change shows twice opens at one of its two passes.
+- G351 — node: n.app — volatility: low — last_reviewed: phase-6
+  The day page's ribbon is placed on the phone: an hour's bar by its hour less the cut's hour as the phone's zone reads it, a tap's mark by its seconds since the cut over a fixed 86,400. A phone in another zone than the box draws the bars shifted by the zones' difference, with the marks in their place; on a page of 23 or 25 hours the marks after the change stand up to an hour off their bars, and the hour the clocks show twice is one bar. Found by an independent check of the page cut's repair; as built since v0.1.0.
+  Assumed: left as built: the ribbon draws the day's shape, and nothing is opened or decided from a place on it. Better form: the server sends each bar's and each mark's place on the page, by the clock time core.PageDay tells. Reversible: yes.
+  Blocks: nothing.
+- G352 — node: n.loop — volatility: low — last_reviewed: phase-6
+  Spend is tallied under the UTC date of each model call (loop.spend), and Settings → Spend shows that date: an owner west of Greenwich sees an evening's spend under the next day's date. Nothing but that label reads the date. Found by an independent check of the page cut's repair; as built since v0.1.0.
+  Assumed: left as built. Better form: tallied under the page (core.PageDay); the rows already kept stay under their UTC dates. Reversible: yes.
+  Blocks: nothing.
+- G353 — node: n.proof — volatility: low — last_reviewed: phase-6
+  The kit's own zones (tests/kit/zones.go, L0557) hold for the main module's tests that import the kit. Three readers still take a zone from a host's tz database: the acceptance harness and the server in its box, which load America/Chicago from up to three databases (the runner's, the box image's, and the copy Go's toolchain embeds where a box carries none); the seam harness, whose zones are the Etc zones of fixed offset (clock.FarZone); the app's tests under TZ (Etc/GMT-14, Asia/Kathmandu). The Etc zones and Kathmandu have no rule to move. The acceptance clock starts at the hour the run starts (tests/fixtures/clock New) and a scenario moves it on by up to seven days and an hour (A26's sweep), so a run in the week before Chicago's clocks move crosses that morning, and a release that moved Chicago's rule for a date a run reads would set the harness and its box an hour apart. A13's 02:00 of the next morning is midnight and 26 hours, 01:00 or 03:00 across a change, before the cut either way.
+  The kit's zones are for Go's time alone: ZONEINFO is its variable, and a file of a rule and no transition reads as UTC to glibc (date and zdump on one show offset 0). Under Go a kit zone moves its clocks a day late in every year before 1970 (tzset takes the second of the day by a remainder that is negative there; found by an independent check of L0557); no test reads a kit zone before the kit clock's start.
+  Assumed: left as built. Better form: the acceptance boxes' units and the harness given the kit's rule files through ZONEINFO. Reversible: yes.
   Blocks: nothing.

@@ -38,11 +38,12 @@ void main() {
       prep?.call(m);
       await t.pumpWidget(host(m, screen(), scene: scene, tuned: still));
       await t.pumpAndSettle();
+      await onView[name]?.call(t);
       final st = t.state<StageState>(find.byType(Stage));
       final light = st.light;
       final view = Offset.zero & t.view.physicalSize / t.view.devicePixelRatio;
-      bool onView(Rect? r, State s) => r != null && r.overlaps(view) && t.any(find.byWidget(s.widget));
-      final glass = [for (final g in scene.glass) if (onView(g.rect, g)) g];
+      bool inView(Rect? r, State s) => r != null && r.overlaps(view) && t.any(find.byWidget(s.widget));
+      final glass = [for (final g in scene.glass) if (inView(g.rect, g)) g];
       expect(glass, isNotEmpty, reason: 'the screen draws boxes');
       final towers = st.shadowTowers();
       int towerAt(Rect r) => towers.indexWhere((w) => (w.x - r.center.dx).abs() < .5 && (w.y - r.center.dy).abs() < .5);
@@ -65,7 +66,7 @@ void main() {
         expect(alike(g.lit.value, want), isTrue, reason: '${g.id ?? g.kind.name} (${g.nested ? 'nested' : g.float ? 'float' : 'tower'}) at $r is not lit through its walls');
       }
       expect(glass.where((g) => g.lit.value.isNotEmpty), isNotEmpty, reason: 'the lamp lights the page');
-      final slabs = [for (final s in scene.slabs) if (onView(s.rect, s as State)) s];
+      final slabs = [for (final s in scene.slabs) if (inView(s.rect, s as State)) s];
       expect(slabs, isNotEmpty, reason: 'the nav pill at least');
       for (final s in slabs) {
         final r = s.rect!;

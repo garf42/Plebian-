@@ -11,15 +11,20 @@
     {"id": "A08", "runner": "go test ./tests/acceptance -run '^TestA08$'"},
     {"id": "A09", "runner": "go test ./tests/acceptance -run '^TestA09$'"},
     {"id": "A10", "runner": "go test ./tests/acceptance -run '^TestA10$'"},
-    {"id": "A11", "runner": "go test ./tests/acceptance -run '^TestA11$'"},
-    {"id": "A12", "runner": "go test ./tests/acceptance -run '^TestA12$'"},
     {"id": "A13", "runner": "go test ./tests/acceptance -run '^TestA13$'"},
-    {"id": "A14", "runner": "go test ./tests/acceptance -run '^TestA14$'"},
     {"id": "A15", "runner": "go test ./tests/acceptance -run '^TestA15$'"},
     {"id": "A16", "runner": "go test ./tests/acceptance -run '^TestA16$'"},
     {"id": "A17", "runner": "go test ./tests/acceptance -run '^TestA17$'"},
     {"id": "A18", "runner": "go test ./tests/acceptance -run '^TestA18$'"},
     {"id": "A19", "runner": "go test ./tests/acceptance -run '^TestA19$'", "needs": "secret PLEBIAN_LIVE_KEY"},
-    {"id": "A20", "runner": "go test ./tests/acceptance -run '^TestA20$'"}
+    {"id": "A20", "runner": "go test ./tests/acceptance -run '^TestA20$'"},
+    {"id": "A21", "runner": "go test ./tests/acceptance -run '^TestA21$'"},
+    {"id": "A22", "runner": "go test ./tests/acceptance -run '^TestA22$'"},
+    {"id": "A23", "runner": "go test ./tests/acceptance -run '^TestA23$'"},
+    {"id": "A24", "runner": "go test ./tests/acceptance -run '^TestA24$'"},
+    {"id": "A25", "runner": "go test ./tests/acceptance -run '^TestA25$'"},
+    {"id": "A26", "runner": "go test ./tests/acceptance -run '^TestA26$'"},
+    {"id": "A27", "runner": "app/integration_test (emulator) + go test ./tests/acceptance -run '^TestA27$'"},
+    {"id": "A28", "runner": "go test ./tests/acceptance -run '^TestA28$'", "needs": "PLEBIAN_V013_ARTIFACT (v0.1.3's release tarball and its .sha256)"}
   ]
 }

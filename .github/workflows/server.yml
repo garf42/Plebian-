@@ -48,7 +48,7 @@ jobs:
             tests/fixtures/go.sum
             tests/acceptance/go.sum
       - name: Host packages (fixtures and sandbox)
-        run: sudo apt-get update -qq && sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq libopus-dev espeak-ng bubblewrap pkg-config poppler-utils
+        run: sudo apt-get update -qq && sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq libopus-dev espeak-ng bubblewrap pkg-config
       - name: Arch
         id: arch
         run: echo "arch=$(go env GOARCH)" >> "$GITHUB_OUTPUT"
@@ -67,15 +67,6 @@ jobs:
           done
           for f in *.tar.bz2; do tar -xjf "$f"; done
           ls -la
-      - uses: actions/setup-node@v7
-        with:
-          node-version: '22'
-      - name: Browser bundle (server/browser/bundle, as each release ships it)
-        run: |
-          server/browser/bundle/build.sh "$RUNNER_TEMP/bundle"
-          tar -xzf "$RUNNER_TEMP"/bundle/plebian-browser-linux-*.tar.gz -C "$RUNNER_TEMP"
-          sudo "$RUNNER_TEMP/browser/node/bin/node" "$RUNNER_TEMP/browser/mcp/node_modules/playwright/cli.js" install-deps chromium
-          ls "$RUNNER_TEMP"/browser/chromium/*/chrome
       - name: restic (pinned, prefab "restic 0.20.0"; checked against its release's SHA256SUMS)
         run: |
           cd "$RUNNER_TEMP" && rv=0.20.0 && ra=$(dpkg --print-architecture)
@@ -92,7 +83,12 @@ jobs:
           PLEBIAN_SPEECH_MODELS: ${{ runner.temp }}/speech
         run: |
           go vet ./...
-          PLEBIAN_BROWSER_FROM=$RUNNER_TEMP/browser PLEBIAN_CHROME=$(ls "$RUNNER_TEMP"/browser/chromium/*/chrome | head -1) PLEBIAN_RESTIC=$RUNNER_TEMP/restic go test -count=1 ./... 2>&1 | tee unit.log; exit ${PIPESTATUS[0]}
+          PLEBIAN_RESTIC=$RUNNER_TEMP/restic go test -count=1 ./... 2>&1 | tee unit.log; unit=${PIPESTATUS[0]}
+          # What only root can show, as root, from a test binary this user built (n.ops D73).
+          go test -c -o "$RUNNER_TEMP/ops.test" ./server/ops 2>&1 | tee -a unit.log; built=${PIPESTATUS[0]}
+          (cd server/ops && sudo "$RUNNER_TEMP/ops.test" -test.count=1 -test.v -test.run '^TestReleaseLaidAsRootIsRoots$') 2>&1 | tee root.log; root=${PIPESTATUS[0]}
+          cat root.log >> unit.log; grep -q -- '^--- PASS: TestReleaseLaidAsRootIsRoots' root.log; ran=$?
+          exit $((unit | built | root | ran))
       - name: Fixtures
         run: |
           mkdir -p dist
@@ -127,7 +123,7 @@ jobs:
       matrix:
         runner: [ubuntu-22.04, ubuntu-22.04-arm]
         # Shards run in parallel; each run is a separate process on its own runner.
-        shard: ['TestA0[1-4]|TestA1[013-5]|TestManifest|TestVersionIsCommitUnderTest|TestCheckStamps|TestSitesReachEveryAssertion|TestSitesKeyedBySite|TestAttempt|TestTreeReadsPastSkippedFile|TestHostCopiesLeftOutByName|TestAddedKeepsToWhatTheBoxLacks|TestAddedRunsWithAptsHooks|TestAddedUnitRecords|TestPackageStateIsNotInstalls|TestProcsReadProc|TestReadsTheOwnersFiles|TestNoInstallFileReadInProcess|TestNoReadIsNoRow|TestNoReadIsNoTree|TestA19StandIn', 'TestA0[5-9]|TestA16|TestA18', 'TestA12|TestA17|TestA19|TestA20|TestNonVacuity']
+        shard: ['TestA0[1-4]|TestA1[035]|TestManifest|TestVersionIsCommitUnderTest|TestCheckStamps|TestSitesReachEveryAssertion|TestSitesKeyedBySite|TestAttempt|TestTreeReadsPastSkippedFile|TestHostCopiesLeftOutByName|TestPackageStateIsNotInstalls|TestProcsReadProc|TestReadsTheOwnersFiles|TestNoInstallFileReadInProcess|TestNoReadIsNoRow|TestNoReadIsNoTree|TestA19StandIn|TestDoorClientSpeaksAsConnector|TestWireReadsNoResponseAsNothing|TestNoReadIsNoRows', 'TestA0[5-9]|TestA16|TestA18', 'TestA17|TestA19|TestA20|TestNonVacuity', 'TestA21|TestA22|TestA23|TestA25', 'TestA24|TestA26|TestA27', 'TestA28']
         run: [1, 2]
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 70
@@ -141,7 +137,7 @@ jobs:
             tests/fixtures/go.sum
             tests/acceptance/go.sum
       - name: Host packages (fixtures and sandbox)
-        run: sudo apt-get update -qq && sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq libopus-dev espeak-ng bubblewrap pkg-config poppler-utils
+        run: sudo apt-get update -qq && sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq libopus-dev espeak-ng bubblewrap pkg-config
       - name: Arch
         id: arch
         run: echo "arch=$(go env GOARCH)" >> "$GITHUB_OUTPUT"
@@ -160,21 +156,14 @@ jobs:
           done
           for f in *.tar.bz2; do tar -xjf "$f"; done
           ls -la
-      - uses: actions/setup-node@v7
-        with:
-          node-version: '22'
-      - name: Browser bundle (server/browser/bundle, as each release ships it)
-        run: |
-          server/browser/bundle/build.sh "$RUNNER_TEMP/bundle"
-          tar -xzf "$RUNNER_TEMP"/bundle/plebian-browser-linux-*.tar.gz -C "$RUNNER_TEMP"
-          sudo "$RUNNER_TEMP/browser/node/bin/node" "$RUNNER_TEMP/browser/mcp/node_modules/playwright/cli.js" install-deps chromium
-          ls "$RUNNER_TEMP"/browser/chromium/*/chrome
       - uses: actions/download-artifact@v8
         with:
           name: build-${{ steps.arch.outputs.arch }}
           path: dist
       - name: Go modules (a fetch that fails is tried again)
         run: bash tests/gomods.sh tests/acceptance
+      - name: v0.1.3's release artifact and its published sha256 (A28 updates over it)
+        run: p=$(tests/acceptance/v013.sh "$RUNNER_TEMP/v013") && echo "PLEBIAN_V013_ARTIFACT=$p" >> "$GITHUB_ENV"
       - name: Acceptance (shard, run ${{ matrix.run }})
         continue-on-error: true
         env:
@@ -182,7 +171,6 @@ jobs:
           PLEBIAN_COMMIT: ${{ github.sha }}
           FIXTURE_BIN: ${{ github.workspace }}/dist/fixture
           PLEBIAN_SPEECH_FROM: ${{ runner.temp }}/speech
-          PLEBIAN_BROWSER_FROM: ${{ runner.temp }}/browser
           PLEBIAN_LIVE_KEY: ${{ secrets.PLEBIAN_LIVE_KEY }}
           PLEBIAN_LIVE_BASE_URL: ${{ secrets.PLEBIAN_LIVE_BASE_URL }}
         run: |
@@ -199,12 +187,11 @@ jobs:
   # The owner's path on the owner's OS: current Raspberry Pi OS is built on Debian 13 "trixie"
   # (raspberrypi.com, "Trixie — the new version of Raspberry Pi OS", October 2025), the one
   # before it on Debian 12 "bookworm". A systemd container of each base on an arm64 runner,
-  # with only what --no-install-recommends brings (no user D-Bus, none of Chromium's
-  # libraries), takes the build job's artifact through .claude/skills/setup's steps
+  # with only what --no-install-recommends brings (no user D-Bus), takes the build job's
+  # artifact through .claude/skills/setup's steps
   # (TestOwnerPath: install with the owner's zone, start, pair, the model, a message whose
-  # turn runs a sandboxed step, update, uninstall; TestTailnetPath: the sign-in link, the
-  # auth key, pairing over the tailnet), then A01–A03, each once. Not part of the gate.
-  # Also the probe of prefab "Playwright install-deps chromium" on both bases.
+  # turn runs a sandboxed step, update, uninstall; TestTailnetPath: the auth key, pairing
+  # over the tailnet), then A01–A03, each once. Not part of the gate.
   pi:
     needs: build
     strategy:
@@ -240,10 +227,6 @@ jobs:
             curl -sSfL --retry 5 --retry-all-errors -o "$(basename "$p")" "https://github.com/k2-fsa/sherpa-onnx/releases/download/$p"
           done
           for f in *.tar.bz2; do tar -xjf "$f"; done
-      - name: Browser bundle (server/browser/bundle, as each release ships it)
-        run: |
-          server/browser/bundle/build.sh "$RUNNER_TEMP/bundle"
-          tar -xzf "$RUNNER_TEMP"/bundle/plebian-browser-linux-*.tar.gz -C "$RUNNER_TEMP"
       - name: Go modules (a fetch that fails is tried again)
         run: CGO_ENABLED=0 bash tests/gomods.sh tests/acceptance
       - name: The acceptance driver, built static for the box
@@ -254,11 +237,9 @@ jobs:
           # (kernel.apparmor_restrict_unprivileged_userns, an Ubuntu switch a Debian box does
           # not have); the tools sandbox, bubblewrap as the tools account, needs them.
           if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0; fi
-          # poppler-utils is there as on the runners: A01 removes it and checks install's apt path
-          # puts it back; Chromium's libraries are not, so TestOwnerPath runs Playwright's list.
           docker build -t pi-box - <<'EOF'
           FROM debian:${{ matrix.debian }}
-          RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends systemd systemd-sysv dbus libpam-systemd sudo ca-certificates curl python3 iproute2 libopus0 poppler-utils && apt-get clean
+          RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends systemd systemd-sysv dbus libpam-systemd sudo ca-certificates curl python3 iproute2 libopus0 && apt-get clean
           STOPSIGNAL SIGRTMIN+3
           CMD ["/sbin/init"]
           EOF
@@ -268,17 +249,11 @@ jobs:
           chmod +x dist/fixture
           docker cp dist pi:/dist
           docker cp "$RUNNER_TEMP/speech" pi:/speech
-          docker cp "$RUNNER_TEMP/browser" pi:/browser
           docker cp "$RUNNER_TEMP/acceptance.test" pi:/acceptance.test
-      # The dry run exits 1 whenever it lists a missing package, as it does on a fresh box: the
-      # list is the record (the prefab row's evidence); install's own apt step is what the
-      # owner's path below tests.
-      - name: Playwright's list for the box (install-deps --dry-run)
-        run: docker exec pi /browser/node/bin/node /browser/mcp/node_modules/playwright/cli.js install-deps --dry-run chromium || echo "install-deps --dry-run exit $? (packages missing from the fresh box, listed above)"
       - name: The owner's path, then A01–A03, in the box
         run: |
           docker exec -e PLEBIAN_ARTIFACT=/dist/plebian-linux-arm64.tar.gz -e PLEBIAN_COMMIT="$GITHUB_SHA" -e FIXTURE_BIN=/dist/fixture \
-            -e PLEBIAN_SPEECH_FROM=/speech -e PLEBIAN_BROWSER_FROM=/browser -w / pi \
+            -e PLEBIAN_SPEECH_FROM=/speech -w / pi \
             /acceptance.test -test.run '^(TestOwnerPath|TestTailnetPath|TestA01|TestA02|TestA03|TestProcsReadProc)$' -test.v -test.timeout 50m 2>&1 | tee pi.log; exit ${PIPESTATUS[0]}
       - name: The box's journal
         if: always()

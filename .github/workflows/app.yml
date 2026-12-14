@@ -4,7 +4,7 @@ on:
   push:
     # The seam drivers run the app against the server built from the same commit, so a
     # change on either side of the seam (or to the fixtures between them) runs them.
-    paths: ['app/**', 'server/**', 'tests/seams/**', 'tests/fixtures/**', 'tests/demons/n.proof-D2[67].patch', 'tests/demons/n.proof-D33.patch', 'tests/demons/n.firmware-D12.patch', 'tests/demons/n.app_device-D9.patch', 'go.mod', 'go.sum', '.github/workflows/app.yml']
+    paths: ['app/**', 'server/**', 'tests/seams/**', 'tests/fixtures/**', 'tests/demons/n.proof-D2[67].patch', 'tests/demons/n.proof-D33.patch', 'tests/demons/n.proof-D103.patch', 'tests/demons/n.proof-D111.patch', 'tests/demons/n.firmware-D12.patch', 'tests/demons/n.app_device-D9.patch', 'go.mod', 'go.sum', '.github/workflows/app.yml']
   workflow_dispatch:
 
 permissions:
@@ -45,6 +45,7 @@ jobs:
           cache-dependency-path: |
             go.sum
             tests/fixtures/go.sum
+            app/tailnet/go.sum
       # The simulator speaks its synthetic lines with espeak-ng (tests/fixtures/speech)
       # and encodes them with libopus; without espeak-ng /control/talk answers 400.
       - name: The Omi simulator and the other fixtures
@@ -83,6 +84,14 @@ jobs:
           curl -sSfL --retry 5 --retry-all-errors -o restic.SHA256SUMS "https://github.com/restic/restic/releases/download/v${rv}/SHA256SUMS"
           grep " restic_${rv}_linux_${ra}.bz2\$" restic.SHA256SUMS | sha256sum -c -
           bunzip2 -c "restic_${rv}_linux_${ra}.bz2" > restic && chmod 755 restic && ./restic version
+      # The app's own tailnet node (app/tailnet, G301): its Go tests under the tags it ships
+      # with, then this host's library and the test tailnet app/test/device/tailnet_test.dart
+      # joins (without them that test skips).
+      - name: The app's tailnet node, its Go tests, the host library and the test tailnet
+        if: steps.app.outputs.present == 'yes'
+        run: |
+          app/tailnet/build.sh test
+          app/tailnet/build.sh linux
       - name: Analyze and unit tests (the device seam and the app's seams against the server under test, each with its own simulator)
         if: steps.app.outputs.present == 'yes'
         env:
@@ -152,6 +161,23 @@ jobs:
       # Maven Central answers a runner whose Gradle cache is cold with 429 at times, and Flutter
       # tries once more after 100 ms (app run 47264753804). The build is tried again as the
       # release-asset fetches are (G127): 5 times, doubling waits, on that network error alone.
+      # The node per Android ABI, with the NDK Flutter's own build names where the SDK
+      # manager can install it, else the runner's; build.sh checks each library's SONAME
+      # and, on the 64-bit ABIs, its 16 KB segment alignment.
+      - name: The app's tailnet node per Android ABI (app/tailnet/build.sh android)
+        if: steps.app.outputs.present == 'yes'
+        run: |
+          ndk=$(sed -n 's/.*val ndkVersion: String = "\(.*\)".*/\1/p' "$FLUTTER_ROOT/packages/flutter_tools/gradle/src/main/kotlin/FlutterExtension.kt" | head -1)
+          if [ -n "$ndk" ] && yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;$ndk" > /dev/null; then
+            export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/$ndk"
+          fi
+          echo "NDK: $ANDROID_NDK_HOME"
+          app/tailnet/build.sh android
+          ls -la app/android/app/src/main/jniLibs/*/
+      # After the build: without the libraries the test skips.
+      - name: Each ABI's tailnet library, 16 KB aligned (n.app_device D41)
+        if: steps.app.outputs.present == 'yes'
+        run: cd app && TZ=UTC flutter test test/app_device/test_tailnet_build_test.dart
       - name: Build the APK
         if: steps.app.outputs.present == 'yes'
         run: |
@@ -161,6 +187,9 @@ jobs:
             grep -q 'Gradle threw an error while downloading artifacts from the network' "$RUNNER_TEMP/apk.log" && [ "$n" -lt 5 ] || exit 1
             sleep $((1 << n)); n=$((n+1))
           done
+      - name: The APK carries the tailnet node for every ABI it is built for
+        if: steps.app.outputs.present == 'yes'
+        run: test "$(unzip -l app/build/app/outputs/flutter-apk/app-debug.apk | grep -cE 'lib/(arm64-v8a|armeabi-v7a|x86_64)/libplebian_tailnet.so$')" = 3
       - name: KVM for the emulator
         if: steps.app.outputs.present == 'yes'
         run: |
@@ -209,6 +238,37 @@ jobs:
           print("MODEL=http://%s/anthropic" % model["addr"])
           print("MODEL_KEY=%s" % model["key"])
           EOF
+      # A27's world: the test tailnet (logins required), the server under test joined to it
+      # through its own tsnet, and an Omi of its own. The emulator's only way to that server
+      # is the app's own node: its tailnet address is on no route of the emulator's OS.
+      - name: Scenario A27's tailnet and the server under test on it, on the host the emulator reaches as 10.0.2.2
+        if: steps.app.outputs.present == 'yes' && hashFiles('app/integration_test/**') != ''
+        env:
+          PLEBIAN_BIN: ${{ runner.temp }}/plebian
+          FIXTURE_BIN: ${{ runner.temp }}/fixture
+          SPEECH_DIR: ${{ runner.temp }}/speech
+          TESTNET_BIN: ${{ github.workspace }}/app/tailnet/build/linux/testnet
+        run: tests/seams/tailnet.sh "$RUNNER_TEMP/tailnet" >> "$GITHUB_ENV"
+      # A27's world demons, each a world of its own made with its patch installed, which
+      # emulator.sh runs tailnet_test.dart in after the green run: n.proof D103 puts the box
+      # at an address the emulator's OS routes to (killed by app_no_os_route), D111 has the
+      # tailnet ask no login (killed by app_joined_by_itself).
+      - name: Scenario A27's demon worlds (n.proof D103, D111)
+        if: steps.app.outputs.present == 'yes' && hashFiles('app/integration_test/**') != ''
+        env:
+          PLEBIAN_BIN: ${{ runner.temp }}/plebian
+          FIXTURE_BIN: ${{ runner.temp }}/fixture
+          SPEECH_DIR: ${{ runner.temp }}/speech
+          TESTNET_BIN: ${{ github.workspace }}/app/tailnet/build/linux/testnet
+        run: |
+          set -e
+          git apply "tests/demons/n.proof-D103.patch"
+          tests/seams/tailnet.sh "$RUNNER_TEMP/tailnet-D103" > "$RUNNER_TEMP/n.proof-D103.world"
+          git apply -R "tests/demons/n.proof-D103.patch"
+          git apply "tests/demons/n.proof-D111.patch"
+          tests/seams/tailnet.sh "$RUNNER_TEMP/tailnet-D111" > "$RUNNER_TEMP/n.proof-D111.world"
+          git apply -R "tests/demons/n.proof-D111.patch"
+          echo "A27_DEMONS=n.proof-D103:app_no_os_route n.proof-D111:app_joined_by_itself" >> "$GITHUB_ENV"
       - name: Integration tests on an Android emulator (the Omi simulator behind the device seam, the server under test behind the API; then a fingerprint enrolled and the biometric_signature probe)
         if: steps.app.outputs.present == 'yes' && hashFiles('app/integration_test/**') != ''
         uses: reactivecircus/android-emulator-runner@v2

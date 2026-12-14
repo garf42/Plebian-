@@ -1,0 +1,10 @@
+--- a/server/loop/clock.go
++++ b/server/loop/clock.go
+@@ -379,6 +379,7 @@ func (l *Loop) stepTick(ctx context.Context) time.Time {
+ 		if !runs {
+ 			return time.Time{}
+ 		}
++		today, _ = core.PageDay(l.Clock.Now(), loc) // DEMON n.loop D136: the next cut is told from a second reading of the clock
+ 		return core.PageStart(today, loc).AddDate(0, 0, 1)
+ 	}
+ 	if now.Before(d.at) {

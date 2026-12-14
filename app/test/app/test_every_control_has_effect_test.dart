@@ -5,6 +5,7 @@
 // or a section changed, an item was selected, or what the screen shows
 // changed. Everything that opens is opened first, so the circles inside are
 // pressed too. Re-pressing the selected nav item is exempt.
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -16,7 +17,8 @@ import '../support/expand.dart';
 import '../support/fakes.dart';
 import '../support/screens.dart';
 
-Future<(FakeApi, AppModel, NavLog)> mount(WidgetTester t, Screen s) async {
+Future<(FakeApi, AppModel, NavLog)> mount(WidgetTester t, String name) async {
+  final s = screens[name]!;
   phone(t);
   final api = FakeApi();
   final m = await model(api);
@@ -26,6 +28,7 @@ Future<(FakeApi, AppModel, NavLog)> mount(WidgetTester t, Screen s) async {
   await t.pumpWidget(const SizedBox()); // a fresh tree: no state carried over
   await t.pumpWidget(host(m, s.$1(), nav: nav, tuned: still));
   await t.pumpAndSettle();
+  await onView[name]?.call(t);
   await expandAll(t); // every section, tap and form open; every item selected
   // Every field whose own circle acts on it holds the owner's words, as the
   // composer does: a save, pair or connect circle acts on what was typed.
@@ -45,6 +48,7 @@ String signature(WidgetTester t, FakeApi api, AppModel m, NavLog nav) => [
       m.journalTaps,
       m.settingsOpen.join(','),
       m.link.outbox.items.length,
+      clipboard,
       api.socks.values.fold<int>(0, (a, s) => a + s.sent.length),
       for (final w in t.allWidgets)
         switch (w) {
@@ -55,14 +59,25 @@ String signature(WidgetTester t, FakeApi api, AppModel m, NavLog nav) => [
         },
     ].join('|');
 
+/// What the last copy circle put on the clipboard.
+String? clipboard;
+
 void main() {
-  for (final MapEntry(key: name, value: screen) in screens.entries) {
+  setUp(() {
+    clipboard = null;
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, (c) async {
+      if (c.method == 'Clipboard.setData') clipboard = (c.arguments as Map)['text'] as String?;
+      return null;
+    });
+  });
+
+  for (final name in screens.keys) {
     testWidgets('$name: every control has an effect', (t) async {
-      var (_, _, _) = await mount(t, screen);
+      var (_, _, _) = await mount(t, name);
       final n = find.byType(Act).evaluate().length;
       expect(n, greaterThan(0), reason: '$name has controls');
       for (var i = 0; i < n; i++) {
-        final (api, m, nav) = await mount(t, screen);
+        final (api, m, nav) = await mount(t, name);
         final el = find.byType(Act).evaluate().elementAt(i);
         final act = el.widget as Act;
         if (act.selected == true || !offered(el)) continue;
@@ -74,10 +89,10 @@ void main() {
     });
 
     testWidgets('$name: every long-press makes a tap', (t) async {
-      var (_, _, _) = await mount(t, screen);
+      var (_, _, _) = await mount(t, name);
       final n = find.byType(Act).evaluate().length;
       for (var i = 0; i < n; i++) {
-        final (api, _, _) = await mount(t, screen);
+        final (api, _, _) = await mount(t, name);
         final act = t.widget<Act>(find.byType(Act).at(i));
         if (act.onLongPress == null) continue;
         act.onLongPress!();

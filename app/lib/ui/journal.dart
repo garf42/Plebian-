@@ -99,9 +99,12 @@ class _Results extends StatelessWidget {
   Widget build(BuildContext context) {
     final m = AppModel.of(context);
     final said = r['thread'] as Json? ?? const {}, heard = r['heard'] as Json? ?? const {}, taps = r['taps'] as Json? ?? const {};
-    void day(Object? at) {
-      final t = when(at);
-      if (t != null) push(context, DayPage(ymd(t.subtract(const Duration(hours: 4)))));
+    void day(Json h) {
+      // shortcut: a v0.1.3 box names no day, so the phone's own clock stands in (its zone, not
+      // the box's); drop it when no box older than the hit's `day` is left to roll back to.
+      final t = when(h['at']);
+      final d = h['day'] ?? (t == null ? null : ymd(t.hour < 4 ? DateTime(t.year, t.month, t.day - 1) : t));
+      if (d is String) push(context, DayPage(d));
     }
 
     Widget row(Json h, {required Kind kind, required String label, required VoidCallback open, bool tap = false}) {
@@ -129,10 +132,10 @@ class _Results extends StatelessWidget {
       PageHead(title: S.search, trailing: counts.isEmpty ? null : Lab(counts)),
       for (final h in (said['hits'] as List? ?? const []).cast<Json>())
         h['who'] == 'owner'
-            ? row(h, kind: Kind.orange, label: S.you, open: () => day(h['at']))
-            : row(h, kind: Kind.clear, label: S.plebian, open: () => day(h['at'])),
+            ? row(h, kind: Kind.orange, label: S.you, open: () => day(h))
+            : row(h, kind: Kind.clear, label: S.plebian, open: () => day(h)),
       for (final h in (heard['hits'] as List? ?? const []).cast<Json>())
-        row(h, kind: Kind.blue, label: [S.heard, if (h['who'] != null) '${h['who']}'].join(S.dot), open: () => day(h['at'])),
+        row(h, kind: Kind.blue, label: [S.heard, if (h['who'] != null) '${h['who']}'].join(S.dot), open: () => day(h)),
       for (final h in (taps['hits'] as List? ?? const []).cast<Json>())
         row(h, kind: Kind.clear, label: '', tap: true, open: () {
           onTap();
@@ -176,7 +179,7 @@ class _Day extends StatelessWidget {
               id: 'day:$date:e${e['id']}',
               mine: e['from'] == 'owner',
               text: e['text'] as String? ?? '',
-              stamp: hm(e['at']),
+              stamp: sourced(hm(e['at']), e),
               onTap: () => quoteAndGo(context, 'line', e['id'] as String, e['text'] as String? ?? '',
                   who: e['from'] == 'owner' ? S.you : S.plebian, when: stamp(e['at']), tone: e['from'] == 'owner' ? Kind.orange : Kind.clear),
               onLongPress: () => m.makeTap(e['at'] as String, {'kind': 'event', 'id': e['id']}),

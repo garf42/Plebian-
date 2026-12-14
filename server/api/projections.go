@@ -13,6 +13,7 @@ import (
 
 	"github.com/coder/websocket"
 
+	"plebian/server/core"
 	"plebian/server/store"
 	"plebian/server/underlay"
 )
@@ -30,21 +31,22 @@ func Location(ctx context.Context, s *store.Store) *time.Location {
 }
 
 // DayCut is the hour a page starts (PL-03).
-const DayCut = 4 * time.Hour
+const DayCut = core.PageCut
 
 // DayOf is the page a moment belongs to.
 func DayOf(t time.Time, loc *time.Location) string {
-	return t.In(loc).Add(-DayCut).Format("2006-01-02")
+	d, _ := core.PageDay(t, loc)
+	return d
 }
 
 // DayRange is a page's [start, end) in UTC.
 func DayRange(date string, loc *time.Location) (time.Time, time.Time, error) {
-	d, err := time.ParseInLocation("2006-01-02", date, loc)
+	d, err := core.PageDate(date)
 	if err != nil {
 		return time.Time{}, time.Time{}, err
 	}
-	start := time.Date(d.Year(), d.Month(), d.Day(), 4, 0, 0, 0, loc)
-	end := time.Date(d.Year(), d.Month(), d.Day()+1, 4, 0, 0, 0, loc)
+	start := core.CutOn(d.Year(), d.Month(), d.Day(), loc)
+	end := core.CutOn(d.Year(), d.Month(), d.Day()+1, loc)
 	return start.UTC(), end.UTC(), nil
 }
 
@@ -123,7 +125,7 @@ func (a *Server) events(w http.ResponseWriter, r *http.Request, _ string) {
 	sub, cancel := a.S.Hub.Subscribe()
 	defer cancel()
 	for {
-		evs, err := a.S.EventsAfter(ctx, after, 500)
+		evs, err := a.S.EventsAfter(ctx, after, store.EventsPage)
 		if err != nil {
 			return
 		}
@@ -137,7 +139,7 @@ func (a *Server) events(w http.ResponseWriter, r *http.Request, _ string) {
 			}
 			after = e.ID
 		}
-		if len(evs) == 500 {
+		if len(evs) == store.EventsPage {
 			continue
 		}
 		select {
@@ -318,10 +320,14 @@ func (a *Server) entry(ctx context.Context, start, end time.Time) ([]map[string]
 		}
 	}
 	rows.Close()
-	// A line is held until the owner answers it: a message quoting it settles it.
+	// A line is held until the owner answers it: a message quoting it, or the owner's words
+	// retracing it (n.loop's settleLines), settles it.
 	for _, l := range out {
 		var n int
 		a.S.DB.QueryRowContext(ctx, `SELECT COUNT(*) FROM owner_messages WHERE quote != '' AND json_extract(quote, '$.kind')='line' AND json_extract(quote, '$.id')=?`, l["id"]).Scan(&n)
+		if n == 0 {
+			a.S.DB.QueryRowContext(ctx, `SELECT COUNT(*) FROM entry_lines WHERE id=? AND settled_turn IS NOT NULL`, l["id"]).Scan(&n)
+		}
 		l["held"] = n == 0
 	}
 	return out, nil
@@ -576,9 +582,14 @@ func (a *Server) search(w http.ResponseWriter, r *http.Request, _ string) {
 		Hits  []map[string]any `json:"hits"`
 	}
 	th, he, tp := body{Hits: []map[string]any{}}, body{Hits: []map[string]any{}}, body{Hits: []map[string]any{}}
+	loc := Location(ctx, a.S)
 	note := func(b *body, hit map[string]any) {
 		b.Count++
 		at := hit["at"].(string)
+		// A hit names its page: the app opens the day as told and holds no cut of its own.
+		if t, err := time.Parse(time.RFC3339Nano, at); err == nil {
+			hit["day"] = DayOf(t, loc)
+		}
 		if b.First == "" || at < b.First {
 			b.First = at
 		}

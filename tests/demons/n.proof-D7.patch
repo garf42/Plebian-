@@ -1,8 +1,8 @@
 diff --git a/server/api/api.go b/server/api/api.go
-index ed3b574..1c96d73 100644
+index 771bdc7..43fcf9c 100644
 --- a/server/api/api.go
 +++ b/server/api/api.go
-@@ -84,7 +84,7 @@ func (a *Server) Handler() http.Handler {
+@@ -85,7 +85,7 @@ func (a *Server) Handler() http.Handler {
  	mux.HandleFunc("GET /v1/events", auth(a.events))
  	mux.HandleFunc("GET /v1/days", auth(a.days))
  	mux.HandleFunc("GET /v1/days/{date}", auth(a.day))

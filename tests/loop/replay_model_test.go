@@ -25,9 +25,9 @@ func TestReplayModelShowsWhereItDiffers(t *testing.T) {
 	if turns != 2 {
 		t.Fatalf("lived %d turns", turns)
 	}
-	// The candidate: the same endpoint, a script that searches where the owner was answered.
+	// The candidate: the same endpoint, a script that makes a different call where the owner was answered.
 	if err := k.Model.SetScript(model.Script{Steps: []*model.Step{
-		{Match: "propane", Reply: &model.Reply{ToolCalls: []model.ToolCall{{Name: "search", Input: []byte(`{"query":"propane locked rate"}`)}}}},
+		{Match: "propane", Reply: &model.Reply{ToolCalls: []model.ToolCall{{Name: "lookup", Input: []byte(`{"words":"propane locked rate"}`)}}}},
 		{Match: "gravel", Reply: &model.Reply{Text: "On Wednesday."}},
 	}}); err != nil {
 		t.Fatal(err)
@@ -37,7 +37,7 @@ func TestReplayModelShowsWhereItDiffers(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if same != 1 || len(differ) != 1 || differ[0].Turn != 2 || differ[0].Lived != "reply" || differ[0].Candidate != "search propane" {
+	if same != 1 || len(differ) != 1 || differ[0].Turn != 2 || differ[0].Lived != "reply" || differ[0].Candidate != "lookup propane" {
 		t.Fatalf("replayed: %d the same, differ %+v", same, differ)
 	}
 	reqs := k.Requests()[before:]
@@ -48,7 +48,7 @@ func TestReplayModelShowsWhereItDiffers(t *testing.T) {
 	if k.Turns() != turns {
 		t.Fatalf("the replay sealed %d turns", k.Turns()-turns)
 	}
-	if s := differ[0].String(); !strings.Contains(s, "turn 2: lived reply, the candidate search propane") {
+	if s := differ[0].String(); !strings.Contains(s, "turn 2: lived reply, the candidate lookup propane") {
 		t.Fatalf("shown as %q", s)
 	}
 	// Exchanges before `since` are not replayed.

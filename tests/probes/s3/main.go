@@ -4,8 +4,8 @@
 // tests/store cannot tell S3Blobs's signing from the fixture's reading of it).
 //
 // Dimensions: a day of mail originals moved into the bucket as the server's storage setup
-// moves them (store.MoveToBucket), 122 of them (Radicati Group's 2015 figure, as
-// tests/probes/imap) in A10's two shapes in turn; then one offline upload at
+// moves them (store.MoveToBucket), 122 of them (Radicati Group's 2015 figure) in two shapes
+// in turn, a plain note and an invoice with its PDF; then one offline upload at
 // audio.MaxFile, the Omi's 512 MB of storage, which the server puts whole; then what the
 // bucket must refuse or answer absent. MinIO serves a region of its own (MINIO_SITE_REGION),
 // so the region S3Blobs signs with is read too. Run twice; everything but the timings must
@@ -41,7 +41,8 @@ import (
 	"plebian/tests/fixtures"
 )
 
-// perDay is Radicati's 2015 figure (tests/probes/imap).
+// perDay is Radicati's 2015 figure: business email sent and received per user per day
+// (The Radicati Group, Email Statistics Report, 2015-2019).
 const perDay = 122
 
 // region is one of AWS's other than us-east-1, the one S3Blobs falls back to: any such
@@ -163,8 +164,8 @@ func main() {
 	}
 }
 
-// message is the i-th original of a day, A10's two shapes in turn: a plain note, and an
-// invoice with its PDF (tests/probes/imap's message, its date left out).
+// message is the i-th original of a day, two shapes in turn: a plain note, and an invoice
+// with its PDF.
 func message(i int) []byte {
 	head := fmt.Sprintf("Message-ID: <probe-%d@example.com>\r\nTo: owner@example.com\r\n", i)
 	if i%2 == 0 {

@@ -79,6 +79,7 @@ type H struct {
 	PairCode string
 	LastBody []byte
 	Started  time.Time // wall time the install began: the journal is read from here
+	Out      string    // what the install printed
 	http     *http.Client
 }
 
@@ -173,14 +174,6 @@ func install(t testing.TB, speech string, extra ...string) *H {
 	if speech != "" {
 		args = append(args, "--speech-from", speech)
 	}
-	// A scenario that needs the browser names one; the rest install without it.
-	browser := false
-	for _, a := range extra {
-		browser = browser || a == "--browser-from"
-	}
-	if !browser {
-		args = append(args, "--browser-from", "none")
-	}
 	args = append(args, extra...)
 	// Registered before the install runs, so a failed install never outlives its test.
 	t.Cleanup(func() {
@@ -192,6 +185,7 @@ func install(t testing.TB, speech string, extra ...string) *H {
 		}
 	})
 	out := runOut(t, sudo(args...))
+	h.Out = out
 	code := regexp.MustCompile(`Pairing code: (\S+)`).FindStringSubmatch(out)
 	if code == nil {
 		t.Fatalf("install printed no pairing code:\n%s", out)
@@ -253,13 +247,16 @@ func (h *H) Try(method, path string, body any, out any, auth bool) (int, error) 
 	return resp.StatusCode, nil
 }
 
-// Signed sends a signed admin action.
-func (h *H) Signed(path string, body map[string]any) int {
+// Signed sends a signed admin action; its answer's body is in LastBody.
+func (h *H) Signed(path string, body map[string]any) int { return h.SignedWith(h.Key, path, body) }
+
+// SignedWith sends an admin action signed with key, with the paired device's bearer token.
+func (h *H) SignedWith(key *ecdsa.PrivateKey, path string, body map[string]any) int {
 	body["nonce"] = fmt.Sprint(time.Now().UnixNano())
 	body["at"] = time.Now().UTC().Format(time.RFC3339)
 	b, _ := json.Marshal(body)
 	sum := sha256.Sum256(b)
-	sig, _ := ecdsa.SignASN1(rand.Reader, h.Key, sum[:])
+	sig, _ := ecdsa.SignASN1(rand.Reader, key, sum[:])
 	req, _ := http.NewRequest("POST", "http://"+h.Addr+path, bytes.NewReader(b))
 	req.Header.Set("Authorization", "Bearer "+h.Token)
 	req.Header.Set("X-Plebian-Signature", base64.StdEncoding.EncodeToString(sig))
@@ -267,7 +264,8 @@ func (h *H) Signed(path string, body map[string]any) int {
 	if err != nil {
 		h.T.Fatalf("%s: %v", path, err)
 	}
-	resp.Body.Close()
+	defer resp.Body.Close()
+	h.LastBody, _ = io.ReadAll(resp.Body)
 	return resp.StatusCode
 }
 
@@ -405,6 +403,15 @@ func Attempt(t testing.TB, f func(testing.TB)) string {
 		f(&attempt{TB: t, said: said})
 	}()
 	return <-said
+}
+
+// Step runs f under Attempt with h.T the step's own TB, so a helper's Fatal inside f (h.Do,
+// h.Say, h.Live) ends f alone and comes back as what it said, for an assertion to show as its
+// red; h.T is the test's again once f ends.
+func (h *H) Step(f func()) string {
+	t := h.T
+	defer func() { h.T = t }()
+	return Attempt(t, func(s testing.TB) { h.T = s; f() })
 }
 
 type attempt struct {

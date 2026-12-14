@@ -12,7 +12,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:plebian/model.dart';
 import 'package:plebian/ui/admin.dart';
-import 'package:plebian/ui/common.dart';
 import 'package:plebian/ui/journal.dart';
 import 'package:plebian/ui/kit.dart';
 import 'package:plebian/ui/shell.dart';
@@ -56,7 +55,6 @@ void main() {
     'day': (() => const DayPage('2026-11-15'), null),
     'day-tap': (() => const DayPage('2026-11-15'), (m) => m.toggleTap('day:2026-11-15:tt1')),
     'heard': (() => const HeardPage('2026-11-15'), null),
-    'cart': (() => const CartPage('d:13'), null),
     'archive': (() => const ArchivePage(), null),
     'settings-model': (() => const Shell(), (m) => m
       ..setTab(4)
@@ -66,12 +64,14 @@ void main() {
       ..setTab(4)
       ..toggleSection('feeds')
       ..toggleSection('spend')),
-    'browser': (() => const BrowserPage(), null),
+    'settings-claude': (() => const Shell(), (m) => m
+      ..setTab(4)
+      ..toggleSection('claude')),
     'pair': (() => PairPage(onPaired: (_) {}), null),
     'chat-2x': (() => const Shell(), null),
     'settings-2x': (() => const Shell(), (m) {
       m.setTab(4);
-      for (final s in const ['proposals', 'model', 'pair', 'feeds', 'system', 'spend']) {
+      for (final s in const ['proposals', 'model', 'pair', 'feeds', 'claude', 'system', 'spend']) {
         m.toggleSection(s);
       }
     }),

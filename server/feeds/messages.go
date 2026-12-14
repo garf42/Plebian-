@@ -15,6 +15,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 
 	"github.com/google/uuid"
 	"github.com/rs/zerolog"
@@ -40,16 +41,52 @@ type Messages struct {
 	Source string
 	Life   context.Context // the server's lifetime: a pairing outlives the request that began it
 	Log    *log.Logger
-	// Changed is called when the link's state changes (pairing started, done or
-	// refused; the session ended).
+	// Changed is called when the card's status moves (a pairing started, done or refused;
+	// the session ended; a condition the library reports while the stream is up). It tells
+	// the app and never wakes the feed: a wake on every move would reconnect a stream
+	// Google ends at once and without end.
 	Changed func()
 
-	mu     sync.Mutex
-	state  string // the card's status while not paired: signing in, pairing, emoji …, or why it stopped
-	cancel context.CancelFunc
-	cli    *libgm.Client // the streaming client, for sends
-	convs  map[string]*gmproto.Conversation
+	mu    sync.Mutex
+	state string            // the card's status from a pairing or the stream's end: emoji, or why it stopped
+	emoji string            // the emoji to tap while state is "emoji"
+	live  map[string]string // what the library reports while the stream is up, by what clears it
+	wait  *waiting          // a pairing waiting on the phone's answer
+	run   *stream           // the running Stream
+	convs map[string]*gmproto.Conversation
+
+	saving sync.Mutex // one save at a time, each writing the session as it stands when it runs
+	// gen is the saved session's generation, moved on by every change that makes it a newer
+	// session (a pairing saved, the pairing or the cookies dropped): a stream writes its
+	// session back only while the generation it started from holds, so nothing it saves
+	// late (its last save, a token it refreshed) lands over a newer one. Guarded by saving.
+	gen uint64
 }
+
+// waiting is a pairing waiting on the phone's answer; auto marks the feed's own re-pair,
+// which gives way to a pairing the owner started.
+type waiting struct {
+	cancel context.CancelFunc
+	auto   bool
+}
+
+// stream is a running Stream: the session generation it streams, and how to stop it and
+// know it has stopped.
+type stream struct {
+	gen  uint64
+	stop context.CancelFunc
+	done chan struct{}
+}
+
+// The conditions the library reports while the stream is up, by the event that clears
+// each, in the order the card shows them.
+const (
+	liveListen  = "listen"  // ListenTemporaryError until ListenRecovered
+	liveBrowser = "browser" // BROWSER_INACTIVE… until BROWSER_ACTIVE
+	livePhone   = "phone"   // PhoneNotResponding or PingFailed until PhoneRespondingAgain or BROWSER_ACTIVE
+)
+
+var liveOrder = []string{liveListen, liveBrowser, livePhone}
 
 func (m *Messages) logger() zerolog.Logger {
 	if m.Log == nil {
@@ -170,43 +207,83 @@ func (p *payloads) next() ([]byte, error) {
 	}
 }
 
-// SignIn is where the owner signs into Google for the link, and the cookies the link
-// needs (name → domain), as mautrix-gmessages' login asks for them.
-func (m *Messages) SignIn() (string, map[string]string, []string) {
-	required := []string{"SID", "HSID", "OSID", "SSID", "APISID", "SAPISID"}
-	if m.Source != "" {
-		u, _ := url.Parse(m.Source)
-		want := map[string]string{}
-		for _, c := range required {
-			want[c] = u.Hostname()
-		}
-		return m.Source + "/AccountChooser?continue=" + url.QueryEscape(m.Source+"/web/config"), want, required
-	}
-	return "https://accounts.google.com/AccountChooser?continue=https://messages.google.com/web/config",
-		map[string]string{"OSID": "messages.google.com", "SID": ".google.com", "HSID": ".google.com", "SSID": ".google.com",
-			"APISID": ".google.com", "SAPISID": ".google.com", "__Secure-1PSIDTS": ".google.com"}, required
-}
+// Cookies are the Google cookies the link signs in with, as mautrix-gmessages' login
+// asks for them (pkg/connector/login.go loginStepCookies); Required are the ones it
+// requires (requiredCookies), and __Secure-1PSIDTS is taken when given.
+var (
+	Cookies  = []string{"SID", "HSID", "OSID", "SSID", "APISID", "SAPISID", "__Secure-1PSIDTS"}
+	Required = Cookies[:6]
+)
 
-func (m *Messages) set(state string) {
-	m.mu.Lock()
-	same := m.state == state
-	m.state = state
-	m.mu.Unlock()
+// errUnpaired ends a stream whose pairing Google ended (the pairing gone, revoked, or
+// the account signed Messages out): the pairing is forgotten and the cookies kept for a
+// re-pair. errCookiesEnded ends one whose cookies Google refused: they are dropped and
+// the pairing kept, as mautrix-gmessages does (handlegmessages.go invalidateSession).
+var (
+	errUnpaired     = errors.New("the pairing ended")
+	errCookiesEnded = errors.New("cookies ended")
+	errNoCookies    = errors.New("no saved cookies")
+	// errReplaced ends a stream or an automatic re-pair that a newer pairing took over.
+	errReplaced = errors.New("a newer pairing took over")
+	// errNoEmail is a config that names no account: the cookies no longer sign in
+	// (mautrix-gmessages client.go: "No email in config", GMLoggedOutNoEmailInConfig).
+	errNoEmail = errors.New("no email in config")
+)
+
+func (m *Messages) changed(same bool) {
 	if !same && m.Changed != nil {
 		m.Changed()
 	}
 }
 
-// State is the link's status while it is not paired ("" when nothing is under way).
-func (m *Messages) State() string { m.mu.Lock(); defer m.mu.Unlock(); return m.state }
+func (m *Messages) set(state, emoji string) {
+	m.mu.Lock()
+	same := m.state == state && m.emoji == emoji
+	m.state, m.emoji = state, emoji
+	m.mu.Unlock()
+	m.changed(same)
+}
 
-// SigningIn marks the owner signing into Google in the browser.
-func (m *Messages) SigningIn(on bool) {
-	if on {
-		m.set("signing in")
-	} else if m.State() == "signing in" {
-		m.set("")
+// setLive records (word) or clears ("") a condition the library reports while the stream
+// is up.
+func (m *Messages) setLive(key, word string) {
+	m.mu.Lock()
+	same := m.live[key] == word
+	if m.live == nil {
+		m.live = map[string]string{}
 	}
+	m.live[key] = word
+	m.mu.Unlock()
+	m.changed(same)
+}
+
+// streaming clears what a stream reported and the status a pairing or the last stream's
+// end left: the link is up.
+func (m *Messages) streaming() {
+	m.mu.Lock()
+	same := m.state == "" && m.emoji == "" && !slices.ContainsFunc(liveOrder, func(k string) bool { return m.live[k] != "" })
+	m.state, m.emoji, m.live = "", "", nil
+	m.mu.Unlock()
+	m.changed(same)
+}
+
+// State is the card's status while the link is not simply up, and the emoji to tap while
+// it is "emoji": a pairing's step or why it stopped, why the stream last ended, what the
+// library reports while it is up, or saved cookies Google refused ("cookies ended", read
+// from the saved session, so it holds across a restart). "" when none of these holds.
+func (m *Messages) State() (status, emoji string) {
+	m.mu.Lock()
+	status, emoji = m.state, m.emoji
+	for _, k := range liveOrder {
+		if status == "" {
+			status = m.live[k]
+		}
+	}
+	m.mu.Unlock()
+	if ad := m.session(); status == "" && ad != nil && ad.IsGoogleAccount() && len(ad.Cookies) == 0 {
+		status = "cookies ended"
+	}
+	return status, emoji
 }
 
 func (m *Messages) session() *libgm.AuthData {
@@ -221,7 +298,14 @@ func (m *Messages) session() *libgm.AuthData {
 	return ad
 }
 
-func (m *Messages) save(ad *libgm.AuthData) error {
+// current is the saved session and its generation, read together.
+func (m *Messages) current() (*libgm.AuthData, uint64) {
+	m.saving.Lock()
+	defer m.saving.Unlock()
+	return m.session(), m.gen
+}
+
+func (m *Messages) write(ad *libgm.AuthData) error {
 	b, err := json.Marshal(ad)
 	if err != nil {
 		return err
@@ -229,58 +313,177 @@ func (m *Messages) save(ad *libgm.AuthData) error {
 	return m.Secrets.Set(textsSecret, string(b))
 }
 
-// why is the card's word for a pairing or session that stopped.
-func why(err error) string {
-	switch {
-	case errors.Is(err, libgm.ErrIncorrectEmoji):
-		return "wrong emoji"
-	case errors.Is(err, libgm.ErrPairingCancelled):
-		return "cancelled on the phone"
-	case errors.Is(err, libgm.ErrPairingTimeout):
-		return "timed out"
-	case errors.Is(err, libgm.ErrPhoneInactive):
-		return "phone inactive"
-	case errors.Is(err, libgm.ErrPairingInitTimeout):
-		return "phone not responding"
-	case errors.Is(err, libgm.ErrNoDevicesFound), errors.Is(err, libgm.ErrPhoneNotFound):
-		return "no phone"
-	case errors.Is(err, events.ErrCallerNoPermission):
-		return "account refused"
-	case errors.Is(err, errSignedOut):
-		return "signed out"
+// save is a stream's save of its session as it stands when the save runs, written only
+// while the generation the stream started from holds: saves from libgm's handler (a
+// refreshed token) and from the stream's end take turns, so the last one written holds
+// the newest token and cookies.
+func (m *Messages) save(gen uint64, ad *libgm.AuthData) error {
+	m.saving.Lock()
+	defer m.saving.Unlock()
+	if gen != m.gen {
+		return nil
 	}
-	return "refused"
+	return m.write(ad)
 }
 
-var errSignedOut = errors.New("Google Messages signed this link out")
-
-// signedOut is an error that ends the link's session, as the bridge reads a connect or
-// a fatal long-poll error (handlegmessages.go invalidateSessionIfCredentialError): the
-// pairing gone, bad credentials, or the long poll answered 401.
-func signedOut(err error) bool {
-	var he events.HTTPError
-	return errors.Is(err, events.ErrRequestedEntityNotFound) || errors.Is(err, events.ErrInvalidCredentials) ||
-		errors.As(err, &he) && he.Action == "polling" && he.Resp != nil && he.Resp.StatusCode == http.StatusUnauthorized
+// replace saves a new pairing's session as a newer generation and returns that generation.
+func (m *Messages) replace(ad *libgm.AuthData) (uint64, error) {
+	m.saving.Lock()
+	defer m.saving.Unlock()
+	m.gen++
+	return m.gen, m.write(ad)
 }
 
-// Pair starts pairing from a Google session's cookies and returns the emoji the phone
-// will offer; the pairing finishes when the owner taps it (or the phone refuses).
-func (m *Messages) Pair(ctx context.Context, cookies map[string]string) (string, error) {
-	m.set("pairing")
-	ad := libgm.NewAuthData()
-	ad.Cookies = cookies
+// amend changes the saved session (as saved: never a running client's own, which libgm's
+// goroutines still read) into a newer generation while gen is still its generation; it
+// reports false, changing nothing, once a newer pairing has taken its place.
+func (m *Messages) amend(gen uint64, change func(*libgm.AuthData)) (bool, error) {
+	m.saving.Lock()
+	defer m.saving.Unlock()
+	ad := m.session()
+	if gen != m.gen || ad == nil {
+		return false, nil
+	}
+	change(ad)
+	m.gen++
+	return true, m.write(ad)
+}
+
+// why is the card's words for a reason the library gives, its own words shortened by one
+// rule: Google's message when Google answered with one (events.RequestError), else the
+// text of an HTTP answer that carried none (events.HTTPError: the status and the action),
+// else the innermost error the library wrapped (the last of two, as libgm's "%w (%w)" puts
+// the refinement second); cut to its first sentence, in lower case.
+func why(err error) string {
+	for {
+		if re, ok := err.(events.RequestError); ok && re.Data.GetMessage() != "" {
+			err = errors.New(re.Data.GetMessage())
+			break
+		}
+		if _, ok := err.(events.HTTPError); ok {
+			break
+		}
+		var next error
+		switch u := err.(type) {
+		case interface{ Unwrap() []error }:
+			if es := u.Unwrap(); len(es) > 0 {
+				next = es[len(es)-1]
+			}
+		case interface{ Unwrap() error }:
+			next = u.Unwrap()
+		}
+		if next == nil {
+			break
+		}
+		err = next
+	}
+	s, _, _ := strings.Cut(err.Error(), ". ")
+	return strings.ToLower(strings.TrimSuffix(strings.TrimSpace(s), "."))
+}
+
+// words is a library event's or alert's name as lower-case words: PhoneNotResponding is
+// "phone not responding", BROWSER_INACTIVE "browser inactive".
+func words(name string) string {
+	var b strings.Builder
+	for i, r := range strings.ReplaceAll(name, "_", " ") {
+		if i > 0 && unicode.IsUpper(r) && !unicode.IsUpper(rune(name[i-1])) && name[i-1] != '_' {
+			b.WriteByte(' ')
+		}
+		b.WriteRune(unicode.ToLower(r))
+	}
+	return b.String()
+}
+
+// event is the name of a library event's type.
+func event(e any) string {
+	n := fmt.Sprintf("%T", e)
+	return n[strings.LastIndexByte(n, '.')+1:]
+}
+
+// Pair starts pairing from the cookies the owner pasted and returns the emoji the phone
+// will offer; the pairing finishes when the owner taps it (or the phone refuses), and
+// paired is called once it is saved. With no cookies it pairs again from the saved
+// session's cookies and phone, as the owner asks (errNoCookies when none are saved).
+func (m *Messages) Pair(ctx context.Context, cookies map[string]string, paired func()) (string, error) {
+	var emoji string
+	var finish func() error
+	var err error
+	if len(cookies) == 0 {
+		emoji, finish, err = m.again(ctx, false)
+	} else {
+		ad := libgm.NewAuthData()
+		ad.Cookies = cookies
+		emoji, finish, err = m.start(ctx, ad, false, false)
+	}
+	if err != nil {
+		return "", err
+	}
+	go func() {
+		if finish() == nil && paired != nil {
+			paired()
+		}
+	}()
+	return emoji, nil
+}
+
+// Repair pairs again from the saved session's cookies and the phone it was paired with,
+// handing asked the emoji to tap, and returns once the pairing is saved or refused. It
+// gives way to a pairing the owner started (errReplaced).
+func (m *Messages) Repair(ctx context.Context, asked func(emoji string)) error {
+	emoji, finish, err := m.again(ctx, true)
+	if err != nil {
+		return err
+	}
+	asked(emoji)
+	return finish()
+}
+
+// again starts a pairing from the saved session's cookies and the phone it was paired with
+// (libgm's CopyForRepair, mautrix-gmessages' re-pair with existing cookies, login.go
+// StartWithOverride). Cookies Google no longer takes end here (errCookiesEnded): they are
+// dropped from the session, so nothing tries them again.
+func (m *Messages) again(ctx context.Context, auto bool) (string, func() error, error) {
+	saved, gen := m.current()
+	if !saved.HasCookies() {
+		return "", nil, errNoCookies
+	}
+	emoji, finish, err := m.start(ctx, saved.CopyForRepair(), true, auto)
+	if err != nil && cookiesRefused(err) {
+		return "", nil, m.endCookies(gen, err)
+	}
+	return emoji, finish, err
+}
+
+// start signs in with ad's cookies, finds the phone and runs the pairing handshake up to
+// the emoji; finish waits for the phone's answer and saves the pairing. A newer pairing
+// replaces one still waiting (finish then returns context.Canceled), except that the feed's
+// own re-pair (auto) gives way to a pairing the owner started (errReplaced).
+func (m *Messages) start(ctx context.Context, ad *libgm.AuthData, repair, auto bool) (string, func() error, error) {
+	if auto && m.waiting() {
+		return "", nil, errReplaced
+	}
 	cli := libgm.NewClient(ad, nil, m.logger(), m.settings())
 	cli.SetEventHandler(func(any) {})
-	fail := func(err error) (string, error) {
+	fail := func(err error) (string, func() error, error) {
 		cli.Disconnect()
-		m.set(why(err))
-		return "", err
+		if !repair || !cookiesRefused(err) { // those end the cookies (again)
+			m.set(why(err), "")
+		}
+		return "", nil, err
 	}
 	if err := cli.FetchConfig(ctx); err != nil {
 		return fail(err)
 	}
+	if repair && cli.Config.GetDeviceInfo().GetEmail() == "" {
+		return fail(errNoEmail) // as the bridge's re-pair: "can't re-pair with existing cookies"
+	}
+	// The owner's pairing outlives the request that began it; the feed's own re-pair lives
+	// as long as the feed that started it.
 	life := m.Life
-	if life == nil {
+	switch {
+	case auto:
+		life = ctx
+	case life == nil:
 		life = context.Background()
 	}
 	bg, cancel := context.WithCancel(life)
@@ -289,53 +492,134 @@ func (m *Messages) Pair(ctx context.Context, cookies map[string]string) (string,
 		cancel()
 		return fail(err)
 	}
+	w := &waiting{cancel: cancel, auto: auto}
 	m.mu.Lock()
-	if m.cancel != nil {
-		m.cancel() // a newer pairing replaces one still waiting
+	if auto && m.wait != nil {
+		m.mu.Unlock()
+		cancel()
+		cli.Disconnect()
+		return "", nil, errReplaced
 	}
-	m.cancel = cancel
+	if m.wait != nil {
+		m.wait.cancel() // a newer pairing replaces one still waiting
+	}
+	m.wait = w
 	m.mu.Unlock()
-	m.set("emoji " + emoji)
-	go func() {
-		defer cancel()
+	m.set("emoji", emoji)
+	return emoji, func() error {
+		defer func() {
+			cancel()
+			m.mu.Lock()
+			if m.wait == w {
+				m.wait = nil
+			}
+			m.mu.Unlock()
+		}()
 		_, err := cli.FinishGaiaPairing(bg, ps)
 		cli.Disconnect()
 		if bg.Err() != nil {
-			return
+			return bg.Err()
 		}
 		if err == nil {
+			// The link the new pairing replaces stops before the new session is saved, as
+			// bridgev2's NewLogin disconnects the existing client first (userlogin.go).
+			m.stopStream(^uint64(0))
 			// The pairing is saved and the emoji cleared under one lock: State waits on it,
 			// so whoever reads Paired then State never sees a saved pairing still waiting
 			// on its emoji.
+			var gen uint64
 			m.mu.Lock()
-			if err = m.save(cli.AuthData); err == nil {
-				m.state = ""
+			if gen, err = m.replace(cli.AuthData); err == nil {
+				m.state, m.emoji, m.live = "", "", nil
 			}
 			m.mu.Unlock()
+			m.stopStream(gen) // one the feed started meanwhile on the session replaced
 		}
 		if err != nil {
-			m.set(why(err))
-			return
+			m.set(why(err), "")
+			return err
 		}
-		if m.Changed != nil {
-			m.Changed()
-		}
-	}()
-	return emoji, nil
+		m.changed(false)
+		return nil
+	}, nil
 }
 
-// Paired reports a saved pairing.
-func (m *Messages) Paired(context.Context) (bool, error) {
-	ad := m.session()
-	return ad != nil && ad.Browser != nil && ad.PairingID != uuid.Nil && ad.TachyonAuthToken != nil, nil
+// waiting reports a pairing waiting on the phone's answer.
+func (m *Messages) waiting() bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.wait != nil
 }
 
-// unpair forgets the pairing (the cookies stay, as the bridge keeps them for a repair).
-func (m *Messages) unpair(ad *libgm.AuthData, err error) error {
-	ad.ClearPairing()
-	m.save(ad)
-	m.set(why(err))
+// stopStream stops the running stream when the generation it streams is older than
+// before, and returns once it has stopped.
+func (m *Messages) stopStream(before uint64) {
+	m.mu.Lock()
+	r := m.run
+	m.mu.Unlock()
+	if r != nil && r.gen < before {
+		r.stop()
+		<-r.done
+	}
+}
+
+// Paired reports a saved pairing the link can stream with: a Google-account link needs
+// its cookies too (mautrix-gmessages client.go Connect: GMNotLoggedInCanReauth).
+func (m *Messages) Paired(context.Context) (bool, error) { return paired(m.session()), nil }
+
+func paired(ad *libgm.AuthData) bool {
+	return ad != nil && ad.Browser != nil && ad.PairingID != uuid.Nil && ad.TachyonAuthToken != nil && len(ad.Cookies) > 0
+}
+
+// cookiesRefused is an error that means Google no longer takes the cookies, as the bridge
+// reads it (handlegmessages.go invalidateSessionIfCredentialError, deleteCookies): bad
+// credentials, the long poll answered 401, or a config that names no account.
+func cookiesRefused(err error) bool {
+	var he events.HTTPError
+	return errors.Is(err, events.ErrInvalidCredentials) || errors.Is(err, errNoEmail) ||
+		errors.As(err, &he) && he.Action == "polling" && he.Resp != nil && he.Resp.StatusCode == http.StatusUnauthorized
+}
+
+// ended reads an error that ended the stream as the bridge does
+// (handlegmessages.go invalidateSessionIfCredentialError): the pairing gone (404) is
+// forgotten and the cookies kept for a re-pair; cookies Google refused are dropped and the
+// pairing kept; anything else keeps both and is the card's status until the next connect.
+func (m *Messages) ended(gen uint64, cli *libgm.Client, err error) error {
+	switch {
+	case errors.Is(err, events.ErrRequestedEntityNotFound):
+		return m.unpair(gen, cli, why(err))
+	case cookiesRefused(err):
+		return m.endCookies(gen, err)
+	}
+	m.set(why(err), "")
 	return err
+}
+
+// unpair forgets the pairing Google ended and keeps the cookies, as the stream's client
+// last held them, for the re-pair.
+func (m *Messages) unpair(gen uint64, cli *libgm.Client, cause string) error {
+	cookies := cli.AuthData.CopyForRepair().Cookies // copied under libgm's cookie lock
+	ok, err := m.amend(gen, func(ad *libgm.AuthData) {
+		ad.ClearPairing()
+		ad.SetCookies(cookies)
+	})
+	if err != nil || !ok {
+		return cmp.Or(err, errReplaced)
+	}
+	m.set(cause, "")
+	return fmt.Errorf("%w: %s", errUnpaired, cause)
+}
+
+// endCookies drops the cookies Google refused from the saved session of generation gen
+// and keeps whatever pairing it holds, so nothing tries those cookies again; the card
+// reads "cookies ended" until the owner pastes new ones.
+func (m *Messages) endCookies(gen uint64, cause error) error {
+	ok, err := m.amend(gen, func(ad *libgm.AuthData) { ad.SetCookies(nil) })
+	if err != nil || !ok {
+		return cmp.Or(err, errReplaced)
+	}
+	m.set("cookies ended", "")
+	return fmt.Errorf("%w: %s", errCookiesEnded, why(cause))
 }
 
 // events is the client's events in order: libgm's handler must not block, so this
@@ -370,11 +654,26 @@ func (e *evq) take() []any {
 // phone after since are read back from it beside the stream (catchUp), and covered is
 // handed the phone's stamp that read-back covered, where the next one starts; one that
 // fails leaves since where it was.
-func (m *Messages) Stream(ctx context.Context, since time.Time, fn func(raw []byte, t Text) error, covered func(time.Time) error) error {
-	ad := m.session()
-	if ok, _ := m.Paired(ctx); !ok {
+func (m *Messages) Stream(parent context.Context, since time.Time, fn func(raw []byte, t Text) error, covered func(time.Time) error) error {
+	ad, gen := m.current()
+	if !paired(ad) {
 		return errors.New("the texts link is not paired")
 	}
+	// A pairing the owner makes stops this stream (stopStream) before its session is saved.
+	ctx, stop := context.WithCancel(parent)
+	self := &stream{gen: gen, stop: stop, done: make(chan struct{})}
+	m.mu.Lock()
+	m.run = self
+	m.mu.Unlock()
+	defer func() {
+		m.mu.Lock()
+		if m.run == self {
+			m.run = nil
+		}
+		m.mu.Unlock()
+		stop()
+		close(self.done)
+	}()
 	cli := libgm.NewClient(ad, nil, m.logger(), m.settings())
 	q := &evq{more: make(chan struct{}, 1)}
 	// A refreshed token is saved by the goroutine that refreshed it, before libgm goes on
@@ -382,15 +681,17 @@ func (m *Messages) Stream(ctx context.Context, since time.Time, fn func(raw []by
 	// a refresh still in flight or queued when the stream stops is saved all the same.
 	cli.SetEventHandler(func(e any) {
 		if _, ok := e.(*events.AuthTokenRefreshed); ok {
-			if err := m.save(cli.AuthData); err != nil {
+			if err := m.save(gen, cli.AuthData); err != nil {
 				q.push(fmt.Errorf("saving the refreshed token: %w", err))
 			}
 			return
 		}
 		q.push(e)
 	})
+	// A config that fails to load is passed over, as the bridge does (client.go Connect);
+	// one that names no account means the cookies no longer sign in.
 	if err := cli.FetchConfig(ctx); err == nil && cli.Config.GetDeviceInfo().GetEmail() == "" {
-		return m.unpair(ad, errSignedOut) // the cookies no longer sign in (bridge: GMLoggedOutNoEmailInConfig)
+		return m.endCookies(gen, errNoEmail)
 	}
 	// The stream's end reaches libgm only through Disconnect, which retires the long
 	// poll's listen id before closing it. On the stream's own context the poll's read
@@ -398,38 +699,40 @@ func (m *Messages) Stream(ctx context.Context, since time.Time, fn func(raw []by
 	// more, refreshing the token after this link's last save: a restart then presents a
 	// token Google has replaced and is signed out (CI server run 46741707998).
 	if err := cli.Connect(context.WithoutCancel(ctx)); err != nil {
-		if signedOut(err) {
-			return m.unpair(ad, errSignedOut)
-		}
-		return err
+		return m.ended(gen, cli, err)
 	}
 	m.mu.Lock()
-	m.cli, m.convs = cli, map[string]*gmproto.Conversation{}
+	m.convs = map[string]*gmproto.Conversation{}
 	m.mu.Unlock()
-	m.set("")
+	m.streaming()
 	// A read-back runs beside the stream, as the bridge's resync does (handlegmessages.go:
 	// go syncMissedEvents): texts pushed while it waits on the phone land at once, and one
 	// that fails leaves the stream up and the cursor where it was, for the next
 	// BROWSER_ACTIVE to read back from. What it read comes back to this loop, the only one
 	// that lands, so a text both pushed and read back lands once.
 	reads, stopReads := context.WithCancel(ctx)
+	// The session is saved once more as the stream stops: libgm takes the cookies Google
+	// sets on every answer (UpdateCookiesFromResponse), and the next start presents them.
 	defer func() {
 		stopReads()
-		m.mu.Lock()
-		m.cli = nil
-		m.mu.Unlock()
 		cli.Disconnect()
+		if err := m.save(gen, cli.AuthData); err != nil && m.Log != nil {
+			m.Log.Printf("texts: saving the session: %v", err)
+		}
 	}()
 	for {
 		select {
 		case <-ctx.Done():
+			if parent.Err() == nil {
+				return errReplaced
+			}
 			return ctx.Err()
 		case <-q.more:
 		}
 		for _, e := range q.take() {
 			switch e := e.(type) {
 			case error:
-				return e
+				return m.ended(gen, cli, e)
 			case *libgm.WrappedMessage:
 				if t, ok := m.text(ctx, cli, e.Message); ok {
 					if err := fn(e.Data, t); err != nil {
@@ -437,7 +740,14 @@ func (m *Messages) Stream(ctx context.Context, since time.Time, fn func(raw []by
 					}
 				}
 			case *gmproto.UserAlertEvent:
-				if e.GetAlertType() == gmproto.AlertType_BROWSER_ACTIVE {
+				switch a := e.GetAlertType(); a {
+				case gmproto.AlertType_BROWSER_INACTIVE, gmproto.AlertType_BROWSER_INACTIVE_FROM_TIMEOUT, gmproto.AlertType_BROWSER_INACTIVE_FROM_INACTIVITY:
+					// Another Messages for web session is the active one: Google pushes it, not
+					// this link, until the phone makes this session the active one again.
+					m.setLive(liveBrowser, words(a.String()))
+				case gmproto.AlertType_BROWSER_ACTIVE:
+					m.setLive(liveBrowser, "")
+					m.setLive(livePhone, "")
 					go func(since time.Time) {
 						r := &readBack{}
 						r.texts, r.through, r.err = m.catchUp(reads, cli, since)
@@ -462,17 +772,28 @@ func (m *Messages) Stream(ctx context.Context, since time.Time, fn func(raw []by
 					}
 					since = e.through
 				}
-			case *events.ListenFatalError:
-				if signedOut(e.Error) {
-					return m.unpair(ad, errSignedOut)
-				}
-				return e.Error
+			case *events.ListenFatalError: // libgm's long poll has stopped
+				return m.ended(gen, cli, e.Error)
 			case *events.GaiaLoggedOut, *gmproto.RevokePairData:
-				return m.unpair(ad, errSignedOut)
+				return m.unpair(gen, cli, words(event(e)))
 			case *events.PingFailed:
 				if errors.Is(e.Error, events.ErrRequestedEntityNotFound) {
-					return m.unpair(ad, errSignedOut)
+					return m.unpair(gen, cli, why(e.Error))
 				}
+				// A ping that fails once is not shown, as the bridge sends no state for it
+				// (handlegmessages.go: ErrorCount > 1); libgm counts only the pings it sends
+				// (longpoll.go sendFails), so one shown is cleared by PhoneRespondingAgain.
+				if e.ErrorCount > 1 {
+					m.setLive(livePhone, why(e.Error))
+				}
+			case *events.PhoneNotResponding:
+				m.setLive(livePhone, words(event(e)))
+			case *events.PhoneRespondingAgain:
+				m.setLive(livePhone, "")
+			case *events.ListenTemporaryError: // libgm's long poll tries again by itself
+				m.setLive(liveListen, why(e.Error))
+			case *events.ListenRecovered:
+				m.setLive(liveListen, "")
 			}
 		}
 	}
@@ -610,32 +931,4 @@ func (m *Messages) sender(ctx context.Context, cli *libgm.Client, conv, particip
 		}
 	}
 	return participant
-}
-
-// Send sends a text in a conversation through the phone, as the bridge builds one
-// (handlematrix.go ConvertMatrixMessage): the conversation's outgoing participant and
-// SIM, one text part.
-func (m *Messages) Send(ctx context.Context, conv, text string) (string, error) {
-	m.mu.Lock()
-	cli := m.cli
-	m.mu.Unlock()
-	if cli == nil {
-		return "", errors.New("the texts link is not connected")
-	}
-	c := m.conversation(ctx, cli, conv)
-	if c == nil {
-		return "", fmt.Errorf("the phone has no conversation %s", conv)
-	}
-	tmp := uuid.NewString()
-	resp, err := cli.SendMessage(ctx, &gmproto.SendMessageRequest{ConversationID: conv, TmpID: tmp,
-		SIMPayload: c.GetSimCard().GetSIMData().GetSIMPayload(),
-		MessagePayload: &gmproto.MessagePayload{TmpID: tmp, TmpID2: tmp, ConversationID: conv, ParticipantID: c.GetDefaultOutgoingID(),
-			MessageInfo: []*gmproto.MessageInfo{{Data: &gmproto.MessageInfo_MessageContent{MessageContent: &gmproto.MessageContent{Content: text}}}}}})
-	if err != nil {
-		return "", err
-	}
-	if resp.GetStatus() != gmproto.SendMessageResponse_SUCCESS {
-		return "", fmt.Errorf("the phone did not send it (%s)", resp.GetStatus())
-	}
-	return tmp, nil
 }

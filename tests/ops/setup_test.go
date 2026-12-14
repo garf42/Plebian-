@@ -14,9 +14,17 @@ const top = "../.."
 
 var (
 	checkItem = regexp.MustCompile(`(?m)^(\d+)\. (.*)$`)
-	itemID    = regexp.MustCompile("^`([a-z]+\\.[a-z-]+)` ")
+	itemID    = regexp.MustCompile("^`([a-z]+\\.[a-z0-9-]+)` ")
 	stepHead  = regexp.MustCompile(`(?m)^## `)
 	numbered  = regexp.MustCompile(`^## \d+\. `)
+	// An item the owner's own setting makes pass (G303: key expiry turned off in the tailnet's
+	// admin console) needs the step that has them change it, besides the bullet asking it.
+	// shortcut: reads the checklist's English "key expiry turned off"; upgrade to a field of
+	// the checklist naming the setting once a second such setting is an item.
+	turnedOff = regexp.MustCompile(`(?i)\bkey expiry turned off\b`)
+	// turnsOff is that step's instruction: the owner turns key expiry off (the checklist's
+	// "turned off", as the skill tells it), in the bullet itself, not only its name.
+	turnsOff = regexp.MustCompile(`(?i)\bturns key expiry off\b`)
 	// A sentence that has the owner read or open a file of the repository (a link to open in a
 	// browser has a scheme and is not one).
 	// shortcut: reads English: the owner, they or them, up to three words, a verb of reading,
@@ -43,11 +51,13 @@ func section(skill, title string) string {
 	return body
 }
 
-// D35, D36 (n.ops), D19 (n.proof), PL-08: what only the owner's box, phone, Omi and accounts
-// can prove is a numbered line of a checklist under tests/probes/<part>/first_run_checklist.md,
-// each carrying an id; the setup skill asks every one in conversation in one of its numbered
-// steps, in the one bullet that opens with its id (any other mention is a cross-reference), and
-// never sends the owner to a checklist or any other file of the repository.
+// D35, D36, D70 (n.ops), D19 (n.proof), PL-08: what only the owner's box, phone, Omi and
+// accounts can prove is a numbered line of a checklist under
+// tests/probes/<part>/first_run_checklist.md, each carrying an id; the setup skill asks every
+// one in conversation in one of its numbered steps, in the one bullet that opens with its id
+// (any other mention is a cross-reference), has the owner turn key expiry off in a bullet of
+// its own that names the check it is for, and never sends the owner to a checklist or any
+// other file of the repository.
 func TestSetupAsksEveryFirstRunItem(t *testing.T) {
 	lists, _ := filepath.Glob(filepath.Join(top, "tests/probes/*/first_run_checklist.md"))
 	if len(lists) == 0 {
@@ -94,6 +104,15 @@ func TestSetupAsksEveryFirstRunItem(t *testing.T) {
 				t.Errorf("%s item %s (%s): no step of the setup skill asks it (no bullet opens with its id)", name, it[1], id)
 			case n > 1:
 				t.Errorf("%s item %s (%s): %d bullets of the setup skill open with its id; one asks it", name, it[1], id, n)
+			}
+			if turnedOff.MatchString(it[2]) {
+				told := false
+				for _, b := range regexp.MustCompile("(?m)^\\s*- Key expiry\\b.*`"+regexp.QuoteMeta(id)+"`.*$").FindAllString(asked, -1) {
+					told = told || turnsOff.MatchString(b)
+				}
+				if !told {
+					t.Errorf("%s item %s (%s): no step of the setup skill has the owner turn key expiry off (no bullet opening with Key expiry names it and says the owner turns key expiry off)", name, it[1], id)
+				}
 			}
 		}
 	}
@@ -178,5 +197,66 @@ func TestSetupTakesOmiFactsFromTheOmiSkill(t *testing.T) {
 		if !have[r[1]] {
 			t.Errorf("the setup skill names the omi skill's **%s**, which it does not have", r[1])
 		}
+	}
+}
+
+// G298, G306 (handoff "What comes out"): mail, the calendar, the agent's browser, web research
+// for the owner and text sending are gone whole, setup included, so neither the setup skill nor a
+// first-run checklist names one: no step installs, connects or checks a part this release does
+// not have, and a v0.1.3 record of such a check is history the skill leaves alone (its Records).
+// shortcut: reads English names of the pulled parts; upgrade to the pulled setup cards' ids read
+// from server/api once a pulled part is named in other words.
+var pulled = regexp.MustCompile(`(?i)\b(e-?mail|mail|imap|smtp|calendar|ical(endar)?|chromium|playwright|poppler|live view|web search|web\.search|search_url|browser bundle|box's (own )?browser|agent's browser|text_send|mail_send|send(s|ing)? (a |the )?texts?|repl(y|ies) to (a |the )?texts?)\b`)
+
+func TestSetupNamesNoPulledPart(t *testing.T) {
+	files := []string{".claude/skills/setup/SKILL.md"}
+	lists, _ := filepath.Glob(filepath.Join(top, "tests/probes/*/first_run_checklist.md"))
+	for _, l := range lists {
+		rel, _ := filepath.Rel(top, l)
+		files = append(files, rel)
+	}
+	for _, f := range files {
+		b, err := os.ReadFile(filepath.Join(top, f))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for i, line := range strings.Split(string(b), "\n") {
+			if m := pulled.FindString(line); m != "" {
+				t.Errorf("%s:%d names a pulled part (%q): %.100q", f, i+1, m, line)
+			}
+		}
+	}
+}
+
+// Seam n.door->n.ops: the Claude step meets every word the door card's status can read. The
+// words are the server's own (server/api/door.go: the card's two statuses and each Refusal
+// constant); a reason the server gives that the skill does not name leaves the owner with a
+// status nothing explains.
+func TestSetupMeetsEveryDoorStatus(t *testing.T) {
+	src, err := os.ReadFile(filepath.Join(top, "server/api/door.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var words []string
+	for _, m := range regexp.MustCompile("(?m)^\\s*\\w+\\s+Refusal\\s*=\\s*\"([^\"]+)\"").FindAllStringSubmatch(string(src), -1) {
+		words = append(words, m[1])
+	}
+	if len(words) == 0 {
+		t.Fatal("server/api/door.go declares no Refusal constant this test can read")
+	}
+	for _, status := range []string{"connected", "not connected"} {
+		if !strings.Contains(string(src), `"`+status+`"`) {
+			t.Fatalf("server/api/door.go's card no longer reads %q", status)
+		}
+		words = append(words, status)
+	}
+	step := section(readSkill(t), "8. Claude")
+	for _, w := range words {
+		if !strings.Contains(step, "`"+w+"`") {
+			t.Errorf("the setup skill's Claude step does not name the door card's status `%s`", w)
+		}
+	}
+	if !t.Failed() {
+		t.Logf("%d statuses of the door card, each named in the Claude step", len(words))
 	}
 }

@@ -347,41 +347,6 @@ Kind toneOf(String name) => Kind.values.firstWhere((k) => k.name == name, orElse
 /// A quote as a sent message carries it: an inner box in its source's colour.
 Widget? quoteOn(Quote? q) => q == null ? null : QuoteBox(who: q.who, when: q.when, text: q.text, kind: toneOf(q.tone));
 
-/// One request a browser draft holds.
-typedef Held = ({String method, String url, String body});
-
-/// A browser draft's held requests, read from its shown text as the server
-/// writes it (server/browser Request.Shown): "METHOD URL", its headers, a blank
-/// line and its body; the requests one after another, a blank line apart.
-List<Held> heldOf(String shown) {
-  final line = RegExp(r'^([A-Z]+) ([a-z][a-z0-9+.-]*://\S+)$');
-  final out = <Held>[];
-  final lines = shown.split('\n');
-  String? method, url;
-  var body = <String>[];
-  var inBody = false;
-  void close() {
-    if (url != null) out.add((method: method!, url: url, body: body.join('\n').trim()));
-  }
-
-  for (final (i, l) in lines.indexed) {
-    final m = (i == 0 || lines[i - 1].isEmpty) ? line.firstMatch(l) : null;
-    if (m != null) {
-      close();
-      (method, url, body, inBody) = (m.group(1), m.group(2), <String>[], false);
-    } else if (url != null && inBody) {
-      body.add(l);
-    } else if (url != null && l.isEmpty) {
-      inBody = true;
-    }
-  }
-  close();
-  return out;
-}
-
-/// A URL as a stamp shows it: no scheme.
-String bare(String url) => url.replaceFirst(RegExp(r'^[a-z][a-z0-9+.-]*://'), '');
-
 /// Every state the server writes to a draft (server/loop), and nothing else:
 /// test/app/test_draft_states_test.dart reads them from the server's source.
 enum DraftState { waiting, ran, failed, declined, superseded, released }
@@ -411,9 +376,8 @@ String draftRecord(Json e) {
 
 /// One event of the thread: a message, a draft, a question or a step.
 class EventItem extends StatelessWidget {
-  const EventItem(this.e, {super.key, this.onBrowser});
+  const EventItem(this.e, {super.key});
   final Json e;
-  final VoidCallback? onBrowser;
 
   @override
   Widget build(BuildContext context) {
@@ -431,7 +395,7 @@ class EventItem extends StatelessWidget {
           id: key,
           mine: mine,
           text: text,
-          stamp: at,
+          stamp: sourced(at, e),
           quote: mine ? quoteOn(Quote.from(e['quote'])) : null,
           onTap: () => quoteAndGo(context, 'line', id, text, who: mine ? S.you : S.plebian, when: at, tone: mine ? Kind.orange : Kind.clear),
           onLongPress: tap,
@@ -439,26 +403,7 @@ class EventItem extends StatelessWidget {
       case 'draft':
         final shown = e['shown'] as String? ?? '';
         final (kind, open, word) = draftState(e['state']);
-        final held = e['step'] == 'browser_send' ? heldOf(shown) : const <Held>[];
         void discuss() => quoteAndGo(context, 'draft', '${e['draft_id']}', shown, who: S.draft, when: at, tone: kind);
-        if (held.isNotEmpty) {
-          // A browser draft is a cart: what it would submit, the page it goes
-          // to on its stamp row, and the circle to its full view.
-          final bodies = [for (final h in held) h.body.isEmpty ? '${h.method} ${bare(h.url)}' : h.body];
-          return StatusItem(
-            id: key,
-            kind: kind,
-            open: open,
-            width: G.agent,
-            tag: S.draft,
-            status: word,
-            text: bodies.join('\n'),
-            source: bare(held.first.url),
-            onTap: discuss,
-            onLongPress: tap,
-            actions: [if (open) Disc(Glyph.open, label: '${S.open}: ${bare(held.first.url)}', onTap: () => push(context, CartPage('${AppModel.mergeKey(e)}')))],
-          );
-        }
         final step = '${e['step'] ?? ''}';
         return StatusItem(
           id: key,
@@ -491,7 +436,6 @@ class EventItem extends StatelessWidget {
         );
       case 'step':
         final tool = '${e['tool'] ?? ''}', summary = '${e['summary'] ?? ''}';
-        final browser = e['browser'] == true && onBrowser != null;
         return StatusItem(
           id: key,
           kind: Kind.clear,
@@ -503,46 +447,9 @@ class EventItem extends StatelessWidget {
           text: summary,
           onTap: () => quoteAndGo(context, 'line', id, '$tool${S.dot}$summary', who: tool, when: at),
           onLongPress: tap,
-          actions: browser ? [Disc(Glyph.open, label: '${S.open} ${S.browser}: $summary', onTap: onBrowser!)] : const [],
         );
     }
     return const SizedBox.shrink();
-  }
-}
-
-/// A cart's full view: everything the draft would send, exactly as shown, its
-/// step's record, and the page it goes to on the stamp row with the circle
-/// that discusses it. Only the owner's own words in chat place or drop it.
-class CartPage extends StatelessWidget {
-  const CartPage(this.draft, {super.key});
-
-  /// The draft's merge key in the thread, so the page follows its state.
-  final String draft;
-  @override
-  Widget build(BuildContext context) {
-    final m = AppModel.of(context);
-    final e = m.thread.where((x) => AppModel.mergeKey(x) == draft).firstOrNull;
-    if (e == null) return const Frame(layer: 'cart', child: SizedBox.shrink());
-    final shown = e['shown'] as String? ?? '';
-    final held = heldOf(shown);
-    final (kind, open, word) = draftState(e['state']);
-    void discuss() => quoteAndGo(context, 'draft', '${e['draft_id']}', shown, who: S.draft, when: stamp(e['at']), tone: kind);
-    return Frame(
-      layer: 'cart',
-      child: Pane(children: [
-        StatusItem(
-          id: 'browser:order',
-          kind: kind,
-          open: open,
-          tag: S.draft,
-          status: word,
-          text: shown,
-          meta: draftRecord(e),
-          source: held.isEmpty ? '' : bare(held.first.url),
-          actions: [Disc(Glyph.reply, label: '${S.discuss}: ${held.isEmpty ? shown.split('\n').first : bare(held.first.url)}', onTap: discuss)],
-        ),
-      ]),
-    );
   }
 }
 

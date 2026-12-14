@@ -1,5 +1,5 @@
-// Package texts is a fake Google Messages at the boundary libgm speaks: the Google
-// account's sign-in page, Messages for web's config, the Tachyon registration and
+// Package texts is a fake Google Messages at the boundary libgm speaks: Messages for
+// web's config, the Tachyon registration and
 // messaging endpoints (pblite over HTTP, the long poll included) and the phone behind
 // them. Pairing runs UKEY2 as the phone does: the emoji comes from the handshake, and
 // the owner's tap on the phone must pick that same emoji. Every Google host maps onto
@@ -11,17 +11,23 @@
 //	POST /control/phone      {"online","pairable"} the phone's state (both true at start)
 //	POST /control/phone_tap  {"emoji"} the owner taps an emoji on the phone -> {"paired"}
 //	POST /control/cookies    a session signed in elsewhere (a private window) -> the cookie map
-//	POST /control/inject     {"conversation_id","message_id","sender","name","text","ts_ms","quiet"} a text arrives (quiet: the phone keeps it and pushes it to no session)
+//	POST /control/inject     {"conversation_id","message_id","sender","name","text","ts_ms","quiet","own"} a text arrives (quiet: the phone keeps it and pushes it to no session; own: the owner sent it from the phone to the sender)
 //	POST /control/token_ttl  {"seconds"} the lifetime of tokens issued from now on
 //	POST /control/refresh    {"hold"} whether token refreshes wait (held) before Google answers them; false lets the held ones through
-//	POST /control/sign_out   the account signs Messages out on the phone
+//	POST /control/sign_out   {"web"} the account signs Messages out on the phone (GaiaLoggedOut); web: the Google session the cookies came from ends with it
+//	POST /control/cookies_end Google ends the session the cookies came from: config names no account, SignInGaia and the long poll answer 401
+//	POST /control/phone_replaced the account's phone is replaced by another (a new registration): the paired one is gone
+//	POST /control/revoke     the owner removes the link from the phone's device pairing: the phone sends the pair event that revokes it (RevokePairData) and Google forgets the pairing
+//	POST /control/gone       Google forgets the link's pairing: its token refresh, long poll and messages answer 404 (Requested entity was not found) until a new sign-in registers a key
+//	POST /control/tap_ttl    {"seconds"} how long the phone waits for the owner's tap from now on before it answers that the verification timed out (0: the request's own TTL)
+//	POST /control/fail_active {"count"} Google answers the link's next count GET_UPDATES (the request that makes its session the active one) with 400, which libgm does not retry
+//	POST /control/alert      {"type"} the phone tells the active session a user alert (gmproto.AlertType name, e.g. BROWSER_INACTIVE)
 //	POST /control/poll       {"status"} Google ends the open long polls and answers new ones with this status (0: as usual)
 //	POST /control/redeliver  {"on"} whether a long poll opened later is handed what was pushed while none was open (on at start)
 //	POST /control/browser_active  the phone tells the active session again that it is the active one
 //	POST /control/fail_lists {"count","silent"} the phone fails its next count ListConversations: it answers what the link cannot read, or (silent) nothing
 //	POST /control/hold_lists {"count"} the phone holds its answers to its next count ListConversations, each listing the conversations as they stood when asked; count 0 sends those it holds
-//	GET  /control/sent       texts the phone sent for the link
-//	GET  /control/state      {"signed_in","pairing","paired","listeners","refreshes","holding","emoji","reads","lists","failed","lists_held"}
+//	GET  /control/state      {"signed_in","pairing","paired","listeners","refreshes","holding","emoji","reads","lists","failed","lists_held","failed_active"}
 //	GET  /control/requests   every request, byte-exact
 //
 // The phone keeps every conversation's texts and answers the link's reads of them
@@ -44,11 +50,10 @@ import (
 	"crypto/x509"
 	"encoding/binary"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
-	"html"
 	"io"
 	"net/http"
-	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -77,14 +82,7 @@ type Message struct {
 	Text           string `json:"text"`
 	TsMs           int64  `json:"ts_ms"`
 	Quiet          bool   `json:"quiet"` // the phone keeps it and pushes it to no session (a push Google lost)
-}
-
-// Sent is one text the phone sent for the link.
-type Sent struct {
-	ConversationID string    `json:"conversation_id"`
-	Text           string    `json:"text"`
-	TmpID          string    `json:"tmp_id"`
-	Time           time.Time `json:"time"`
+	Own            bool   `json:"own"`   // the owner sent it from the phone: the phone reports it as its own outgoing text
 }
 
 type phone struct {
@@ -115,7 +113,7 @@ type conversation struct {
 
 // GM is the fake's state.
 type GM struct {
-	User, Password string
+	User string
 
 	mu         sync.Mutex
 	cookies    map[string]string // the signed-in session; nil before a sign-in
@@ -133,11 +131,14 @@ type GM struct {
 	held       []*gmproto.OutgoingRPCData
 	convs      map[string]*conversation
 	waiting    []*gmproto.Message // texts the phone has not pushed yet
-	sent       []Sent
-	out        [][]byte // long-poll payloads, in order
-	delivered  int      // payloads some listener has taken
+	out        [][]byte           // long-poll payloads, in order
+	delivered  int                // payloads some listener has taken
 	listeners  int
 	poll       int  // the long poll's answer while not 0
+	gone       bool // Google has forgotten the pairing: 404 until a new sign-in
+	tapTTL     time.Duration
+	failActive int  // GET_UPDATES Google fails from now on
+	activeFail int  // GET_UPDATES Google failed
 	redeliver  bool // a long poll opened later is handed what no open one took
 	reads      int  // ListMessages the phone answered
 	lists      int  // ListConversations the phone answered
@@ -151,10 +152,10 @@ type GM struct {
 	listsHeld  []func() // the answers it holds, each sent by calling it (g.mu held)
 }
 
-// New returns a Google account (user, password) with a phone that is online and has
-// account pairing turned on.
-func New(user, password string) *GM {
-	return &GM{User: user, Password: password, ttl: 24 * time.Hour, changed: make(chan struct{}), log: fixtures.NewLog(), redeliver: true,
+// New returns a Google account (user) with a phone that is online and has account
+// pairing turned on.
+func New(user string) *GM {
+	return &GM{User: user, ttl: 24 * time.Hour, changed: make(chan struct{}), log: fixtures.NewLog(), redeliver: true,
 		phone: phone{online: true, pairable: true, regID: uuid.New(), ts: uint64(time.Now().UnixMicro())},
 		convs: map[string]*conversation{}}
 }
@@ -239,43 +240,9 @@ func (g *GM) issue() map[string]string {
 	return c
 }
 
-func setCookie(w http.ResponseWriter, name, value string) {
-	http.SetCookie(w, &http.Cookie{Name: name, Value: value, Path: "/", HttpOnly: true, SameSite: http.SameSiteLaxMode})
-}
-
-const signinPage = `<!doctype html><meta charset="utf-8"><title>Sign in</title>
-<form method="post" action="/signin"><input type="hidden" name="continue" value="%s">
-<label>Email <input name="identifier" type="email" autocomplete="username"></label>
-<label>Password <input name="password" type="password" autocomplete="current-password"></label>
-<button type="submit">Next</button></form>`
-
 // Handler serves the Google hosts and the control API.
 func (g *GM) Handler() http.Handler {
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /AccountChooser", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		fmt.Fprintf(w, signinPage, html.EscapeString(r.URL.Query().Get("continue")))
-	})
-	mux.HandleFunc("POST /signin", func(w http.ResponseWriter, r *http.Request) {
-		r.ParseForm()
-		if subtle.ConstantTimeCompare([]byte(r.PostForm.Get("identifier")), []byte(g.User)) != 1 ||
-			subtle.ConstantTimeCompare([]byte(r.PostForm.Get("password")), []byte(g.Password)) != 1 {
-			w.WriteHeader(401)
-			fmt.Fprintf(w, signinPage, html.EscapeString(r.PostForm.Get("continue")))
-			return
-		}
-		c := g.issue()
-		for _, name := range Cookies {
-			if name != "OSID" { // OSID is Messages' own, set when Messages for web opens
-				setCookie(w, name, c[name])
-			}
-		}
-		next := r.PostForm.Get("continue")
-		if u, err := url.Parse(next); err != nil || u.Host != r.Host {
-			next = "/web/config"
-		}
-		http.Redirect(w, r, next, http.StatusSeeOther)
-	})
 	mux.HandleFunc("GET /web/config", g.config)
 	mux.HandleFunc("POST /control/phone", func(w http.ResponseWriter, r *http.Request) {
 		var x struct{ Online, Pairable *bool }
@@ -395,11 +362,81 @@ func (g *GM) Handler() http.Handler {
 		fixtures.WriteJSON(w, 200, map[string]bool{"ok": true})
 	})
 	mux.HandleFunc("POST /control/sign_out", func(w http.ResponseWriter, r *http.Request) {
+		var x struct{ Web bool }
+		json.NewDecoder(r.Body).Decode(&x) // no body: the phone alone
 		g.mu.Lock()
 		session := g.session
 		g.token, g.keys, g.session = nil, nil, ""
 		// libgm reads a GET_UPDATES event holding only these bytes as the account signed out.
 		g.emit(&gmproto.RPCMessageData{SessionID: session, Action: gmproto.ActionType_GET_UPDATES, UnencryptedData: []byte{0x72, 0x00}})
+		if x.Web {
+			g.cookies = nil
+		}
+		g.mu.Unlock()
+		fixtures.WriteJSON(w, 200, map[string]bool{"ok": true})
+	})
+	mux.HandleFunc("POST /control/cookies_end", func(w http.ResponseWriter, r *http.Request) {
+		g.mu.Lock()
+		g.cookies = nil
+		g.notify() // the open long polls end; the next is answered 401
+		g.mu.Unlock()
+		fixtures.WriteJSON(w, 200, map[string]bool{"ok": true})
+	})
+	mux.HandleFunc("POST /control/phone_replaced", func(w http.ResponseWriter, r *http.Request) {
+		g.mu.Lock()
+		g.phone.regID, g.phone.ts = uuid.New(), uint64(time.Now().UnixMicro())
+		g.mu.Unlock()
+		fixtures.WriteJSON(w, 200, map[string]bool{"ok": true})
+	})
+	mux.HandleFunc("POST /control/revoke", func(w http.ResponseWriter, r *http.Request) {
+		g.mu.Lock()
+		data, _ := proto.Marshal(&gmproto.RPCPairData{Event: &gmproto.RPCPairData_Revoked{Revoked: &gmproto.RevokePairData{RevokedDevice: g.browserOrEmpty()}}})
+		g.emitRoute(gmproto.BugleRoute_PairEvent, data)
+		g.token, g.keys, g.session = nil, nil, ""
+		g.mu.Unlock()
+		fixtures.WriteJSON(w, 200, map[string]bool{"ok": true})
+	})
+	mux.HandleFunc("POST /control/gone", func(w http.ResponseWriter, r *http.Request) {
+		g.mu.Lock()
+		g.gone, g.keys, g.session = true, nil, ""
+		g.notify() // the open long polls end; the next is answered 404
+		g.mu.Unlock()
+		fixtures.WriteJSON(w, 200, map[string]bool{"ok": true})
+	})
+	mux.HandleFunc("POST /control/tap_ttl", func(w http.ResponseWriter, r *http.Request) {
+		var x struct{ Seconds int64 }
+		if !fixtures.ReadJSON(w, r, &x) {
+			return
+		}
+		g.mu.Lock()
+		g.tapTTL = time.Duration(x.Seconds) * time.Second
+		g.mu.Unlock()
+		fixtures.WriteJSON(w, 200, map[string]bool{"ok": true})
+	})
+	mux.HandleFunc("POST /control/fail_active", func(w http.ResponseWriter, r *http.Request) {
+		var x struct{ Count int }
+		if !fixtures.ReadJSON(w, r, &x) {
+			return
+		}
+		g.mu.Lock()
+		g.failActive = x.Count
+		g.mu.Unlock()
+		fixtures.WriteJSON(w, 200, map[string]bool{"ok": true})
+	})
+	mux.HandleFunc("POST /control/alert", func(w http.ResponseWriter, r *http.Request) {
+		var x struct{ Type string }
+		if !fixtures.ReadJSON(w, r, &x) {
+			return
+		}
+		a, ok := gmproto.AlertType_value[x.Type]
+		if !ok {
+			fixtures.WriteJSON(w, 400, map[string]string{"error": "no such alert type"})
+			return
+		}
+		g.mu.Lock()
+		if g.keys != nil && g.session != "" {
+			g.update(&gmproto.UpdateEvents{Event: &gmproto.UpdateEvents_UserAlertEvent{UserAlertEvent: &gmproto.UserAlertEvent{AlertType: gmproto.AlertType(a)}}})
+		}
 		g.mu.Unlock()
 		fixtures.WriteJSON(w, 200, map[string]bool{"ok": true})
 	})
@@ -424,12 +461,6 @@ func (g *GM) Handler() http.Handler {
 		g.mu.Unlock()
 		fixtures.WriteJSON(w, 200, map[string]bool{"ok": true})
 	})
-	mux.HandleFunc("GET /control/sent", func(w http.ResponseWriter, r *http.Request) {
-		g.mu.Lock()
-		out := append([]Sent{}, g.sent...)
-		g.mu.Unlock()
-		fixtures.WriteJSON(w, 200, out)
-	})
 	mux.HandleFunc("GET /control/state", func(w http.ResponseWriter, r *http.Request) {
 		g.mu.Lock()
 		defer g.mu.Unlock()
@@ -438,7 +469,8 @@ func (g *GM) Handler() http.Handler {
 			emoji = g.pair.emoji
 		}
 		fixtures.WriteJSON(w, 200, map[string]any{"signed_in": g.cookies != nil, "pairing": g.pair != nil, "paired": g.keys != nil,
-			"listeners": g.listeners, "refreshes": g.refreshes, "holding": g.holding, "emoji": emoji, "reads": g.reads, "lists": g.lists, "failed": g.failed, "lists_held": len(g.listsHeld)})
+			"listeners": g.listeners, "refreshes": g.refreshes, "holding": g.holding, "emoji": emoji, "reads": g.reads, "lists": g.lists, "failed": g.failed, "lists_held": len(g.listsHeld),
+			"failed_active": g.activeFail})
 	})
 	mux.HandleFunc("GET /control/requests", func(w http.ResponseWriter, r *http.Request) {
 		fixtures.WriteJSON(w, 200, g.log.List())
@@ -478,26 +510,8 @@ func (g *GM) Handler() http.Handler {
 	return root
 }
 
-// config is Messages for web's config. Opened in a browser after the sign-in it sets
-// Messages' own cookie (OSID), as messages.google.com does.
+// config is Messages for web's config: the account's email only for a signed-in session.
 func (g *GM) config(w http.ResponseWriter, r *http.Request) {
-	g.mu.Lock()
-	c := g.cookies
-	g.mu.Unlock()
-	if c != nil {
-		if sid, err := r.Cookie("SID"); err == nil && sid.Value == c["SID"] {
-			if _, err := r.Cookie("OSID"); err != nil {
-				setCookie(w, "OSID", c["OSID"])
-			}
-		}
-	}
-	if !g.signedIn(r) && c != nil {
-		if _, err := r.Cookie("OSID"); err != nil {
-			// The browser's first visit after the sign-in: OSID is on its way.
-			writePB(w, 200, &gmproto.Config{ClientVersion: "2026090200"})
-			return
-		}
-	}
 	info := &gmproto.Config_DeviceInfo{}
 	if g.signedIn(r) {
 		info = &gmproto.Config_DeviceInfo{Email: g.User, DeviceID: uuid.NewString()}
@@ -526,6 +540,7 @@ func (g *GM) signInGaia(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		g.refreshKey = ek
+		g.gone = false
 		resp.TokenData = g.newToken()
 		g.browser = &gmproto.Device{UserID: 1, SourceID: strings.ToUpper(uuid.NewString()), Network: "GDitto"}
 		resp.DeviceData = &gmproto.SignInGaiaResponse_DeviceData{DeviceWrapper: &gmproto.SignInGaiaResponse_DeviceData_DeviceWrapper{Device: g.browser}}
@@ -543,6 +558,9 @@ func (g *GM) registerRefresh(w http.ResponseWriter, r *http.Request) {
 	var x gmproto.RegisterRefreshRequest
 	if err := readPB(r, &x); err != nil {
 		http.Error(w, err.Error(), 400)
+		return
+	}
+	if g.forgotten(w) {
 		return
 	}
 	if !g.tokenOK(x.GetMessageAuth().GetTachyonAuthToken()) {
@@ -586,7 +604,10 @@ func (g *GM) receive(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), 400)
 		return
 	}
-	if !g.tokenOK(x.GetAuth().GetTachyonAuthToken()) {
+	if g.forgotten(w) {
+		return
+	}
+	if !g.tokenOK(x.GetAuth().GetTachyonAuthToken()) || !g.signedIn(r) {
 		unauthorized(w)
 		return
 	}
@@ -659,6 +680,12 @@ func (g *GM) receive(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		}
+		g.mu.Lock()
+		ended := g.cookies == nil // the Google session ended: this poll's last payloads are out
+		g.mu.Unlock()
+		if ended {
+			return
+		}
 		select {
 		case <-wait:
 		case <-heartbeat.C:
@@ -676,13 +703,30 @@ func (g *GM) receive(w http.ResponseWriter, r *http.Request) {
 func (g *GM) emit(d *gmproto.RPCMessageData) {
 	d.Timestamp = time.Now().UnixMicro()
 	data, _ := proto.Marshal(d)
+	g.emitRoute(gmproto.BugleRoute_DataEvent, data)
+}
+
+// emitRoute pushes one long-poll payload on route; the caller holds g.mu.
+func (g *GM) emitRoute(route gmproto.BugleRoute, data []byte) {
 	mobile := proto.Clone(g.browserOrEmpty()).(*gmproto.Device)
 	mobile.SourceID = strings.ToLower(mobile.SourceID)
 	b, _ := pbliteMarshal(&gmproto.LongPollingPayload{Data: &gmproto.IncomingRPCMessage{
-		ResponseID: uuid.NewString(), BugleRoute: gmproto.BugleRoute_DataEvent, MessageType: gmproto.MessageType_BUGLE_MESSAGE,
+		ResponseID: uuid.NewString(), BugleRoute: route, MessageType: gmproto.MessageType_BUGLE_MESSAGE,
 		Mobile: mobile, Browser: g.browserOrEmpty(), MessageData: data}})
 	g.out = append(g.out, b)
 	g.notify()
+}
+
+// forgotten answers 404 while Google has forgotten the pairing (libgm's
+// events.ErrRequestedEntityNotFound).
+func (g *GM) forgotten(w http.ResponseWriter) bool {
+	g.mu.Lock()
+	gone := g.gone
+	g.mu.Unlock()
+	if gone {
+		writePB(w, 404, &gmproto.ErrorResponse{Type: 5, Message: "Requested entity was not found."})
+	}
+	return gone
 }
 
 func (g *GM) browserOrEmpty() *gmproto.Device {
@@ -708,6 +752,9 @@ func (g *GM) sendMessage(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), 400)
 		return
 	}
+	if g.forgotten(w) {
+		return
+	}
 	if !g.tokenOK(x.GetAuth().GetTachyonAuthToken()) {
 		unauthorized(w)
 		return
@@ -715,6 +762,17 @@ func (g *GM) sendMessage(w http.ResponseWriter, r *http.Request) {
 	var d gmproto.OutgoingRPCData
 	if err := proto.Unmarshal(x.GetData().GetMessageData(), &d); err != nil {
 		http.Error(w, err.Error(), 400)
+		return
+	}
+	g.mu.Lock()
+	fail := d.Action == gmproto.ActionType_GET_UPDATES && g.failActive > 0
+	if fail {
+		g.failActive--
+		g.activeFail++
+	}
+	g.mu.Unlock()
+	if fail {
+		http.Error(w, "bad request", http.StatusBadRequest)
 		return
 	}
 	writePB(w, 200, &gmproto.OutgoingRPCResponse{Timestamp: proto.String(strconv.FormatInt(time.Now().UnixMicro(), 10))})
@@ -814,32 +872,6 @@ func (g *GM) handle(d *gmproto.OutgoingRPCData, ttl time.Duration) {
 			if c := g.convs[q.ConversationID]; c != nil {
 				g.respond(d, &gmproto.GetConversationResponse{Conversation: c.c})
 			}
-		case gmproto.ActionType_SEND_MESSAGE:
-			var q gmproto.SendMessageRequest
-			if proto.Unmarshal(plain, &q) != nil {
-				return
-			}
-			text := ""
-			for _, i := range q.GetMessagePayload().GetMessageInfo() {
-				text += i.GetMessageContent().GetContent()
-			}
-			c := g.convs[q.ConversationID]
-			if c == nil || text == "" {
-				g.respond(d, &gmproto.SendMessageResponse{Status: gmproto.SendMessageResponse_FAILURE_2})
-				return
-			}
-			g.seq++
-			g.sent = append(g.sent, Sent{ConversationID: q.ConversationID, Text: text, TmpID: q.TmpID, Time: time.Now().UTC()})
-			g.respond(d, &gmproto.SendMessageResponse{Status: gmproto.SendMessageResponse_SUCCESS})
-			// The phone then reports its own outgoing text, as it reports every message.
-			m := &gmproto.Message{MessageID: fmt.Sprintf("out-%d", g.seq), TmpID: q.TmpID,
-				MessageStatus: &gmproto.MessageStatus{Status: gmproto.MessageStatusType_OUTGOING_COMPLETE},
-				Timestamp:     time.Now().UnixMicro(), ConversationID: q.ConversationID, ParticipantID: "1", Type: 1,
-				MessageInfo: []*gmproto.MessageInfo{{Data: &gmproto.MessageInfo_MessageContent{MessageContent: &gmproto.MessageContent{Content: text}}}}}
-			c.msgs = append(c.msgs, m)
-			c.c.LastMessageTimestamp, c.c.LatestMessageID = m.Timestamp, m.MessageID
-			g.waiting = append(g.waiting, m)
-			g.flushWaiting()
 		}
 	}
 }
@@ -914,6 +946,11 @@ func (g *GM) clientFinished(d *gmproto.OutgoingRPCData, ttl time.Duration) {
 	g.mu.Lock()
 	p.emoji, p.keys, p.finishID = emoji, keys, d.RequestID
 	g.mu.Unlock()
+	g.mu.Lock()
+	if g.tapTTL > 0 {
+		ttl = g.tapTTL
+	}
+	g.mu.Unlock()
 	timeout := time.After(ttl)
 	select {
 	case tapped := <-p.tapped:
@@ -930,7 +967,8 @@ func (g *GM) clientFinished(d *gmproto.OutgoingRPCData, ttl time.Duration) {
 	}
 }
 
-// Inject delivers a text from someone to the owner's phone; the phone pushes it to
+// Inject delivers a text from someone to the owner's phone, or (Own) one the owner sent
+// from the phone, which the phone reports as its own outgoing text; the phone pushes it to
 // the linked browser once that browser has an active session.
 func (g *GM) Inject(m Message) Message {
 	g.mu.Lock()
@@ -957,8 +995,12 @@ func (g *GM) Inject(m Message) Message {
 	}
 	c.c.LastMessageTimestamp = m.TsMs * 1000
 	c.c.LatestMessageID = m.MessageID
+	status := gmproto.MessageStatusType_INCOMING_COMPLETE
+	if m.Own {
+		pid, status = "1", gmproto.MessageStatusType_OUTGOING_COMPLETE
+	}
 	msg := &gmproto.Message{MessageID: m.MessageID, ConversationID: m.ConversationID, ParticipantID: pid, Type: 1,
-		MessageStatus: &gmproto.MessageStatus{Status: gmproto.MessageStatusType_INCOMING_COMPLETE}, Timestamp: m.TsMs * 1000,
+		MessageStatus: &gmproto.MessageStatus{Status: status}, Timestamp: m.TsMs * 1000,
 		MessageInfo: []*gmproto.MessageInfo{{Data: &gmproto.MessageInfo_MessageContent{MessageContent: &gmproto.MessageContent{Content: m.Text}}}}}
 	c.msgs = append(c.msgs, msg)
 	if !m.Quiet {

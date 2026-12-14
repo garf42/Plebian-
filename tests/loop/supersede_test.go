@@ -66,16 +66,16 @@ func TestRedraftSupersedes(t *testing.T) {
 	invoice := `{"to":"bob@example.test","body":"the culvert invoice"}`
 	reordered := `{"body":"the culvert invoice","to":"bob@example.test"}`
 	k := kit.New(t, "anthropic", model.Script{Steps: []*model.Step{
-		{Match: `post bob the invoice`, Reply: &model.Reply{ToolCalls: []model.ToolCall{{Name: "mail_send", Input: []byte(alice)}}}},
-		{Match: `drafted`, Reply: &model.Reply{ToolCalls: []model.ToolCall{{Name: "mail_send", Input: []byte(invoice)}}}},
-		{Match: `drafted`, Reply: &model.Reply{ToolCalls: []model.ToolCall{{Name: "mail_send", Input: []byte(reordered)}}}},
+		{Match: `post bob the invoice`, Reply: &model.Reply{ToolCalls: []model.ToolCall{{Name: "post", Input: []byte(alice)}}}},
+		{Match: `drafted`, Reply: &model.Reply{ToolCalls: []model.ToolCall{{Name: "post", Input: []byte(invoice)}}}},
+		{Match: `drafted`, Reply: &model.Reply{ToolCalls: []model.ToolCall{{Name: "post", Input: []byte(reordered)}}}},
 		{Match: `drafted`, Reply: &model.Reply{Text: "Drafted."}},
 	}, Default: &model.Reply{Text: "Nothing new."}}, s)
 	k.Say("post bob the invoice for the culvert, and alice too")
 	var outcomes, waitingEvents, settled int
 	k.S.DB.QueryRow(`SELECT COUNT(*) FROM outcomes WHERE kind='draft'`).Scan(&outcomes)
 	k.S.DB.QueryRow(`SELECT COUNT(*) FROM drafts WHERE settled_turn IS NOT NULL`).Scan(&settled)
-	if states, got, again := draftStates(k), tallyOf(k, "mail_send bob@example.test"), tallyOf(k, "mail_send the"); len(states) != 3 || states[0] != "waiting" || states[1] != "superseded" || states[2] != "waiting" ||
+	if states, got, again := draftStates(k), tallyOf(k, "post bob@example.test"), tallyOf(k, "post the"); len(states) != 3 || states[0] != "waiting" || states[1] != "superseded" || states[2] != "waiting" ||
 		got != (tally{drafts: 1}) || again != (tally{drafts: 1}) || outcomes != 0 || settled != 0 || len(s.sent()) != 0 {
 		t.Fatalf("alice's call drafted, then bob's twice (the second with its keys reordered) while the first waits: drafts %v, tallies %+v and %+v, %d draft outcomes, %d settled, sent %d; want [waiting superseded waiting], bob's two shown and none settled, no outcome, no settled turn, nothing sent",
 			states, got, again, outcomes, settled, len(s.sent()))

@@ -223,6 +223,7 @@ ThemeData theme() => ThemeData(
 
 DateTime? when(Object? s) => s is String ? DateTime.tryParse(s)?.toLocal() : null;
 String pad2(int n) => n.toString().padLeft(2, '0');
+String ymd(DateTime t) => '${t.year}-${pad2(t.month)}-${pad2(t.day)}';
 
 /// 24-hour time: 07:02.
 String hm(Object? at) {
@@ -238,6 +239,15 @@ String stamp(Object? at) {
   return t == null ? '' : '${hm(t)}${S.dot}${dow(t)} ${S.months[t.month - 1]} ${t.day}';
 }
 
+/// A message's STAMP line: its time, then its source after it when the owner sent it through
+/// the door (`via: "door"`; conventions: `07:02 · CLAUDE`, as a tap's line names how it was
+/// made). The agent's answers stand like any other (PL-01), whatever `via` they carry.
+String sourced(String time, Map<String, dynamic> e) =>
+    e['via'] == 'door' && e['from'] == 'owner' ? '$time${S.dot}${S.claude}' : time;
+
+/// A date that stands alone: Nov 15 2026 (a key's expiry).
+String longDate(DateTime t) => '${S.months[t.month - 1]} ${t.day} ${t.year}';
+
 /// Where the date is known from context: 14:09 · Sun.
 String hmDow(Object? at) {
   final t = at is DateTime ? at : when(at);
@@ -247,7 +257,6 @@ String hmDow(Object? at) {
 DateTime? dateOf(Object? ymd) => ymd is String ? DateTime.tryParse(ymd) : null;
 String weekday(Object? ymd) => dateOf(ymd) == null ? '' : S.weekdays[dateOf(ymd)!.weekday - 1];
 String monthDay(Object? ymd) => dateOf(ymd) == null ? '' : '${S.months[dateOf(ymd)!.month - 1]} ${dateOf(ymd)!.day}';
-String ymd(DateTime t) => '${t.year}-${pad2(t.month)}-${pad2(t.day)}';
 
 // --- Controls ---------------------------------------------------------------------
 

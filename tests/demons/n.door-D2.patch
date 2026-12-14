@@ -1,0 +1,12 @@
+--- a/server/door/door.go	2026-12-14 03:00:07.194871329 +0000
++++ b/server/door/door.go	2026-12-14 03:00:07.207856843 +0000
+@@ -87,7 +87,8 @@
+ // panics with ErrAbortHandler before writing).
+ func (d *Door) serveHTTP(w http.ResponseWriter, r *http.Request) {
+ 	if _, ok := d.admits(r); !ok {
+-		panic(http.ErrAbortHandler)
++		http.Error(w, "", http.StatusUnauthorized) // DEMON n.door D2: a refusal the client can tell
++		return
+ 	}
+ 	// One JSON-RPC message per request: a batch (a JSON array) is refused here, in every
+ 	// revision the door serves (the SDK refuses one only from 2025-06-18, and reads a request

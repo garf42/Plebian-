@@ -23,7 +23,7 @@ nothing and check.py names it.
   first_red.py dart                      writes app/test/support/seam_stamps.dart
 
 An assertion is a c.Check("<id>", ...) site in this directory's Go sources, or a
-check('<scenario>', '<id>', <predicate>, <why>) site in the app's A05/A06 halves
+check('<scenario>', '<id>', <predicate>, <why>) site in the app's A05, A06 and A27 halves
 (app/test/support/seam_scenario.dart, whose RESULT lines take their stamps from
 seam_stamps.dart, which `dart` writes and check.py holds current). A Go site inside a
 scenario's register(Scenario{...}) block belongs to that scenario; a site in a helper
@@ -49,7 +49,8 @@ SEAM_STAMPS = SEAM.with_name("seam_stamps.dart")
 FIELDS = {"assertion", "stamp", "at", "where", "undriven", "why"}
 LINE = re.compile(r"^(?:(\d{4}-\d\d-\d\dT[\d:.]+Z) )?RESULT (\{.*\})\s*$")
 # The jobs that run tests/acceptance (server.yml's acceptance and pi, demons.yml's demon)
-# and the app's A05/A06 halves on the host (app.yml's app).
+# and the app's halves (app.yml's app: A05/A06 on the host, A27 on the emulator, A27's
+# undriven run on the host).
 JOBS = re.compile(r"^(acceptance|pi|demon|app)\b")
 
 
@@ -195,7 +196,7 @@ DART_CHECK = re.compile(r"""\bcheck(\()\s*(['"])(A\d\d)\2,\s*(['"])([a-z0-9_]+)\
 
 def dart_sites(text=None):
     """(scenario, assertion id, stamp) for every check('<scenario>', '<id>', <predicate>, ...)
-    in the app's A05/A06 halves, the stamp computed from the predicate as for a c.Check call."""
+    in the app's halves, the stamp computed from the predicate as for a c.Check call."""
     if text is None:
         text = SEAM.read_text() if SEAM.exists() else ""
     return {(m.group(3), m.group(5), stamp(call_args(text, m.start(1))[2])) for m in DART_CHECK.finditer(text)}

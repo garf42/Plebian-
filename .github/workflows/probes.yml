@@ -4,7 +4,7 @@ on:
   push:
     # and the code the in-use probes call the dependencies through, and the pins in go.mod and
     # firmware/omi.pin
-    paths: ['tests/probes/**', 'firmware/omi.pin', 'tests/demons/n.proof-D31.patch', '.github/workflows/probes.yml', 'go.mod', 'server/speech/**', 'server/tools/sandbox.go', 'server/feeds/mail.go', 'server/feeds/calendar.go', 'server/api/tailnet.go', 'server/store/s3.go', 'server/models/models.go']
+    paths: ['tests/probes/**', 'firmware/omi.pin', 'tests/demons/n.proof-D31.patch', '.github/workflows/probes.yml', 'go.mod', 'server/speech/**', 'server/tools/sandbox.go', 'server/api/tailnet.go', 'server/store/s3.go', 'server/models/models.go']
   workflow_dispatch:
 
 permissions:
@@ -27,9 +27,6 @@ jobs:
         with:
           go-version: '1.26'
           cache: false
-      - uses: actions/setup-node@v7
-        with:
-          node-version: '22'
       - name: Host packages
         run: |
           sudo apt-get update -qq && sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq espeak-ng python3-venv
@@ -58,20 +55,6 @@ jobs:
           curl -sSfL --retry 5 --retry-all-errors $B/speaker-segmentation-models/sherpa-onnx-pyannote-segmentation-3-0.tar.bz2 | tar -xj
           curl -sSfL --retry 5 --retry-all-errors -o nemo_en_titanet_small.onnx $B/speaker-recongition-models/nemo_en_titanet_small.onnx
           cd "$GITHUB_WORKSPACE" && for i in 1 2; do $PY -I tests/probes/speech/probe_speech.py "$M"; done 2>&1 | tee "$RUNNER_TEMP/out-speech.txt"
-      - name: Browser (twice)
-        id: browser
-        continue-on-error: true
-        run: |
-          $PY -m pip install -q playwright
-          if [ "$(uname -m)" = x86_64 ]; then export PROBE_CHANNEL=chrome; else export PROBE_CHANNEL=; $PY -m playwright install --with-deps chromium; fi
-          for i in 1 2; do $PY -I tests/probes/browser/probe_browser.py; done 2>&1 | tee "$RUNNER_TEMP/out-browser.txt"
-      - name: MCP client and Playwright MCP over CDP (twice)
-        id: mcp
-        continue-on-error: true
-        run: |
-          cd tests/probes/mcp && npm i -s @playwright/mcp@0.0.86
-          if [ "$(uname -m)" = x86_64 ]; then export CHROME=google-chrome; else npx -y playwright install chromium && export CHROME=$(ls -d ~/.cache/ms-playwright/chromium-*/chrome-linux*/chrome | head -1); fi
-          for i in 1 2; do go run .; done 2>&1 | tee "$RUNNER_TEMP/out-mcp.txt"
       - name: Omi firmware pin (twice)
         id: firmware
         continue-on-error: true
@@ -80,13 +63,13 @@ jobs:
         if: always()
         run: |
           set +e
-          for f in sqlite restic speech browser mcp firmware; do echo "== $f"; tail -n 6 "$RUNNER_TEMP/out-$f.txt" 2>/dev/null; done
-          echo "outcomes: sqlite=${{ steps.sqlite.outcome }} restic=${{ steps.restic.outcome }} speech=${{ steps.speech.outcome }} browser=${{ steps.browser.outcome }} mcp=${{ steps.mcp.outcome }} firmware=${{ steps.firmware.outcome }}"
-          for o in ${{ steps.sqlite.outcome }} ${{ steps.restic.outcome }} ${{ steps.speech.outcome }} ${{ steps.browser.outcome }} ${{ steps.mcp.outcome }} ${{ steps.firmware.outcome }}; do [ "$o" = success ] || exit 1; done
+          for f in sqlite restic speech firmware; do echo "== $f"; tail -n 6 "$RUNNER_TEMP/out-$f.txt" 2>/dev/null; done
+          echo "outcomes: sqlite=${{ steps.sqlite.outcome }} restic=${{ steps.restic.outcome }} speech=${{ steps.speech.outcome }} firmware=${{ steps.firmware.outcome }}"
+          for o in ${{ steps.sqlite.outcome }} ${{ steps.restic.outcome }} ${{ steps.speech.outcome }} ${{ steps.firmware.outcome }}; do [ "$o" = success ] || exit 1; done
 
   # The dependencies as Plebian ships and calls them, each probed through Plebian's own code
   # at the boundary, on the runners the release is built on (Ubuntu 22.04: the bubblewrap
-  # copied into the release, the libopus.a linked into it, its poppler), each probe twice
+  # copied into the release, the libopus.a linked into it), each probe twice
   # in separate processes.
   in-use:
     strategy:
@@ -94,7 +77,6 @@ jobs:
       matrix:
         runner: [ubuntu-22.04, ubuntu-22.04-arm]
     runs-on: ${{ matrix.runner }}
-    # The IMAP probe lands a year of mail twice: 25 minutes on the build session's four x86 cores.
     timeout-minutes: 120
     defaults:
       run:
@@ -109,15 +91,9 @@ jobs:
             tests/fixtures/go.sum
             tests/probes/tailnet/go.sum
             tests/probes/qr/go.sum
-      - uses: actions/setup-node@v7
-        with:
-          node-version: '22'
-      - name: Host packages (as the release build installs them), Dovecot, a Chromium to print a PDF
+      - name: Host packages (as the release build installs them)
         run: |
-          sudo apt-get update -qq && sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq libopus-dev espeak-ng bubblewrap pkg-config poppler-utils dovecot-imapd
-          sudo systemctl stop dovecot || true
-          if [ "$(uname -m)" = x86_64 ]; then echo "CHROME=$(command -v google-chrome)" >> "$GITHUB_ENV"; else
-            npx -y playwright install --with-deps chromium && echo "CHROME=$(ls -d ~/.cache/ms-playwright/chromium-*/chrome-linux*/chrome | head -1)" >> "$GITHUB_ENV"; fi
+          sudo apt-get update -qq && sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq libopus-dev espeak-ng bubblewrap pkg-config
       - name: Speech models (pinned in server/ops/speech.go)
         id: models
         uses: actions/cache@v6
@@ -138,24 +114,12 @@ jobs:
         run: |
           go build -o "$RUNNER_TEMP/speech-probe" ./tests/probes/speech/binding
           for i in 1 2; do "$RUNNER_TEMP/speech-probe" "$RUNNER_TEMP/speech"; done 2>&1 | tee "$RUNNER_TEMP/out-speech.txt"
-      - name: bubblewrap as shipped, pdftotext through it (twice)
+      - name: bubblewrap as shipped (twice)
         id: sandbox
         continue-on-error: true
         run: |
           go build -o "$RUNNER_TEMP/sandbox-probe" ./tests/probes/sandbox
-          for i in 1 2; do "$RUNNER_TEMP/sandbox-probe" -bwrap /usr/bin/bwrap -chrome "$CHROME"; done 2>&1 | tee "$RUNNER_TEMP/out-sandbox.txt"
-      - name: go-imap against Dovecot, a year of mail and IDLE (twice)
-        id: imap
-        continue-on-error: true
-        run: |
-          go build -o "$RUNNER_TEMP/imap-probe" ./tests/probes/imap
-          for i in 1 2; do "$RUNNER_TEMP/imap-probe" -dovecot "sudo -n /usr/sbin/dovecot"; done 2>&1 | tee "$RUNNER_TEMP/out-imap.txt"
-      - name: go-ical on RFC 5545's forms (twice)
-        id: ical
-        continue-on-error: true
-        run: |
-          go build -o "$RUNNER_TEMP/ical-probe" ./tests/probes/ical
-          for i in 1 2; do "$RUNNER_TEMP/ical-probe"; done 2>&1 | tee "$RUNNER_TEMP/out-ical.txt"
+          for i in 1 2; do "$RUNNER_TEMP/sandbox-probe" -bwrap /usr/bin/bwrap; done 2>&1 | tee "$RUNNER_TEMP/out-sandbox.txt"
       - name: tsnet against Tailscale's test control server (twice)
         id: tailnet
         continue-on-error: true
@@ -207,6 +171,6 @@ jobs:
         if: always()
         run: |
           set +e
-          for f in speech sandbox imap ical tailnet qr s3 s3demon models; do echo "== $f"; cut -c1-3000 "$RUNNER_TEMP/out-$f.txt" 2>/dev/null; done
-          echo "outcomes: speech=${{ steps.speech.outcome }} sandbox=${{ steps.sandbox.outcome }} imap=${{ steps.imap.outcome }} ical=${{ steps.ical.outcome }} tailnet=${{ steps.tailnet.outcome }} qr=${{ steps.qr.outcome }} s3=${{ steps.s3.outcome }} s3demon=${{ steps.s3demon.outcome }} models=${{ steps.provider.outcome }}"
-          for o in ${{ steps.speech.outcome }} ${{ steps.sandbox.outcome }} ${{ steps.imap.outcome }} ${{ steps.ical.outcome }} ${{ steps.tailnet.outcome }} ${{ steps.qr.outcome }} ${{ steps.s3.outcome }} ${{ steps.s3demon.outcome }} ${{ steps.provider.outcome }}; do [ "$o" = success ] || exit 1; done
+          for f in speech sandbox tailnet qr s3 s3demon models; do echo "== $f"; cut -c1-3000 "$RUNNER_TEMP/out-$f.txt" 2>/dev/null; done
+          echo "outcomes: speech=${{ steps.speech.outcome }} sandbox=${{ steps.sandbox.outcome }} tailnet=${{ steps.tailnet.outcome }} qr=${{ steps.qr.outcome }} s3=${{ steps.s3.outcome }} s3demon=${{ steps.s3demon.outcome }} models=${{ steps.provider.outcome }}"
+          for o in ${{ steps.speech.outcome }} ${{ steps.sandbox.outcome }} ${{ steps.tailnet.outcome }} ${{ steps.qr.outcome }} ${{ steps.s3.outcome }} ${{ steps.s3demon.outcome }} ${{ steps.provider.outcome }}; do [ "$o" = success ] || exit 1; done

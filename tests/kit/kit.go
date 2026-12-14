@@ -5,6 +5,7 @@ package kit
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -146,7 +147,7 @@ func NewIn(t testing.TB, dir, format string, script model.Script, wrap func(http
 	sec.Set("provider:"+sp.ID, "kit-sub-key")
 	k.R = &recall.R{S: s, G: g, P: core.Defaults}
 	counter := models.NewCounter()
-	reg := tools.NewRegistry(append(loop.CoreTools(s, nil, nil), extra...)...)
+	reg := tools.NewRegistry(append(loop.CoreTools(s, nil), extra...)...)
 	k.L = &loop.Loop{S: s, Clock: k.Clock, P: core.Defaults, Tools: reg, Counter: counter, Secrets: sec, G: g,
 		Index: k.R.Lay,
 		A:     &assemble.Assembler{S: s, G: g, R: k.R, P: core.Defaults, Counter: counter}, R: k.R,
@@ -167,7 +168,7 @@ func NewIn(t testing.TB, dir, format string, script model.Script, wrap func(http
 // initialized from what the store holds.
 func (k *Kit) Restart() {
 	old := k.L
-	k.L = &loop.Loop{S: old.S, Clock: old.Clock, P: old.P, Tools: old.Tools, Counter: old.Counter, Secrets: old.Secrets, Index: old.Index, A: old.A, R: old.R, G: old.G, Budget: old.Budget}
+	k.L = &loop.Loop{S: old.S, Clock: old.Clock, P: old.P, Tools: old.Tools, Sweep: old.Sweep, Counter: old.Counter, Secrets: old.Secrets, Index: old.Index, A: old.A, R: old.R, G: old.G, Budget: old.Budget}
 	if err := k.L.Init(context.Background()); err != nil {
 		k.T.Fatal(err)
 	}
@@ -193,6 +194,36 @@ func (k *Kit) Post(text string) {
 		k.T.Fatal(err)
 	}
 	k.L.Wake()
+}
+
+// OpenDoor opens a door as the API's signed act does (n.door) and returns its id.
+func (k *Kit) OpenDoor() string {
+	tok := sha256.Sum256([]byte(store.NewID()))
+	id, err := k.S.OpenDoor(context.Background(), tok[:], "kit", k.Clock.Now().UTC().Format(time.RFC3339Nano))
+	if err != nil {
+		k.T.Fatal(err)
+	}
+	return id
+}
+
+// DoorPost receives text through door as a call of the door's tool does (the loop's
+// DoorMessage: a retry of the same text attaches to its exchange while it is open), wakes
+// the loop and returns the row, without running it.
+func (k *Kit) DoorPost(door, text string) int64 {
+	row, err := k.L.DoorMessage(context.Background(), door, text)
+	if err != nil {
+		k.T.Fatal(err)
+	}
+	k.L.Wake()
+	return row
+}
+
+// DoorSay sends text through door and runs the loop until it is idle: a door message waits
+// no pause.
+func (k *Kit) DoorSay(door, text string) int64 {
+	row := k.DoorPost(door, text)
+	k.Run()
+	return row
 }
 
 // SubRequests are the sub-agents' model's logged message calls.
@@ -239,6 +270,20 @@ func (k *Kit) Requests() [][]byte {
 // Waiting is how many timers wait for the clock to reach them: a goroutine that has
 // called After for a time not yet reached is waiting on the clock.
 func (c *Clock) Waiting() int { c.mu.Lock(); defer c.mu.Unlock(); return len(c.waiters) }
+
+// ZoneChanges is each date of year y at whose noon loc's offset from UTC is not its offset
+// at the noon before: the mornings the zone's clocks were moved, a change at midnight
+// included. Each is given at its noon.
+func ZoneChanges(loc *time.Location, y int) []time.Time {
+	var out []time.Time
+	for d := time.Date(y, 1, 1, 12, 0, 0, 0, loc); d.Year() == y; d = d.AddDate(0, 0, 1) {
+		_, before := d.AddDate(0, 0, -1).Zone()
+		if _, at := d.Zone(); at != before {
+			out = append(out, d)
+		}
+	}
+	return out
+}
 
 // Until waits for ok, polling every 50 ms, and fails the test naming what it waited for
 // once d has passed.

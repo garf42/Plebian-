@@ -1,0 +1,13 @@
+diff --git a/server/ops/speech.go b/server/ops/speech.go
+index 7bb55d4..9a3cd94 100644
+--- a/server/ops/speech.go
++++ b/server/ops/speech.go
+@@ -42,7 +42,7 @@ const SpeechLicenses = `Speech models, downloaded at install from sherpa-onnx re
+ func FetchFile(f SpeechFile, from, dst string) error {
+ 	var r io.ReadCloser
+ 	if from != "" {
+-		fh, err := os.Open(filepath.Join(from, f.Name))
++		fh, err := os.Open(filepath.Join(from, filepath.Base(filepath.Dir(f.URL)), f.Name)) // DEMON n.ops D10: --speech-from read as the release's tree, so install cannot put the models on the box and goes on
+ 		if err != nil {
+ 			return err
+ 		}

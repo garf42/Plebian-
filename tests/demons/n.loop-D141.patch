@@ -1,0 +1,13 @@
+diff --git a/server/core/day.go b/server/core/day.go
+index fd433ab..d672279 100644
+--- a/server/core/day.go
++++ b/server/core/day.go
+@@ -35,7 +35,7 @@ func PageDay(t time.Time, loc *time.Location) (string, time.Duration) {
+ // PageAt is the moment a page's clock reads since: PageDay's inverse, but for a clock time
+ // a change skips (the moment an hour on) or shows twice (one of its two).
+ func PageAt(day string, since time.Duration, loc *time.Location) time.Time {
+-	d, _ := PageDate(day)
++	d, _ := time.ParseInLocation("2006-01-02", day, loc) // DEMON n.loop D141: a page's date read in the owner's zone, where a date can have no midnight
+ 	return At(d.Year(), d.Month(), d.Day(), since, loc)
+ }
+ 

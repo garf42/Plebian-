@@ -1,0 +1,13 @@
+diff --git a/server/ops/install.go b/server/ops/install.go
+index 1acdcd0..f0bd42e 100644
+--- a/server/ops/install.go
++++ b/server/ops/install.go
+@@ -204,7 +204,7 @@ func Install(o InstallOptions) (err error) {
+ 		held = true
+ 		defer func() {
+ 			if err != nil && held {
+-				err = fmt.Errorf("%w\n%s", err, putBack(r, was, paths))
++				err = fmt.Errorf("%w\nthe program this update replaced is back and serving (%s)", err, was) // DEMON n.ops D68: a failed start does not put v0.1.3's program back
+ 			}
+ 		}()
+ 	}

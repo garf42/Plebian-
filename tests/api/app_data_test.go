@@ -11,12 +11,17 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
 	"plebian/server/api"
+	"plebian/server/config"
+	"plebian/server/feeds"
 	"plebian/server/store"
 	"plebian/server/underlay"
 	"plebian/tests/fixtures/model"
@@ -27,6 +32,7 @@ import (
 type paired struct {
 	t     *testing.T
 	k     *kit.Kit
+	a     *api.Server
 	url   string
 	token string
 	key   *ecdsa.PrivateKey
@@ -51,7 +57,7 @@ func pairedServer(t *testing.T, hooks api.Hooks) *paired {
 	var p struct{ Token string }
 	json.NewDecoder(resp.Body).Decode(&p)
 	resp.Body.Close()
-	return &paired{t: t, k: k, url: srv.URL, token: p.Token, key: key}
+	return &paired{t: t, k: k, a: a, url: srv.URL, token: p.Token, key: key}
 }
 
 // do sends body to path, signed by the device's key when sign is set; it returns the
@@ -168,14 +174,14 @@ func TestSearchFindsTaps(t *testing.T) {
 // an approved change's hands-on link (PL-06, n.ops) reaches the archive's open circle.
 func TestBriefDecisionsAreSigned(t *testing.T) {
 	const link = "https://claude.ai/code/session_01ABC?from=cli"
-	brief := []map[string]any{{"id": "b1", "lane": "breakage", "text": "x", "state": "proposed", "link": link}, {"id": "p1", "lane": "security", "text": "y", "state": "proposed"}, {"id": "s1", "lane": "standing", "text": "z", "state": "offered"}}
-	var granted []string
+	brief := []map[string]any{{"id": "b1", "lane": "breakage", "text": "x", "state": "proposed", "link": link}, {"id": "p1", "lane": "security", "text": "y", "state": "proposed"}}
+	var reached []string
 	p := pairedServer(t, api.Hooks{
 		Week: func(context.Context) (any, error) {
 			return map[string]any{"brief": brief, "health": map[string]any{}, "spend": []any{}}, nil
 		},
-		Admin: func(_ context.Context, _, action string, body []byte) error {
-			granted = append(granted, action)
+		Admin: func(_ context.Context, action string, body []byte) error {
+			reached = append(reached, action)
 			return nil
 		},
 	})
@@ -196,7 +202,7 @@ func TestBriefDecisionsAreSigned(t *testing.T) {
 	for _, c := range []struct{ path, body string }{
 		{"/v1/admin/skip", `{"item":"p1","nonce":"n1","at":"2026-11-15T20:00:00Z"}`},
 		{"/v1/admin/approve", `{"item":"b1","nonce":"n2","at":"2026-11-15T20:00:01Z"}`},
-		{"/v1/admin/grant", `{"step":"s1","nonce":"n3","at":"2026-11-15T20:00:02Z"}`},
+		{"/v1/admin/deploy", `{"item":"b1","candidate":"c1","nonce":"n3","at":"2026-11-15T20:00:02Z"}`},
 	} {
 		if code, _ := p.do("POST", c.path, c.body, true); code != 200 {
 			t.Fatalf("%s answered %d", c.path, code)
@@ -205,15 +211,15 @@ func TestBriefDecisionsAreSigned(t *testing.T) {
 	if code, _ := p.do("POST", "/v1/admin/skip", `{"nonce":"n4","at":"2026-11-15T20:00:03Z"}`, true); code != 400 {
 		t.Fatalf("a skip naming no item answered %d", code)
 	}
-	if s := states(); s["p1"] != "skipped" || s["b1"] != "approved" || s["s1"] != "granted" || len(s) != 3 {
+	if s := states(); s["p1"] != "skipped" || s["b1"] != "approved" || len(s) != 2 {
 		t.Fatalf("brief after the decisions: %v", s)
 	}
 	_, out := p.do("GET", "/v1/week", "", false)
 	if b1 := out["brief"].([]any)[0].(map[string]any); b1["link"] != link {
 		t.Fatalf("the approved change's hands-on link did not reach the app: %v", b1)
 	}
-	if len(granted) != 1 || granted[0] != "grant" {
-		t.Fatalf("the admin hook ran %v; approve and skip are data, grant is the loop's", granted)
+	if len(reached) != 1 || reached[0] != "deploy" {
+		t.Fatalf("the admin hook ran %v; approve and skip are data, deploy is the mechanic's", reached)
 	}
 }
 
@@ -267,7 +273,7 @@ func TestModelCardNamesRolesAndListing(t *testing.T) {
 func TestBodyNamingAnUnreadFieldIsRefused(t *testing.T) {
 	var reached []string
 	p := pairedServer(t, api.Hooks{
-		Admin: func(_ context.Context, _, action string, _ []byte) error {
+		Admin: func(_ context.Context, action string, _ []byte) error {
 			reached = append(reached, action)
 			return nil
 		},
@@ -288,12 +294,9 @@ func TestBodyNamingAnUnreadFieldIsRefused(t *testing.T) {
 		{"POST", "/v1/omi/state", `{"connected":true,"battery":80,"firmware":"3.0.24","clock_offset_ms":0,"waiting_files":0,"x":1}`, false},
 		{"POST", "/v1/admin/approve", `{"item":"c1","nonce":"n1","at":"2026-11-15T20:00:00Z","x":1}`, true},
 		{"POST", "/v1/admin/skip", `{"item":"c1","nonce":"n2","at":"2026-11-15T20:00:00Z","x":1}`, true},
-		{"POST", "/v1/admin/grant", `{"step":"mail_send dale","nonce":"n3","at":"2026-11-15T20:00:00Z","x":1}`, true},
 		{"POST", "/v1/admin/deploy", `{"item":"u1","nonce":"n4","at":"2026-11-15T20:00:00Z","x":1}`, true},
 		{"POST", "/v1/setup/model", `{"base_url":"","api_key":"k","x":1}`, false},
 		{"POST", "/v1/setup/model/select", `{"provider_id":"p","model":"m","role":"main","x":1}`, false},
-		{"POST", "/v1/setup/mail", `{"imap":"a:1","smtp":"b:2","user":"c","password":"d","x":1}`, false},
-		{"POST", "/v1/setup/calendar", `{"url":"https://example.com/c.ics","x":1}`, false},
 		{"POST", "/v1/setup/storage", `{"bucket":null,"x":1}`, false},
 		{"POST", "/v1/setup/backups", `{"second_disk":"/d","offsite":"","x":1}`, false},
 		{"POST", "/v1/setup/updates", `{"github_token":"","mechanic":"","x":1}`, false},
@@ -346,7 +349,7 @@ func TestTapCarriesItsStretch(t *testing.T) {
 // reporting it.
 func TestOpenFailsLoudly(t *testing.T) {
 	p := pairedServer(t, api.Hooks{})
-	if _, err := p.k.S.DB.Exec(`INSERT INTO drafts(turn, call_id, step, tool, call, payload, shown, state, shown_at) VALUES(1, 'toolu_1', 'mail_send bob@example.test', 'mail_send', '{}', '{}', 'to bob: the culvert invoice', 'waiting', '2026-11-27T10:00:00Z')`); err != nil {
+	if _, err := p.k.S.DB.Exec(`INSERT INTO drafts(turn, call_id, step, tool, call, payload, shown, state, shown_at) VALUES(1, 'toolu_1', 'post bob@example.test', 'post', '{}', '{}', 'to bob: the culvert invoice', 'waiting', '2026-11-27T10:00:00Z')`); err != nil {
 		t.Fatal(err)
 	}
 	if code, out := p.do("GET", "/v1/open", "", false); code != 200 || len(out["drafts"].([]any)) != 1 {
@@ -358,4 +361,113 @@ func TestOpenFailsLoudly(t *testing.T) {
 	if code, out := p.do("GET", "/v1/open", "", false); code != 500 {
 		t.Fatalf("with the drafts' index gone the open items answered %d %v, want 500", code, out)
 	}
+}
+
+// olderRoot gives the server what v0.1.3 left beside its store (tests/fixtures/v013's
+// secret_names and feeds rows): the mail and calendar secrets, the search results page
+// setting, and the feeds rows mail and calendar last landed in.
+func olderRoot(t *testing.T, p *paired) *config.Secrets {
+	ctx := context.Background()
+	sec := &config.Secrets{Path: filepath.Join(t.TempDir(), "secrets.json")}
+	for _, name := range []string{"mail", "calendar"} {
+		if err := sec.Set(name, "kept by v0.1.3"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	p.k.S.SetSetting(ctx, "search_url", "https://search.example/?q=")
+	if _, err := p.k.S.DB.ExecContext(ctx, `INSERT INTO feeds(feed, last_landing, longest_quiet_ms, asked_quiet) VALUES
+		('calendar', '2026-12-01T15:00:00Z', 0, 0), ('mail', '2026-12-01T15:02:00Z', 60000, 1),
+		('texts', '2026-12-01T15:02:00Z', 0, 0), ('omi', '2026-12-01T15:03:00Z', 0, 0)`); err != nil {
+		t.Fatal(err)
+	}
+	return sec
+}
+
+// setupHooks are the setup hooks as the server's main joins them: the model card's
+// cards with the Texts card's, a card neither handles answered 501.
+func setupHooks(p *paired, sec *config.Secrets) {
+	ms := &api.ModelSetup{A: p.a, Secrets: sec}
+	fs := &feeds.Setup{Texts: &feeds.Texts{}}
+	p.a.Hooks.SetupCards = func(ctx context.Context) (any, error) {
+		return map[string]any{"cards": append(ms.Cards(ctx), fs.Cards(ctx)...)}, nil
+	}
+	p.a.Hooks.Setup = func(w http.ResponseWriter, r *http.Request, card string) {
+		if !ms.Handle(w, r) && !fs.Handle(w, r) {
+			http.Error(w, "", http.StatusNotImplemented)
+		}
+	}
+}
+
+// n.api D32: GET /v1/setup lists no card for mail, calendar, search or the browser, though
+// the root keeps v0.1.3's mail and calendar secrets and its search setting.
+func TestSetupListsNoPulledCard(t *testing.T) {
+	p := pairedServer(t, api.Hooks{})
+	setupHooks(p, olderRoot(t, p))
+	code, out := p.do("GET", "/v1/setup", "", false)
+	cards, _ := out["cards"].([]any)
+	if code != 200 || len(cards) == 0 {
+		t.Fatalf("GET /v1/setup answered %d: %v", code, out)
+	}
+	for _, c := range cards {
+		id := fmt.Sprint(c.(map[string]any)["id"])
+		if slices.Contains([]string{"mail", "calendar", "search", "browser"}, id) {
+			t.Errorf("GET /v1/setup lists the pulled %s card: %v", id, c)
+		}
+	}
+}
+
+// n.api D33: the week's health lists each feed that lands (the Omi, texts) with its last
+// landing, and no feeds row v0.1.3 left for mail or calendar.
+func TestHealthListsLandingFeedsOnly(t *testing.T) {
+	p := pairedServer(t, api.Hooks{})
+	olderRoot(t, p)
+	code, out := p.do("GET", "/v1/week", "", false)
+	h, _ := out["health"].(map[string]any)
+	if code != 200 || h == nil {
+		t.Fatalf("GET /v1/week answered %d: %v", code, out)
+	}
+	var got []string
+	for _, f := range h["feeds"].([]any) {
+		f := f.(map[string]any)
+		got = append(got, fmt.Sprint(f["feed"], " ", f["last_landing"]))
+	}
+	want := []string{"omi 2026-12-01T15:03:00Z", "texts 2026-12-01T15:02:00Z"}
+	if !slices.Equal(got, want) {
+		t.Fatalf("the week's health lists feeds %q, want the landing feeds %q", got, want)
+	}
+}
+
+// n.api D34: a route an older app still calls (v0.1.3's mail, calendar and search cards,
+// the browser's live view) answers as a route the server never had: the same status and
+// body, whatever setup hook the server runs.
+func TestPulledRoutesAnswerAsUnknown(t *testing.T) {
+	p := pairedServer(t, api.Hooks{})
+	raw := func(method, path, body string) string {
+		req, _ := http.NewRequest(method, p.url+path, strings.NewReader(body))
+		req.Header.Set("Authorization", "Bearer "+p.token)
+		r, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer r.Body.Close()
+		b, _ := io.ReadAll(r.Body)
+		return fmt.Sprintf("%d %q", r.StatusCode, b)
+	}
+	routes := []struct{ method, path, body string }{
+		{"POST", "/v1/setup/mail", `{"imap":"imap.example:993","smtp":"smtp.example:465","user":"owner@example.com","password":"p"}`},
+		{"POST", "/v1/setup/calendar", `{"url":"https://calendar.example/owner.ics"}`},
+		{"POST", "/v1/setup/search", `{"url":"https://search.example/?q="}`},
+		{"GET", "/v1/browser/live", ""},
+	}
+	check := func(when string) {
+		for _, c := range routes {
+			unknown := raw(c.method, "/v1/never-a-route", c.body)
+			if got := raw(c.method, c.path, c.body); got != unknown {
+				t.Errorf("%s: %s %s answered %s, an unknown route %s", when, c.method, c.path, got, unknown)
+			}
+		}
+	}
+	check("no setup hook")
+	setupHooks(p, olderRoot(t, p))
+	check("the server's setup hooks")
 }

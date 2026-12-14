@@ -7,6 +7,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"slices"
 	"sync"
 	"time"
 
@@ -14,10 +15,14 @@ import (
 	"plebian/server/store"
 )
 
+// Landing are the feeds that land, each under its watch: the Omi's audio and the texts link.
+// A feeds row under any other name (mail, calendar: G306) is history, and no watch reads it.
+var Landing = []string{"omi", "texts"}
+
 type Watch struct {
 	S     *store.Store
 	Clock clock.Clock
-	Feed  string // omi | mail | calendar | texts
+	Feed  string // one of Landing
 	Ask   func(ctx context.Context, text string) error
 
 	once sync.Once
@@ -130,8 +135,12 @@ func (w *Watch) Closed(ctx context.Context) {
 	}
 }
 
-// Run waits for the current quiet to pass the longest and then asks, once per quiet.
+// Run waits for the current quiet to pass the longest and then asks, once per quiet. A feed
+// that lands nothing has no watch: Run returns at once.
 func (w *Watch) Run(ctx context.Context) {
+	if !slices.Contains(Landing, w.Feed) {
+		return
+	}
 	w.init()
 	for {
 		last, ok, longest, asked := w.state(ctx)

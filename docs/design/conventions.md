@@ -20,15 +20,15 @@
 
 ## Standing rules (apply to everything)
 - **Two or more functions per part.** Every part does at least two jobs, and its look follows from those jobs. A requested feature should fall out of existing structure, not arrive as a bolted-on block. Examples:
-  - the cart's stamp row is also its action row
+  - the Claude card's URL row is also its copy row
   - the count badge both counts and calls attention
   - the tap marks on a day row are also its tap count
 - **No explanatory text.** No hints, captions, instructions or empty-state sentences. Empty means absent: a zero count shows nothing. If a section needs explaining, the layout is wrong.
-- **No arbitrary numbers.** Every size, gap and duration comes from the grid, the font or the motion unit. If a value can't be derived, it becomes a setting Chris tunes; never a hand-picked constant.
-- **No canned replies or command words.** Discussing anything opens chat with the item quoted. Chris answers in his own words.
+- **No arbitrary numbers.** Every size, gap and duration comes from the grid, the font or the motion unit. If a value can't be derived, it becomes a setting the owner tunes; never a hand-picked constant.
+- **No canned replies or command words.** Discussing anything opens chat with the item quoted. The owner answers in their own words.
 - **Structure over good behaviour.** Prefer designs that are right by construction. Example: text is centred by trimming the line box and using equal padding, not by nudging offsets.
 - **One typeface, regular weight only.** No bold, no italic, no browser-synthesised styles.
-- **Settled stays settled.** Anything in this document is a decision. If a rule doesn't settle a case, flag it to Chris rather than guess.
+- **Settled stays settled.** Anything in this document is a decision. If a rule doesn't settle a case, flag it to the owner rather than guess.
 
 ## Grid and measures (px)
 - Reference canvas: 390 × 844. Ground colour: `#ECECEC`.
@@ -69,7 +69,7 @@
 | TEXT | 13 | density (1.30–1.55) | 0 | as written | all content, whoever said it |
 | LAB | 9 | 1.2 | 1.1 | uppercase | labels, tags, status words, keys, metadata, nav labels |
 | TITLE | 12 | 1.2 | 2 | uppercase text | page-header names |
-| STAMP | 7 | 1.2 | 1.1 | uppercase | times, dates, sources, URLs; the smallest text on any page |
+| STAMP | 7 | 1.2 | 1.1 | uppercase | times, dates, sources; the smallest text on any page |
 | Wordmark | 13 | 1 | 0 | lowercase | "plebian" in the nav |
 
 - **Uppercase by construction:** labels and stamps use text-transform. Never type text in capitals.
@@ -88,8 +88,8 @@
 | Orange crystal | `#FFCFB8` | your past words | sent messages, your notes, your search results |
 | Blue | `#CCE3F1` | heard: what the Omi heard others say | heard lines in taps; heard search results |
 | Green | `#CCF4DD` | stands: approved, kept, or an open container | approved items, kept rules, tap bubbles, settings sections, DAYS/TAPS toggle |
-| Yellow | `#FEFFC8` | pending: waiting on you | questions, drafts, pending proposals, claims to answer, pending cart |
-| Red | `#FFC0B4` | rejected | denied proposals, dropped order |
+| Yellow | `#FEFFC8` | pending: waiting on you | questions, drafts, pending proposals, claims to answer |
+| Red | `#FFC0B4` | rejected | denied proposals, turned-down drafts |
 | Vivid | `#FF6600` | only what you are operating right now | composer, text fields, open-tasks dot, count badge, tap marks |
 | Slab | `#49637C` | controls you operate | nav pill, action circles, back button |
 | Live | `#00E05A` | a device is connected | the Omi dot |
@@ -115,13 +115,14 @@
 
 ## Component grammar
 - **Message:** a square in its source colour. TEXT, then a STAMP line 2 below. Plebian's are left-aligned; yours are right-aligned.
+  - a message you sent through Claude is yours: orange, right-aligned; its STAMP line names its source at its end, `07:02 · CLAUDE` on the day page, after the date in the thread (`07:02 · SUN NOV 15 · CLAUDE`); the agent's answers to it carry no source
 - **Quote:** an inner box in the source's colour. A LAB "who" with a STAMP "when" beside it, then TEXT (clamped to 2 lines in the composer).
-- **Status item** (task, proposal, cart, claim):
+- **Status item** (task, proposal, draft, claim):
   - a box in its status colour: a bubble while open, a square once settled
   - top row: LAB tag on the left, LAB status or STAMP time on the right
   - then TEXT, then LAB metadata
   - circles on the right for its actions
-- **The stamp row doubles as the action row:** when a card has a source or URL, put the STAMP on the left and the circles on the right of the same 36 row (the cart).
+- **The stamp row doubles as the action row:** when a card has a source, time or URL, put it on the left and the circles on the right of the same 36 row (the Claude card's URL). A URL is TEXT as written, never a STAMP: its path keeps its case.
 - **Grow bubble** (settings section, tap):
   - green bubble with a 36 header row inside the rim: LAB title (trimmed), any badge, then a chevron circle that rotates 180° when open
   - its contents expand in place, with gaps of 6
@@ -152,7 +153,7 @@
   - each icon has a meaning; reuse it rather than adding a near-duplicate:
     - reply = discuss, or answer in chat
     - x = deny, remove, drop
-    - check = approve, save, connect, pair, place
+    - check = approve, save, connect, pair, place, copy
     - send = up arrow
     - back
     - find
@@ -171,7 +172,7 @@
 - **Discuss or answer anything:** this opens chat with the item quoted in its own colour.
 - **In place or a new page:**
   - expand in place for a fixed set of details or fields
-  - push a page for a collection that keeps growing, or for an item's full view (day, cart page, archive)
+  - push a page for a collection that keeps growing, or for an item's full view (day, archive)
   - pushed pages show back; top-level pages are reached through the nav
 - **Settled items that would pile up** are consumed into a record: the decided panel sweeps to its new colour, slides down into the door and is absorbed. The door's count goes up.
 - **Search results:** square rows coloured by source.
@@ -185,7 +186,7 @@
 - **Motion unit T** is the transition setting: 0.45 s. Durations scale from T. Travel time is T × √(distance / viewport width).
 - **Boxes are physical bodies.** Mass comes from area; they collide as rotated boxes and have friction. Nothing passes through anything.
 - **Changing pages through the nav:**
-  - pages are ranked: chat < cart page < days < taps < day < tasks < omi < settings < archive; going up the ranking moves content leftward
+  - pages are ranked: chat < days < taps < day < tasks < omi < settings < archive; going up the ranking moves content leftward
   - outgoing boxes are blown off-screen by a gusting wind in the direction of travel
   - incoming boxes slide in from the far side like curling stones: a curved path (sideways offset = the curl setting, 120) with a little spin, settling exactly in place
   - a box that exists on both pages (same identity) doesn't leave; it glides to its new position
@@ -216,7 +217,7 @@
 - **Plebian writes** short, concrete, sentence-case lines, with the fact and where it came from: "Dale said it at 2:09pm today."
 - **Your words** stay exactly as typed; lowercase is fine.
 - **Status words:** PENDING, APPROVED, DENIED, PLACED, DROPPED, QUESTION, DRAFT, KEPT.
-- **Tags:** BREAKAGE, SECURITY, IDEA, STANDING.
+- **Tags:** BREAKAGE, SECURITY, IDEA.
 - **Separators:** " · " (middle dot), as in `REPLAY · 3 PAGES CHANGE`.
 - **Figures:** exact amounts in $ with cents where known; counts as "14 of 14".
 
@@ -241,12 +242,25 @@
   - circles: discuss, x (dismiss), check (done)
   - done → it sweeps to green and becomes a square
 - **Worked example — a new connected account:**
-  - a key/value row in the FEEDS section: `CALENDAR` / `CONNECTED` with a STAMP
+  - a key/value row in the FEEDS section: `TEXTS` / `CONNECTED` with a STAMP
   - not connected → the value reads `NOT CONNECTED`
   - no extra box and no helper text
+- **Worked example — the Claude card** (Settings):
+  - a grow bubble titled `CLAUDE`, with a key/value grid inside
+  - `STATUS` / the door card's status, one of: `CONNECTED`, `NOT CONNECTED`, `HTTPS OFF` (the library's `HTTPS must be enabled`), `NO FUNNEL` (`"funnel" node attribute not set`, and a Headscale tailnet), `PORT REFUSED` (`port … is not allowed for funnel`), `FUNNEL REFUSED` (any other refusal), `CERTIFICATE FAILED` (a renewal that failed), `NO TAILNET` (the box's tailnet off or not joined); no library text is shown
+  - not connected → a check circle connects (signed with the device key)
+  - connected → the URL row: TEXT URL as written (its path is case-sensitive), copy circle on the right; it stays while the door is open
+  - just connected, and only then → the token row: TEXT as written (its case carries meaning), copy circle on the right; it is not shown again
+  - connected → an x circle revokes (signed with the device key)
+  - circle labels: `Connect: Claude`, `Copy: URL`, `Copy: token`, `Revoke: Claude`
+- **Worked example — the tailnet** (the first-run Pair page and Settings → Pair):
+  - a key/value row: `TAILNET` / the node's status, one of: `KEY EXPIRED` (the key's expiry has passed, whatever the state), `JOINED` (running), `JOINING` (starting, or waiting on the tailnet admin's approval), `NOT JOINED` (anything else: needs sign-in, stopped, never started)
+  - not joined or key expired → a field for the control server, placeholder `control` (empty joins Tailscale's), and a check circle that joins (opens the node's sign-in link); label `Join: tailnet`
+  - each key with an expiry → a row `BOX KEY EXPIRES` or `PHONE KEY EXPIRES` / its date as STAMP; no expiry → no row
+- Every string in these two cards, statuses included, is at most four words.
 
 ## Done means
 - Every screen already built follows these conventions: tokens, shapes, colour meanings, type roles, motion and light.
 - Grid, type, colour and motion are defined once and everything reads from them, so new items are derived, not hard-coded.
 - The font ships as Plebian Dial Wide from `fonts/`, with `OFL.md` and `FONTLOG.md` alongside it.
-- Anything these rules don't settle is listed for Chris rather than guessed.
+- Anything these rules don't settle is listed for the owner rather than guessed.

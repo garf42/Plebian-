@@ -228,12 +228,12 @@ func TestStopWindowDoesNotBlock(t *testing.T) {
 	sent := &sends{}
 	in := `{"to":"vendor@example.com","body":"weekly order"}`
 	k := kit.New(t, "anthropic", model.Script{Steps: []*model.Step{
-		call("mail_send", in),
+		call("post", in),
 		{Match: `announced`, Reply: &model.Reply{Text: "It goes out after the stop window."}},
 		{Match: `hold it`, Reply: &model.Reply{Text: "Holding it."}},
 		{Match: `job="1"`, Reply: &model.Reply{Text: "Stopped; nothing was sent."}},
 	}}, sent)
-	if err := k.L.Grant(ctx, "mail_send vendor@example.com", "test"); err != nil {
+	if err := k.L.Grant(ctx, "post vendor@example.com", "test"); err != nil {
 		t.Fatal(err)
 	}
 	if !within(10*time.Second, func() { k.Say("send the weekly order") }) {
@@ -250,7 +250,7 @@ func TestStopWindowDoesNotBlock(t *testing.T) {
 		t.Fatalf("sent %d; the owner's message answered %v; the stop reached the agent %v", len(sent.sent()), said(k, "Holding it."), said(k, "Stopped; nothing was sent."))
 	}
 	var has int
-	k.S.DB.QueryRow(`SELECT has_standing FROM standing WHERE step='mail_send vendor@example.com'`).Scan(&has)
+	k.S.DB.QueryRow(`SELECT has_standing FROM standing WHERE step='post vendor@example.com'`).Scan(&has)
 	if has != 0 {
 		t.Fatal("a run the owner stopped kept its standing")
 	}

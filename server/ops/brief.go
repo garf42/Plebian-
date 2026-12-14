@@ -17,12 +17,12 @@ import (
 	"regexp"
 	"runtime"
 	"runtime/debug"
-	"sort"
 	"strings"
 	"time"
 
 	"plebian/server/clock"
 	"plebian/server/config"
+	"plebian/server/core"
 	"plebian/server/loop"
 	"plebian/server/models"
 	"plebian/server/store"
@@ -36,8 +36,7 @@ import (
 //
 // Item ids name what the owner decides: c<n> a change the sweep proposed (approve sends
 // it on), d<n> a candidate whose replay differs from what the owner lived (approve
-// accepts that difference), u<n> a candidate ready to deploy (deploy), and a standing
-// step's own name (grant).
+// accepts that difference) and u<n> a candidate ready to deploy (deploy).
 
 // SweepEvery is the sweep's cadence: weekly (PL-06).
 const SweepEvery = 7 * 24 * time.Hour
@@ -74,11 +73,10 @@ type Brief struct {
 	// Repo is the repository the release was built in (its releases, issues and the
 	// mechanic's branches); API is GitHub's REST endpoint.
 	Repo, API string
-	// Enqueue opens a turn (the sweep is a clock turn: a word to go out on); Trust is a
-	// step's record τ (n.recall); Usual the owner's usual time to answer; Models lists
-	// the owner's connected providers' model ids.
+	// Enqueue opens a turn (the sweep's is a clock turn that carries the sweep's band, with
+	// the web reads); Usual is the owner's usual time to answer; Models lists the owner's
+	// connected providers' model ids.
 	Enqueue func(ctx context.Context, kind, body string) error
-	Trust   func(ctx context.Context, step string) float64
 	Usual   func(ctx context.Context) time.Duration
 	Models  func(ctx context.Context) []string
 	// Ask is how the brief comes to the owner (AG-07): a statement the agent puts to the
@@ -206,8 +204,7 @@ func (b *Brief) set(ctx context.Context, id string, kv ...string) {
 	}
 }
 
-// Week is the brief: the table's items, newest first, then the standing lane's offers
-// ranked by record. The API reads the owner's decisions over each item's state.
+// Week is the brief: the table's items, newest first. The API reads the owner's decisions over each item's state.
 func (b *Brief) Week(ctx context.Context) (any, error) {
 	items := []Item{}
 	rows, err := b.S.DB.QueryContext(ctx, `SELECT id, kind, lane, text, replay, state, issue FROM brief ORDER BY at DESC, rowid DESC`)
@@ -229,60 +226,7 @@ func (b *Brief) Week(ctx context.Context) (any, error) {
 		items = append(items, it)
 	}
 	rows.Close()
-	return map[string]any{"brief": append(items, b.offers(ctx)...)}, nil
-}
-
-// offers is the standing lane (TP-07): the admin brief ranks steps by record τ. Once the
-// owner has given a step of one tool standing, that tool's other steps are offered as
-// their record reaches the line the owner drew there (the lowest τ granted).
-func (b *Brief) offers(ctx context.Context) []Item {
-	type st struct {
-		step                 string
-		tau                  float64
-		ran, changed, turned int
-	}
-	line := map[string]float64{}
-	var cands []st
-	rows, err := b.S.DB.QueryContext(ctx, `SELECT step, has_standing, COALESCE(granted_tau, -1), as_drafted, changed, turned_down FROM standing WHERE drafts > 0 OR has_standing <> 0`)
-	if err != nil {
-		return nil
-	}
-	for rows.Next() {
-		var s st
-		var has int
-		var g float64
-		rows.Scan(&s.step, &has, &g, &s.ran, &s.changed, &s.turned)
-		tool, _, _ := strings.Cut(s.step, " ")
-		if has != 0 {
-			if l, ok := line[tool]; !ok || g < l {
-				line[tool] = g
-			}
-			continue
-		}
-		cands = append(cands, s)
-	}
-	rows.Close()
-	var out []st
-	for _, s := range cands {
-		s.tau = 0.5
-		if b.Trust != nil {
-			s.tau = b.Trust(ctx, s.step)
-		}
-		tool, _, _ := strings.Cut(s.step, " ")
-		if l, ok := line[tool]; ok && s.tau < l {
-			continue
-		}
-		out = append(out, s)
-	}
-	sort.SliceStable(out, func(i, j int) bool {
-		return out[i].tau > out[j].tau || out[i].tau == out[j].tau && out[i].step < out[j].step
-	})
-	items := make([]Item, 0, len(out))
-	for _, s := range out {
-		items = append(items, Item{ID: s.step, Lane: "standing", Text: s.step,
-			Replay: fmt.Sprintf("record %.2f: ran as drafted %d, changed %d, turned down %d", s.tau, s.ran, s.changed, s.turned), State: "offered"})
-	}
-	return items
+	return map[string]any{"brief": items}, nil
 }
 
 // Run keeps This week going: the weekly sweep, the owner's decisions, the mechanic's
@@ -343,7 +287,7 @@ func (b *Brief) sweep(ctx context.Context) {
 	if !due {
 		return
 	}
-	if err := b.Enqueue(ctx, "clock", b.SweepTask(ctx)); err != nil {
+	if err := b.Enqueue(ctx, "sweep", b.SweepTask(ctx)); err != nil {
 		b.logf("sweep: %v", err)
 		return
 	}
@@ -428,7 +372,7 @@ func Components() []string {
 			out = append(out, d.Path+" "+d.Version)
 		}
 	}
-	return append(out, "restic (bin/restic)", "bubblewrap (bin/bwrap)", "Chromium, Node.js and Playwright MCP (the browser bundle)", "sherpa-onnx speech models")
+	return append(out, "restic (bin/restic)", "bubblewrap (bin/bwrap)", "sherpa-onnx speech models")
 }
 
 // decisions acts on the owner's word given since it last looked.
@@ -642,8 +586,6 @@ func Branch(id string) string { return "plebian/brief-" + id }
 // the item's text in PLEBIAN_TASK; the branch is pushed for CI to build. It runs once.
 func (b *Brief) mechanic(ctx context.Context, r, id, text string) {
 	branch := Branch(id)
-	var wasBranch, wasReplay string
-	b.S.DB.QueryRowContext(ctx, `SELECT COALESCE(branch,''), COALESCE(replay,'') FROM brief WHERE id=?`, id).Scan(&wasBranch, &wasReplay)
 	b.set(ctx, id, "state", "running", "branch", branch, "replay", "the mechanic is working on "+branch)
 	go func() {
 		dir := "outside/mechanic/" + id
@@ -667,12 +609,6 @@ func (b *Brief) mechanic(ctx context.Context, r, id, text string) {
 			Env: map[string]string{GitHubTokenSecret: b.Secrets.Get(GitHubTokenSecret), "PLEBIAN_TASK": text, "PLEBIAN_TITLE": title, "PLEBIAN_BRANCH": branch}}
 		d, err := b.Runner.Do(context.WithoutCancel(ctx), job)
 		bctx := context.WithoutCancel(ctx)
-		if errors.Is(err, tools.ErrBrowserOpen) {
-			// The browser held the loopback gate (G016): nothing ran, and the item stays
-			// approved for a later pass, as it was.
-			b.set(bctx, id, "state", "approved", "branch", wasBranch, "replay", wasReplay)
-			return
-		}
 		// shortcut: the session's link is read once the mechanic's command exits (a remote
 		// session's command exits as the session starts); a local session that keeps the
 		// command running shows its link only after. Upgrade: stream the runner's output.
@@ -917,12 +853,8 @@ func (b *Brief) since(ctx context.Context) string {
 	if z, err := time.LoadLocation(b.S.Setting(ctx, "tz")); err == nil {
 		loc = z
 	}
-	lt := t.In(loc)
-	cut := time.Date(lt.Year(), lt.Month(), lt.Day(), 4, 0, 0, 0, loc)
-	if lt.Before(cut) {
-		cut = cut.AddDate(0, 0, -1)
-	}
-	return cut.Format("2006-01-02")
+	day, _ := core.PageDay(t, loc)
+	return day
 }
 
 // Deploy is the signed deploy: of a ready item (u<n>), or of a candidate named directly.

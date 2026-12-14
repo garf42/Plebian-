@@ -24,7 +24,7 @@ import (
 	"plebian/tests/kit"
 )
 
-// A day's mail and a year's, as tests/probes/imap sizes an inbox: 122 messages a day
+// A day's messages and a year's, as an inbox holds them: 122 messages a day
 // (Radicati Group, Email Statistics Report 2015-2019), 365 days.
 const perDay, year = 122, 365 * 122
 
@@ -107,8 +107,8 @@ SELECT 'mail', printf('2025-12-01T00:00:00.%09dZ', x), printf('2025-12-01T00:00:
 
 // D8, D9: a landing reads the same few pages however much has landed before it. The
 // next day's mail lands through the feeds' Lander on a store holding a day of mail and
-// on one holding a year; then the same day is put again, as the calendar puts every due
-// entry on each poll (each already landed, so nothing lands). A landing whose tick is its
+// on one holding a year; then the same day is put again, as a feed's read-back from its
+// cursor puts again what it already landed (each already landed, so nothing lands). A landing whose tick is its
 // source's rows scanned (D8), or whose check for a newer reading lists every row ever
 // landed or every row that covers another (D9), grows with the rows.
 func TestLandingFlat(t *testing.T) {

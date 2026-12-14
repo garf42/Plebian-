@@ -1,0 +1,13 @@
+diff --git a/server/api/projections.go b/server/api/projections.go
+index 3a3cb7a..860d037 100644
+--- a/server/api/projections.go
++++ b/server/api/projections.go
+@@ -41,7 +41,7 @@ func DayOf(t time.Time, loc *time.Location) string {
+ 
+ // DayRange is a page's [start, end) in UTC.
+ func DayRange(date string, loc *time.Location) (time.Time, time.Time, error) {
+-	d, err := core.PageDate(date)
++	d, err := time.ParseInLocation("2006-01-02", date, loc) // DEMON n.api D41: a page's date read in the owner's zone, where a date can have no midnight
+ 	if err != nil {
+ 		return time.Time{}, time.Time{}, err
+ 	}

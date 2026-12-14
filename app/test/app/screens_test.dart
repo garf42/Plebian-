@@ -32,7 +32,7 @@ Act act(WidgetTester t, bool Function(String) label) => t.widget<Act>(find.byWid
 Glass glassOf(WidgetTester t, String text) => t.widget<Glass>(find.ancestor(of: find.text(text), matching: find.byType(Glass)).first);
 
 void main() {
-  testWidgets("chat: today's row on top, then the thread, the owner's words with their quote, the cart, and the composer", (t) async {
+  testWidgets("chat: today's row on top, then the thread, the owner's words with their quote, a draft, and the composer", (t) async {
     phone(t);
     final m = await model(FakeApi());
     await t.pumpWidget(host(m, const Shell(), tuned: still));
@@ -50,28 +50,12 @@ void main() {
     final quote = t.widget<QuoteBox>(find.descendant(of: sent, matching: find.byType(QuoteBox)));
     expect(quote.kind, Kind.yellow);
     expect(quote.text, 'Dale quoted the culvert pipe.');
-    // The browser's held order is a cart: what it would submit, its page on the stamp row, the circle to its full view.
-    expect(find.text('item=deck-screws-3in&qty=2&pickup=monday'), findsOneWidget);
-    expect(find.text('LUMBERYARD.EXAMPLE/CART'), findsOneWidget);
-    expect(find.bySemanticsLabel('${S.open}: lumberyard.example/cart'), findsOneWidget);
+    // A draft shows exactly what it would run, under its step, with the circle that discusses it.
+    const shown = '{"command":"echo \'culvert pipe: twenty foot, fifty\' >> orders.txt"}';
+    expect(find.text(shown), findsOneWidget);
+    expect(find.text('DRAFT · RUN ECHO'), findsOneWidget);
+    expect(find.bySemanticsLabel('${S.discuss}: $shown'), findsOneWidget);
     expect(find.bySemanticsLabel(S.send), findsOneWidget);
-  });
-
-  testWidgets('the cart opens on its full view, which offers only discussion', (t) async {
-    phone(t);
-    final m = await model(FakeApi());
-    await t.pumpWidget(host(m, const Shell(), tuned: still));
-    await t.pumpAndSettle();
-    act(t, (l) => l == '${S.open}: lumberyard.example/cart').onTap();
-    await t.pumpAndSettle();
-    expect(find.byType(CartPage), findsOneWidget);
-    expect(find.textContaining('origin: https://lumberyard.example'), findsOneWidget, reason: 'everything it would send, nothing left out');
-    final circles = [for (final d in t.widgetList<Disc>(find.descendant(of: find.byType(CartPage), matching: find.byType(Disc)))) d.label];
-    expect(circles.where((l) => l != S.back), ['${S.discuss}: lumberyard.example/cart'], reason: "no place, no drop: only the owner's words");
-    act(t, (l) => l == '${S.discuss}: lumberyard.example/cart').onTap();
-    await t.pumpAndSettle();
-    expect(m.quote?.kind, 'draft');
-    expect(m.quote?.tone, Kind.yellow.name);
   });
 
   testWidgets('discussing an item quotes it in its own colour', (t) async {
@@ -108,6 +92,40 @@ void main() {
     expect(entry, lessThanOrEqualTo(t.getRect(find.byType(Claim)).width * G.agent + .5), reason: 'the entry is at most 86% wide');
   });
 
+  testWidgets('journal: a search hit opens the page it names', (t) async {
+    phone(t);
+    // Two pages from the hit's own moment: no clock on the phone could have worked it out.
+    final api = FakeApi();
+    (((api.routes['GET /v1/search']! as Map)['heard'] as Map)['hits'] as List).first['day'] = '2026-11-13';
+    final m = await model(api);
+    m.setTab(1);
+    await t.pumpWidget(host(m, const Shell(), tuned: still));
+    await t.pumpAndSettle();
+    m.search.text = 'culvert';
+    await t.pumpAndSettle();
+    act(t, (l) => l.contains('culvert pipe three forty')).onTap();
+    await t.pumpAndSettle();
+    expect(find.byWidgetPredicate((w) => w is DayPage && w.date == '2026-11-13'), findsOneWidget);
+  });
+
+  testWidgets('journal: a search hit from a v0.1.3 box, which names no day, still opens one', (t) async {
+    phone(t);
+    final api = FakeApi();
+    // 03:30 on the phone's clock, before the cut: the day before's page.
+    (((api.routes['GET /v1/search']! as Map)['heard'] as Map)['hits'] as List).first
+      ..remove('day')
+      ..['at'] = DateTime(2026, 11, 15, 3, 30).toIso8601String();
+    final m = await model(api);
+    m.setTab(1);
+    await t.pumpWidget(host(m, const Shell(), tuned: still));
+    await t.pumpAndSettle();
+    m.search.text = 'culvert';
+    await t.pumpAndSettle();
+    act(t, (l) => l.contains('culvert pipe three forty')).onTap();
+    await t.pumpAndSettle();
+    expect(find.byWidgetPredicate((w) => w is DayPage && w.date == '2026-11-14'), findsOneWidget);
+  });
+
   testWidgets('journal: day rows carry their line; search rows are coloured by source, taps included, and a tap opens on Taps', (t) async {
     phone(t);
     final m = await model(FakeApi());
@@ -139,7 +157,7 @@ void main() {
       ..toggleSection('proposals');
     await t.pumpWidget(host(m, const Shell(), tuned: still));
     await t.pumpAndSettle();
-    expect(find.descendant(of: find.byType(CountBadge), matching: find.text('3')), findsOneWidget);
+    expect(find.descendant(of: find.byType(CountBadge), matching: find.text('2')), findsOneWidget);
     expect(find.text('Search could suggest the taps near a day you open.'), findsNothing, reason: 'decided items are in the archive');
     expect(find.bySemanticsLabel('${S.archive} 2'), findsOneWidget);
     act(t, (l) => l.startsWith('${S.security}${S.dot}Tailscale')).onTap();
@@ -173,7 +191,7 @@ void main() {
     await t.pumpAndSettle();
     expect(find.text('Tailscale has a security patch out.'), findsNothing, reason: 'consumed');
     expect(find.bySemanticsLabel('${S.archive} 3'), findsOneWidget, reason: "the door's count goes up");
-    expect(find.descendant(of: find.byType(CountBadge), matching: find.text('2')), findsOneWidget);
+    expect(find.descendant(of: find.byType(CountBadge), matching: find.text('1')), findsOneWidget);
   });
 
   testWidgets('every glass box joins the scene with its kind, and a box on two pages keeps its identity', (t) async {
@@ -301,12 +319,14 @@ void main() {
       prep?.call(a);
       await t.pumpWidget(host(a, screen(), tuned: still));
       await t.pumpAndSettle();
+      await onView[name]?.call(t);
       final first = tree(t);
       await t.pumpWidget(const SizedBox());
       final b = await model(FakeApi());
       prep?.call(b);
       await t.pumpWidget(host(b, screen(), tuned: still));
       await t.pumpAndSettle();
+      await onView[name]?.call(t);
       expect(tree(t), first);
     });
 
@@ -316,6 +336,7 @@ void main() {
       prep?.call(m);
       await t.pumpWidget(host(m, screen(), tuned: still));
       await t.pumpAndSettle();
+      await onView[name]?.call(t);
       expect(t.takeException(), isNull, reason: 'no overflow');
       for (final e in find.byType(Act).evaluate().toList()) {
         await t.ensureVisible(find.byWidget(e.widget));
