@@ -1,0 +1,14 @@
+diff --git a/tests/kit/zones.go b/tests/kit/zones.go
+--- a/tests/kit/zones.go
++++ b/tests/kit/zones.go
+@@ -50,10 +50,6 @@
+ 			panic(err)
+ 		}
+ 	}
+-	os.Setenv("ZONEINFO", dir)
+-	if err := ownZones(); err != nil {
+-		panic(err) // a package this one imports loaded a zone by name as it started
+-	}
+ }
+ 
+ // ownZones is nil when each of the kit's zones, loaded by name, is the kit's rule and not

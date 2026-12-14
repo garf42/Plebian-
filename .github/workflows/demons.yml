@@ -81,6 +81,7 @@ jobs:
           - {demon: n.api-D40, scenario: TestSearchHitNamesItsPage, dir: tests/api}
           - {demon: n.api-D41, scenario: TestDayOfIsThePageThatHoldsTheMoment, dir: tests/api}
           - {demon: n.proof-D115, scenario: TestWindowKeepsItsHourAcrossAZoneChange, dir: tests/loop}
+          - {demon: n.proof-D116, scenario: TestZonesAreTheKitsOwn, dir: tests/kit}
           - {demon: n.underlay-D20, scenario: TestDecoyLineFromClosedLoops, dir: tests/underlay}
           - {demon: n.ops-D60, scenario: TestA01}
           - {demon: n.proof-D41, scenario: TestA17}

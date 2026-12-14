@@ -1978,3 +1978,7 @@ Decisions taken by default. Reviewed in batch at phase boundaries, never mid-bui
   Spend is tallied under the UTC date of each model call (loop.spend), and Settings → Spend shows that date: an owner west of Greenwich sees an evening's spend under the next day's date. Nothing but that label reads the date. Found by an independent check of the page cut's repair; as built since v0.1.0.
   Assumed: left as built. Better form: tallied under the page (core.PageDay); the rows already kept stay under their UTC dates. Reversible: yes.
   Blocks: nothing.
+- G353 — node: n.proof — volatility: low — last_reviewed: phase-6
+  The kit's own zones (tests/kit/zones.go, L0557) hold for the main module's tests that import the kit. Three readers still take a zone from a host's tz database: the acceptance harness and the server in its box, which load America/Chicago from up to three databases (the runner's, the box image's, and the copy Go's toolchain embeds where a box carries none); the seam harness, whose zones are the Etc zones of fixed offset (clock.FarZone); the app's tests under TZ (Etc/GMT-14, Asia/Kathmandu). None stands on a morning a zone's clocks move, and the Etc zones have no rule to move; a release that moved Chicago's rule for a date a scenario reads would set the harness and its box an hour apart.
+  Assumed: left as built. Better form: the acceptance boxes' units and the harness given the kit's rule files through ZONEINFO. Reversible: yes.
+  Blocks: nothing.
