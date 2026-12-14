@@ -1717,14 +1717,14 @@ Decisions taken by default. Reviewed in batch at phase boundaries, never mid-bui
   tsnet v1.106.1 runs no background certificate refresh for a Funnel-only listener (its refresh loop reads Web and TerminateTLS entries); a certificate is renewed when a handshake finds it due.
   Assumed: the server asks for the certificate itself on a tick it already has, so a quiet door's certificate never lapses, and a failed renewal is a status and one notification. Reversible: yes.
   Blocks: nothing.
-  Amended (2026-12-14): as built (server/api/funnel.go): the tick is the page cut, Backup.Run calling Cut (server/ops/backup.go:245, main.go:652 sets Cut to Renew), which runs NodeChanged then renewCert; renewal follows tsnet's own margin, a third of the lifetime left (feature/acme/cert.go:249, renewalDuration = lifetime*2/3); CertPair has no timeout of its own; a failure is raised once by the setting door_cert_raised, which a close does not clear. n.api D38.
+  Amended (2026-12-14): as built (server/api/funnel.go): the tick is the page cut, Backup.Run calling Cut (server/ops/backup.go:245, main.go:652 sets Cut to Renew), which runs NodeChanged then renewCert; renewal follows tsnet's own margin, a third of the lifetime left (feature/acme/cert.go:249, renewalDuration = lifetime*2/3); CertPair has no timeout of its own; a failure is raised once by the setting door_cert_raised, which a close does not clear. n.api D28, D29.
 
 - G303 — node: n.api — volatility: high — last_reviewed: phase-6
   A tailnet device key can carry an expiry the tailnet sets; no node can lift its own, and Tailscale's defaults could not be read from here (tailscale.com is refused by this build's network).
   Assumed: the server reads its own key's expiry and the phone node's from the network map; a finite one is shown as a date in Settings and told to the owner once through the notification, and stays open until it is gone. `/setup` has the owner turn expiry off for both devices at first connection (tailnet.expiry). Reversible: yes.
   Blocks: the first-run check tailnet.expiry on n.ops.
   Amended (2026-12-14): the first-run checks are `tailnet.expiry-off-box` and `tailnet.expiry-off-phone` (tests/probes/tailnet/first_run_checklist.md).
-  Amended (2026-12-14): as built (server/api/funnel.go:163): the phone's node is a peer whose tailnet address the API has seen serve a request (Server.seen, in memory), so after a restart the phone's key expiry is read only after its first request; each key is raised once by the setting tailnet_key_raised:<node id>. NodeChanged runs on SelfChange or PeersChanged (server/api/tailnet.go:97, main.go:650). n.api D38.
+  Amended (2026-12-14): as built (server/api/funnel.go:163): the phone's node is a peer whose tailnet address the API has seen serve a request (Server.seen, in memory), so after a restart the phone's key expiry is read only after its first request; each key is raised once by the setting tailnet_key_raised:<node id>. NodeChanged runs on SelfChange or PeersChanged (server/api/tailnet.go:97, main.go:650). n.api D30.
 
 - G304 — node: n.feeds — volatility: high — last_reviewed: phase-6
   Google Messages pairs only through a signed-in Google account now (QR pairing is gone upstream): cookies from a Google sign-in in some browser, then an emoji tapped on the phone. No path needs no browser at all; none needs the agent's. On the owner's box the link was never seen paired: it was installed without the browser, so the sign-in circle opened a view the server refused (L0435), and pushed pages drew blank on v0.0.7 (L0432); the pasted-cookies path was never recorded as tried.
@@ -1754,7 +1754,7 @@ Decisions taken by default. Reviewed in batch at phase boundaries, never mid-bui
   The loop gathers the owner's messages that arrive within the usual gap into one exchange. A door call has to be answered in the call.
   Assumed: a door message opens its own exchange at once, never gathered with a phone's messages or another call's; calls queue in arrival order. Reversible: yes.
   Blocks: A21 on n.loop.
-  Amended (2026-12-14): arrival order as built (2e326bc; server/loop/loop.go step): the owner message with the lowest row id waiting opens next, door or phone, and a door message opens at once (next is now) whenever anything else waits; n.loop D128, TestMessagesOpenInArrivalOrder. Tension kept: jobs.go arrivedSince counts every untaken owner message, a door row included, so a door call arriving while a call runs makes that call a job (AG-01) as a phone's message would.
+  Amended (2026-12-14): arrival order as built (2e326bc; server/loop/loop.go step): among the messages ready, they open in arrival order. A door message is ready at once and opens alone, ahead of a phone batch still in its pause. A phone batch whose pause has passed opens with only its messages older than the oldest waiting door message; those after it open after the door message. Once an exchange opens, whatever still waits is looked at again at once (next is now), so a door message queued behind another waits no pause of the phone's; n.loop D113, D128, TestMessagesOpenInArrivalOrder. Tension kept: jobs.go arrivedSince counts every untaken owner message, a door row included, so a door call arriving while a call runs makes that call a job (AG-01) as a phone's message would.
 
 - G309 — node: n.door — volatility: low — last_reviewed: phase-6
   The MCP transport says a server must validate Origin against DNS rebinding.
@@ -1920,7 +1920,7 @@ Decisions taken by default. Reviewed in batch at phase boundaries, never mid-bui
 
 - G341 — node: n.loop — volatility: low — last_reviewed: phase-6
   What a wait reads when it arrives after the ceiling refused its row, the failure having been told only to waiters present at the time.
-  Assumed: exchangeOf reports a row with no turn as failed with the generic ceiling text (errCeiling, "past the ceiling", server/loop/exchange.go:480), not the refusal's own words. Reversible: yes (keep the failure with the row).
+  Assumed: exchangeOf reports a row whose turn is 0 (refused past the ceiling) as failed with the generic ceiling text (errCeiling, "past the ceiling", server/loop/exchange.go:480), not the refusal's own words. Reversible: yes (keep the failure with the row).
   Blocks: nothing.
 
 - G342 — node: n.door — volatility: high — last_reviewed: phase-6

@@ -450,7 +450,7 @@ fixtures: the manifest itself; CI history of `first_red`
   status: open
 - D107: A26 holds every clock turn to the owner band, the sweep's included, or lets any clock turn carry `search` and `fetch`, so its two halves cannot both pass or both pass vacuously
   kill_test: tests/acceptance A26 owner_band_every_kind, sweep_band_only
-  negative_check: pending (A26 owner_band_every_kind and sweep_band_only has run nowhere yet: it needs an installed box with systemd, which the lane's box had not; its first red, undriven, comes from CI's TestNonVacuity run of the scenario, and no patch in tests/demons installs this demon)
+  negative_check: pending (A26 owner_band_every_kind and sweep_band_only have run nowhere yet: they need an installed box with systemd, which the lane's box had not; their first red, undriven, comes from CI's TestNonVacuity run of the scenario, and no patch in tests/demons installs this demon)
   status: open
 - D108: the web fixture listens on loopback or a private address and the refusal list takes an exception for tests, so the sweep's reads reach it only through a path the owner's box never has
   kill_test: tests/acceptance A26 sweep_read_logged
