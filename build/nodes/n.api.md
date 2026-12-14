@@ -183,7 +183,7 @@ fixtures: `tests/api/`; scenarios A02, A03, A21, A25, A26, A28
   status: killed
 - D36: a token's hash this release reads is not the one v0.1.3's pairing stored (a keyed or prefixed hash), so the phone and the Omi v0.1.3 paired read nothing after the update (A28)
   kill_test: tests/ops/v013_test.go TestV013SettledOnFirstStart (v0.1.3's device token reads the thread on v0.1.3's store); tests/acceptance A28 token_reads, omi_lands_after_update, cue_lights_mail_row (tests/demons/n.api-D36.patch: tokenHash over a prefix and the token)
-  negative_check: seen red (2026-12-14, local go test in a copy of the tree, tests/demons/n.api-D36.patch applied) — v013_test.go:297: the device's token reads the thread: 401; A28's red (token_reads, omi_lands_after_update, cue_lights_mail_row: a message sent with v0.1.3's token answers 401) pending: demons.yml's row for the patch awaits its first CI run
+  negative_check: seen red (2026-12-14, local go test in a copy of the tree, tests/demons/n.api-D36.patch applied) — v013_test.go:297: the device's token reads the thread: 401; A28's red (demons run 49192992574 at c9c4a63, amd64, job 151332440665; control `--- PASS: TestA28 (197.33s)`) — omi_test.go:67: audio live: failed to WebSocket dial: expected handshake response status code 101 but got 401; `--- FAIL: TestA28 (237.34s)`: the Omi's socket with v0.1.3's token is refused and the scenario stops there, before its assertions print
   status: killed
 - D37: the door's listener is opened (FunnelDoor, tsnet's ListenFunnel) under the lock the setup card, a close and a node change take, so a ListenFunnel waiting on the node's Up (tsnet.go:1624, no deadline) holds every setup card and the door's close
   kill_test: tests/api/funnel_test.go TestDoorListenerFollowsTheStore

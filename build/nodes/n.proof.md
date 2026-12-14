@@ -38,8 +38,8 @@ fixtures: the manifest itself; CI history of `first_red`
   status: killed
 - D2: a scenario's assertions also pass on an empty store
   kill_test: tests/acceptance TestNonVacuity/A08 (tests/demons/n.proof-D2.patch: A08 text_fetch_reaches_nothing without `st.woke &&`)
-  negative_check: pending (the red on record, demons run 45982484950, was A10's declined_sends_nothing, an assertion of a pulled part; the patch now targets A08 text_fetch_reaches_nothing and its red awaits a CI demons run)
-  status: open
+  negative_check: seen red (2026-12-14, demons run 49192992574 at c9c4a63, amd64, job 151332440363; control `--- PASS: TestNonVacuity/A08 (57.65s)`, A08/undriven text_fetch_reaches_nothing red there: the text opened a turn false; the web fixture was asked 0 times) — `--- FAIL: TestNonVacuity/A08 (57.29s)`, text_fetch_reaches_nothing no longer among the undriven reds; the red on record before it, demons run 45982484950, was A10's declined_sends_nothing, an assertion of a pulled part
+  status: killed
 - D3: a flaky scenario passes on retry
   kill_test: tests/acceptance/test_compare_runs.py (the gate's compare_runs.py)
   negative_check: seen red (2026-11-27) — test_compare_runs.py: a scenario that passed in one run of two came out 'pass' (exit 0)
@@ -430,8 +430,8 @@ fixtures: the manifest itself; CI history of `first_red`
   status: killed
 - D102: A28's v0.1.3 root is made by this commit's code (its migration, its fixtures), so an update that breaks a store v0.1.3 really made passes
   kill_test: tests/acceptance A28 root_made_by_v013 (tests/demons/n.proof-D102.patch: Setup installing the root with this commit's own artifact, Artifact(t), in place of v0.1.3's, and without `--browser-from none`, a flag this commit's install does not take, so the red is the assertion's and not a Setup fatal)
-  negative_check: pending (expected red: root_made_by_v013, the root's version reading the patch's build and not v0.1.3; rolled_back_to_v013, pulled_drafts_released_not_run, secrets_removed_after_listen and browser_removed_after_answer likely with it, since this commit's first start settles v0.1.3's state; demons.yml's row for the patch awaits its first CI run)
-  status: open
+  negative_check: seen red (2026-12-14, demons run 49192992574 at c9c4a63, amd64, job 151332440427; control `--- PASS: TestA28 (283.31s)`) — `--- FAIL: TestA28 (120.03s)`; root_made_by_v013: v0.1.3's artifact sum 4eccf272…43d7, published 4eccf272…43d7; it served version "demon" commit "c9c4a63071b26cb374e32450b230d24b22fe60ab"; with it rolled_back_to_v013, pulled_drafts_released_not_run (v0.1.3 listed drafts [] waiting), secrets_removed_after_listen and browser_removed_after_answer, since this commit's first start settles v0.1.3's state
+  status: killed
 - D103: A27 runs with the emulator's OS route to the box open, so an app that never joins the tailnet by itself passes
   kill_test: app/integration_test/tailnet_test.dart ("A27: the box over the app's own node, with no OS route; a message, its reply and a heard row", its first expectation: a plain Socket.connect to the box's tailnet ip:port throws a SocketException within joinWait, 60 s), run on the emulator by tests/seams/emulator.sh in the world tests/seams/tailnet.sh sets up
   negative_check: pending (the test has not run on an emulator)
@@ -458,8 +458,8 @@ fixtures: the manifest itself; CI history of `first_red`
   status: open
 - D109: A28's Omi check holds without a talk row landed after the update (only the update's success), so an update whose server does not land the audio of a device v0.1.3 paired passes
   kill_test: tests/acceptance TestNonVacuity/A28 (A28 omi_lands_after_update run undriven: Setup, then Assert; tests/demons/n.proof-D109.patch: omi_lands_after_update reading the update's success without st.talkRows > 0)
-  negative_check: pending (expected: scenarios.go:64: A28: [omi_lands_after_update] hold on an empty store; demons.yml's row for the patch awaits its first CI run, and its control run, TestNonVacuity/A28 without the patch, has not run in CI)
-  status: open
+  negative_check: seen red (2026-12-14, demons run 49192992574 at c9c4a63, amd64, job 151332440553; control `--- PASS: TestNonVacuity/A28 (55.35s)`, A28/undriven omi_lands_after_update red there: talk rows landed with v0.1.3's device token after the update: 0) — `--- FAIL: TestNonVacuity/A28 (49.71s)`, omi_lands_after_update not among the undriven reds (the eleven others are)
+  status: killed
 
 ## clauses
 - [BINDING] origin: derived — synthetic speech fixtures are generated with espeak-ng at test time (two distinct voices); the sherpa-onnx 2.0.3 pip wheel's Piper voices failed with no espeak frontend (ledger: L0005) (kill_test: tests/fixtures/speech/speech_test.go TestSpeechFixtureDeterministic)

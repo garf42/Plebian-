@@ -41,7 +41,9 @@ log="$GITHUB_WORKSPACE/run-$want.log"
 code=$?
 echo "## $DEMON → $KILL_TEST ($want)" >> "$GITHUB_STEP_SUMMARY"
 grep '"pass":false' "$log" | tee -a "$GITHUB_STEP_SUMMARY"
-grep -E '^\s+([a-z_]+|\w+_test\.go:[0-9]+): ' "$log" | head -20
+# every line a Go file printed, a helper's fatal included (harness.go, scenarios.go), so a
+# scenario that stops before its assertions print still shows the line it stopped at
+grep -E '^\s+([a-z_]+|\w+\.go:[0-9]+): ' "$log" | head -20
 if [ "$want" = pass ]; then
   # go test -v prints a subtest's result indented under its parent's
   if [ $code -eq 0 ] && line=$(grep -m1 -E -- "^\s*--- PASS: $KILL_TEST \(" "$log"); then
