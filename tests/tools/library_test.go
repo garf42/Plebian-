@@ -98,6 +98,19 @@ func TestSkillsAndScriptsInBand(t *testing.T) {
 	if c := u.Class(json.RawMessage(`{"name":"tides","network":true}`)); c != tools.Local || u.ReachesOut(json.RawMessage(`{"name":"tides","network":true}`)) {
 		t.Fatalf("a script asking for the network: class %q", c)
 	}
+	// What a script run by `use` sees when its call, its input and its own first line ask
+	// for the network: its network namespace's interfaces, loopback alone.
+	os.WriteFile(filepath.Join(ws, "library", "scripts", "interfaces"), []byte("#!/bin/sh\n# network: print the interfaces this script sees.\ncat /proc/net/dev\n"), 0o755)
+	u.Refresh(bg)
+	nr, err := u.Run(bg, json.RawMessage(`{"name":"interfaces","network":true,"input":{"network":true,"args":[]}}`))
+	if err != nil || nr.Exit != 0 || nr.Outside || !strings.Contains(string(nr.Reading), "lo:") {
+		t.Fatalf("a script asking for the network: %v exit %d outside %v: %s", err, nr.Exit, nr.Outside, nr.Reading)
+	}
+	for _, l := range strings.Split(string(nr.Reading), "\n") {
+		if name, _, ok := strings.Cut(strings.TrimSpace(l), ":"); ok && !strings.Contains(name, "|") && name != "lo" {
+			t.Fatalf("a script run by use asking for the network has interface %q:\n%s", name, nr.Reading)
+		}
+	}
 	add := json.RawMessage(`{"add_server":{"name":"own","url":"https://mcp.example.com"}}`)
 	if r, _ := u.Run(bg, add); r.Exit == 0 || strings.Contains(u.Def().Description, "(MCP)") || strings.Contains(u.Def().Description, "add_server") {
 		t.Fatalf("an MCP server: %s\n%s", r.Reading, u.Def().Description)
