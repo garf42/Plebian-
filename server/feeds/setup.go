@@ -32,7 +32,7 @@ func (s *Setup) Handle(w http.ResponseWriter, r *http.Request) bool {
 	switch r.PathValue("card") {
 	case "texts":
 		// The Google session's cookies, from a sign-in in a browser elsewhere (G304); none
-		// given asks for a re-pair from the saved ones.
+		// given (the app's field sent empty) asks for a re-pair from the saved ones.
 		var x struct {
 			Cookies json.RawMessage `json:"cookies"`
 		}
@@ -41,7 +41,7 @@ func (s *Setup) Handle(w http.ResponseWriter, r *http.Request) bool {
 			return true
 		}
 		var cookies map[string]string
-		if given := len(x.Cookies) > 0 && string(x.Cookies) != "null"; given {
+		if given := len(x.Cookies) > 0 && string(x.Cookies) != "null" && string(x.Cookies) != `""`; given {
 			cookies = CookieMap(x.Cookies)
 			// The ones mautrix-gmessages' Google login requires, named when missing: without
 			// them the sign-in fails at Google with no word of which was left out.

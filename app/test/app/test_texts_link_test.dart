@@ -1,5 +1,6 @@
-// PL-07: Texts connects by pasted cookies alone (G015): they post as typed, and the
-// feeds row shows the card's status, the emoji to tap on the phone included.
+// PL-07: Texts connects by pasted cookies alone (G015): they post as typed, the row sent
+// empty asks for the link again, and the feeds row shows the card's status, the emoji to
+// tap on the phone included.
 import 'package:flutter_test/flutter_test.dart';
 import 'package:plebian/strings.dart';
 import 'package:plebian/ui/kit.dart';
@@ -25,6 +26,12 @@ void main() {
     (t.widget(save) as Act).onTap();
     await t.pumpAndSettle();
     expect(api.sent('/v1/setup/texts').single.body, {'cookies': 'SID=a; HSID=b'});
+    // Sent with its field empty, the row asks for the link again from the saved cookies:
+    // the body the server's TestTextsRepairAgain is sent.
+    field.controller!.text = '';
+    (t.widget(save) as Act).onTap();
+    await t.pumpAndSettle();
+    expect(api.sent('/v1/setup/texts').last.body, {'cookies': ''});
   });
 
   testWidgets("the texts row shows the card's status, its emoji included", (t) async {

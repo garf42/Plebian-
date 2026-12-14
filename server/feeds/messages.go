@@ -221,7 +221,7 @@ var (
 // the pairing kept, as mautrix-gmessages does (handlegmessages.go invalidateSession).
 var (
 	errUnpaired     = errors.New("the pairing ended")
-	errCookiesEnded = errors.New("the cookies ended")
+	errCookiesEnded = errors.New("cookies ended")
 	errNoCookies    = errors.New("no saved cookies")
 	// errReplaced ends a stream or an automatic re-pair that a newer pairing took over.
 	errReplaced = errors.New("a newer pairing took over")

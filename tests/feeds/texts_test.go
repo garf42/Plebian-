@@ -730,7 +730,7 @@ func TestTextsRepairAgain(t *testing.T) {
 	g.landOne(t, "a")
 	g.control(t, "/control/sign_out", nil, nil)
 	g.refusedOnce(t, 2)
-	code, body := g.postSetup(t, `{}`)
+	code, body := g.postSetup(t, `{"cookies":""}`) // the app's Texts row sent with its field empty
 	var r struct{ Emoji string }
 	if json.Unmarshal([]byte(body), &r); code != 200 || r.Emoji == "" {
 		t.Fatalf("the owner's re-pair: %d %q", code, body)
@@ -932,6 +932,12 @@ func TestTextsSetupNamesMissingCookies(t *testing.T) {
 	b, _ = json.Marshal(map[string]any{"cookies": cookies})
 	if code, body := g.postSetup(t, string(b)); code != http.StatusBadRequest || body != g.feed.Status(ctx) {
 		t.Fatalf("refused cookies: %d %q; the card reads %q", code, body, g.feed.Status(ctx))
+	}
+	// So is a re-pair the owner asks for over saved cookies Google has since ended.
+	g.pair(t)
+	g.control(t, "/control/cookies_end", nil, nil)
+	if code, body := g.postSetup(t, `{}`); code != http.StatusBadRequest || body != "cookies ended" || body != g.feed.Status(ctx) {
+		t.Fatalf("a re-pair over ended cookies: %d %q; the card reads %q", code, body, g.feed.Status(ctx))
 	}
 }
 
