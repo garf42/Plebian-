@@ -1,0 +1,13 @@
+diff --git a/tests/kit/kit.go b/tests/kit/kit.go
+index d4bb085..3a15a12 100644
+--- a/tests/kit/kit.go
++++ b/tests/kit/kit.go
+@@ -277,7 +277,7 @@ func (c *Clock) Waiting() int { c.mu.Lock(); defer c.mu.Unlock(); return len(c.w
+ func ZoneChanges(loc *time.Location, y int) []time.Time {
+ 	var out []time.Time
+ 	for d := time.Date(y, 1, 1, 12, 0, 0, 0, loc); d.Year() == y; d = d.AddDate(0, 0, 1) {
+-		_, before := d.AddDate(0, 0, -1).Zone()
++		_, before := time.Date(y, d.Month(), d.Day(), 0, 0, 0, 0, loc).Zone() // DEMON n.proof D115: the offset as the date begins, which a change at midnight has already moved
+ 		if _, at := d.Zone(); at != before {
+ 			out = append(out, d)
+ 		}

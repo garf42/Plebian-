@@ -289,6 +289,7 @@ fixtures: the seam drivers (app/test/seams) on the host and Flutter integration 
 - G009 — Android developer verification registration
 - G223 — the phone's three plugins are met by no test on a device
 - G279 — no battery level is drawn while the Omi charges: the dock's level is the firmware's held one
+- G351 — the day ribbon is placed on the phone, in the phone's zone and over a fixed 24 hours
 - G280 — a low level sent while the Omi charges raises no notification, where Omi's app would
 - G281 — the charging status is null with no link up
 - G067 — the cycling stage's cost on a phone is unmeasured: it redraws the light and the shadow pass every frame it is on screen

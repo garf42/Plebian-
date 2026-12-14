@@ -16,12 +16,13 @@ name: demons
 # n.proof D31 by probes.yml's in-use job (MinIO).
 # It runs on a push that changes a patch, this file, or anything a kill test is or reads
 # beside the product: all of tests/ (the scenarios, their manifest, scripts and first reds,
-# the kit, the fixtures, each directory a row names) and firmware/, whose build.sh is the
-# firmware job's kill test (tests/demons TestKillTestChangeRunsTheDemons).
+# the kit, the fixtures, each directory a row names), firmware/, whose build.sh is the
+# firmware job's kill test, and go.mod, go.sum, LICENSE and NOTICE.md, which every kill test is
+# built from or lays into its artifact (tests/demons TestKillTestChangeRunsTheDemons).
 
 on:
   push:
-    paths: ['tests/**', 'firmware/**', '.github/workflows/demons.yml']
+    paths: ['tests/**', 'firmware/**', 'go.mod', 'go.sum', 'LICENSE', 'NOTICE.md', '.github/workflows/demons.yml']
   workflow_dispatch:
 
 permissions:
@@ -73,8 +74,13 @@ jobs:
           - {demon: n.loop-D136, scenario: TestCutPassingMidTickKeepsTheWindow, dir: tests/loop}
           - {demon: n.loop-D137, scenario: TestNextLookIsThePagesEndAcrossAZoneChange, dir: tests/loop}
           - {demon: n.loop-D138, scenario: TestWindowKeepsItsHourAcrossAZoneChange, dir: tests/loop}
+          - {demon: n.loop-D139, scenario: TestNextLookIsThePagesEndAcrossAZoneChange, dir: tests/loop}
+          - {demon: n.loop-D140, scenario: TestWindowKeepsItsHourAcrossAZoneChange, dir: tests/loop}
+          - {demon: n.loop-D141, scenario: TestNextLookIsThePagesEndAcrossAZoneChange, dir: tests/loop}
           - {demon: n.api-D39, scenario: TestDayOfIsThePageThatHoldsTheMoment, dir: tests/api}
           - {demon: n.api-D40, scenario: TestSearchHitNamesItsPage, dir: tests/api}
+          - {demon: n.api-D41, scenario: TestDayOfIsThePageThatHoldsTheMoment, dir: tests/api}
+          - {demon: n.proof-D115, scenario: TestWindowKeepsItsHourAcrossAZoneChange, dir: tests/loop}
           - {demon: n.underlay-D20, scenario: TestDecoyLineFromClosedLoops, dir: tests/underlay}
           - {demon: n.ops-D60, scenario: TestA01}
           - {demon: n.proof-D41, scenario: TestA17}

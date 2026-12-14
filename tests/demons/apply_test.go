@@ -119,7 +119,8 @@ func TestEveryDemonApplies(t *testing.T) {
 // A push that changes a kill test runs the demons under it. Every kill test, and what it
 // reads beside the product (the kit, the fixtures, the scenarios' manifest, scripts and first
 // reds), is under tests/, and the firmware job's is firmware/build.sh: demons.yml's push
-// paths name tests/ and firmware/ whole, beside the workflow, exclude nothing, and every
+// paths name tests/ and firmware/ whole, beside the workflow and the four files at the root a
+// kill test is built from or lays into its artifact, exclude nothing, and every
 // directory a matrix row names is under tests/ (n.proof D113). A change to the product alone
 // runs none: its patches must still apply (TestEveryDemonApplies).
 func TestKillTestChangeRunsTheDemons(t *testing.T) {
@@ -139,7 +140,9 @@ func TestKillTestChangeRunsTheDemons(t *testing.T) {
 		}
 		paths[p] = true
 	}
-	for _, p := range []string{"tests/**", "firmware/**", ".github/workflows/demons.yml"} {
+	// go.mod and go.sum are what every kill test is built from; kill.sh lays LICENSE and
+	// NOTICE.md into the artifact a scenario installs.
+	for _, p := range []string{"tests/**", "firmware/**", "go.mod", "go.sum", "LICENSE", "NOTICE.md", ".github/workflows/demons.yml"} {
 		if !paths[p] {
 			t.Errorf("a push changing a kill test under %s does not run the demons workflow: its push paths are %s", p, m[1])
 		}

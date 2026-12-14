@@ -41,7 +41,7 @@ func DayOf(t time.Time, loc *time.Location) string {
 
 // DayRange is a page's [start, end) in UTC.
 func DayRange(date string, loc *time.Location) (time.Time, time.Time, error) {
-	d, err := time.ParseInLocation("2006-01-02", date, loc)
+	d, err := core.PageDate(date)
 	if err != nil {
 		return time.Time{}, time.Time{}, err
 	}

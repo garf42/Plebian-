@@ -1,9 +1,13 @@
+diff --git a/server/core/day.go b/server/core/day.go
+index fd433ab..99d9ba9 100644
 --- a/server/core/day.go
 +++ b/server/core/day.go
-@@ -25,5 +25,5 @@ func PageDay(t time.Time, loc *time.Location) (string, time.Duration) {
- // moment PageDay named.
- func PageStart(day string, loc *time.Location) time.Time {
- 	d, _ := time.ParseInLocation("2006-01-02", day, loc)
--	return CutOn(d.Year(), d.Month(), d.Day(), loc)
-+	return d.Add(PageCut) // DEMON n.loop D137: four fixed hours after the date's midnight, whatever the zone did that night
+@@ -12,7 +12,7 @@ func PageDate(day string) (time.Time, error) { return time.Parse("2006-01-02", d
+ // At is the moment a calendar date's page reads since on the owner's clock: since after
+ // that date's 04:00, as the clock shows it, whatever the zone's offset did that night.
+ func At(y int, m time.Month, d int, since time.Duration, loc *time.Location) time.Time {
+-	return time.Date(y, m, d, int(PageCut/time.Hour), 0, int(since/time.Second), int(since%time.Second), loc)
++	return time.Date(y, m, d, 0, 0, 0, 0, loc).Add(PageCut + since) // DEMON n.loop D137: the cut as the date's local midnight plus four fixed hours
  }
+ 
+ // CutOn is the page cut of a calendar date: that date's 04:00 on the owner's clock.

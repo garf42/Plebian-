@@ -1,0 +1,14 @@
+diff --git a/server/core/day.go b/server/core/day.go
+index fd433ab..8506505 100644
+--- a/server/core/day.go
++++ b/server/core/day.go
+@@ -29,7 +29,8 @@ func PageDay(t time.Time, loc *time.Location) (string, time.Duration) {
+ 	if since < 0 {
+ 		d, since = d-1, since+24*time.Hour
+ 	}
+-	return time.Date(y, m, d, 0, 0, 0, 0, time.UTC).Format("2006-01-02"), since
++	day := time.Date(y, m, d, 0, 0, 0, 0, time.UTC).Format("2006-01-02")
++	return day, lt.Sub(PageStart(day, loc)) // DEMON n.loop D140: a habit's hour kept as the time run since the cut
+ }
+ 
+ // PageAt is the moment a page's clock reads since: PageDay's inverse, but for a clock time

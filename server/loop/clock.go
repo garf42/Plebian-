@@ -205,7 +205,7 @@ func windows(rs []clockRun, now time.Time, loc *time.Location, kind windowKind, 
 					}
 				}
 			}
-			w = todayStart.Add(c.off)
+			w = core.PageAt(today, c.off, loc)
 			if kind == byWeekday && todayStart.Weekday() != cStart.Weekday() {
 				w = time.Time{} // no window of this one today
 			}
@@ -216,10 +216,10 @@ func windows(rs []clockRun, now time.Time, loc *time.Location, kind windowKind, 
 			// time.Date normalizes it; a 29th–31st habit in a short month opens a day or
 			// three late until the clock knows a month's end.
 			centre := func(y int, m time.Month) time.Time {
-				return core.CutOn(y, m, cStart.Day(), loc).Add(c.off)
+				return core.At(y, m, cStart.Day(), c.off, loc)
 			}
 			periods = map[string]bool{}
-			for m := time.Date(first.Year(), first.Month(), 1, 0, 0, 0, 0, loc); ; m = m.AddDate(0, 1, 0) {
+			for m := time.Date(first.Year(), first.Month(), 1, 0, 0, 0, 0, time.UTC); ; m = m.AddDate(0, 1, 0) {
 				ce := centre(m.Year(), m.Month())
 				if !ce.Before(todayStart) {
 					break
@@ -231,7 +231,7 @@ func windows(rs []clockRun, now time.Time, loc *time.Location, kind windowKind, 
 			cur := centre(todayStart.Year(), todayStart.Month())
 			for _, r := range rs {
 				for _, dm := range []int{-1, 0, 1} {
-					m := time.Date(r.t.In(loc).Year(), r.t.In(loc).Month()+time.Month(dm), 1, 0, 0, 0, 0, loc)
+					m := time.Date(r.t.In(loc).Year(), r.t.In(loc).Month()+time.Month(dm), 1, 0, 0, 0, 0, time.UTC)
 					ce := centre(m.Year(), m.Month())
 					if diff := r.t.Sub(ce); diff <= width && diff >= -width {
 						if ce.Equal(cur) {

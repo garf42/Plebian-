@@ -812,7 +812,7 @@ func replayPages(s *store.Store, since string) error {
 	if d := newestDay(ctx, s); d != "" {
 		end = d
 	}
-	d, err := time.ParseInLocation("2006-01-02", since, loc)
+	d, err := core.PageDate(since)
 	if err != nil {
 		return err
 	}
