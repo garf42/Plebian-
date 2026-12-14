@@ -223,8 +223,14 @@ func (t bearer) RoundTrip(r *http.Request) (*http.Response, error) {
 // claude connects the SDK's own client to the door with token, in Claude's place.
 func claude(t *testing.T, u, token string, opts *mcp.ClientOptions) *mcp.ClientSession {
 	t.Helper()
+	return claudeVia(t, u, token, opts, http.DefaultTransport)
+}
+
+// claudeVia is claude over the transport rt (a TLS client's, for a door served over TLS).
+func claudeVia(t *testing.T, u, token string, opts *mcp.ClientOptions, rt http.RoundTripper) *mcp.ClientSession {
+	t.Helper()
 	c := mcp.NewClient(&mcp.Implementation{Name: "fixture-claude", Version: "1"}, opts)
-	tr := &mcp.StreamableClientTransport{Endpoint: u, HTTPClient: &http.Client{Transport: bearer{token, http.DefaultTransport}}, MaxRetries: -1}
+	tr := &mcp.StreamableClientTransport{Endpoint: u, HTTPClient: &http.Client{Transport: bearer{token, rt}}, MaxRetries: -1}
 	cs, err := c.Connect(context.Background(), tr, nil)
 	if err != nil {
 		t.Fatalf("connect: %v", err)

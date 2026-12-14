@@ -3,7 +3,6 @@ package door_test
 import (
 	"context"
 	"fmt"
-	"net/http/httptest"
 	"net/url"
 	"strings"
 	"sync"
@@ -96,11 +95,10 @@ func TestProgressOnlyItsOwnSteps(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	srv := httptest.NewServer(d)
-	t.Cleanup(srv.Close)
+	srv := serve(t, d, within)
 	var mu sync.Mutex
 	var got []string
-	cs := claude(t, srv.URL+door.Path, tok, &mcp.ClientOptions{ProgressNotificationHandler: func(_ context.Context, r *mcp.ProgressNotificationClientRequest) {
+	cs := claude(t, srv+door.Path, tok, &mcp.ClientOptions{ProgressNotificationHandler: func(_ context.Context, r *mcp.ProgressNotificationClientRequest) {
 		mu.Lock()
 		got = append(got, r.Params.Message)
 		mu.Unlock()
