@@ -184,6 +184,30 @@ func Install(o InstallOptions) (err error) {
 			err = fmt.Errorf("%w\nrolling back: %v", err, e)
 		}
 	}()
+	// Over an installed root, what the install replaces is kept first: the program and its
+	// libraries, the settings, the two unit files and the firmware package. Until the new
+	// server answers as this program nothing else of the root changes (the store, the secrets,
+	// the browser directory: the server settles them only once run/previous is gone, Settle),
+	// so any failure until then puts the kept files back and starts the program they hold,
+	// through the deploy's own keep and start check (G306). The program kept is the one the
+	// running server names: nothing in the root, which the server's account may replace, is
+	// run as root.
+	paths := append(append([]string(nil), program...), "config.json", serverUnit, runnerUnit, "firmware")
+	var was string
+	held := false // while held, a failure puts back what keep kept
+	if !fresh {
+		was, _ = answers(r, 60*time.Second)
+		var kerr error
+		if was, kerr = keep(r, was, paths...); kerr != nil {
+			return fmt.Errorf("keeping the program this update replaces: %w", kerr)
+		}
+		held = true
+		defer func() {
+			if err != nil && held {
+				err = fmt.Errorf("%w\n%s", err, putBack(r, was, paths))
+			}
+		}()
+	}
 	// The server joins the tools group so it can reach the runner's socket; the tools
 	// user joins no group of the server's, so the store and secrets stay out of its reach.
 	if err := ensureUser(ToolsUser, r.ToolsHome()); err != nil {
@@ -231,31 +255,18 @@ func Install(o InstallOptions) (err error) {
 		return err
 	}
 	exe, _ = filepath.EvalSymlinks(exe)
-	if exe != r.Bin() {
+	// A release (plebian/bin: the program, the sandbox's bubblewrap, the backup tool;
+	// plebian/lib: the speech libraries) is laid as a deploy lays it (swapIn); a program
+	// built on its own is copied alone.
+	if rel := filepath.Dir(filepath.Dir(exe)); filepath.Base(rel) == "plebian" && filepath.Base(filepath.Dir(exe)) == "bin" {
+		if rel != string(r) {
+			if err := swapIn(rel, string(r), false, program...); err != nil {
+				return err
+			}
+		}
+	} else if exe != r.Bin() {
 		if err := copyFile(exe, r.Bin(), 0o755); err != nil {
 			return err
-		}
-	}
-	// The sandbox's bubblewrap ships beside the program in the release.
-	// Programs shipped beside it in the release: the sandbox and the backup tool.
-	for _, name := range []string{"bwrap", "restic"} {
-		if src := filepath.Join(filepath.Dir(exe), name); src != r.P("bin", name) {
-			if _, err := os.Stat(src); err == nil {
-				if err := copyFile(src, r.P("bin", name), 0o755); err != nil {
-					return err
-				}
-			}
-		}
-	}
-	// Shared libraries shipped beside the program in the release (speech).
-	if libs, _ := filepath.Glob(filepath.Join(filepath.Dir(filepath.Dir(exe)), "lib", "*")); len(libs) > 0 {
-		for _, l := range libs {
-			dst := r.P("lib", filepath.Base(l))
-			if l != dst {
-				if err := copyFile(l, dst, 0o644); err != nil {
-					return err
-				}
-			}
 		}
 	}
 	// The Omi firmware package, when CI built one for this release; the app offers it on
@@ -290,11 +301,11 @@ func Install(o InstallOptions) (err error) {
 	if err := writeFile(r.Config(), cb, 0o644, 0, 0); err != nil {
 		return err
 	}
-	if err := writeFile(filepath.Join(r.ServerHome(), ".config/systemd/user/plebian.service"),
+	if err := writeFile(r.P(serverUnit),
 		[]byte(unit("Plebian server", r.Bin()+" serve", r, true)), 0o644, suid, sgid); err != nil {
 		return err
 	}
-	if err := writeFile(filepath.Join(r.ToolsHome(), ".config/systemd/user/plebian-runner.service"),
+	if err := writeFile(r.P(runnerUnit),
 		[]byte(unit("Plebian tools runner", r.Bin()+" runner", r, false)), 0o644, tuid, tgid); err != nil {
 		return err
 	}
@@ -352,6 +363,14 @@ func Install(o InstallOptions) (err error) {
 	if !started(r, o.Commit, 60*time.Second) {
 		return errors.New("the server did not start as this program; see: journalctl --user-unit plebian.service (as " + ServerUser + ")")
 	}
+	// The new program answers as itself: the update holds from here, nothing after it puts the
+	// kept files back, and with them gone the new server settles what v0.1.3 left (Settle).
+	if held {
+		held = false
+		if err := os.RemoveAll(r.previous()); err != nil {
+			return err
+		}
+	}
 	// A v0.1.3 root's browser and its staging directory go once the new server answers: the
 	// profile holds Google cookies (G306). The packages Playwright installed stay.
 	for _, d := range []string{"browser", ".browser-stage"} {
@@ -360,6 +379,36 @@ func Install(o InstallOptions) (err error) {
 		}
 	}
 	return nil
+}
+
+// serverUnit and runnerUnit are the two user services' unit files, under the root.
+const (
+	serverUnit = "home/server/.config/systemd/user/plebian.service"
+	runnerUnit = "home/tools/.config/systemd/user/plebian-runner.service"
+)
+
+// putBack is a failed update's way back: what keep kept goes back in the root exactly
+// (restore), run/previous goes once it has, and both services restart on it, as a failed
+// deploy's start is undone (DeployHelper); it says whether the program the update replaced
+// (commit was) answers again.
+func putBack(r Root, was string, paths []string) string {
+	if err := restore(r, paths); err != nil {
+		return "the program this update replaced could not be put back: " + err.Error()
+	}
+	os.RemoveAll(r.previous())
+	os.Remove(r.APIFile())
+	for _, s := range []struct{ user, unit string }{{ToolsUser, "plebian-runner.service"}, {ServerUser, "plebian.service"}} {
+		userCtl(s.user, "daemon-reload")
+		// A program that keeps failing hits systemd's start limit; clear it first.
+		userCtl(s.user, "reset-failed", s.unit)
+		if err := userCtl(s.user, "restart", s.unit); err != nil {
+			return "the program this update replaced is back but did not restart: " + err.Error()
+		}
+	}
+	if !started(r, was, 60*time.Second) {
+		return "the program this update replaced is back but does not answer; see: journalctl --user-unit plebian.service (as " + ServerUser + ")"
+	}
+	return "the program this update replaced is back and serving (" + was + ")"
 }
 
 // accountRoot is the root a Plebian account lives in, read from its home (<root>/home/server

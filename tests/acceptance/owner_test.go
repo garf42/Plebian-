@@ -27,7 +27,7 @@ const ownerZone = Zone
 
 // userCtl runs systemctl --user for an account against its own manager, as the skill's
 // checks do: through the manager's socket, so a box without a user D-Bus answers too.
-func userCtl(t *testing.T, account string, args ...string) string {
+func userCtl(t testing.TB, account string, args ...string) string {
 	u, err := user.Lookup(account)
 	if err != nil {
 		t.Fatalf("account %s: %v", account, err)
