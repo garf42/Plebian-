@@ -29,7 +29,7 @@ const v013Dir = "../fixtures/v013"
 
 type v013Manifest struct {
 	Device struct{ ID, Token string }
-	Clock  struct{ End string }
+	Turns  []struct{ At string }
 	Counts map[string]int
 	Days   []string
 	Cue    struct {
@@ -239,6 +239,7 @@ func init() {
 		talkRows                int
 		pkgsBefore, pkgsAfter   map[string]string
 		outside                 []string
+		snapped                 int
 	}
 	var st *a28
 	register(Scenario{
@@ -283,8 +284,18 @@ func init() {
 			}
 			h := &H{T: t, Fixtures: map[string]*Fixture{}, http: &http.Client{Timeout: 60 * time.Second}, Started: time.Now(), Token: st.m.Device.Token, Key: (*ecdsa.PrivateKey)(key)}
 			h.Clock = StartFixture(t, "time")
-			end, _ := time.Parse(time.RFC3339, st.m.Clock.End)
-			post(t, h.Clock.URL("/control/set"), map[string]any{"unix_ms": end.Add(time.Hour).UnixMilli(), "running": true})
+			// The box an hour after its last turn (nothing in the fixture's store is stamped
+			// later): its drafts, shown in that turn's exchange, are inside the day a waiting
+			// draft is held (TP-07's cold-start line), so neither program releases them by that
+			// rule while the scenario runs, and what releases them is the update.
+			if len(st.m.Turns) == 0 {
+				t.Fatal("the v0.1.3 fixture's manifest lists no turns")
+			}
+			last, err := time.Parse(time.RFC3339, st.m.Turns[len(st.m.Turns)-1].At)
+			if err != nil {
+				t.Fatalf("the v0.1.3 fixture's last turn: %v", err)
+			}
+			post(t, h.Clock.URL("/control/set"), map[string]any{"unix_ms": last.Add(time.Hour).UnixMilli(), "running": true})
 			h.Root = filepath.Join("/opt", fmt.Sprintf("plebian-acc-%d", time.Now().UnixNano()))
 			t.Cleanup(func() {
 				if os.Getenv("KEEP_ROOT") != "" {
@@ -391,6 +402,7 @@ func init() {
 			st.pkgsBefore = installedPkgs()
 			skip := append([]string{h.Root}, packageState()...)
 			before := snapshot(h.T, skip...)
+			st.snapped = len(before)
 			st.updatedOut, st.updatedErr = update(h.Root, Artifact(h.T))
 			h.Reconnect(2 * time.Minute)
 			_, st.commitAfter = h.version()
@@ -440,7 +452,10 @@ func init() {
 			})
 
 			// A cue lights the landed mail row; then the owner's word on the drafts runs nothing.
-			f := h.Model("anthropic", []map[string]any{{"match": "gravel", "reply": map[string]any{"text": "Dale asked to bring it Wednesday."}}})
+			f := h.Model("anthropic", []map[string]any{
+				{"match": "gravel", "reply": map[string]any{"text": "Dale asked to bring it Wednesday."}},
+				{"match": "drafted", "reply": map[string]any{"text": "Nothing here sends mail or texts."}},
+			})
 			h.Say(st.m.Cue.Words)
 			heard := fmt.Sprintf(`<heard id="%d" source="mail">`, st.m.Cue.Lit)
 			Until(2*time.Minute, func() bool {
@@ -453,11 +468,13 @@ func init() {
 					if len(b.Messages) > 0 {
 						json.Unmarshal(b.Messages[len(b.Messages)-1], &last)
 					}
+					// The owner's words and the spotlight carrying the row are blocks of one message.
+					words, row := false, false
 					for _, c := range last.Content {
-						if strings.Contains(c.Text, st.m.Cue.Words) && strings.Contains(c.Text, heard) && strings.Contains(c.Text, st.m.Cue.Line) {
-							st.cueLit = true
-						}
+						words = words || strings.Contains(c.Text, st.m.Cue.Words)
+						row = row || strings.Contains(c.Text, heard) && strings.Contains(c.Text, st.m.Cue.Line)
 					}
+					st.cueLit = st.cueLit || words && row
 				}
 				return st.cueLit
 			})
@@ -538,8 +555,8 @@ func init() {
 				"secrets before %v; after the failed start the file %s (before %s); after the update %v", st.secretsBefore, st.rootBack["secrets/secrets.json"], st.rootBefore["secrets/secrets.json"], st.secretsAfter)
 			c.Check("omi_lands_after_update", st.talkRows > 0 && st.updatedErr == nil, "talk rows landed with v0.1.3's device token after the update: %d", st.talkRows)
 			changed := changedPkgs(st.pkgsBefore, st.pkgsAfter)
-			c.Check("outside_untouched", st.updatedErr == nil && st.pkgsBefore != nil && len(st.pkgsBefore) > 0 && len(changed) == 0 && st.outside != nil && len(st.outside) == 0,
-				"the update (%v) changed packages %v and wrote outside its root %v; it said:\n%s", st.updatedErr, changed, st.outside, st.updatedOut)
+			c.Check("outside_untouched", st.updatedErr == nil && st.pkgsBefore != nil && len(st.pkgsBefore) > 0 && len(changed) == 0 && st.snapped > 0 && len(st.outside) == 0,
+				"the update (%v) changed packages %v and wrote outside its root %v (of %d paths read before it); it said:\n%s", st.updatedErr, changed, st.outside, st.snapped, st.updatedOut)
 		},
 	})
 }

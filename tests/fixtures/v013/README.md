@@ -62,7 +62,8 @@
 
 ## Laying it under a root
 
-- Extract `state.tar.gz` into an empty root, lay `bin/plebian`, then rewrite `config.json`'s `clock_source` to a live time fixture set at or after 2026-12-04T16:00Z.
+- Extract `state.tar.gz` into an empty root, lay `bin/plebian`, then rewrite `config.json`'s `clock_source` to a live time fixture set at or after the last turn (`manifest.turns`' last `at`, 2026-12-03T15:02Z; no row of the store is stamped later, the keep order's due date apart).
+- The three drafts were shown in the last turn's exchange. v0.1.3 holds a waiting draft for a day until its pool has fitted a line (TP-07), so on a clock past 2026-12-04T15:02Z v0.1.3 itself releases them at the first turn it takes; a scenario that needs them waiting under v0.1.3 sets its clock inside that day.
 - `texts_source`, the mail and calendar secrets, the feeds cursors, the mail rows' external ids and the model routes name loopback ports of the generator's fixtures. Those ports are gone now: the feeds fail to connect as a box whose links are down does, and a turn needs the model re-pointed (`/v1/setup/model`).
 - The device signs admin bodies with `device_key.pem`: `X-Plebian-Signature` is the base64 ECDSA ASN.1 signature over sha256(body), and the body carries `nonce` and `at`.
 
