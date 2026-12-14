@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"slices"
 
 	"plebian/server/store"
 )
@@ -154,7 +155,9 @@ func (l *Loop) exchangeOf(ctx context.Context, row int64) (Exchange, bool, error
 // exchange did not end done: the failed step the exchange emitted, or, for a failure that
 // emitted none (no model configured, a store error), that failure emitted here as the
 // model's failed step, so what a waiter is told is always a step the app shows. A stop
-// (ctx done) emits nothing: the exchange is cut, not failed.
+// (ctx done) emits nothing: the exchange is cut, not failed. Messages open in arrival
+// order, so one queued behind rows a failure left untaken is not asked until they are:
+// its waiter is told of that failure too, and its row stays queued with theirs.
 func (l *Loop) ended(ctx context.Context, rows []int64, err error, failed *Failure) {
 	if len(rows) == 0 {
 		return
@@ -173,10 +176,14 @@ func (l *Loop) ended(ctx context.Context, rows []int64, err error, failed *Failu
 			l.Log.Printf("owner message %d: its exchange's end not kept: %v", id, e)
 		}
 	}
+	held := failed != nil && l.queued(ctx, rows)
 	l.endMu.Lock()
 	defer l.endMu.Unlock()
-	for _, id := range rows {
-		for _, ch := range l.waiters[id] {
+	for id, chs := range l.waiters {
+		if !held && !slices.Contains(rows, id) {
+			continue
+		}
+		for _, ch := range chs {
 			ch <- failed
 		}
 		delete(l.waiters, id)

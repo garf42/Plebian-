@@ -221,7 +221,8 @@ func (l *Loop) Step(ctx context.Context) error {
 	return err
 }
 
-// step opens one exchange if an inbound is ready; it returns when to look again.
+// step opens one exchange if an inbound is ready; it returns when to look again (zero: at
+// the next wake).
 func (l *Loop) step(ctx context.Context) (time.Time, error) {
 	// Waiting readings go first, the oldest first: the provider needs each call's result
 	// in the very next request. After a restart a job's result that was already waiting
@@ -230,7 +231,7 @@ func (l *Loop) step(ctx context.Context) (time.Time, error) {
 		if err != nil {
 			return time.Time{}, err
 		}
-		return time.Time{}, l.exchange(ctx, in.opener, in.parts, nil)
+		return l.again(ctx, nil, l.exchange(ctx, in.opener, in.parts, nil))
 	}
 	msgs, err := l.pendingOwner(ctx)
 	if err != nil {
@@ -243,8 +244,8 @@ func (l *Loop) step(ctx context.Context) (time.Time, error) {
 	// phone batch still in its pause (nothing the loop is doing yet), and a phone batch whose
 	// pause has passed opens with only the messages that arrived before the oldest door
 	// message waiting; those after it open after it. Whatever still waits once an exchange
-	// is opened is looked at again at once, so a door message queued behind another waits
-	// no pause of the phone's.
+	// is opened is looked at again at once (again), so a door message queued behind another
+	// waits no pause of the phone's.
 	var phone []ownerMsg
 	var door *ownerMsg
 	var last time.Time
@@ -265,12 +266,9 @@ func (l *Loop) step(ctx context.Context) (time.Time, error) {
 		ready = last.Add(l.usualGap(ctx))
 	}
 	gathered := len(phone) > 0 && !l.Clock.Now().Before(ready)
-	var next time.Time
 	if door != nil && (!gathered || door.id < phone[0].id) {
-		if len(msgs) > 1 {
-			next = l.Clock.Now()
-		}
-		return next, l.exchange(ctx, core.ByOwner, []core.Part{door.part()}, []int64{door.id})
+		ids := []int64{door.id}
+		return l.again(ctx, ids, l.exchange(ctx, core.ByOwner, []core.Part{door.part()}, ids))
 	}
 	if gathered {
 		var parts []core.Part
@@ -282,10 +280,7 @@ func (l *Loop) step(ctx context.Context) (time.Time, error) {
 			parts = append(parts, m.part())
 			ids = append(ids, m.id)
 		}
-		if len(ids) < len(msgs) {
-			next = l.Clock.Now()
-		}
-		return next, l.exchange(ctx, core.ByOwner, parts, ids)
+		return l.again(ctx, ids, l.exchange(ctx, core.ByOwner, parts, ids))
 	}
 	if len(phone) > 0 {
 		return ready, nil
@@ -294,7 +289,32 @@ func (l *Loop) step(ctx context.Context) (time.Time, error) {
 	if err != nil || in == nil {
 		return time.Time{}, err
 	}
-	return time.Time{}, l.exchange(ctx, in.opener, in.parts, nil)
+	return l.again(ctx, nil, l.exchange(ctx, in.opener, in.parts, nil))
+}
+
+// again is when the loop looks again after an exchange it opened, which ended with err: at
+// once. A step opens one exchange and the wake holds one arrival, so whatever else queued
+// while the loop was busy (a second inbound, a message behind a door's) has no wake of its
+// own left and would wait for the next arrival. The one exception is an exchange that left
+// its owner messages queued (a failure before its first sheet): those are asked again at
+// the next wake, never in a circle with the model that just failed them.
+func (l *Loop) again(ctx context.Context, ownerIDs []int64, err error) (time.Time, error) {
+	if l.queued(ctx, ownerIDs) {
+		return time.Time{}, err
+	}
+	return l.Clock.Now(), err
+}
+
+// queued reports whether any of these owner message rows is still untaken.
+func (l *Loop) queued(ctx context.Context, rows []int64) bool {
+	for _, id := range rows {
+		var q bool
+		l.S.DB.QueryRowContext(context.WithoutCancel(ctx), `SELECT turn IS NULL FROM owner_messages WHERE id=?`, id).Scan(&q)
+		if q {
+			return true
+		}
+	}
+	return false
 }
 
 type ownerMsg struct {
