@@ -254,6 +254,10 @@ fixtures: the seam drivers (app/test/seams) on the host and Flutter integration 
   kill_test: app/test/app/screens_test.dart ("journal: a search hit opens the page it names")
   negative_check: seen red (2026-12-14, local flutter test on a whole-tree copy, the day worked out from the hit's `at` as v0.1.3 has it) — Expected: exactly one matching candidate / Actual: _WidgetPredicateWidgetFinder:<Found 0 widgets with widget matching predicate: []>
   status: killed
+- D60: a hit that names no day opens nothing, so against a v0.1.3 box (a rollback leaves this app on one) every search row is a dead control
+  kill_test: app/test/app/screens_test.dart ("journal: a search hit from a v0.1.3 box, which names no day, still opens one")
+  negative_check: seen red (2026-12-14, local flutter test on a whole-tree copy, the hit's day read with nothing behind it, as 7e31c56 has it) — Expected: exactly one matching candidate / Actual: _TypeWidgetFinder:<Found 0 widgets with type "DayPage": []>
+  status: killed
 
 ## clauses
 - [BINDING] origin: derived — every call the screens form goes, as formed, to the server built from the same commit and is taken; every endpoint API.md names is called and nothing else is (D11) kill_test: app/test/seams/test_app_to_api_test.dart
@@ -279,7 +283,7 @@ fixtures: the seam drivers (app/test/seams) on the host and Flutter integration 
 - [BINDING] origin: derived — an owner message (event, thread row or day-page row) with `via: "door"` is drawn with the label `Claude` at the end of its STAMP line, in the label style the taps' `via` uses; the agent's answers, `via: "door"` or not, and an owner message without it carry none (G322) (D53) (kill_test: app/test/app/test_door_label_test.dart)
 - [BINDING] origin: derived — the setup cards drawn are exactly those `GET /v1/setup` lists that the app names, and every string in `S` is drawn by some screen, so no surface of a pulled part stays and a server of another version draws nothing it cannot serve (G314) (D54, D55) (kill_test: app/test/app/test_no_dead_surface_test.dart)
 - [BINDING] origin: derived — Settings → Pair draws `Box key expires` with its date only while the pair card carries `box_key_expires`, and `Phone key expires` only while the node's key has a finite expiry (G303) (D58) (kill_test: app/test/app/test_tailnet_join_test.dart)
-- [BINDING] origin: derived — PL-03: the app holds no page cut; a search hit opens the day its `day` names (D59; n.api D40) (kill_test: app/test/app/screens_test.dart)
+- [BINDING] origin: derived — PL-03: a search hit opens the day its `day` names; only a hit that names none (a v0.1.3 box) is placed by the phone's own clock, so no search row is a dead control (D59, D60; n.api D40) (kill_test: app/test/app/screens_test.dart)
 
 ## open gaps
 - G009 — Android developer verification registration

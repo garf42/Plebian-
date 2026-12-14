@@ -223,6 +223,7 @@ ThemeData theme() => ThemeData(
 
 DateTime? when(Object? s) => s is String ? DateTime.tryParse(s)?.toLocal() : null;
 String pad2(int n) => n.toString().padLeft(2, '0');
+String ymd(DateTime t) => '${t.year}-${pad2(t.month)}-${pad2(t.day)}';
 
 /// 24-hour time: 07:02.
 String hm(Object? at) {

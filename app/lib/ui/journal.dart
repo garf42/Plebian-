@@ -100,7 +100,10 @@ class _Results extends StatelessWidget {
     final m = AppModel.of(context);
     final said = r['thread'] as Json? ?? const {}, heard = r['heard'] as Json? ?? const {}, taps = r['taps'] as Json? ?? const {};
     void day(Json h) {
-      final d = h['day'];
+      // shortcut: a v0.1.3 box names no day, so the phone's own clock stands in (its zone, not
+      // the box's); drop it when no box older than the hit's `day` is left to roll back to.
+      final t = when(h['at']);
+      final d = h['day'] ?? (t == null ? null : ymd(t.hour < 4 ? DateTime(t.year, t.month, t.day - 1) : t));
       if (d is String) push(context, DayPage(d));
     }
 
