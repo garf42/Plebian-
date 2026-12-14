@@ -189,7 +189,7 @@ func TestEntryLinesCarryTheirTurn(t *testing.T) {
 		}
 		defer s.Close()
 		out := map[string]int64{}
-		rs, _ := s.DB.Query(`SELECT id, turn FROM entry_lines`)
+		rs, _ := s.DB.Query(`SELECT id, COALESCE(turn, -1) FROM entry_lines`)
 		defer rs.Close()
 		for rs.Next() {
 			var id string
@@ -200,7 +200,7 @@ func TestEntryLinesCarryTheirTurn(t *testing.T) {
 		return out
 	}
 	if got := turns(); !maps.Equal(got, want) {
-		t.Fatalf("after migration 20 the entry lines (id: turn) %v, want %v", got, want)
+		t.Fatalf("after migration 20 the entry lines (id: turn, -1 none) %v, want %v", got, want)
 	}
 	// What an older program writes after a rollback: the entry event alone.
 	s, err = Open(path, blobs)
@@ -211,6 +211,6 @@ func TestEntryLinesCarryTheirTurn(t *testing.T) {
 	want[fmt.Sprintf("%d.0", id)], want[fmt.Sprintf("%d.1", id)] = 9, 9
 	s.Close()
 	if got := turns(); !maps.Equal(got, want) {
-		t.Fatalf("after an older program's entry the entry lines (id: turn) %v, want %v", got, want)
+		t.Fatalf("after an older program's entry the entry lines (id: turn, -1 none) %v, want %v", got, want)
 	}
 }

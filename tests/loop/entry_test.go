@@ -42,11 +42,11 @@ func entryLine(t *testing.T, k *kit.Kit, text string) (string, int64) {
 	t.Helper()
 	var id string
 	var turn, entryTurn int64
-	if err := k.S.DB.QueryRow(`SELECT l.id, l.turn, e.turn FROM entry_lines l JOIN events e ON e.id=CAST(substr(l.id, 1, instr(l.id, '.')-1) AS INTEGER) WHERE l.text=?`, text).Scan(&id, &turn, &entryTurn); err != nil {
+	if err := k.S.DB.QueryRow(`SELECT l.id, COALESCE(l.turn, -1), e.turn FROM entry_lines l JOIN events e ON e.id=CAST(substr(l.id, 1, instr(l.id, '.')-1) AS INTEGER) WHERE l.text=?`, text).Scan(&id, &turn, &entryTurn); err != nil {
 		t.Fatalf("the line %q: %v", text, err)
 	}
 	if turn != entryTurn {
-		t.Fatalf("the line %q was written at turn %d, its entry at turn %d", text, turn, entryTurn)
+		t.Fatalf("the line %q was written at turn %d (-1 none), its entry at turn %d", text, turn, entryTurn)
 	}
 	return id, turn
 }
