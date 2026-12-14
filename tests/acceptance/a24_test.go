@@ -18,6 +18,17 @@ func gapFit(h *H) string {
 // prior (usualGap the prior it replaces).
 const coldStart = 20
 
+// clockWindow is the clock's window around a time of day (core.Defaults.ClockWindow, TP-11
+// Default widths).
+const clockWindow = 90 * time.Minute
+
+// nextCut is the start of the page after the one t falls on: pages cut at 4 am in Zone, as
+// PageDate and the server's own page day read them.
+func nextCut(t time.Time) time.Time {
+	d, _ := time.ParseInLocation("2006-01-02", PageDate(t), Loc)
+	return d.Add(4*time.Hour).AddDate(0, 0, 1)
+}
+
 // fitted reads a usual_gap row: its count and median.
 func fitted(row string) (int, time.Duration, bool) {
 	f := strings.Fields(row)
@@ -104,6 +115,10 @@ func init() {
 			if d == nil {
 				return
 			}
+			// The asks a clock window past the next page's cut: the window around their hour
+			// lies inside one page day, so the third night's window opens on that night's page
+			// whenever the run starts (an ask just before a cut would put it on the next page).
+			h.Advance(nextCut(h.Now()).Add(clockWindow).Sub(h.Now()))
 			t0 := h.Now()
 			st.asked[0], st.errs[0] = d.Message("write today's entry; I'm closing out the yard day")
 			h.Advance(t0.Add(24 * time.Hour).Sub(h.Now()))
@@ -135,8 +150,10 @@ func init() {
 				})
 				st.heldAfter = !released()
 			}
-			// Every door message is past at least one sleep pass (each night's idle).
-			h.Advance(11 * time.Minute)
+			// Every door message is past at least one sleep pass: the loop, idle past SleepIdle,
+			// wakes at each page's cut (its clock looks again there) and runs one; the retrace's
+			// is the next cut's.
+			h.Advance(nextCut(h.Now()).Sub(h.Now()))
 			time.Sleep(5 * time.Second)
 			st.after = gapFit(h)
 		},
