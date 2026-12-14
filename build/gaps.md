@@ -1829,7 +1829,7 @@ Decisions taken by default. Reviewed in batch at phase boundaries, never mid-bui
   Blocks: nothing.
 
 - G323 — node: n.proof — volatility: low — last_reviewed: phase-6
-  A27's waits: the proof of no OS route (a plain Socket.connect to the box's tailnet ip:port with timeout 60 s), the wait for the node to run after the join (60 s) and serve.sh's wait for the box's tailnet address when TAILNET_CONTROL is set (60 s, counted from the server's start and covering the sign-in; on timeout it prints serve.log and fails) are each tests/acceptance/tailnet_test.go's joinWait, the 60 s the harness allows the server for any reaction. The story's own waits are the skeleton's.
+  A27's waits: the proof of no OS route (a plain GET of the version at the box's tailnet ip:port, on a socket of its own on the emulator and with no proxy on the box's host, its connect and its answer each bounded by 60 s; G343), the wait for the node to run after the join (60 s) and serve.sh's wait for the box's tailnet address when TAILNET_CONTROL is set (60 s, counted from the server's start and covering the sign-in; on timeout it prints serve.log and fails) are each tests/acceptance/tailnet_test.go's joinWait, the 60 s the harness allows the server for any reaction. The story's own waits are the skeleton's.
   Assumed: an emulator on a CI runner joins and fails a dead route within the harness's reaction bound; a red that is only slowness shows as a timeout. Reversible: yes (one constant each).
   Blocks: nothing.
 
@@ -1926,4 +1926,14 @@ Decisions taken by default. Reviewed in batch at phase boundaries, never mid-bui
 - G342 — node: n.door — volatility: high — last_reviewed: phase-6
   Which MCP revision the door speaks with Claude. Claude's documentation does not state the revision its connectors send.
   Assumed: the door serves the revisions the pinned go-sdk v1.8.0 negotiates (2026-07-28, 2025-11-25, 2025-06-18, 2025-03-26, 2024-11-05; an unknown one is answered with 2025-11-25), its identity pinned by a golden at each; tools/list is byte-identical at the four before 2026-07-28, which adds resultType and _meta serverInfo (prefab go-sdk). The acceptance door client speaks 2025-11-25 (tests/acceptance/door.go:20, DoorRevision). Which revision Claude sends is the first-run check that Claude connects. Reversible: yes (one constant in the client; the SDK pin).
+  Blocks: nothing.
+
+- G343 — node: n.proof — volatility: low — last_reviewed: phase-6
+  How A27 proves no OS route to the box, and how long its box half waits for install's sign-in line. A connect proves nothing on a host whose outbound connections a proxy takes over: there a dial to any address connects (on the build host a dial to 100.64.9.9:80 connected and answered "HTTP/1.1 426 Upgrade Required", the A27 lane, 2026-12-14).
+  Assumed: no OS route is an answer check, not a connect check: a plain GET of /v1/version at the box's tailnet address from the host's or the emulator's own network stack (tests/acceptance/a27_test.go driveA27, a client with a transport of its own and no proxy; app/integration_test/tailnet_test.dart, an HTTP/1.0 request on a Socket of its own, outside the app's choke point) reaches nothing that answers as the box, i.e. its commit is not the one the box answered over the tailnet; the check holds only with the box reached over the tailnet (no_os_route, app_no_os_route). The sign-in line is awaited for installWait, 15 minutes (tests/acceptance/a27_test.go), install's own bound on the join (waitTailnet's deadline, server/cmd/plebian/main.go), not a new number; the lines after it take joinWait. Reversible: yes (one check each half; one constant).
+  Blocks: nothing.
+
+- G344 — node: n.proof — volatility: medium — last_reviewed: phase-6
+  Which routes A25 probes on the door's listener and with the door's token on the API. Nothing in server/api exports its route list.
+  Assumed: tests/acceptance/a25_test.go apiRoutes is kept by hand: A02's guarded list (a02_a03_test.go) and nine requests more, 26 in all, one at least for each of the 24 patterns server/api's Handler registers (server/api/api.go, the only mux in server/); a pattern added to Handler and not to apiRoutes is probed by neither no_api_route_on_door nor door_token_reads_no_api, as five were until 83f04a3. Making it structural needs server/api to export its patterns for the test to iterate. Reversible: yes.
   Blocks: nothing.
