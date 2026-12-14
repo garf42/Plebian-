@@ -12,8 +12,9 @@ import (
 	"time"
 )
 
-// apiRoutes is every route of the app's API, each as a request a client could send: the
-// routes A02 guards, the two that need no token, and the signed admin actions.
+// apiRoutes is every route of the app's API (server/api's Handler, one request for each of
+// its patterns), each as a request a client could send: the routes A02 guards, the two that
+// need no token, the signed admin actions, and the patterns A02's list leaves out.
 func apiRoutes() []struct{ method, path, body string } {
 	r := append([]struct{ method, path, body string }{}, guarded...)
 	return append(r,
@@ -21,6 +22,11 @@ func apiRoutes() []struct{ method, path, body string } {
 		struct{ method, path, body string }{"POST", "/v1/pair", `{"code":"x","public_key":"x","name":"x"}`},
 		struct{ method, path, body string }{"POST", "/v1/admin/door", `{"door":"close","nonce":"1","at":"2026-11-27T10:00:00Z"}`},
 		struct{ method, path, body string }{"POST", "/v1/admin/deploy", `{"candidate":"x","nonce":"1","at":"2026-11-27T10:00:00Z"}`},
+		struct{ method, path, body string }{"GET", "/v1/taps/x", ""},
+		struct{ method, path, body string }{"PATCH", "/v1/taps/x", `{"title":"x"}`},
+		struct{ method, path, body string }{"GET", "/v1/audio/live?codec=21", ""},
+		struct{ method, path, body string }{"GET", "/v1/firmware", ""},
+		struct{ method, path, body string }{"GET", "/v1/firmware/images/0", ""},
 	)
 }
 
