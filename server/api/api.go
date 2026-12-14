@@ -111,12 +111,18 @@ func (a *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /v1/week", auth(a.week))
 	mux.HandleFunc("GET /v1/setup", auth(a.setupCards))
 	mux.HandleFunc("POST /v1/setup/{card...}", auth(func(w http.ResponseWriter, r *http.Request, d string) {
+		// A card the server lacks (one an older app still posts to) answers as any unknown route.
+		card := r.PathValue("card")
+		fields, ok := cardFields[card]
+		if !ok {
+			http.NotFound(w, r)
+			return
+		}
 		if a.Hooks.Setup == nil {
 			http.Error(w, "", http.StatusNotImplemented)
 			return
 		}
-		card := r.PathValue("card")
-		if fields, ok := cardFields[card]; ok {
+		if fields != nil {
 			b, err := store.ReadAllLimit(r.Body, maxBody)
 			if err == nil {
 				err = fieldsOnly(b, fields...)
@@ -163,8 +169,9 @@ func fieldsOnly(b []byte, fields ...string) error {
 	return nil
 }
 
-// cardFields are the fields each setup card's body names (API.md), checked before the
-// card's own handler reads it. The Texts card reads its own (its cookies, an object or a pasted header).
+// cardFields are the server's setup cards and the fields each card's body names (API.md),
+// checked before the card's own handler reads it. The Texts card reads its own (its cookies,
+// an object or a pasted header).
 // shortcut: the names live here and in each card's handler, so a field added to a handler
 // alone is refused (the app's seam driver goes red); upgrade when the handlers move into
 // this package: each decodes its own struct with strictJSON and this table goes.
@@ -174,6 +181,7 @@ var cardFields = map[string][]string{
 	"storage":      {"bucket"},
 	"backups":      {"second_disk", "offsite"},
 	"updates":      {"github_token", "mechanic"},
+	"texts":        nil,
 }
 
 // adminFields are the fields each signed action's body names (API.md).

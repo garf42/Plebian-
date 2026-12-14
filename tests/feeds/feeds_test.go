@@ -120,3 +120,46 @@ func TestSilenceFromHistory(t *testing.T) {
 		}
 	}
 }
+
+// n.feeds D40: only a landing feed's silence watch asks. Mail and calendar, quiet since
+// v0.1.3 for longer than their longest quiet, are watched by no one: a watch made for
+// either returns without asking, while the texts watch on the same store asks.
+func TestSilenceWatchesLandingFeedsOnly(t *testing.T) {
+	e := newEnv(t)
+	olderRows(t, e)
+	// Every feed's longest quiet is mail's at v0.1.3, a minute, long passed on the test's clock.
+	if _, err := e.s.DB.ExecContext(ctx, `UPDATE feeds SET longest_quiet_ms=60000, asked_quiet=0`); err != nil {
+		t.Fatal(err)
+	}
+	var mu sync.Mutex
+	asked := map[string]int{}
+	done := map[string]bool{}
+	wctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	for _, f := range []string{"mail", "calendar", "texts"} {
+		w := &watch.Watch{S: e.s, Clock: e.clock, Feed: f, Ask: func(context.Context, string) error {
+			mu.Lock()
+			asked[f]++
+			mu.Unlock()
+			return nil
+		}}
+		go func() {
+			w.Run(wctx)
+			mu.Lock()
+			done[f] = true
+			mu.Unlock()
+		}()
+	}
+	settled := func(f string) func() bool {
+		return func() bool { mu.Lock(); defer mu.Unlock(); return asked[f] > 0 || done[f] }
+	}
+	// The suite's standing 10 s for the watch to ask.
+	for _, f := range []string{"texts", "mail", "calendar"} {
+		kit.Until(t, 10*time.Second, "the "+f+" watch to ask or return", settled(f))
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if asked["mail"] != 0 || asked["calendar"] != 0 || asked["texts"] != 1 || done["texts"] {
+		t.Fatalf("asked %v, returned %v: want only the texts watch asking, once", asked, done)
+	}
+}

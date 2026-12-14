@@ -7,6 +7,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"slices"
 	"sync"
 	"time"
 
@@ -134,8 +135,12 @@ func (w *Watch) Closed(ctx context.Context) {
 	}
 }
 
-// Run waits for the current quiet to pass the longest and then asks, once per quiet.
+// Run waits for the current quiet to pass the longest and then asks, once per quiet. A feed
+// that lands nothing has no watch: Run returns at once.
 func (w *Watch) Run(ctx context.Context) {
+	if !slices.Contains(Landing, w.Feed) {
+		return
+	}
 	w.init()
 	for {
 		last, ok, longest, asked := w.state(ctx)
