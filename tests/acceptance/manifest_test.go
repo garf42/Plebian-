@@ -26,7 +26,7 @@ func TestManifest(t *testing.T) {
 		ids = append(ids, id)
 	}
 	sort.Strings(ids)
-	if want := "A01 A02 A03 A04 A05 A06 A07 A08 A09 A10 A13 A15 A16 A17 A18 A19 A20"; strings.Join(ids, " ") != want {
+	if want := "A01 A02 A03 A04 A05 A06 A07 A08 A09 A10 A13 A15 A16 A17 A18 A19 A20 A21 A22 A23 A24 A25 A26"; strings.Join(ids, " ") != want {
 		t.Fatalf("registered %v, the intent predicate names %s", ids, want)
 	}
 	if len(m.Scenarios) != len(ids) {
