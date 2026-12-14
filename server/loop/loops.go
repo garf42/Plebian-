@@ -355,12 +355,15 @@ func (l *Loop) answered(ctx context.Context, n int64, reply []byte) (drafts []in
 }
 
 // settleLines settles the night's entry lines still held that the owner's words at turn n
-// answer (TP-09, Plebian bindings): a line a message of this exchange quotes, and a line
-// the words retrace as a reply retraces a question (TP-07: at least FollowedShare of its
-// information, read in labels). A door message carries no quote, so it settles a line by
-// retracing it; a phone's does either.
-// shortcut: reads every line still held, as the question rule reads every open question;
-// bound it by the lamp's symbol index if held lines run to thousands.
+// answer (TP-09, Plebian bindings): a line a message of this exchange quotes, whatever its
+// age, and a line the words retrace as a reply retraces a question (TP-07: at least
+// FollowedShare of its information, read in labels). A door message carries no quote, so
+// it settles a line by retracing it; a phone's does either. Words retrace only what their
+// sheet can cover (TP-01): the held lines of the entries laid fewer than SleepTurns turns
+// before n and of the newest entry however old, one range of the (turn) index whose lower
+// end is the newer of the span's start and the newest entry's turn (when the newest is
+// older than the span, no line lies between them). A line held past both waits for a
+// quote, and the read does not grow with the lines so held.
 func (l *Loop) settleLines(ctx context.Context, n int64, rows []int64, reply []byte) {
 	for _, id := range rows {
 		l.S.DB.ExecContext(ctx, `UPDATE entry_lines SET settled_turn=? WHERE settled_turn IS NULL AND id=(SELECT json_extract(quote, '$.id') FROM owner_messages
@@ -371,7 +374,8 @@ func (l *Loop) settleLines(ctx context.Context, n int64, rows []int64, reply []b
 	}
 	type line struct{ id, text string }
 	var held []line
-	if rs, err := l.S.DB.QueryContext(ctx, `SELECT id, text FROM entry_lines WHERE settled_turn IS NULL`); err == nil {
+	if rs, err := l.S.DB.QueryContext(ctx, `SELECT id, text FROM entry_lines
+		WHERE turn >= MIN(?, (SELECT MAX(turn) FROM entry_lines WHERE turn < ?)) AND turn < ? AND settled_turn IS NULL`, n-int64(l.P.SleepTurns)+1, n, n); err == nil {
 		for rs.Next() {
 			var h line
 			if rs.Scan(&h.id, &h.text) == nil {
@@ -380,8 +384,9 @@ func (l *Loop) settleLines(ctx context.Context, n int64, rows []int64, reply []b
 		}
 		rs.Close()
 	}
+	retraces := l.R.Retracer(ctx, reply)
 	for _, h := range held {
-		if l.R.Retraces(ctx, []byte(h.text), reply) >= l.P.FollowedShare {
+		if retraces([]byte(h.text)) >= l.P.FollowedShare {
 			l.S.DB.ExecContext(ctx, `UPDATE entry_lines SET settled_turn=? WHERE id=? AND settled_turn IS NULL`, n, h.id)
 		}
 	}

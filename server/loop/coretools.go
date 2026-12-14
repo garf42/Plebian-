@@ -197,9 +197,10 @@ func entry(s *store.Store) tools.Tool {
 			if err != nil {
 				return tools.Result{}, err
 			}
-			// Each line is held by its id on the page until the owner settles it (settleLines).
+			// Each line is held by its id on the page until the owner settles it (settleLines),
+			// at its entry event's turn, which bounds the messages that can retrace it.
 			for i, l := range e.Lines {
-				if _, err := s.DB.ExecContext(ctx, `INSERT INTO entry_lines(id, text) VALUES(?,?)`, fmt.Sprintf("%d.%d", ev, i), l.Text); err != nil {
+				if _, err := s.DB.ExecContext(ctx, `INSERT INTO entry_lines(id, text, turn) SELECT ?, ?, COALESCE(turn, 0) FROM events WHERE id=?`, fmt.Sprintf("%d.%d", ev, i), l.Text, ev); err != nil {
 					return tools.Result{}, err
 				}
 			}
